@@ -1,0 +1,8 @@
+/target
+node_modules/
+/web/dist
+/app/src-tauri/gen
+*.log
+.claude/settings.local.json
+*.sqlite
+*.sqlite-*

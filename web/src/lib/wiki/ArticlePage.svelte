@@ -1,0 +1,160 @@
+<!-- Страница вики на пергаменте: буквица, характеристики, текст со ссылками
+     (наведение — записка с кратким содержанием), действия и указание источника. -->
+<script lang="ts">
+  import Icon from '../ui/Icon.svelte'
+  import type { Article } from '../protocol/Article'
+  import type { ArticleMeta } from '../protocol/ArticleMeta'
+  import type { Area } from '../protocol/Area'
+  import type { MonsterToken } from '../protocol/MonsterToken'
+  import type { TableLink, TableState } from '../table/state.svelte'
+  import { HeroActions } from '../hero/heroes'
+  import { findSpell } from '../hero/srd'
+  import { renderMarkdown } from './markdown'
+
+  let {
+    article,
+    table,
+    link,
+    isMaster,
+    onOpen,
+    onEdit,
+    onTemplate,
+    onToken,
+  }: {
+    article: Article
+    table: TableState
+    link: TableLink
+    isMaster: boolean
+    onOpen: (id: string) => void
+    onEdit?: () => void
+    onTemplate?: (area: Area, label: string) => void
+    onToken?: (t: MonsterToken) => void
+  } = $props()
+
+  const html = $derived(renderMarkdown(article.body))
+  const u = $derived(article.use)
+  const heroes = $derived(table.characters.filter((c) => !c.draft))
+  let heroPick = $state(false)
+  let note = $state<{ meta: ArticleMeta; x: number; y: number } | null>(null)
+  let page: HTMLElement
+
+  // Подсказкам у ссылок нужно оглавление.
+  $effect(() => {
+    if (!table.wikiCatalog) link.send({ type: 'wikiCatalog' })
+  })
+
+  function byTitle(title: string): ArticleMeta | undefined {
+    const t = title.trim().toLowerCase()
+    return table.wikiCatalog?.find((m) => m.title.toLowerCase() === t)
+  }
+
+  function over(e: MouseEvent) {
+    const a = (e.target as HTMLElement).closest('a.wl') as HTMLElement | null
+    if (!a) return
+    const meta = byTitle(a.dataset.wiki ?? '')
+    if (!meta) return
+    const r = a.getBoundingClientRect()
+    const box = page.getBoundingClientRect()
+    note = { meta, x: r.left - box.left, y: r.bottom - box.top + page.scrollTop + 10 }
+  }
+  function click(e: MouseEvent) {
+    const a = (e.target as HTMLElement).closest('a.wl') as HTMLElement | null
+    if (!a) return
+    e.preventDefault()
+    const meta = byTitle(a.dataset.wiki ?? '')
+    if (meta) onOpen(meta.id)
+    else table.flash(`Статьи «${a.dataset.wiki}» пока нет.`)
+  }
+
+  function toHero(id: string) {
+    heroPick = false
+    const c = table.character(id)
+    const sp = u.spell ? findSpell(u.spell) : undefined
+    if (!c || !sp) return
+    if (!sp.classes.includes(c.sheet.class)) {
+      table.flash(`«${sp.name}» нет в списке заклинаний класса героя.`)
+      return
+    }
+    const kind = sp.level === 0 ? 'cantrips' : 'spells'
+    if (c.sheet[kind].includes(sp.id)) return table.flash('Это заклинание уже у героя.')
+    new HeroActions(table, link).edit(c, { [kind]: [...c.sheet[kind], sp.id] })
+    table.flash(`«${sp.name}» — герою ${c.sheet.name}. Лишнее сервер отбросит по лимиту подготовки.`)
+  }
+
+  function roll() {
+    if (u.roll) link.send({ type: 'roll', formula: u.roll, label: article.meta.title, audience: { kind: 'public' } })
+  }
+</script>
+
+<article class="page parch" bind:this={page} onmouseover={over} onmouseleave={() => (note = null)} onfocus={() => {}} onclick={click} onkeydown={() => {}} role="presentation">
+  <div class="pagebar">
+    {#if u.spell && heroes.length}
+      <span class="hp">
+        <button class="pb2" onclick={() => (heroPick = !heroPick)}><Icon name="token" size={15} />Герою</button>
+        {#if heroPick}
+          <span class="menu">
+            {#each heroes as h (h.id)}<button onclick={() => toHero(h.id)}>{h.sheet.name}</button>{/each}
+          </span>
+        {/if}
+      </span>
+    {/if}
+    {#if u.roll}<button class="pb2" onclick={roll}><Icon name="dice" size={15} />Бросить {u.roll}</button>{/if}
+    {#if u.area && onTemplate}<button class="pb2" onclick={() => onTemplate(u.area!, article.meta.title)}><Icon name="ping" size={15} />Шаблон на карту</button>{/if}
+    {#if u.token && isMaster && onToken}<button class="pb2" onclick={() => onToken(u.token!)}><Icon name="token" size={15} />Токен на карту</button>{/if}
+    {#if isMaster}<button class="pb2" onclick={() => link.send({ type: 'wikiShow', id: article.meta.id })}><Icon name="broadcast" size={15} />Показать игрокам</button>{/if}
+    {#if isMaster && article.editable && onEdit}<button class="pb2" onclick={onEdit}><Icon name="quill" size={15} />Править</button>{/if}
+  </div>
+  <h1>{article.meta.title}</h1>
+  <div class="sub">{article.meta.subtitle}{#if article.editable && !article.meta.visible}<span class="hidden-tag"> · скрыта от игроков</span>{/if}</div>
+  {#if article.facts.length}
+    <div class="stats">
+      {#each article.facts as f (f.label)}<div><small>{f.label}</small>{f.value}</div>{/each}
+    </div>
+    <div class="rule"></div>
+  {/if}
+  <div class="text">{@html html}</div>
+  {#if article.source}<div class="attr">Источник: {article.source}</div>{/if}
+
+  {#if note}
+    <div class="note parch" style="left:{Math.min(note.x, 9999)}px;top:{note.y}px">
+      <h4>{note.meta.title}</h4>
+      <div class="src">{note.meta.subtitle}</div>
+      {note.meta.summary}
+      <div class="open">Открыть статью →</div>
+    </div>
+  {/if}
+</article>
+
+<style>
+  .page { border-radius: 3px; padding: 30px 48px 56px; position: relative; min-height: 100%; }
+  .pagebar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .pb2 { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid #8a6a48; border-radius: 3px; font: 14px var(--serif); font-variant: small-caps; letter-spacing: .06em; color: #4a2e16; background: rgba(255, 250, 235, .35); cursor: pointer; }
+  .pb2 :global(svg) { color: var(--rubric); }
+  .pb2:hover { background: rgba(255, 250, 235, .6); }
+  .hp { position: relative; }
+  .menu { position: absolute; top: 34px; left: 0; z-index: 6; display: flex; flex-direction: column; min-width: 160px; background: #f1e6cc; border: 1px solid #8a6a48; border-radius: 3px; box-shadow: 0 6px 16px rgba(0, 0, 0, .4); }
+  .menu button { text-align: left; padding: 6px 12px; background: none; border: 0; font: 15px var(--serif); color: #2a1a0e; cursor: pointer; }
+  .menu button:hover { background: rgba(142, 31, 23, .1); }
+  h1 { font-size: 44px; color: var(--rubric); font-variant: small-caps; letter-spacing: .04em; line-height: 1; }
+  .sub { font: italic 16px var(--serif); color: #5a4128; margin: 6px 0 4px; }
+  .hidden-tag { color: var(--rubric); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 24px; font: 15px var(--serif); margin: 10px 0; color: #2a1a0e; }
+  .stats small { display: block; font-variant: small-caps; letter-spacing: .1em; color: var(--rubric); font-size: 12px; }
+  .text { max-width: 780px; }
+  .text :global(p) { font: 16.5px/1.62 var(--serif); margin: 0 0 12px; color: #2a1a0e; }
+  .text :global(p:first-child::first-letter) { float: left; font-size: 64px; line-height: .85; margin: 6px 8px 0 0; color: var(--rubric); font-family: var(--serif); }
+  .text :global(h2), .text :global(h3), .text :global(h4) { color: var(--rubric); font-variant: small-caps; letter-spacing: .06em; margin: 18px 0 6px; font-size: 20px; }
+  .text :global(ul) { font: 16px/1.55 var(--serif); color: #2a1a0e; padding-left: 22px; margin: 0 0 12px; }
+  .text :global(li) { margin-bottom: 4px; }
+  .text :global(b) { color: #5a1a10; font-weight: normal; font-style: italic; }
+  .text :global(table) { border-collapse: collapse; font: 14.5px var(--serif); margin: 6px 0 14px; color: #2a1a0e; }
+  .text :global(th) { font-variant: small-caps; letter-spacing: .06em; font-weight: normal; color: var(--rubric); text-align: left; padding: 3px 10px 3px 4px; border-bottom: 1px solid #6a4a28; }
+  .text :global(td) { padding: 4px 10px 4px 4px; border-bottom: 1px dotted rgba(106, 74, 40, .4); vertical-align: top; }
+  .text :global(blockquote) { margin: 0 0 12px; padding-left: 12px; border-left: 3px solid var(--rubric); font: italic 16px var(--serif); color: #4a2e16; }
+  .text :global(a.wl) { color: #2a4a8a; border-bottom: 1px dashed #2a4a8a; cursor: pointer; text-decoration: none; }
+  .attr { margin-top: 26px; font: italic 11.5px var(--serif); color: #7a6448; border-top: 1px solid rgba(106, 74, 40, .4); padding-top: 8px; }
+  .note { position: absolute; z-index: 5; width: 310px; padding: 14px 16px; border-radius: 2px; transform: rotate(.8deg); font: 14px/1.5 var(--serif); color: #2a1a0e; pointer-events: none; }
+  .note h4 { font-size: 18px; color: #2a4a8a; font-variant: small-caps; letter-spacing: .05em; }
+  .note .src { font: 11px var(--sans); color: #7a6448; margin-bottom: 6px; }
+  .note .open { margin-top: 6px; font-size: 12px; color: #2a4a8a; }
+</style>

@@ -1,0 +1,59 @@
+[
+  {
+    "id": "acolyte", "name": "Прислужник",
+    "summary": "Вы служили в храме, помогали жрецам и изучали обряды своей веры.",
+    "abilities": ["int", "wis", "cha"],
+    "feat": "magic-initiate", "featList": "cleric",
+    "skills": ["insight", "religion"],
+    "tool": "Каллиграфические принадлежности",
+    "equipment": [
+      { "label": "А", "items": [
+        { "item": "calligraphers-supplies" }, { "item": "book" }, { "item": "holy-symbol" },
+        { "item": "parchment", "qty": 10 }, { "item": "robe" } ], "gold": 8 },
+      { "label": "Б", "gold": 50 }
+    ]
+  },
+  {
+    "id": "criminal", "name": "Преступник",
+    "summary": "Вы зарабатывали на жизнь в тёмных переулках: карманы, замки, тайные сделки.",
+    "abilities": ["dex", "con", "int"],
+    "feat": "alert",
+    "skills": ["sleightOfHand", "stealth"],
+    "tool": "Воровские инструменты",
+    "equipment": [
+      { "label": "А", "items": [
+        { "item": "dagger", "qty": 2 }, { "item": "thieves-tools" }, { "item": "crowbar" },
+        { "item": "pouch", "qty": 2 }, { "item": "travelers-clothes" } ], "gold": 16 },
+      { "label": "Б", "gold": 50 }
+    ]
+  },
+  {
+    "id": "sage", "name": "Мудрец",
+    "summary": "Годы среди книг и свитков: вы знаете, где искать ответы.",
+    "abilities": ["con", "int", "wis"],
+    "feat": "magic-initiate", "featList": "wizard",
+    "skills": ["arcana", "history"],
+    "tool": "Каллиграфические принадлежности",
+    "equipment": [
+      { "label": "А", "items": [
+        { "item": "quarterstaff" }, { "item": "calligraphers-supplies" }, { "item": "book" },
+        { "item": "parchment", "qty": 8 }, { "item": "robe" } ], "gold": 8 },
+      { "label": "Б", "gold": 50 }
+    ]
+  },
+  {
+    "id": "soldier", "name": "Солдат",
+    "summary": "Вы учились воевать с юности: строй, дисциплина, грубая сила.",
+    "abilities": ["str", "dex", "con"],
+    "feat": "savage-attacker",
+    "skills": ["athletics", "intimidation"],
+    "tool": "Игровой набор (на выбор)",
+    "equipment": [
+      { "label": "А", "items": [
+        { "item": "spear" }, { "item": "shortbow" }, { "item": "arrows", "qty": 20 },
+        { "item": "gaming-set" }, { "item": "healers-kit" }, { "item": "quiver" },
+        { "item": "travelers-clothes" } ], "gold": 14 },
+      { "label": "Б", "gold": 50 }
+    ]
+  }
+]

@@ -1,0 +1,619 @@
+//! Хранилище мира: один файл SQLite + папка `assets/` с картинками.
+//!
+//! Сущности хранятся как JSON в колонке `data` — схема протокола меняется
+//! быстрее, чем хочется писать миграции на каждое поле.
+
+mod archive;
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use rusqlite::{Connection, OptionalExtension, params};
+use rustforge_protocol::vision::{Light, Wall};
+use rustforge_protocol::{
+    Campaign, Character, ChatEntry, Note, Scene, SceneObject, Token, TokenTemplate,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
+
+pub use archive::{export_world, import_world};
+
+const SCHEMA_VERSION: i32 = 5;
+pub const DB_FILE: &str = "world.sqlite";
+pub const ASSETS_DIR: &str = "assets";
+
+/// Игрок, зарегистрированный в мире (живёт между запусками).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredPlayer {
+    pub id: String,
+    pub name: String,
+    pub token: String,
+    pub color: String,
+}
+
+/// Статья мира в хранилище.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct WorldArticle {
+    pub id: String,
+    pub draft: rustforge_protocol::wiki::WikiDraft,
+}
+
+/// Таблицы вида `(id, [scene_id,] data JSON)`.
+#[derive(Debug, Clone, Copy)]
+enum Kind {
+    Scenes,
+    Campaigns,
+    Tokens,
+    Objects,
+    Notes,
+    Templates,
+    Characters,
+    Articles,
+    Walls,
+    Lights,
+    Fog,
+}
+
+impl Kind {
+    fn table(self) -> &'static str {
+        match self {
+            Self::Scenes => "scenes",
+            Self::Campaigns => "campaigns",
+            Self::Tokens => "tokens",
+            Self::Objects => "objects",
+            Self::Notes => "notes",
+            Self::Templates => "templates",
+            Self::Characters => "characters",
+            Self::Articles => "articles",
+            Self::Walls => "walls",
+            Self::Lights => "lights",
+            Self::Fog => "fog",
+        }
+    }
+}
+
+pub struct Store {
+    conn: Connection,
+    dir: PathBuf,
+    assets: PathBuf,
+}
+
+impl Store {
+    /// Открыть (или создать) мир в папке `dir`.
+    pub fn open(dir: &Path) -> Result<Self> {
+        let assets = dir.join(ASSETS_DIR);
+        std::fs::create_dir_all(&assets)
+            .with_context(|| format!("не удалось создать {}", assets.display()))?;
+        let conn = Connection::open(dir.join(DB_FILE))?;
+        Self::init(conn, dir.to_owned(), assets)
+    }
+
+    /// Папка мира.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn init(conn: Connection, dir: PathBuf, assets: PathBuf) -> Result<Self> {
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > SCHEMA_VERSION {
+            bail!("мир создан более новой версией приложения");
+        }
+        if version < 1 {
+            conn.execute_batch(
+                "CREATE TABLE players (
+                     id TEXT PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE,
+                     color TEXT NOT NULL, created INTEGER NOT NULL);
+                 CREATE TABLE scenes (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE tokens (
+                     id TEXT PRIMARY KEY, scene_id TEXT NOT NULL, data TEXT NOT NULL);
+                 CREATE INDEX tokens_scene ON tokens(scene_id);
+                 CREATE TABLE chat (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+                 PRAGMA user_version = 1;",
+            )?;
+        }
+        if version < 2 {
+            conn.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE campaigns (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE objects (
+                     id TEXT PRIMARY KEY, scene_id TEXT NOT NULL, data TEXT NOT NULL);
+                 CREATE INDEX objects_scene ON objects(scene_id);
+                 CREATE TABLE notes (
+                     id TEXT PRIMARY KEY, scene_id TEXT NOT NULL, data TEXT NOT NULL);
+                 CREATE INDEX notes_scene ON notes(scene_id);
+                 CREATE TABLE templates (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 PRAGMA user_version = 2;",
+            )?;
+        }
+        if version < 3 {
+            conn.execute_batch(
+                "CREATE TABLE characters (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 PRAGMA user_version = 3;",
+            )?;
+        }
+        if version < 4 {
+            conn.execute_batch(
+                "CREATE TABLE articles (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 PRAGMA user_version = 4;",
+            )?;
+        }
+        if version < 5 {
+            conn.execute_batch(
+                "CREATE TABLE walls (
+                     id TEXT PRIMARY KEY, scene_id TEXT NOT NULL, data TEXT NOT NULL);
+                 CREATE INDEX walls_scene ON walls(scene_id);
+                 CREATE TABLE lights (
+                     id TEXT PRIMARY KEY, scene_id TEXT NOT NULL, data TEXT NOT NULL);
+                 CREATE INDEX lights_scene ON lights(scene_id);
+                 CREATE TABLE fog (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 PRAGMA user_version = 5;",
+            )?;
+        }
+        Ok(Self { conn, dir, assets })
+    }
+
+    // --- настройки мира ---
+
+    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )?;
+        Ok(())
+    }
+
+    // --- игроки ---
+
+    pub fn players(&self) -> Result<Vec<StoredPlayer>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id, name, token, color FROM players ORDER BY created, rowid")?;
+        let rows = st.query_map([], |r| {
+            Ok(StoredPlayer {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                token: r.get(2)?,
+                color: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn add_player(&self, p: &StoredPlayer, created_ms: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO players (id, name, token, color, created) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![p.id, p.name, p.token, p.color, created_ms],
+        )?;
+        Ok(())
+    }
+
+    // --- кампании, сцены, шаблоны ---
+
+    pub fn campaigns(&self) -> Result<Vec<Campaign>> {
+        self.all(Kind::Campaigns)
+    }
+    pub fn save_campaign(&self, c: &Campaign) -> Result<()> {
+        self.put(Kind::Campaigns, &c.id, None, c)
+    }
+    pub fn delete_campaign(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Campaigns, id)
+    }
+
+    pub fn scenes(&self) -> Result<Vec<Scene>> {
+        self.all(Kind::Scenes)
+    }
+    pub fn save_scene(&self, scene: &Scene) -> Result<()> {
+        self.put(Kind::Scenes, &scene.id, None, scene)
+    }
+
+    /// Удалить сцену вместе с токенами, объектами и заметками.
+    pub fn delete_scene(&self, id: &str) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for t in ["tokens", "objects", "notes", "walls", "lights"] {
+            tx.execute(&format!("DELETE FROM {t} WHERE scene_id = ?1"), [id])?;
+        }
+        tx.execute("DELETE FROM fog WHERE id = ?1", [id])?;
+        tx.execute("DELETE FROM scenes WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn templates(&self) -> Result<Vec<TokenTemplate>> {
+        self.all(Kind::Templates)
+    }
+    pub fn save_template(&self, t: &TokenTemplate) -> Result<()> {
+        self.put(Kind::Templates, &t.id, None, t)
+    }
+    pub fn delete_template(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Templates, id)
+    }
+
+    // --- герои ---
+
+    pub fn characters(&self) -> Result<Vec<Character>> {
+        self.all(Kind::Characters)
+    }
+    pub fn save_character(&self, c: &Character) -> Result<()> {
+        self.put(Kind::Characters, &c.id, None, c)
+    }
+    pub fn delete_character(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Characters, id)
+    }
+
+    // --- статьи вики «Мой мир» ---
+
+    pub fn articles(&self) -> Result<Vec<WorldArticle>> {
+        self.all(Kind::Articles)
+    }
+    pub fn save_article(&self, a: &WorldArticle) -> Result<()> {
+        self.put(Kind::Articles, &a.id, None, a)
+    }
+    pub fn delete_article(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Articles, id)
+    }
+
+    // --- содержимое сцен ---
+
+    pub fn tokens(&self, scene_id: &str) -> Result<Vec<Token>> {
+        self.in_scene(Kind::Tokens, scene_id)
+    }
+    pub fn save_token(&self, scene_id: &str, token: &Token) -> Result<()> {
+        self.put(Kind::Tokens, &token.id, Some(scene_id), token)
+    }
+    pub fn delete_token(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Tokens, id)
+    }
+
+    pub fn objects(&self, scene_id: &str) -> Result<Vec<SceneObject>> {
+        self.in_scene(Kind::Objects, scene_id)
+    }
+    pub fn save_object(&self, scene_id: &str, o: &SceneObject) -> Result<()> {
+        self.put(Kind::Objects, &o.id, Some(scene_id), o)
+    }
+    pub fn delete_object(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Objects, id)
+    }
+
+    pub fn notes(&self, scene_id: &str) -> Result<Vec<Note>> {
+        self.in_scene(Kind::Notes, scene_id)
+    }
+    pub fn save_note(&self, scene_id: &str, n: &Note) -> Result<()> {
+        self.put(Kind::Notes, &n.id, Some(scene_id), n)
+    }
+    pub fn delete_note(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Notes, id)
+    }
+
+    pub fn walls(&self, scene_id: &str) -> Result<Vec<Wall>> {
+        self.in_scene(Kind::Walls, scene_id)
+    }
+    pub fn save_wall(&self, scene_id: &str, w: &Wall) -> Result<()> {
+        self.put(Kind::Walls, &w.id, Some(scene_id), w)
+    }
+    pub fn delete_wall(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Walls, id)
+    }
+
+    pub fn lights(&self, scene_id: &str) -> Result<Vec<Light>> {
+        self.in_scene(Kind::Lights, scene_id)
+    }
+    pub fn save_light(&self, scene_id: &str, l: &Light) -> Result<()> {
+        self.put(Kind::Lights, &l.id, Some(scene_id), l)
+    }
+    pub fn delete_light(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Lights, id)
+    }
+
+    /// Открытые клетки тумана сцены `[col, row]`.
+    pub fn fog(&self, scene_id: &str) -> Result<Vec<[i32; 2]>> {
+        let rows: Vec<Vec<[i32; 2]>> =
+            self.load("SELECT data FROM fog WHERE id = ?1", [scene_id])?;
+        Ok(rows.into_iter().next().unwrap_or_default())
+    }
+    pub fn save_fog(&self, scene_id: &str, cells: &[[i32; 2]]) -> Result<()> {
+        self.put(Kind::Fog, scene_id, None, &cells)
+    }
+
+    // --- летопись ---
+
+    /// Последние `limit` записей, старые — первыми.
+    pub fn chat_tail(&self, limit: u32) -> Result<Vec<ChatEntry>> {
+        let mut entries: Vec<ChatEntry> =
+            self.load("SELECT data FROM chat ORDER BY id DESC LIMIT ?1", [limit])?;
+        entries.reverse();
+        Ok(entries)
+    }
+
+    pub fn last_chat_id(&self) -> Result<u32> {
+        let id: Option<u32> = self
+            .conn
+            .query_row("SELECT MAX(id) FROM chat", [], |r| r.get(0))
+            .optional()?
+            .flatten();
+        Ok(id.unwrap_or(0))
+    }
+
+    pub fn append_chat(&self, entry: &ChatEntry) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO chat (id, data) VALUES (?1, ?2)",
+            params![entry.id, serde_json::to_string(entry)?],
+        )?;
+        Ok(())
+    }
+
+    // --- ассеты ---
+
+    /// Сохранить файл; имя — хэш содержимого + расширение (одинаковые файлы не дублируются).
+    pub fn put_asset(&self, bytes: &[u8], ext: &str) -> Result<String> {
+        let ext = ext.to_ascii_lowercase();
+        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
+            bail!("неподдерживаемый формат картинки: {ext}");
+        }
+        let hash = Sha256::digest(bytes);
+        let hex: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
+        let name = format!("{hex}.{ext}");
+        let path = self.assets.join(&name);
+        if !path.exists() {
+            std::fs::write(&path, bytes)?;
+        }
+        Ok(name)
+    }
+
+    /// Путь к ассету; `None`, если имя некорректно или файла нет.
+    pub fn asset_path(&self, name: &str) -> Option<PathBuf> {
+        let path = self.assets.join(name);
+        (is_safe_asset_name(name) && path.is_file()).then_some(path)
+    }
+
+    /// Целостная копия базы в файл (для архива), без журнала WAL.
+    pub fn backup_to(&self, dest: &Path) -> Result<()> {
+        if dest.exists() {
+            std::fs::remove_file(dest)?;
+        }
+        let dest = dest
+            .to_str()
+            .context("путь к копии базы должен быть в UTF-8")?;
+        self.conn.execute("VACUUM INTO ?1", [dest])?;
+        Ok(())
+    }
+
+    // --- общее ---
+
+    fn put<T: Serialize>(&self, kind: Kind, id: &str, scene: Option<&str>, v: &T) -> Result<()> {
+        let data = serde_json::to_string(v)?;
+        let t = kind.table();
+        match scene {
+            Some(scene) => self.conn.execute(
+                &format!(
+                    "INSERT INTO {t} (id, scene_id, data) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(id) DO UPDATE SET data = excluded.data, scene_id = excluded.scene_id"
+                ),
+                params![id, scene, data],
+            )?,
+            None => self.conn.execute(
+                &format!(
+                    "INSERT INTO {t} (id, data) VALUES (?1, ?2)
+                     ON CONFLICT(id) DO UPDATE SET data = excluded.data"
+                ),
+                params![id, data],
+            )?,
+        };
+        Ok(())
+    }
+
+    fn remove(&self, kind: Kind, id: &str) -> Result<()> {
+        self.conn
+            .execute(&format!("DELETE FROM {} WHERE id = ?1", kind.table()), [id])?;
+        Ok(())
+    }
+
+    fn all<T: DeserializeOwned>(&self, kind: Kind) -> Result<Vec<T>> {
+        self.load(
+            &format!("SELECT data FROM {} ORDER BY rowid", kind.table()),
+            [],
+        )
+    }
+
+    fn in_scene<T: DeserializeOwned>(&self, kind: Kind, scene_id: &str) -> Result<Vec<T>> {
+        self.load(
+            &format!(
+                "SELECT data FROM {} WHERE scene_id = ?1 ORDER BY rowid",
+                kind.table()
+            ),
+            [scene_id],
+        )
+    }
+
+    fn load<T: DeserializeOwned, P: rusqlite::Params>(&self, sql: &str, p: P) -> Result<Vec<T>> {
+        let mut st = self.conn.prepare(sql)?;
+        let rows = st.query_map(p, |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for data in rows {
+            out.push(serde_json::from_str(&data?)?);
+        }
+        Ok(out)
+    }
+}
+
+/// Имя ассета: только латиница, цифры и точка, без путей.
+pub fn is_safe_asset_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() < 80
+        && !name.starts_with('.')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustforge_protocol::{Audience, Author, ChatBody, Grid, Layers};
+
+    pub(crate) fn token(id: &str, col: i32) -> Token {
+        Token {
+            id: id.into(),
+            name: "Гоблин".into(),
+            col,
+            row: 2,
+            size: 1,
+            color: "#7a2a1f".into(),
+            owner: None,
+            hidden: false,
+            character: None,
+            hp: None,
+            conditions: Vec::new(),
+            stat: None,
+            health: None,
+            vision: None,
+        }
+    }
+
+    pub(crate) fn scene(id: &str) -> Scene {
+        Scene {
+            id: id.into(),
+            campaign_id: "c1".into(),
+            name: "Склеп".into(),
+            map: None,
+            grid: Grid::default(),
+            layers: Layers::default(),
+            lighting: Default::default(),
+        }
+    }
+
+    #[test]
+    fn survives_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let s = Store::open(dir.path()).unwrap();
+            s.add_player(
+                &StoredPlayer {
+                    id: "p1".into(),
+                    name: "Аня".into(),
+                    token: "t1".into(),
+                    color: "#2f6a3e".into(),
+                },
+                1,
+            )
+            .unwrap();
+            s.set_meta("name", "Тени").unwrap();
+            s.save_scene(&scene("s1")).unwrap();
+            s.save_token("s1", &token("a", 1)).unwrap();
+            s.save_token("s1", &token("b", 2)).unwrap();
+            s.save_token("s1", &token("a", 5)).unwrap();
+            s.delete_token("b").unwrap();
+            for id in 1..=3 {
+                s.append_chat(&ChatEntry {
+                    id,
+                    at: 0,
+                    author: Author {
+                        id: "p1".into(),
+                        name: "Аня".into(),
+                        color: "#fff".into(),
+                    },
+                    audience: Audience::Public,
+                    body: ChatBody::Text {
+                        text: format!("#{id}"),
+                    },
+                })
+                .unwrap();
+            }
+        }
+        let s = Store::open(dir.path()).unwrap();
+        assert_eq!(s.meta("name").unwrap().as_deref(), Some("Тени"));
+        assert_eq!(s.players().unwrap()[0].name, "Аня");
+        assert_eq!(s.scenes().unwrap()[0].name, "Склеп");
+        let tokens = s.tokens("s1").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].col, 5);
+        let tail = s.chat_tail(2).unwrap();
+        assert_eq!(tail.iter().map(|e| e.id).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(s.last_chat_id().unwrap(), 3);
+    }
+
+    #[test]
+    fn delete_scene_cascades() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path()).unwrap();
+        s.save_scene(&scene("s1")).unwrap();
+        s.save_scene(&scene("s2")).unwrap();
+        s.save_token("s1", &token("a", 1)).unwrap();
+        s.save_token("s2", &token("b", 1)).unwrap();
+        s.save_note(
+            "s1",
+            &Note {
+                id: "n".into(),
+                x: 0.0,
+                y: 0.0,
+                title: "т".into(),
+                text: String::new(),
+            },
+        )
+        .unwrap();
+        let wall = Wall {
+            id: "w".into(),
+            x1: 0.0,
+            y1: 0.0,
+            x2: 10.0,
+            y2: 0.0,
+            blocks: Default::default(),
+            door: None,
+        };
+        s.save_wall("s1", &wall).unwrap();
+        s.save_fog("s1", &[[1, 2], [3, 4]]).unwrap();
+        assert_eq!(s.walls("s1").unwrap(), vec![wall]);
+        assert_eq!(s.fog("s1").unwrap(), vec![[1, 2], [3, 4]]);
+        assert!(s.fog("s2").unwrap().is_empty());
+        s.delete_scene("s1").unwrap();
+        assert!(s.walls("s1").unwrap().is_empty());
+        assert!(s.fog("s1").unwrap().is_empty());
+        assert_eq!(s.scenes().unwrap().len(), 1);
+        assert!(s.tokens("s1").unwrap().is_empty());
+        assert!(s.notes("s1").unwrap().is_empty());
+        assert_eq!(s.tokens("s2").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn migrates_v1_world() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            // Мир, созданный этапом 1 (схема v1).
+            let c = Connection::open(dir.path().join(DB_FILE)).unwrap();
+            c.execute_batch(
+                "CREATE TABLE players (id TEXT PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, color TEXT NOT NULL, created INTEGER NOT NULL);
+                 CREATE TABLE scenes (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE tokens (id TEXT PRIMARY KEY, scene_id TEXT NOT NULL, data TEXT NOT NULL);
+                 CREATE TABLE chat (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+                 INSERT INTO scenes VALUES ('main', '{\"id\":\"main\",\"name\":\"Старая\",\"map\":null,\"grid\":{\"size\":70,\"offsetX\":0,\"offsetY\":0,\"feet\":5,\"cols\":30,\"rows\":20}}');
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+        let s = Store::open(dir.path()).unwrap();
+        assert_eq!(s.scenes().unwrap()[0].name, "Старая");
+        assert!(s.campaigns().unwrap().is_empty());
+        assert!(s.meta("name").unwrap().is_none());
+    }
+
+    #[test]
+    fn assets_are_content_addressed_and_safe() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path()).unwrap();
+        let a = s.put_asset(b"png-bytes", "PNG").unwrap();
+        assert_eq!(a, s.put_asset(b"png-bytes", "png").unwrap());
+        assert!(a.ends_with(".png"));
+        assert!(s.asset_path(&a).is_some());
+        assert!(s.asset_path("../world.sqlite").is_none());
+        assert!(s.asset_path("nope.png").is_none());
+        assert!(s.put_asset(b"x", "exe").is_err());
+    }
+}

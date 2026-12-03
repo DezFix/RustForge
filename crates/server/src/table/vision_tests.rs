@@ -1,0 +1,438 @@
+//! Этап 6: туман, стены, двери, свет, зрение — что игрок получает и чего нет.
+
+use std::sync::Arc;
+
+use rustforge_protocol::vision::{Door, LightDraft, Lighting, TokenVision, WallBlocks, WallDraft};
+use rustforge_protocol::{ClientMsg, MASTER_ID, MapImage, ServerMsg, TokenDraft};
+use rustforge_storage::Store;
+use tokio::sync::broadcast;
+
+use super::{Outbound, Table};
+
+fn table() -> (Arc<Table>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    (Table::open(store).unwrap(), dir)
+}
+
+fn draft(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
+    TokenDraft {
+        name: name.into(),
+        col,
+        row,
+        size: 1,
+        color: "#7a2a1f".into(),
+        owner: owner.map(Into::into),
+        hidden: false,
+        character: None,
+        hp: None,
+        conditions: Vec::new(),
+        stat: None,
+        vision: None,
+    }
+}
+
+/// Сцена 10×10 клеток по 70 px; Аня — игрок с токеном в (1, 1), гоблин в (8, 1).
+fn setup() -> (Arc<Table>, tempfile::TempDir, String, String) {
+    let (t, d) = table();
+    let scene = t.snapshot(MASTER_ID, None).content.scene.id;
+    let mut grid = t.snapshot(MASTER_ID, None).content.scene.grid;
+    grid.cols = 10;
+    grid.rows = 10;
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetGrid {
+            scene_id: scene.clone(),
+            grid,
+        },
+    );
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    for (id, d) in [
+        ("hero", draft("Арвен", Some(&anya), 1, 1)),
+        ("gob", draft("Гоблин", None, 8, 1)),
+    ] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token: d,
+            },
+        );
+    }
+    (t, d, scene, anya)
+}
+
+fn names(t: &Table, viewer: &str) -> Vec<String> {
+    let mut v: Vec<_> = t
+        .snapshot(viewer, None)
+        .content
+        .tokens
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    v.sort();
+    v
+}
+
+fn lighting(t: &Table, scene: &str, fog: bool, vision: bool, darkness: f32) {
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetLighting {
+            scene_id: scene.into(),
+            lighting: Lighting {
+                fog,
+                vision,
+                darkness,
+            },
+        },
+    );
+}
+
+fn seen(rx: &mut broadcast::Receiver<Arc<Outbound>>, viewer: &str) -> Vec<ServerMsg> {
+    let mut out = Vec::new();
+    while let Ok(o) = rx.try_recv() {
+        out.extend(o.for_viewer(viewer));
+    }
+    out
+}
+
+/// Стена поперёк сцены по x = 350 px (между колонками 4 и 5).
+fn wall(door: Option<Door>) -> WallDraft {
+    WallDraft {
+        x1: 350.0,
+        y1: 0.0,
+        x2: 350.0,
+        y2: 700.0,
+        blocks: WallBlocks::default(),
+        door,
+    }
+}
+
+#[test]
+fn fog_hides_tokens_until_revealed() {
+    let (t, _d, scene, anya) = setup();
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+    lighting(&t, &scene, true, false, 0.0);
+    // Под туманом гоблина нет; свой токен игрок видит всегда.
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+    assert_eq!(names(&t, MASTER_ID), ["Арвен", "Гоблин"]);
+
+    let mut rx = t.subscribe();
+    t.act(
+        MASTER_ID,
+        ClientMsg::Fog {
+            scene_id: scene.clone(),
+            cells: vec![[8, 1]],
+            reveal: true,
+        },
+    );
+    let got = seen(&mut rx, &anya);
+    assert!(
+        got.iter()
+            .any(|m| matches!(m, ServerMsg::TokenUpsert { token, .. } if token.name == "Гоблин"))
+    );
+    assert!(
+        got.iter().any(
+            |m| matches!(m, ServerMsg::Vision { vision, .. } if vision.revealed == vec![[8, 1]])
+        )
+    );
+
+    t.act(
+        MASTER_ID,
+        ClientMsg::FogAll {
+            scene_id: scene.clone(),
+            reveal: false,
+        },
+    );
+    let got = seen(&mut rx, &anya);
+    assert!(
+        got.iter()
+            .any(|m| matches!(m, ServerMsg::TokenRemove { id, .. } if id == "gob"))
+    );
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+
+    // Игроки не открывают туман сами.
+    t.act(
+        &anya,
+        ClientMsg::FogAll {
+            scene_id: scene,
+            reveal: true,
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+}
+
+#[test]
+fn walls_and_lights_never_reach_players() {
+    let (t, _d, scene, anya) = setup();
+    let mut rx = t.subscribe();
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene.clone(),
+            id: Some("w1".into()),
+            wall: wall(None),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateLight {
+            scene_id: scene.clone(),
+            id: Some("l1".into()),
+            light: LightDraft {
+                x: 100.0,
+                y: 100.0,
+                bright: 10,
+                dim: 20,
+                color: "#ffcc66".into(),
+            },
+        },
+    );
+    let got = seen(&mut rx, &anya);
+    assert!(!got.iter().any(|m| matches!(
+        m,
+        ServerMsg::WallUpsert { .. } | ServerMsg::LightUpsert { .. }
+    )));
+    let view = t.snapshot(&anya, None).content;
+    assert!(view.walls.is_empty() && view.lights.is_empty());
+    let master = t.snapshot(MASTER_ID, None).content;
+    assert_eq!((master.walls.len(), master.lights.len()), (1, 1));
+}
+
+#[test]
+fn walls_block_sight_doors_open_it() {
+    let (t, _d, scene, anya) = setup();
+    lighting(&t, &scene, false, true, 0.0);
+    // Светло, стен нет — видно всё.
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene.clone(),
+            id: Some("door".into()),
+            wall: wall(Some(Door::default())),
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+    let eyes = t.snapshot(&anya, None).content.vision.eyes;
+    assert_eq!(eyes.len(), 1);
+
+    let mut open = wall(Some(Door {
+        open: true,
+        locked: false,
+    }));
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateWall {
+            id: "door".into(),
+            wall: open.clone(),
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+
+    // Окно: задерживает движение, но не взгляд.
+    open.door = None;
+    open.blocks = WallBlocks {
+        movement: true,
+        sight: false,
+        light: false,
+        sound: true,
+    };
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateWall {
+            id: "door".into(),
+            wall: open,
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+}
+
+#[test]
+fn darkness_needs_light_or_darkvision() {
+    let (t, _d, scene, anya) = setup();
+    lighting(&t, &scene, false, true, 1.0);
+    // Темно: гоблин в 7 клетках (35 фт) не виден.
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+
+    // Жаровня рядом с гоблином.
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateLight {
+            scene_id: scene.clone(),
+            id: Some("fire".into()),
+            light: LightDraft {
+                x: 595.0,
+                y: 105.0,
+                bright: 10,
+                dim: 15,
+                color: "#ff9933".into(),
+            },
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+    t.act(MASTER_ID, ClientMsg::DeleteLight { id: "fire".into() });
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+
+    // Тёмное зрение 60 фт у токена Ани.
+    let mut d = draft("Арвен", Some(&anya), 1, 1);
+    d.vision = Some(TokenVision {
+        darkvision: 60,
+        bright: 0,
+        dim: 0,
+    });
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateToken {
+            id: "hero".into(),
+            token: d,
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+}
+
+#[test]
+fn players_do_not_walk_through_walls() {
+    let (t, _d, scene, anya) = setup();
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene.clone(),
+            id: Some("door".into()),
+            wall: wall(Some(Door::default())),
+        },
+    );
+    let pos = |t: &Table| {
+        let c = t.snapshot(MASTER_ID, None).content;
+        let h = c.tokens.iter().find(|x| x.id == "hero").unwrap();
+        (h.col, h.row)
+    };
+    let mut rx = t.subscribe();
+    t.act(
+        &anya,
+        ClientMsg::MoveToken {
+            id: "hero".into(),
+            col: 7,
+            row: 1,
+        },
+    );
+    assert_eq!(pos(&t), (1, 1));
+    assert!(
+        seen(&mut rx, &anya)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::Denied { .. }))
+    );
+    // Вдоль стены — можно.
+    t.act(
+        &anya,
+        ClientMsg::MoveToken {
+            id: "hero".into(),
+            col: 3,
+            row: 5,
+        },
+    );
+    assert_eq!(pos(&t), (3, 5));
+    // Открытая дверь пропускает.
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateWall {
+            id: "door".into(),
+            wall: wall(Some(Door {
+                open: true,
+                locked: false,
+            })),
+        },
+    );
+    t.act(
+        &anya,
+        ClientMsg::MoveToken {
+            id: "hero".into(),
+            col: 7,
+            row: 5,
+        },
+    );
+    assert_eq!(pos(&t), (7, 5));
+}
+
+#[test]
+fn fogged_map_is_blacked_out_for_players() {
+    let (t, _d, scene, anya) = setup();
+    // Карта 140×70: две клетки, обе белые.
+    let img = image::RgbImage::from_pixel(140, 70, image::Rgb([255, 255, 255]));
+    let mut png = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let asset = t.put_asset(&png, "png").unwrap();
+    t.set_map(
+        &scene,
+        MapImage {
+            asset: asset.clone(),
+            width: 140,
+            height: 70,
+        },
+    )
+    .unwrap();
+    lighting(&t, &scene, true, false, 0.0);
+    t.act(
+        MASTER_ID,
+        ClientMsg::Fog {
+            scene_id: scene.clone(),
+            cells: vec![[0, 0]],
+            reveal: true,
+        },
+    );
+    let mine = t.snapshot(&anya, None).content.scene.map.unwrap().asset;
+    assert_ne!(mine, asset, "игрок не знает настоящую карту");
+    let master = t.snapshot(MASTER_ID, None).content.scene.map.unwrap().asset;
+    assert_eq!(master, asset);
+
+    let jpg = t.fog_map(&mine).expect("карта под туманом");
+    let out = image::load_from_memory(&jpg).unwrap().into_rgb8();
+    assert!(out.get_pixel(35, 35)[0] > 200, "открытая клетка видна");
+    assert!(out.get_pixel(105, 35)[0] < 40, "закрытая — чёрная");
+    // Старое имя после изменения тумана не отдаётся.
+    t.act(
+        MASTER_ID,
+        ClientMsg::Fog {
+            scene_id: scene,
+            cells: vec![[1, 0]],
+            reveal: true,
+        },
+    );
+    assert!(t.fog_map(&mine).is_none());
+}
+
+#[test]
+fn fogged_monsters_stay_out_of_initiative() {
+    let (t, _d, scene, anya) = setup();
+    lighting(&t, &scene, true, false, 0.0);
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene.clone(),
+        },
+    );
+    let order = |viewer: &str| {
+        t.snapshot(viewer, None)
+            .combat
+            .map(|c| c.order.len())
+            .unwrap_or(0)
+    };
+    assert_eq!((order(&anya), order(MASTER_ID)), (1, 2));
+    let mut rx = t.subscribe();
+    t.act(
+        MASTER_ID,
+        ClientMsg::FogAll {
+            scene_id: scene,
+            reveal: true,
+        },
+    );
+    assert_eq!(order(&anya), 2);
+    assert!(
+        seen(&mut rx, &anya)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::Combat { combat: Some(c) } if c.order.len() == 2))
+    );
+}

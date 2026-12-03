@@ -1,0 +1,54 @@
+<!-- Свойства выбранной стены, двери или источника света (редактор мастера). -->
+<script lang="ts">
+  import Icon from '../ui/Icon.svelte'
+  import type { Light } from '../protocol/Light'
+  import type { Wall } from '../protocol/Wall'
+  import type { MasterActions } from './actions'
+  import WallChecks from './WallChecks.svelte'
+
+  let { wall, light, actions }: { wall?: Wall; light?: Light; actions: MasterActions } = $props()
+
+  const LIGHT_COLORS = ['#ffb35c', '#ffd98a', '#ff7a3c', '#9fe6f7', '#8fd17a', '#c99bff']
+  const num = (e: Event) => Math.max(0, Math.min(1000, Math.round(Number((e.currentTarget as HTMLInputElement).value) || 0)))
+</script>
+
+{#if wall}
+  <div class="head"><Icon name={wall.door ? 'door' : 'wall'} size={18} /><b>{wall.door ? 'Дверь' : 'Стена'}</b>
+    <span class="dim small">{Math.round(Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1))} px</span></div>
+  <WallChecks blocks={wall.blocks} onChange={(blocks) => actions.updateWall(wall, { blocks })} />
+  <div class="ph left">Дверь</div>
+  <label class="chk"><input type="checkbox" checked={!!wall.door} onchange={(e) => actions.updateWall(wall, { door: (e.currentTarget as HTMLInputElement).checked ? { open: false, locked: false } : null })} />Это дверь</label>
+  {#if wall.door}
+    <label class="chk"><input type="checkbox" checked={wall.door.open} onchange={(e) => wall.door && actions.updateWall(wall, { door: { ...wall.door, open: (e.currentTarget as HTMLInputElement).checked } })} />Открыта</label>
+    <label class="chk"><input type="checkbox" checked={wall.door.locked} onchange={(e) => wall.door && actions.updateWall(wall, { door: { ...wall.door, locked: (e.currentTarget as HTMLInputElement).checked } })} />Заперта</label>
+    <p class="hint">В режиме «Игра» дверь открывается и закрывается кликом по значку.</p>
+  {/if}
+  <button class="b ember wide" onclick={() => actions.deleteWall(wall)} title="Удалить (Ctrl+Z — вернуть)"><Icon name="trash" size={15} />Удалить</button>
+{:else if light}
+  <div class="head"><Icon name="light" size={18} /><b>Свет</b></div>
+  <div class="two">
+    <label><span class="lab">Яркий, фт</span><input class="f" type="number" min="0" max="1000" step="5" value={light.bright} onchange={(e) => actions.updateLight(light, { bright: num(e) })} /></label>
+    <label><span class="lab">Тусклый до, фт</span><input class="f" type="number" min="0" max="1000" step="5" value={light.dim} onchange={(e) => actions.updateLight(light, { dim: num(e) })} /></label>
+  </div>
+  <span class="lab">Цвет</span>
+  <div class="swatches">
+    {#each LIGHT_COLORS as c (c)}
+      <button class="sw" class:on={c === light.color} style="background:{c}" onclick={() => actions.updateLight(light, { color: c })} aria-label="Цвет {c}"></button>
+    {/each}
+  </div>
+  <button class="b ember wide" onclick={() => actions.deleteLight(light)} title="Удалить (Ctrl+Z — вернуть)"><Icon name="trash" size={15} />Удалить</button>
+{/if}
+
+<style>
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--accent); font: 19px var(--serif); }
+  .head b { font-weight: normal; color: var(--text); flex: 1; }
+  .ph { padding: 12px 0 6px; }
+  .chk { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+  .chk input { accent-color: var(--accent); width: 15px; height: 15px; }
+  .hint { font: italic 13px var(--serif); color: var(--muted); margin: 6px 0; }
+  .wide { width: 100%; margin-top: 12px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+  .sw { width: 22px; height: 22px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--seam2); }
+  .sw.on { box-shadow: 0 0 0 2px #000, 0 0 0 4px var(--accent); }
+</style>

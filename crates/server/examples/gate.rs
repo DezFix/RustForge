@@ -1,0 +1,76 @@
+//! Отладочный запуск «Врат» без окна мастера:
+//! `cargo run -p rustforge-server --example gate -- [пароль] [порт] [папка мира]`.
+//!
+//! Мастер в этом режиме — консоль:
+//! - печатает всё, что видит мастер;
+//! - читает со stdin строки-команды от имени мастера:
+//!   JSON-намерение (`{"type":"createToken",...}`) или `map <путь к картинке>`.
+
+use std::io::BufRead;
+
+use rustforge_protocol::{ClientMsg, MASTER_ID, MapImage};
+use rustforge_server::{DEFAULT_PORT, ServerConfig, Table, start};
+use rustforge_storage::Store;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let mut args = std::env::args().skip(1);
+    let password = args.next().unwrap_or_default();
+    let port = args
+        .next()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(DEFAULT_PORT);
+    let dir = args.next().unwrap_or_else(|| "target/debug-world".into());
+    let table = Table::open(Store::open(dir.as_ref())?)?;
+    let mut events = table.subscribe();
+    let server = start(ServerConfig { port, password }, table.clone()).await?;
+    println!(
+        "врата открыты: http://127.0.0.1:{} (мир: {dir})",
+        server.local_addr().port()
+    );
+
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            let line = line.trim();
+            if let Some(path) = line.strip_prefix("map ") {
+                match load_map(&table, path.trim()) {
+                    Ok(()) => println!("карта загружена"),
+                    Err(e) => println!("ошибка карты: {e:#}"),
+                }
+            } else if !line.is_empty() {
+                match serde_json::from_str::<ClientMsg>(line) {
+                    Ok(msg) => table.act(MASTER_ID, msg),
+                    Err(e) => println!("непонятная команда: {e}"),
+                }
+            }
+        }
+    });
+
+    while let Ok(ev) = events.recv().await {
+        if let Some(msg) = ev.for_viewer(MASTER_ID) {
+            println!("{}", serde_json::to_string(&msg)?);
+        }
+    }
+    Ok(())
+}
+
+fn load_map(table: &Table, path: &str) -> anyhow::Result<()> {
+    let bytes = std::fs::read(path)?;
+    let ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("png");
+    let size = imagesize::blob_size(&bytes)?;
+    let asset = table.put_asset(&bytes, ext)?;
+    let scene = table.snapshot(MASTER_ID, None).content.scene.id;
+    table
+        .set_map(
+            &scene,
+            MapImage {
+                asset,
+                width: size.width as u32,
+                height: size.height as u32,
+            },
+        )
+        .map_err(anyhow::Error::msg)
+}

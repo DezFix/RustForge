@@ -1,0 +1,53 @@
+{
+  "source": "Содержит материалы System Reference Document 5.2 («SRD 5.2») © Wizards of the Coast LLC (https://www.dndbeyond.com/srd), лицензия Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/legalcode). Перевод и сокращения — RustForge.",
+  "abilities": [
+    { "id": "str", "name": "Сила", "short": "Сил" },
+    { "id": "dex", "name": "Ловкость", "short": "Лвк" },
+    { "id": "con", "name": "Телосложение", "short": "Тел" },
+    { "id": "int", "name": "Интеллект", "short": "Инт" },
+    { "id": "wis", "name": "Мудрость", "short": "Мдр" },
+    { "id": "cha", "name": "Харизма", "short": "Хар" }
+  ],
+  "skills": [
+    { "id": "acrobatics", "name": "Акробатика", "ability": "dex" },
+    { "id": "animalHandling", "name": "Уход за животными", "ability": "wis" },
+    { "id": "arcana", "name": "Магия", "ability": "int" },
+    { "id": "athletics", "name": "Атлетика", "ability": "str" },
+    { "id": "deception", "name": "Обман", "ability": "cha" },
+    { "id": "history", "name": "История", "ability": "int" },
+    { "id": "insight", "name": "Проницательность", "ability": "wis" },
+    { "id": "intimidation", "name": "Запугивание", "ability": "cha" },
+    { "id": "investigation", "name": "Анализ", "ability": "int" },
+    { "id": "medicine", "name": "Медицина", "ability": "wis" },
+    { "id": "nature", "name": "Природа", "ability": "int" },
+    { "id": "perception", "name": "Восприятие", "ability": "wis" },
+    { "id": "performance", "name": "Выступление", "ability": "cha" },
+    { "id": "persuasion", "name": "Убеждение", "ability": "cha" },
+    { "id": "religion", "name": "Религия", "ability": "int" },
+    { "id": "sleightOfHand", "name": "Ловкость рук", "ability": "dex" },
+    { "id": "stealth", "name": "Скрытность", "ability": "dex" },
+    { "id": "survival", "name": "Выживание", "ability": "wis" }
+  ],
+  "schools": [
+    { "id": "abjuration", "name": "ограждение" },
+    { "id": "conjuration", "name": "вызов" },
+    { "id": "divination", "name": "прорицание" },
+    { "id": "enchantment", "name": "очарование" },
+    { "id": "evocation", "name": "воплощение" },
+    { "id": "illusion", "name": "иллюзия" },
+    { "id": "necromancy", "name": "некромантия" },
+    { "id": "transmutation", "name": "преобразование" }
+  ],
+  "alignments": [
+    "законно-добрый", "нейтрально-добрый", "хаотично-добрый",
+    "законно-нейтральный", "нейтральный", "хаотично-нейтральный",
+    "законно-злой", "нейтрально-злой", "хаотично-злой"
+  ],
+  "languages": [
+    "Общий", "Общий язык жестов", "Драконий", "Дварфийский", "Эльфийский", "Великаний",
+    "Гномий", "Гоблинский", "Язык полуросликов", "Орочий",
+    "Бездны", "Небесный", "Глубинная речь", "Друидический", "Инфернальный",
+    "Первичный", "Сильван", "Воровской жаргон", "Подземный"
+  ],
+  "xp": [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000]
+}

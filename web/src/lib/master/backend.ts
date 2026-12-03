@@ -1,0 +1,99 @@
+// Канал окна мастера к Rust. В приложении — Tauri (invoke/listen).
+// В разработке (`npm run dev`, адрес с `?master=dev`) — тот же интерфейс поверх
+// WebSocket отладочного сервера (`npm run gate`, feature `dev-master`).
+import { invoke as tauriInvoke, type InvokeOptions } from '@tauri-apps/api/core'
+import { listen as tauriListen } from '@tauri-apps/api/event'
+import { isDevMaster } from '../env'
+
+type Unlisten = () => void
+
+export interface Backend {
+  invoke<T>(cmd: string, args?: Record<string, unknown> | Uint8Array, opts?: InvokeOptions): Promise<T>
+  listen<T>(event: string, cb: (payload: T) => void): Promise<Unlisten>
+}
+
+const tauri: Backend = {
+  invoke: (cmd, args, opts) => tauriInvoke(cmd, args as Record<string, unknown>, opts),
+  listen: (event, cb) => tauriListen(event, (e) => cb(e.payload as never)),
+}
+
+function dev(): Backend {
+  const handlers = new Map<string, Set<(p: unknown) => void>>()
+  const pending = new Map<number, (v: unknown) => void>()
+  let nextId = 0
+  let ws: WebSocket
+  let ready: Promise<void>
+
+  function connect() {
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/dev/master`)
+    ready = new Promise((ok) => ws.addEventListener('open', () => ok(), { once: true }))
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data as string)
+      if (typeof m.id === 'number') pending.get(m.id)?.(m.result)
+      else handlers.get(m.event)?.forEach((h) => h(m.payload))
+    }
+    ws.onclose = () => setTimeout(() => {
+      connect()
+      ready.then(() => handlers.get('world://changed')?.forEach((h) => h(null)))
+    }, 1000)
+  }
+  connect()
+
+  const send = async (v: unknown) => {
+    await ready
+    ws.send(JSON.stringify(v))
+  }
+
+  const status = () => ({
+    running: true,
+    port: Number(location.port) || 80,
+    password: '',
+    interfaces: [{ name: 'отладка', ip: location.hostname }],
+    players: [],
+  })
+
+  return {
+    async invoke<T>(cmd: string, args?: Record<string, unknown> | Uint8Array, opts?: InvokeOptions): Promise<T> {
+      const a = (args ?? {}) as Record<string, unknown>
+      switch (cmd) {
+        case 'table_snapshot': {
+          const id = ++nextId
+          const result = new Promise<T>((ok) => pending.set(id, ok as (v: unknown) => void))
+          await send({ cmd: 'snapshot', id, sceneId: a.sceneId ?? null })
+          return result
+        }
+        case 'table_send':
+          await send({ cmd: 'send', msg: a.msg })
+          return undefined as T
+        case 'upload_image': {
+          const headers = (opts?.headers ?? {}) as Record<string, string>
+          const scene = headers['x-scene'] ? `?scene=${encodeURIComponent(headers['x-scene'])}` : ''
+          const r = await fetch(`/dev/upload${scene}`, { method: 'POST', body: args as Uint8Array<ArrayBuffer>, headers: { 'x-ext': headers['x-ext'] ?? 'png' } })
+          if (!r.ok) throw await r.text()
+          return (await r.json()) as T
+        }
+        case 'media':
+          return (await (await fetch(`/media/${encodeURIComponent(String(a.name))}`)).arrayBuffer()) as T
+        case 'gate_status':
+        case 'gate_open':
+        case 'gate_close':
+          return status() as T
+        case 'qr_svg':
+          return '' as T
+        case 'worlds_list':
+          return [] as T
+        default:
+          throw `В отладке в браузере «${cmd}» недоступно — проверьте в приложении.`
+      }
+    },
+    async listen<T>(event: string, cb: (payload: T) => void) {
+      let set = handlers.get(event)
+      if (!set) handlers.set(event, (set = new Set()))
+      const h = cb as (p: unknown) => void
+      set.add(h)
+      return () => set.delete(h)
+    },
+  }
+}
+
+export const backend: Backend = isDevMaster ? dev() : tauri

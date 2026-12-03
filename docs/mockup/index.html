@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustForge — макет интерфейса v0.2</title>
+<style>
+/* =====================================================================
+   ВИЗУАЛЬНЫЙ ЯЗЫК
+   Кожа и латунь — оболочка. Пергамент — книги (лист, вики, приглашение).
+   Режим «Игра» — тёплый огонь (латунь, угли).
+   Режим «Редактирование» — чертёж (холодный циан, линии построения).
+   ===================================================================== */
+:root{
+  --ink:#0b0907; --leather:#17110d; --leather2:#1f1712; --leather3:#2a2019;
+  --seam:#3b2d20; --seam2:#4d3a26;
+  --brass:#c99a45; --brass-hi:#f0d388; --brass-lo:#7a5520;
+  --text:#ebe0cb; --muted:#9c8a70; --dim:#665846;
+  --ember:#e0703a; --blood:#a3291f; --blood-hi:#d24a3a;
+  --arcane:#9b7fe0; --life:#6fbf7a;
+  --cyan:#66c6dd; --cyan-lo:#1d4654;
+  --parch:#eadcbd; --parch2:#dccaa2; --pink:#2a1b10; --rubric:#8e1f17;
+  --accent:var(--brass-hi); --accent-lo:var(--brass-lo);
+  --serif:"Palatino Linotype","Book Antiqua",Palatino,Georgia,serif;
+  --sans:"Segoe UI",system-ui,sans-serif;
+  --noise:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 .85  0 0 0 0 .6  0 0 0 .07 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --parchtex:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='.012' numOctaves='4' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .45  0 0 0 0 .3  0 0 0 0 .12  0 0 0 .55 -.12'/></filter><rect width='100%' height='100%' filter='url(%23p)'/></svg>");
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#050403;color:var(--text);font:13px/1.45 var(--sans);overflow:hidden}
+h1,h2,h3,h4,.serif{font-family:var(--serif);font-weight:normal;margin:0}
+.sc{font-variant:small-caps;letter-spacing:.08em}
+
+/* ---------- навигация макета ---------- */
+.mk{position:fixed;top:0;left:0;right:0;height:64px;z-index:20;background:#070605;border-bottom:1px solid #1c1510;display:flex;flex-direction:column;justify-content:center;padding:0 16px;gap:5px}
+.mk .r{display:flex;align-items:center;gap:4px;overflow:hidden}
+.mk .brand{font-family:var(--serif);color:var(--brass);font-size:14px;margin-right:12px;white-space:nowrap}
+.mk button{font:12px var(--sans);background:none;border:0;border-bottom:2px solid transparent;color:#8a7c66;padding:3px 8px;cursor:pointer;white-space:nowrap}
+.mk button.on{color:var(--brass-hi);border-color:var(--brass)}
+.mk .mknote{color:#8a7c66;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mk .mknote b{color:var(--brass-hi);font-weight:600}
+.mk .stg{color:#1a1208;background:var(--brass);border-radius:3px;padding:0 6px;margin-right:8px;font-weight:600;font-size:11px}
+#vp{position:fixed;top:64px;left:0;right:0;bottom:0;display:grid;place-items:center}
+#fit{position:relative}
+.frame{position:absolute;left:0;top:0;width:1600px;height:1000px;transform-origin:0 0;display:none}
+.frame.on{display:block}
+
+/* ---------- окно ---------- */
+.app{width:1600px;height:1000px;display:flex;flex-direction:column;background:var(--noise),var(--leather);border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #000,0 0 0 2px #2b2118,0 30px 80px rgba(0,0,0,.8)}
+.app.edit{--accent:var(--cyan);--accent-lo:var(--cyan-lo)}
+.wbar{height:28px;flex:none;display:flex;align-items:center;padding:0 12px;background:#0c0907;color:var(--dim);font-size:11.5px}
+.wbar .x{margin-left:auto;letter-spacing:14px}
+.bbar{height:38px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#141110;border-bottom:1px solid #000}
+.bbar .d{display:flex;gap:6px}.bbar .d i{width:11px;height:11px;border-radius:50%;background:#3a3330;display:block}
+.bbar .u{flex:1;max-width:560px;background:#0a0807;border-radius:14px;padding:5px 14px;color:#a99a80;font-size:12px}
+.bbar .u b{color:#e7dcc5;font-weight:500}
+
+.top{height:58px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;background:linear-gradient(#2a2019,#19130f);position:relative;box-shadow:0 2px 10px rgba(0,0,0,.6);z-index:4}
+.top::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,transparent,var(--accent-lo) 15%,var(--accent) 50%,var(--accent-lo) 85%,transparent)}
+.logo{display:flex;align-items:center;gap:9px}
+.logo svg{width:30px;height:30px}
+.logo span{font-family:var(--serif);font-size:19px;font-variant:small-caps;letter-spacing:.1em;background:linear-gradient(#f6e2a6,#b98a3c);-webkit-background-clip:text;background-clip:text;color:transparent}
+.crumb{font-family:var(--serif);color:var(--muted);font-size:15px}
+.crumb b{color:var(--text);font-weight:normal}
+.crumb i{font-style:normal;color:var(--dim);margin:0 6px}
+.sp{flex:1}
+
+/* переключатель режимов */
+.mode{display:flex;padding:3px;border-radius:22px;background:#0c0907;box-shadow:inset 0 1px 4px #000,0 0 0 1px var(--seam)}
+.mode span{display:flex;align-items:center;gap:7px;padding:6px 16px;border-radius:18px;color:var(--dim);font-family:var(--serif);font-variant:small-caps;letter-spacing:.08em;font-size:14px}
+.mode span .i{width:15px;height:15px}
+.mode span.ed.on{background:linear-gradient(#24505e,#16343e);color:#bdf0fb;box-shadow:0 0 14px rgba(102,198,221,.35),inset 0 1px 0 rgba(255,255,255,.15)}
+.mode span.pl.on{background:linear-gradient(#7a3a1a,#4a200e);color:#ffd9a8;box-shadow:0 0 14px rgba(224,112,58,.4),inset 0 1px 0 rgba(255,255,255,.15)}
+
+/* кнопки */
+.b{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:32px;padding:0 14px;border-radius:4px;background:linear-gradient(#2e241c,#1d1612);border:1px solid var(--seam2);color:var(--text);font-family:var(--serif);font-variant:small-caps;letter-spacing:.06em;font-size:14px;box-shadow:inset 0 1px 0 rgba(255,230,180,.08),0 1px 2px #000;white-space:nowrap}
+.b .i{width:15px;height:15px;color:var(--brass)}
+.b.sq{width:32px;padding:0}
+.b.gold{background:linear-gradient(#f3d88f,#c99a45 55%,#8f6427);border-color:#f0d388 #7a5520 #5a3d16;color:#2a1a08;text-shadow:0 1px 0 rgba(255,240,200,.45);box-shadow:0 0 0 1px #000,0 2px 8px rgba(201,154,69,.25)}
+.b.gold .i{color:#2a1a08}
+.b.ember{background:linear-gradient(#8a3420,#5a1d10);border-color:#c0583a #4a160c #3a1008;color:#ffe0c8}
+.b.ghost{background:none;border-color:transparent;box-shadow:none;color:var(--muted)}
+.b.cy{background:linear-gradient(#24505e,#16343e);border-color:#4a9ab0 #12303a #0c2028;color:#d6f6ff}
+.b.cy .i{color:#9fe6f7}
+.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* панели */
+.body{flex:1;display:flex;min-height:0;position:relative}
+.pnl{display:flex;flex-direction:column;min-height:0;background:var(--noise),linear-gradient(#211913,#16110d);flex:none;position:relative;z-index:2}
+.pnl.l{box-shadow:1px 0 0 #000,2px 0 0 var(--seam),6px 0 14px rgba(0,0,0,.5)}
+.pnl.r{box-shadow:-1px 0 0 #000,-2px 0 0 var(--seam),-6px 0 14px rgba(0,0,0,.5)}
+.ph{display:flex;align-items:center;gap:10px;padding:14px 16px 8px;color:var(--accent);font-family:var(--serif);font-variant:small-caps;letter-spacing:.14em;font-size:14px}
+.ph::before,.ph::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,var(--accent-lo))}
+.ph::after{background:linear-gradient(90deg,var(--accent-lo),transparent)}
+.ph.left::before{display:none}
+.pb{padding:4px 14px 12px;overflow:hidden}
+.orn{height:12px;margin:10px 0;background:radial-gradient(circle,var(--accent) 0 2.5px,transparent 3px) center/12px 12px no-repeat,linear-gradient(90deg,transparent,var(--accent-lo) 30%,var(--accent-lo) 70%,transparent) center/100% 1px no-repeat}
+
+.tabs{display:flex;margin:0 10px;border-bottom:1px solid var(--seam)}
+.tabs span{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:12px 0 9px;color:var(--dim);font-family:var(--serif);font-variant:small-caps;letter-spacing:.08em;font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs span .i{width:15px;height:15px}
+.tabs span.on{color:var(--accent);border-color:var(--accent)}
+
+.li{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:3px;border-left:2px solid transparent}
+.li.on{background:linear-gradient(90deg,rgba(240,211,136,.1),transparent);border-left-color:var(--accent)}
+.app.edit .li.on{background:linear-gradient(90deg,rgba(102,198,221,.12),transparent)}
+.li .i{width:16px;height:16px;color:var(--muted)}
+.li .c{margin-left:auto;color:var(--dim);font-size:11.5px}
+.mut{color:var(--muted)}.dim{color:var(--dim)}.s{font-size:11.5px}
+
+input.f,.f{display:block;width:100%;height:32px;padding:0 10px;background:#0d0a08;border:1px solid var(--seam);border-radius:3px;box-shadow:inset 0 1px 4px #000;color:var(--text);font:13px var(--sans);line-height:30px}
+.lab{display:block;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase;margin:0 0 4px}
+.fld{margin-bottom:11px}
+.chk{display:flex;align-items:center;gap:8px;padding:3px 0}
+.chk i{width:14px;height:14px;border:1px solid var(--seam2);border-radius:2px;background:#0d0a08;display:grid;place-items:center;font-style:normal;font-size:10px;color:#000}
+.chk i.on{background:var(--accent);border-color:var(--accent)}
+.chk i.on::after{content:"✓"}
+
+/* медальоны (портреты) */
+.med{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;font-family:var(--serif);font-size:17px;color:#fff;text-shadow:0 1px 2px #000;
+  background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.28),transparent 55%),var(--c,#555);
+  box-shadow:0 0 0 2px #120d09,0 0 0 4px var(--ring,var(--brass)),0 0 0 5px #000,0 3px 8px rgba(0,0,0,.7)}
+.med.foe{--ring:#8f2a20}
+.med.sm{width:30px;height:30px;font-size:13px;box-shadow:0 0 0 1.5px #120d09,0 0 0 3px var(--ring,var(--brass)),0 0 0 4px #000}
+
+/* ---------- стол (карта) ---------- */
+.table{flex:1;position:relative;overflow:hidden;background:#050403;min-width:0}
+.table svg.map{position:absolute;inset:0;width:100%;height:100%}
+.table::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(0,0,0,.85)}
+.float{position:absolute;z-index:3}
+.glass{background:rgba(16,12,9,.9);border:1px solid var(--seam);border-radius:6px;box-shadow:0 0 0 1px #000,0 8px 24px rgba(0,0,0,.7);backdrop-filter:blur(3px)}
+
+.rail{width:54px;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 0;background:var(--noise),linear-gradient(#1d1611,#140f0c);box-shadow:1px 0 0 #000,2px 0 0 var(--seam);z-index:2}
+.tool{width:38px;height:38px;display:grid;place-items:center;border-radius:5px;color:var(--muted);position:relative}
+.tool .i{width:20px;height:20px}
+.tool.on{color:var(--accent);background:radial-gradient(circle,rgba(255,255,255,.06),transparent 70%);box-shadow:inset 0 0 0 1px var(--accent-lo),0 0 12px color-mix(in srgb,var(--accent) 25%,transparent)}
+.tool .k{position:absolute;right:2px;bottom:1px;font-size:8.5px;color:var(--dim)}
+.rail hr{width:26px;border:0;height:1px;background:var(--seam);margin:5px 0}
+
+/* инициатива — лента */
+.init{left:50%;top:14px;transform:translateX(-50%);display:flex;align-items:flex-end;gap:14px;padding:10px 34px 12px;
+  background:linear-gradient(#2a1f17,#17110d);clip-path:polygon(0 0,100% 0,97% 50%,100% 100%,0 100%,3% 50%);filter:drop-shadow(0 6px 10px #000)}
+.init .rd{text-align:center;font-family:var(--serif);color:var(--muted);font-variant:small-caps;font-size:12px;line-height:1.1;padding-right:6px}
+.init .rd b{display:block;font-size:26px;color:var(--brass-hi);font-weight:normal}
+.ic{display:flex;flex-direction:column;align-items:center;gap:5px;width:58px;position:relative}
+.ic .med{width:40px;height:40px}
+.ic .nm{font-size:11px;color:var(--muted);white-space:nowrap;max-width:64px;overflow:hidden;text-overflow:ellipsis}
+.ic .ini{position:absolute;top:-5px;right:3px;min-width:18px;height:18px;border-radius:9px;background:#0c0907;border:1px solid var(--seam2);font-size:10.5px;display:grid;place-items:center;color:var(--brass-hi);z-index:1}
+.ic.cur .med{width:50px;height:50px;font-size:21px;box-shadow:0 0 0 2px #120d09,0 0 0 4px var(--brass-hi),0 0 0 5px #000,0 0 22px 4px rgba(240,160,70,.55)}
+.ic.cur .nm{color:var(--brass-hi)}
+.ic.hid{opacity:.45}
+.ic .hpl{width:40px;height:3px;border-radius:2px;background:#2a0f0b}.ic .hpl i{display:block;height:100%;border-radius:2px;background:var(--blood-hi)}
+
+/* летопись (чат) */
+.log{flex:1;overflow:hidden;padding:6px 14px}
+.ev{margin-bottom:12px}
+.ev .who{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+.ev .who b{color:var(--text);font-weight:600}
+.ev .who .med{width:20px;height:20px;font-size:10px;box-shadow:0 0 0 1px #000,0 0 0 2px var(--ring,var(--brass))}
+.ev .txt{font-family:var(--serif);font-size:14px;font-style:italic;color:#d8cbb2;padding-left:27px}
+.roll{margin-left:27px;position:relative;border-radius:5px;padding:9px 12px 9px 54px;background:linear-gradient(#271d16,#1a140f);border:1px solid var(--seam2);box-shadow:inset 0 1px 0 rgba(255,230,180,.06)}
+.roll .dz{position:absolute;left:9px;top:50%;transform:translateY(-50%);width:36px;height:36px}
+.roll .lbl{font-size:11px;color:var(--muted)}
+.roll .fx{font-size:11.5px;color:var(--dim);font-family:Consolas,monospace}
+.roll .tot{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-family:var(--serif);font-size:30px;color:var(--brass-hi);text-shadow:0 0 12px rgba(240,180,80,.35)}
+.roll .dc{display:inline-grid;place-items:center;min-width:20px;height:18px;padding:0 3px;border-radius:3px;background:#0c0907;border:1px solid var(--seam2);font-size:11px;margin-right:3px}
+.roll .dc.crit{border-color:var(--life);color:#b8f0c0;box-shadow:0 0 6px rgba(111,191,122,.5)}
+.roll .dc.drop{opacity:.35;text-decoration:line-through}
+.roll.crit{border-color:#3e6a44;background:linear-gradient(#1f2a1c,#151a12)}
+.roll.secret{border:1px dashed #5a4a8a;background:linear-gradient(#1f1a2c,#15111d)}
+.roll.secret .tot{color:#cbb8ff;text-shadow:0 0 12px rgba(155,127,224,.5)}
+.roll .acts{display:flex;gap:5px;margin-top:7px}
+.roll .acts span{font-size:11px;padding:2px 8px;border-radius:3px;background:#0c0907;border:1px solid var(--seam2);color:var(--muted)}
+.tag{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:9px;background:#0c0907;border:1px solid var(--seam2);color:var(--muted);font-style:normal}
+.tag.ok{border-color:#3e6a44;color:#a8e0b0}.tag.no{border-color:#6a2a24;color:#f0a8a0}.tag.gm{border-color:#5a4a8a;color:#cbb8ff}
+.say{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--seam)}
+
+/* лоток с кубами */
+.tray{left:16px;bottom:16px;display:flex;align-items:center;gap:6px;padding:8px 10px}
+.dz{width:34px;height:34px;display:block}
+.tray .dw{display:flex;flex-direction:column;align-items:center;font-size:10px;color:var(--muted);gap:1px}
+.tray .dw.on{color:var(--brass-hi)}
+.tray .dw.on svg{filter:drop-shadow(0 0 6px rgba(240,180,80,.7))}
+
+/* ---------- пергамент ---------- */
+.parch{background:var(--parchtex),radial-gradient(ellipse at 50% 40%,#f1e6cc,#dfcca4 70%,#c9b285);color:var(--pink);box-shadow:inset 0 0 60px rgba(120,80,30,.45),0 10px 30px rgba(0,0,0,.6)}
+.parch .mut{color:#7a6448}
+.rub{color:var(--rubric);font-family:var(--serif);font-variant:small-caps;letter-spacing:.1em}
+.rule{height:5px;margin:8px 0;background:linear-gradient(90deg,transparent,var(--rubric) 8%,var(--rubric) 92%,transparent);clip-path:polygon(0 50%,8% 0,92% 0,100% 50%,92% 100%,8% 100%)}
+
+/* ---------- главная ---------- */
+.tome{display:flex;gap:12px;padding:10px;border-radius:4px;margin-bottom:8px;border:1px solid transparent}
+.tome.on{background:linear-gradient(90deg,rgba(240,211,136,.1),transparent);border-color:var(--seam2)}
+.spine{width:30px;height:62px;border-radius:2px 4px 4px 2px;flex:none;position:relative;box-shadow:inset -4px 0 6px rgba(0,0,0,.5),inset 2px 0 0 rgba(255,255,255,.1),2px 2px 4px #000}
+.spine::before,.spine::after{content:"";position:absolute;left:0;right:0;height:2px;background:var(--brass)}
+.spine::before{top:10px}.spine::after{bottom:10px}
+.tome .t{font-family:var(--serif);font-size:16px}
+.hero{position:relative;height:300px;border-radius:6px;overflow:hidden;box-shadow:0 0 0 1px #000,0 0 0 3px var(--seam2),0 0 0 4px #000,0 14px 30px rgba(0,0,0,.6)}
+.hero svg{position:absolute;inset:0;width:100%;height:100%}
+.hero .cap{position:absolute;left:30px;bottom:24px;right:30px}
+.hero h1{font-size:46px;font-variant:small-caps;letter-spacing:.06em;color:#f6e7c4;text-shadow:0 2px 14px #000,0 0 30px rgba(0,0,0,.8)}
+.hero .meta{display:flex;gap:18px;margin-top:6px;font-family:var(--serif);color:#d9c6a0;font-size:15px;text-shadow:0 1px 6px #000}
+.gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
+.pic{position:relative}
+.pic .fr{height:150px;padding:7px;background:linear-gradient(135deg,#7a5520,#f0d388 30%,#8f6427 55%,#d9b468 80%,#6b4a1c);border-radius:3px;box-shadow:0 8px 18px rgba(0,0,0,.7)}
+.pic .fr svg{width:100%;height:100%;display:block;box-shadow:inset 0 0 0 2px #000}
+.pic .pl{margin:-12px auto 0;position:relative;width:76%;text-align:center;padding:5px 8px;background:linear-gradient(#2b2119,#18120e);border:1px solid var(--brass-lo);border-radius:2px;font-family:var(--serif);font-size:14px;box-shadow:0 3px 6px #000}
+.pic .pl small{display:block;font-family:var(--sans);font-size:10.5px;color:var(--muted)}
+.pic.act .fr{box-shadow:0 0 0 2px #000,0 0 24px 4px rgba(240,160,70,.45),0 8px 18px rgba(0,0,0,.7)}
+.pic .badge{position:absolute;top:-9px;left:50%;transform:translateX(-50%);z-index:2;padding:2px 10px;background:linear-gradient(#8a3420,#5a1d10);color:#ffe0c8;border:1px solid #c0583a;border-radius:2px;font-family:var(--serif);font-variant:small-caps;letter-spacing:.08em;font-size:12px}
+.pic.new .fr{background:none;border:1px dashed var(--seam2);display:grid;place-items:center;color:var(--dim);box-shadow:none}
+
+.portal{position:relative;width:270px;height:270px;margin:4px auto 0}
+.portal svg.ring{position:absolute;inset:0;width:100%;height:100%;animation:spin 80s linear infinite}
+.portal canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:150px;height:150px;border-radius:6px;background:#f3e7cd;padding:8px;box-shadow:0 0 0 2px #000,0 0 0 4px var(--brass),0 0 40px rgba(240,180,80,.35)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.plaque{display:flex;align-items:center;gap:8px;justify-content:center;padding:9px 12px;margin:6px 0 12px;border-radius:3px;background:linear-gradient(#0f0b08,#0a0806);border:1px solid var(--brass-lo);font-family:Consolas,monospace;font-size:15px;color:var(--brass-hi);letter-spacing:.02em;box-shadow:inset 0 1px 6px #000}
+.plaque .i{width:15px;height:15px;color:var(--muted)}
+.seat{display:flex;align-items:center;gap:12px;padding:8px 6px;border-bottom:1px solid rgba(59,45,32,.6)}
+.seat .who{flex:1}
+.seat .who b{font-family:var(--serif);font-weight:normal;font-size:15px}
+.candle{width:14px;height:24px;position:relative}
+.candle::before{content:"";position:absolute;left:4px;bottom:0;width:6px;height:12px;background:linear-gradient(90deg,#d9c8a2,#f3e7cd,#bfa77a);border-radius:1px}
+.candle::after{content:"";position:absolute;left:3.5px;bottom:12px;width:7px;height:11px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:radial-gradient(circle at 50% 70%,#fff4c0,#ffb040 50%,#e0601a);box-shadow:0 0 10px 3px rgba(255,170,60,.6);animation:flick 2.2s infinite alternate}
+.candle.out::after{background:none;box-shadow:none;width:1px;left:6.5px;height:4px;background:#333;border-radius:0}
+@keyframes flick{0%{transform:scale(1) rotate(-2deg)}40%{transform:scale(.92,1.06) rotate(2deg)}100%{transform:scale(1.04,.96) rotate(-1deg)}}
+
+/* ---------- вход игрока ---------- */
+.joinbg{flex:1;position:relative;overflow:hidden}
+.joinbg>svg{position:absolute;inset:0;width:100%;height:100%}
+.letter{position:absolute;left:50%;top:50%;transform:translate(-50%,-47%) rotate(-.6deg);width:540px;padding:46px 54px 40px;border-radius:3px}
+.letter h2{font-size:34px;text-align:center;color:#3a2412;font-variant:small-caps;letter-spacing:.05em}
+.letter .lead{text-align:center;font-family:var(--serif);font-style:italic;font-size:16px;color:#5a4128;margin:6px 0 20px}
+.inkf{display:flex;align-items:flex-end;gap:12px;margin-bottom:14px;font-family:var(--serif)}
+.inkf label{font-variant:small-caps;letter-spacing:.08em;color:#7a5a38;width:150px;font-size:15px}
+.inkf span{flex:1;border-bottom:1px solid #8a6a48;font-size:20px;color:#1f3a6a;font-style:italic;padding:0 4px 2px;font-family:"Segoe Script","Palatino Linotype",serif}
+.seal{position:absolute;right:-26px;bottom:-26px;width:110px;height:110px}
+.heroes{display:flex;justify-content:center;gap:22px;margin:10px 0 22px}
+.hero-c{text-align:center;font-family:var(--serif);font-size:14px;color:#3a2412;width:90px}
+.hero-c .med{width:62px;height:62px;margin:0 auto 7px;font-size:24px}
+.hero-c.on .med{box-shadow:0 0 0 2px #2a1a08,0 0 0 5px #b8862e,0 0 0 6px #2a1a08,0 0 18px 4px rgba(184,134,46,.6)}
+.hero-c small{display:block;font-family:var(--sans);font-size:10.5px;color:#7a6448}
+.hero-c.taken{opacity:.4}
+.hero-c.add .med{background:none;box-shadow:none;border:1.5px dashed #8a6a48;color:#8a6a48}
+
+/* ---------- панель игрока ---------- */
+.hud{height:124px;flex:none;display:flex;align-items:center;gap:16px;padding:0 18px;position:relative;z-index:3;background:var(--noise),linear-gradient(#2a2019,#130e0b);box-shadow:0 -1px 0 #000,0 -2px 0 var(--seam),0 -8px 20px rgba(0,0,0,.6)}
+.hud::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,var(--brass) 50%,transparent)}
+.port{position:relative;width:96px;height:96px;flex:none}
+.port svg{position:absolute;inset:0}
+.port .med{position:absolute;left:12px;top:12px;width:72px;height:72px;font-size:30px}
+.port .hpv{position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);padding:1px 8px;background:#0c0907;border:1px solid var(--blood);border-radius:9px;font-size:12px;white-space:nowrap;color:#ffd0c8}
+.crest{width:56px;height:62px;position:relative;display:grid;place-items:center;flex:none}
+.crest svg{position:absolute;inset:0}
+.crest b{position:relative;font-family:var(--serif);font-size:22px;font-weight:normal;margin-top:-6px}
+.crest small{position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--muted);white-space:nowrap;font-variant:small-caps;letter-spacing:.08em}
+.gems{flex:none;display:flex;flex-direction:column;gap:6px}
+.gems .gr{white-space:nowrap;display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)}
+.gem{width:12px;height:12px;transform:rotate(45deg);border:1px solid #8a6ad0;background:#1a1428}
+.gem.f{background:linear-gradient(135deg,#d8c8ff,#8a6ad0 50%,#4a3290);box-shadow:0 0 6px rgba(155,127,224,.7)}
+.slots{display:flex;gap:8px}
+.slot{width:70px;height:70px;border-radius:5px;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:radial-gradient(circle at 50% 35%,#3a2c20,#15100c);box-shadow:inset 0 0 0 1px #000,inset 0 0 0 2px var(--seam2),inset 0 2px 10px rgba(0,0,0,.8)}
+.slot .i{width:26px;height:26px;color:var(--brass-hi)}
+.slot .n{font-size:10px;color:var(--muted);text-align:center;line-height:1.1;padding:0 3px}
+.slot .k{position:absolute;left:4px;top:2px;font-size:10px;color:var(--dim)}
+.slot .m{position:absolute;right:4px;top:2px;font-size:10px;color:var(--brass)}
+.slot.sp .i{color:#cbb8ff}
+.slot.cd{opacity:.4}
+.cond{display:flex;gap:6px}
+
+/* ---------- конструктор ---------- */
+.path{position:relative;padding:20px 18px}
+.path::before{content:"";position:absolute;left:37px;top:40px;bottom:40px;width:2px;background:linear-gradient(var(--brass) 0 36%,var(--seam) 36%)}
+.stp{display:flex;align-items:center;gap:14px;padding:10px 0;position:relative;font-family:var(--serif);font-size:15px;color:var(--dim)}
+.stp .n{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:14px;background:#120d0a;box-shadow:0 0 0 1px #000,0 0 0 2px var(--seam2);position:relative;z-index:1}
+.stp .v{display:block;font-family:var(--sans);font-size:11px;color:var(--muted)}
+.stp.done{color:var(--text)}
+.stp.done .n{background:radial-gradient(circle at 35% 30%,#f3d88f,#a8782f);color:#2a1a08;box-shadow:0 0 0 1px #000,0 0 0 2px var(--brass-lo)}
+.stp.on{color:var(--brass-hi)}
+.stp.on .n{width:46px;height:46px;margin-left:-3px;background:#2a1f15;color:var(--brass-hi);font-size:18px;box-shadow:0 0 0 1px #000,0 0 0 3px var(--brass),0 0 20px rgba(240,180,80,.5)}
+.meth{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0 22px}
+.mc{padding:14px 14px 12px;border-radius:4px;background:linear-gradient(#241b15,#18120e);border:1px solid var(--seam);position:relative}
+.mc .i{width:24px;height:24px;color:var(--muted);margin-bottom:6px}
+.mc b{display:block;font-family:var(--serif);font-weight:normal;font-size:16px}
+.mc small{color:var(--muted)}
+.mc.on{border-color:var(--brass);background:linear-gradient(#3a2c1c,#211810);box-shadow:0 0 18px rgba(240,180,80,.2)}
+.mc.on .i{color:var(--brass-hi)}
+.pool{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.chipv{width:42px;height:42px;display:grid;place-items:center;border-radius:50%;font-family:var(--serif);font-size:18px;background:radial-gradient(circle at 35% 30%,#4a3a28,#1a130e);box-shadow:0 0 0 1px #000,0 0 0 2px var(--brass-lo)}
+.chipv.used{opacity:.28}
+.crests{display:grid;grid-template-columns:repeat(6,1fr);gap:18px}
+.ab{position:relative;height:210px;display:flex;flex-direction:column;align-items:center;padding-top:22px;
+  background:linear-gradient(#2c2219,#16110d);clip-path:polygon(50% 0,100% 9%,100% 66%,50% 100%,0 66%,0 9%)}
+.abw{position:relative;filter:drop-shadow(0 0 0 var(--seam2)) drop-shadow(0 6px 10px #000)}
+.abw::before{content:"";position:absolute;inset:-2px;background:var(--seam2);clip-path:polygon(50% 0,100% 9%,100% 66%,50% 100%,0 66%,0 9%)}
+.abw.key::before{background:linear-gradient(var(--brass-hi),var(--brass-lo))}
+.ab .nm{font-family:var(--serif);font-variant:small-caps;letter-spacing:.12em;color:var(--muted);font-size:13px}
+.ab .val{font-family:var(--serif);font-size:54px;line-height:1.05;margin:4px 0 2px}
+.ab .mod{width:52px;height:30px;border-radius:15px;display:grid;place-items:center;background:#0c0907;border:1px solid var(--brass-lo);color:var(--brass-hi);font-family:var(--serif);font-size:17px}
+.ab .bon{font-size:10.5px;color:var(--life);margin-top:9px;height:14px}
+.abw.key .nm{color:var(--brass-hi)}
+
+/* ---------- лист ---------- */
+.sheet{flex:1;margin:22px 26px;border-radius:3px;padding:26px 34px;position:relative;overflow:hidden}
+.sh-head{display:flex;align-items:center;gap:22px;padding-bottom:6px}
+.sh-head h1{font-size:46px;color:#2a1608;font-variant:small-caps;letter-spacing:.04em;line-height:1}
+.sh-head .cl{font-family:var(--serif);font-style:italic;font-size:16px;color:#5a4128;margin-top:4px}
+.sh-cols{display:grid;grid-template-columns:150px 1fr 1fr 1.15fr;gap:26px;margin-top:6px}
+.abx{position:relative;height:96px;margin-bottom:14px;border:1.5px solid #6a4a28;border-radius:8px 8px 30px 30px;text-align:center;background:rgba(255,250,235,.35)}
+.abx .n{font-family:var(--serif);font-variant:small-caps;letter-spacing:.12em;font-size:12px;color:var(--rubric);margin-top:6px}
+.abx .m{font-family:var(--serif);font-size:36px;line-height:1.1;color:#2a1608}
+.abx .v{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);width:42px;height:24px;border-radius:12px;background:#efe3c6;border:1.5px solid #6a4a28;font-family:var(--serif);font-size:14px;line-height:21px}
+.sk{display:flex;align-items:center;gap:8px;padding:3px 0;font-family:var(--serif);font-size:14.5px;border-bottom:1px dotted rgba(106,74,40,.35)}
+.sk .p{width:9px;height:9px;transform:rotate(45deg);border:1.2px solid #6a4a28;flex:none}
+.sk .p.on{background:#6a4a28}
+.sk .p.ex{background:var(--rubric);border-color:var(--rubric)}
+.sk .a{font-size:10.5px;color:#8a6a48;font-family:var(--sans)}
+.sk .val{margin-left:auto;font-size:16px;color:#2a1608;border-bottom:1px solid transparent}
+.clk{color:#7a1a12 !important;border-bottom:1px dotted var(--rubric) !important;cursor:pointer}
+.vit{display:flex;gap:12px;margin-left:auto}
+.vb{width:86px;height:82px;border:1.5px solid #6a4a28;border-radius:6px;text-align:center;background:rgba(255,250,235,.35);padding-top:6px}
+.vb .n{font-family:var(--serif);font-variant:small-caps;letter-spacing:.1em;font-size:11px;color:var(--rubric)}
+.vb b{display:block;font-family:var(--serif);font-weight:normal;font-size:32px;color:#2a1608;line-height:1.2}
+.vb.shield{border-radius:6px 6px 40px 40px}
+.atk{width:100%;border-collapse:collapse;font-family:var(--serif);font-size:14.5px}
+.atk th{font-variant:small-caps;letter-spacing:.08em;font-weight:normal;color:#8a6a48;font-size:12px;text-align:left;padding:3px 4px;border-bottom:1px solid #6a4a28}
+.atk td{padding:6px 4px;border-bottom:1px dotted rgba(106,74,40,.4)}
+.feat{font-family:var(--serif);font-size:14.5px;line-height:1.55}
+.feat b{font-weight:normal;font-style:italic;color:#7a1a12}
+.wlk{color:#2a4a8a;border-bottom:1px dashed #2a4a8a}
+.pip{display:inline-block;width:12px;height:12px;flex:none;border-radius:50%;border:1.3px solid #6a4a28;margin-right:5px;vertical-align:-1px}
+.pip.f{background:#6a4a28}
+
+/* ---------- вики ---------- */
+.idx .c{display:flex;align-items:center;gap:10px;padding:7px 10px;font-family:var(--serif);font-size:15px;color:#bfae92;border-radius:3px}
+.idx .c .i{width:17px;height:17px;color:var(--brass-lo)}
+.idx .c .n{margin-left:auto;font-family:var(--sans);font-size:11px;color:var(--dim)}
+.idx .c.on{background:linear-gradient(90deg,rgba(240,211,136,.12),transparent);color:var(--brass-hi)}
+.idx .c.on .i{color:var(--brass-hi)}
+.idx .sub .c{padding-left:37px;font-size:14px;color:var(--muted)}
+.srch{display:flex;align-items:center;gap:10px;margin:14px;padding:0 14px;height:44px;border-radius:22px;background:#0d0a08;box-shadow:inset 0 1px 5px #000,0 0 0 1px var(--seam2)}
+.srch .i{color:var(--brass)}
+.srch span{flex:1;font-family:var(--serif);font-size:18px}
+.srch span::after{content:"";display:inline-block;width:1.5px;height:19px;background:var(--brass-hi);vertical-align:-3px;margin-left:1px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+.chip{padding:3px 11px;border-radius:12px;border:1px solid var(--seam2);color:var(--muted);font-size:12px}
+.chip.on{border-color:var(--brass);color:var(--brass-hi);background:rgba(240,211,136,.08)}
+.hit{padding:11px 16px;border-bottom:1px solid rgba(59,45,32,.6);position:relative}
+.hit b{font-family:var(--serif);font-weight:normal;font-size:16px}
+.hit .m{font-size:11.5px;color:var(--muted)}
+.hit .q{font-size:12px;color:#a8977c;margin-top:2px;font-family:var(--serif);font-style:italic}
+.hit mark{background:none;color:var(--brass-hi);border-bottom:1px solid var(--brass)}
+.hit.on{background:linear-gradient(90deg,rgba(240,211,136,.12),transparent)}
+.hit.on::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;background:var(--brass-hi);box-shadow:0 0 8px var(--brass)}
+.hit .lvl{position:absolute;right:16px;top:12px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-family:var(--serif);font-size:14px;color:var(--brass-hi);box-shadow:0 0 0 1px var(--brass-lo)}
+.page{flex:1;margin:18px 22px 18px 4px;border-radius:3px;padding:34px 48px;position:relative;overflow:hidden}
+.page h1{font-size:44px;color:var(--rubric);font-variant:small-caps;letter-spacing:.04em;line-height:1}
+.page .sub{font-family:var(--serif);font-style:italic;font-size:16px;color:#5a4128;margin:6px 0 4px}
+.page .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 24px;font-family:var(--serif);font-size:15px;margin:10px 0}
+.page .stats small{display:block;font-variant:small-caps;letter-spacing:.1em;color:var(--rubric);font-size:12px}
+.page p{font-family:var(--serif);font-size:16.5px;line-height:1.62;max-width:760px;margin:0 0 12px;color:#2a1a0e}
+.page p.drop::first-letter{float:left;font-size:64px;line-height:.85;margin:6px 8px 0 0;color:var(--rubric);font-family:var(--serif)}
+.page .wl{color:#2a4a8a;border-bottom:1px dashed #2a4a8a;position:relative}
+.note{position:absolute;z-index:5;width:310px;padding:14px 16px;border-radius:2px;transform:rotate(.8deg);font-family:var(--serif);font-size:14px;line-height:1.5;color:#2a1a0e;font-style:normal}
+.note h4{font-size:18px;color:#2a4a8a;font-variant:small-caps;letter-spacing:.05em}
+.note .src{font-family:var(--sans);font-size:11px;color:#7a6448;margin-bottom:6px}
+.note::before{content:"";position:absolute;left:28px;top:-8px;width:14px;height:14px;background:inherit;transform:rotate(45deg);box-shadow:-2px -2px 3px rgba(0,0,0,.15)}
+.pagebar{display:flex;gap:8px;margin-bottom:18px}
+.pb2{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border:1px solid #8a6a48;border-radius:3px;font-family:var(--serif);font-variant:small-caps;letter-spacing:.06em;font-size:14px;color:#4a2e16;background:rgba(255,250,235,.35)}
+.pb2 .i{width:15px;height:15px;color:var(--rubric)}
+.attr{position:absolute;left:48px;right:48px;bottom:22px;font-size:11.5px;color:#7a6448;font-family:var(--serif);font-style:italic;border-top:1px solid rgba(106,74,40,.4);padding-top:8px}
+</style>
+</head>
+<body>
+
+<!-- =========================== ОБЩИЕ SVG =========================== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+  <!-- иконки (24×24, линия) -->
+  <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 3l14 8-6.5 1.8L9.5 19z"/></symbol>
+  <symbol id="i-token" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.5 18c1.2-2.6 3.2-4 5.5-4s4.3 1.4 5.5 4"/></symbol>
+  <symbol id="i-wall" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M3 9.7h18M3 14.3h18M9 5v4.7M15 5v4.7M6 9.7v4.6M12 9.7v4.6M18 9.7v4.6M9 14.3V19M15 14.3V19"/></symbol>
+  <symbol id="i-door" viewBox="0 0 24 24"><path d="M6 21V4.5C6 3.7 6.7 3 7.5 3h9c.8 0 1.5.7 1.5 1.5V21M3 21h18"/><circle cx="14.5" cy="12" r=".9" fill="currentColor"/></symbol>
+  <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></symbol>
+  <symbol id="i-fog" viewBox="0 0 24 24"><path d="M7 15.5h10a3.5 3.5 0 0 0 0-7 5.5 5.5 0 0 0-10.6 1.3A2.9 2.9 0 0 0 7 15.5z"/><path d="M5 19h9M16.5 19H19"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3 16.5L16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 17l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></symbol>
+  <symbol id="i-d20" viewBox="0 0 24 24"><path d="M12 2l8.7 5v10L12 22l-8.7-5V7z"/><path d="M12 2L7.5 9.5h9zM7.5 9.5L12 17l4.5-7.5M3.3 7l4.2 2.5M20.7 7l-4.2 2.5M12 17v5M3.3 17L7.5 9.5M20.7 17l-4.2-7.5M3.3 17H12h8.7"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 4.5h6a3 3 0 0 1 3 3V21a2.3 2.3 0 0 0-2.3-2.3H3zM21 4.5h-6a3 3 0 0 0-3 3V21a2.3 2.3 0 0 1 2.3-2.3H21z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.6c2.5.2 4.4 2 5 4.9"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/><circle cx="12" cy="12" r="6.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><path d="M4 20L20 4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12.5 7.5L7 19.5z"/></symbol>
+  <symbol id="i-quill" viewBox="0 0 24 24"><path d="M20.5 3.5C13 4.5 8 9.5 6.5 16.5L4 21l4.2-2.6C15 16.8 19.5 11.5 20.5 3.5z"/><path d="M8.5 15.5l6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/></symbol>
+  <symbol id="i-sword" viewBox="0 0 24 24"><path d="M20.5 3.5L10 14M20.5 3.5v4.5M20.5 3.5H16M6.5 12.5l5 5M8.5 15.5L4 20"/></symbol>
+  <symbol id="i-axe" viewBox="0 0 24 24"><path d="M4 20L15 9"/><path d="M13 4c3 0 7 3 7 7-2 0-3-.5-4.5-2L13 11.5 10.5 9 13 6.5C11.5 5 13 4 13 4z"/></symbol>
+  <symbol id="i-bow" viewBox="0 0 24 24"><path d="M5 3c9 2.5 9 15.5 0 18"/><path d="M5 3v18M3 12h17M17 9l3 3-3 3"/></symbol>
+  <symbol id="i-dagger" viewBox="0 0 24 24"><path d="M14 4l6 0 0 6-8 8-6-6zM8 14l-4 4 2 2 4-4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6.2c0 5-3.4 8.4-8 9.8-4.6-1.4-8-4.8-8-9.8V5.5z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c4 0 7-2.9 7-6.8 0-5-5-7.2-5-12.2-3 2-4 5-4 7-1-.8-2-2-2.2-3C5.6 9 5 11.5 5 15.2 5 19.1 8 22 12 22z"/><path d="M12 22c-1.8 0-3-1.3-3-3 0-2 1.5-3 3-5 1.5 2 3 3 3 5 0 1.7-1.2 3-3 3z"/></symbol>
+  <symbol id="i-ping" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="9.5" stroke-dasharray="2 3"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H12"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H12"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5.5c0-.8-.7-1.5-1.5-1.5h-9C4.7 4 4 4.7 4 5.5v9c0 .8.7 1.5 1.5 1.5H8"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M3.5 11.5L20.5 4l-6 16.5-3-6.5z"/><path d="M11.5 14L20.5 4"/></symbol>
+  <symbol id="i-cone" viewBox="0 0 24 24"><path d="M3 12L20 4.5v15z"/><path d="M20 4.5c1.3 2.5 1.3 12.5 0 15"/></symbol>
+  <symbol id="i-scroll" viewBox="0 0 24 24"><path d="M7 4h11a2 2 0 0 1 2 2v1h-3M7 4a2 2 0 0 0-2 2v12a2 2 0 0 1-2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 1 2-2M8 9h6M8 13h6"/></symbol>
+  <symbol id="i-swords" viewBox="0 0 24 24"><path d="M4 4l11.5 11.5M20 4L8.5 15.5M13 18l5-5M6 13l5 5M3.5 20.5l3-3M20.5 20.5l-3-3"/></symbol>
+  <symbol id="i-boot" viewBox="0 0 24 24"><path d="M7 3h6v9l5.5 2.5c1 .4 1.5 1.3 1.5 2.3V19H5V3z"/><path d="M5 15h4"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 5.5 10 5.5 10 9s-10 3.5-10 9M17 3c0 5.5-10 5.5-10 9s10 3.5 10 9"/></symbol>
+  <symbol id="i-skull" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0c0 2.5-1 4-2.5 5v3h-9v-3C6 15 5 13.5 5 11z"/><circle cx="9.3" cy="11.5" r="1.6"/><circle cx="14.7" cy="11.5" r="1.6"/><path d="M10.5 19v-2M13.5 19v-2"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6l6-2.5 6 2.5 6-2.5v14.5L15 20.5 9 18l-6 2.5z"/><path d="M9 3.5V18M15 6v14.5"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4 20L15 9"/><path d="M17 3v3M17 10v3M13.5 6.5h-3M23.5 6.5h-3M14.5 4l1.5 1.5M18 8l1.5 1.5M19.5 4L18 5.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-dice4" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-feather" viewBox="0 0 24 24"><path d="M12 21v-9M8 13h8"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4a1.5 1.5 0 0 1 3 0v7M14 10.5V6a1.5 1.5 0 0 1 3 0v7c0 4.5-2.5 8-6.5 8-2.5 0-4-1.2-5.5-3.5L3.5 14a1.6 1.6 0 0 1 2.5-2l2 2"/></symbol>
+
+  <!-- материалы карты -->
+  <filter id="rock" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="5" seed="4"/>
+    <feDiffuseLighting lighting-color="#47403a" surfaceScale="5"><feDistantLight azimuth="225" elevation="38"/></feDiffuseLighting>
+  </filter>
+  <filter id="grime" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".012" numOctaves="4" seed="9"/>
+    <feColorMatrix values="0 0 0 0 .08  0 0 0 0 .06  0 0 0 0 .04  0 0 0 1.6 -.55"/>
+  </filter>
+  <filter id="wallsh" x="-5%" y="-5%" width="110%" height="110%"><feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#000" flood-opacity=".85"/></filter>
+  <filter id="tsh" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#000" flood-opacity=".8"/></filter>
+  <filter id="fogedge" x="-20%" y="-20%" width="140%" height="140%">
+    <feTurbulence type="fractalNoise" baseFrequency=".022" numOctaves="3" seed="2" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="55" xChannelSelector="R" yChannelSelector="G"/>
+    <feGaussianBlur stdDeviation="9"/>
+  </filter>
+  <filter id="clouds" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".006 .011" numOctaves="4" seed="11"/>
+    <feColorMatrix values="0 0 0 .10 .02  0 0 0 .10 .025  0 0 0 .14 .04  0 0 0 0 1"/>
+  </filter>
+  <filter id="soft"><feGaussianBlur stdDeviation="22"/></filter>
+  <pattern id="flags" width="100" height="100" patternUnits="userSpaceOnUse">
+    <rect width="100" height="100" fill="#4f463b"/>
+    <g stroke="#221c16" stroke-width="2.5">
+      <path d="M0 0h52v34H0z" fill="#5c5245"/><path d="M52 0h48v22H52z" fill="#544a3e"/>
+      <path d="M52 22h48v36H52z" fill="#60564a"/><path d="M0 34h30v34H0z" fill="#574d41"/>
+      <path d="M30 34h22v24H30z" fill="#4e453a"/><path d="M30 58h40v42H30z" fill="#5a5044"/>
+      <path d="M70 58h30v42H70z" fill="#524839"/><path d="M0 68h30v32H0z" fill="#5e5447"/>
+    </g>
+  </pattern>
+  <pattern id="flags2" width="100" height="100" patternUnits="userSpaceOnUse">
+    <rect width="100" height="100" fill="#3f4247"/>
+    <g stroke="#1b1c1f" stroke-width="2.5">
+      <path d="M0 0h50v50H0z" fill="#474a50"/><path d="M50 0h50v50H50z" fill="#40434a"/>
+      <path d="M0 50h50v50H0z" fill="#3d4046"/><path d="M50 50h50v50H50z" fill="#4a4d53"/>
+    </g>
+    <path d="M10 18l12 6M60 70l14-4" stroke="#2a2b2f" stroke-width="1.5"/>
+  </pattern>
+  <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="rgba(0,0,0,.42)" stroke-width="1.2"/><path d="M50 1H1V50" fill="none" stroke="rgba(255,240,210,.06)" stroke-width="1"/></pattern>
+  <pattern id="gridc" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="rgba(102,198,221,.35)" stroke-width="1"/></pattern>
+  <pattern id="wood" width="12" height="60" patternUnits="userSpaceOnUse"><rect width="12" height="60" fill="#6a4524"/><path d="M0 0v60" stroke="#3a2210" stroke-width="2"/><path d="M6 10q2 8 0 16" stroke="#5a3a1c" fill="none"/></pattern>
+  <radialGradient id="glow"><stop offset="0" stop-color="#ffb04a" stop-opacity=".75"/><stop offset=".45" stop-color="#ff8a2a" stop-opacity=".25"/><stop offset="1" stop-color="#ff8a2a" stop-opacity="0"/></radialGradient>
+  <radialGradient id="water" cx=".45" cy=".4"><stop offset="0" stop-color="#2d6a78"/><stop offset=".7" stop-color="#173d4a"/><stop offset="1" stop-color="#0d2430"/></radialGradient>
+  <radialGradient id="pillar" cx=".35" cy=".3"><stop offset="0" stop-color="#9a958c"/><stop offset=".6" stop-color="#5d5a54"/><stop offset="1" stop-color="#2e2c29"/></radialGradient>
+  <linearGradient id="brassg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6e0a0"/><stop offset=".35" stop-color="#c99a45"/><stop offset=".6" stop-color="#7a5520"/><stop offset="1" stop-color="#e0bb6a"/></linearGradient>
+  <linearGradient id="ironred" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e06a52"/><stop offset=".4" stop-color="#8f2a20"/><stop offset=".7" stop-color="#4a120d"/><stop offset="1" stop-color="#b8483a"/></linearGradient>
+  <linearGradient id="arcg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e0d4ff"/><stop offset=".5" stop-color="#7a5ad0"/><stop offset="1" stop-color="#3a2680"/></linearGradient>
+  <radialGradient id="shine" cx=".35" cy=".28" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></radialGradient>
+
+  <!-- маски тумана и тьмы -->
+  <mask id="fogmask" maskUnits="userSpaceOnUse" x="-600" y="-600" width="2200" height="1900">
+    <rect x="-600" y="-600" width="2200" height="1900" fill="#fff"/>
+    <g filter="url(#fogedge)" fill="#000">
+      <rect x="95" y="95" width="310" height="260"/><rect x="395" y="195" width="160" height="60"/>
+      <rect x="545" y="95" width="160" height="360"/><rect x="195" y="345" width="60" height="160"/>
+    </g>
+  </mask>
+  <mask id="darkmask" maskUnits="userSpaceOnUse" x="-600" y="-600" width="2200" height="1900">
+    <rect x="-600" y="-600" width="2200" height="1900" fill="#fff"/>
+    <g fill="#000" filter="url(#soft)">
+      <circle cx="725" cy="135" r="170"/><circle cx="250" cy="575" r="140"/><circle cx="275" cy="225" r="150"/><circle cx="325" cy="275" r="110"/>
+    </g>
+  </mask>
+
+  <!-- подземелье: Затопленный склеп -->
+  <symbol id="dungeon" viewBox="0 0 1000 700">
+    <rect width="1000" height="700" fill="#2a2520"/>
+    <rect width="1000" height="700" filter="url(#rock)"/>
+    <clipPath id="floors"><rect x="100" y="100" width="300" height="250"/><rect x="400" y="200" width="150" height="50"/><rect x="550" y="100" width="350" height="350"/><rect x="200" y="350" width="50" height="150"/><rect x="100" y="500" width="350" height="150"/></clipPath>
+    <g clip-path="url(#floors)">
+      <rect x="100" y="100" width="300" height="250" fill="url(#flags)"/>
+      <rect x="400" y="200" width="150" height="50" fill="url(#flags)"/>
+      <rect x="550" y="100" width="350" height="350" fill="url(#flags2)"/>
+      <rect x="200" y="350" width="50" height="150" fill="url(#flags)"/>
+      <rect x="100" y="500" width="350" height="150" fill="url(#flags)"/>
+      <!-- затопленная часть зала -->
+      <path d="M650 450 C660 400 720 370 790 380 C850 388 880 360 900 330 V450 Z" fill="url(#water)"/>
+      <path d="M660 440 C680 405 735 390 790 395 M700 430 C740 415 800 418 860 395" stroke="#6ab0c0" stroke-opacity=".35" fill="none" stroke-width="2"/>
+      <rect width="1000" height="700" filter="url(#grime)" opacity=".85"/>
+      <!-- мусор -->
+      <g fill="#7a7266" opacity=".8"><circle cx="370" cy="130" r="4"/><circle cx="380" cy="138" r="3"/><circle cx="362" cy="140" r="2.5"/><circle cx="580" cy="300" r="3"/><circle cx="590" cy="292" r="2"/><path d="M150 300l14-4 2 3-14 5z"/></g>
+      <rect width="1000" height="700" fill="url(#grid)"/>
+    </g>
+    <!-- предметы -->
+    <g filter="url(#tsh)">
+      <g transform="translate(110 112)"><rect width="40" height="26" rx="3" fill="#6a4524" stroke="#2a1608" stroke-width="2"/><path d="M0 9h40M13 0v26M27 0v26" stroke="#c99a45" stroke-width="2.5"/></g>
+      <g transform="translate(330 112)"><rect width="60" height="16" fill="#4a3018" stroke="#1a0e05" stroke-width="2"/><path d="M8 3v10M18 3v10M30 3v10M44 3v10" stroke="#8a3a2a" stroke-width="5"/></g>
+      <circle cx="600" cy="150" r="20" fill="url(#pillar)"/><circle cx="850" cy="150" r="20" fill="url(#pillar)"/>
+      <circle cx="600" cy="400" r="20" fill="url(#pillar)"/><circle cx="850" cy="400" r="20" fill="url(#pillar)"/>
+      <!-- саркофаги -->
+      <g transform="translate(300 535)"><rect width="110" height="44" rx="6" fill="#77716a" stroke="#2a2723" stroke-width="3"/><rect x="8" y="7" width="94" height="30" rx="4" fill="#8a847b"/><path d="M30 22h50M55 12v20" stroke="#5a554e" stroke-width="3"/></g>
+      <g transform="translate(300 595)"><rect width="110" height="40" rx="6" fill="#6e6862" stroke="#2a2723" stroke-width="3"/><rect x="8" y="6" width="94" height="28" rx="4" fill="#817b73"/></g>
+      <!-- жаровни -->
+      <circle cx="725" cy="125" r="13" fill="#2a2420" stroke="#120e0b" stroke-width="3"/>
+      <circle cx="250" cy="575" r="11" fill="#2a2420" stroke="#120e0b" stroke-width="3"/>
+    </g>
+    <!-- лестница вниз -->
+    <g><rect x="105" y="510" width="60" height="130" fill="#141210"/>
+      <g fill="#4a4239" stroke="#1a1612" stroke-width="2"><rect x="105" y="510" width="60" height="18"/><rect x="105" y="530" width="56" height="18" opacity=".85"/><rect x="105" y="550" width="52" height="18" opacity=".7"/><rect x="105" y="570" width="48" height="18" opacity=".55"/><rect x="105" y="590" width="44" height="18" opacity=".4"/><rect x="105" y="610" width="40" height="18" opacity=".25"/></g></g>
+    <!-- стены -->
+    <g fill="none" stroke-linecap="square" filter="url(#wallsh)">
+      <g stroke="#110e0b" stroke-width="18">
+        <path d="M100 100H400V200M400 250V350H250M200 350H100V100"/><path d="M400 200H550M400 250H550"/>
+        <path d="M550 200V100H900V450H550V250"/><path d="M200 350V500M250 350V500"/><path d="M200 500H100V650H450V500H250"/>
+      </g>
+      <g stroke="#6d655a" stroke-width="7">
+        <path d="M100 100H400V200M400 250V350H250M200 350H100V100"/><path d="M400 200H550M400 250H550"/>
+        <path d="M550 200V100H900V450H550V250"/><path d="M200 350V500M250 350V500"/><path d="M200 500H100V650H450V500H250"/>
+      </g>
+      <g stroke="#958b7c" stroke-width="2" opacity=".6">
+        <path d="M100 100H400V200M400 250V350H250M200 350H100V100"/><path d="M550 200V100H900V450H550V250"/><path d="M200 500H100V650H450V500H250"/>
+      </g>
+    </g>
+    <!-- дверь -->
+    <g filter="url(#tsh)"><rect x="512" y="197" width="14" height="56" fill="url(#wood)" stroke="#1a0e05" stroke-width="2"/><circle cx="519" cy="225" r="2.5" fill="#c99a45"/></g>
+    <!-- свечение -->
+    <g style="mix-blend-mode:screen">
+      <circle cx="725" cy="125" r="150" fill="url(#glow)"/><circle cx="250" cy="575" r="120" fill="url(#glow)"/>
+      <circle cx="725" cy="125" r="8" fill="#ffd27a"/><circle cx="250" cy="575" r="7" fill="#ffd27a"/>
+    </g>
+  </symbol>
+
+  <!-- пейзаж: мир -->
+  <symbol id="vista" viewBox="0 0 1200 400" preserveAspectRatio="xMidYMid slice">
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e1220"/><stop offset=".55" stop-color="#3a2830"/><stop offset=".85" stop-color="#8a4a2a"/><stop offset="1" stop-color="#c06a30"/></linearGradient>
+    <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c06a30" stop-opacity="0"/><stop offset="1" stop-color="#e0a070" stop-opacity=".35"/></linearGradient>
+    <rect width="1200" height="400" fill="url(#sky)"/>
+    <g fill="#f3e7cd"><circle cx="120" cy="40" r="1.2"/><circle cx="300" cy="70" r="1"/><circle cx="460" cy="30" r="1.4"/><circle cx="700" cy="55" r="1"/><circle cx="1000" cy="35" r="1.3"/><circle cx="1110" cy="90" r="1"/><circle cx="560" cy="100" r=".9"/></g>
+    <circle cx="930" cy="95" r="38" fill="#f3e2b8"/><circle cx="945" cy="88" r="36" fill="#3a2830" opacity=".25"/>
+    <path d="M0 270 L90 200 160 235 260 150 330 205 420 130 520 210 600 170 700 230 790 160 880 215 980 140 1080 210 1200 170 V400 H0z" fill="#2e2430" opacity=".9"/>
+    <rect y="220" width="1200" height="120" fill="url(#mist)"/>
+    <path d="M0 310 L120 260 220 290 330 240 450 285 560 250 680 300 800 255 930 295 1050 260 1200 290 V400 H0z" fill="#1b1519"/>
+    <!-- башня -->
+    <g fill="#0f0b0d"><rect x="760" y="150" width="34" height="130"/><path d="M752 152 L777 105 L802 152z"/><rect x="740" y="250" width="80" height="40"/><rect x="756" y="146" width="6" height="8"/><rect x="788" y="146" width="6" height="8"/></g>
+    <rect x="773" y="185" width="7" height="12" fill="#ffb24a"/><circle cx="776" cy="191" r="18" fill="#ffb24a" opacity=".18"/>
+    <path d="M0 350 Q200 320 400 345 T800 340 T1200 335 V400 H0z" fill="#0b0809"/>
+    <g fill="#0b0809"><path d="M60 350l14-50 14 50z"/><path d="M90 352l10-36 10 36z"/><path d="M1100 345l16-56 16 56z"/><path d="M1135 348l11-40 11 40z"/></g>
+  </symbol>
+
+  <!-- рунное кольцо -->
+  <path id="runepath" d="M135 135 m-118 0 a118 118 0 1 1 236 0 a118 118 0 1 1 -236 0"/>
+</defs>
+</svg>
+
+<!-- ======================= НАВИГАЦИЯ МАКЕТА ======================= -->
+<div class="mk"><div class="r" id="nav"><span class="brand">RustForge · макет v0.2</span></div><div class="mknote" id="note"></div></div>
+<div id="vp"><div id="fit">
+
+<!-- ================================================================ -->
+<!-- 1. ГЛАВНАЯ + СЕССИЯ                                                -->
+<!-- ================================================================ -->
+<div class="frame" data-title="Главная и сессия" data-stage="Этапы 0, 2"
+ data-note="Стартовый экран мастера: миры как тома на полке, выбранный мир — с панорамой, сцены — картины в рамах. Справа <b>«Врата»</b>: локальный сервер, ссылка, QR в рунном круге, игроки за столом (свеча горит — подключён).">
+<div class="app">
+  <div class="wbar">RustForge<span class="x">—☐✕</span></div>
+  <div class="top">
+    <div class="logo"><svg viewBox="0 0 24 24" class="i" style="width:30px;height:30px;color:var(--brass-hi)"><use href="#i-d20"/></svg><span>Rust·Forge</span></div>
+    <div class="crumb">Библиотека<i>›</i><b>Тени Серого Предела</b></div>
+    <div class="sp"></div>
+    <span class="b"><svg class="i"><use href="#i-book"/></svg>Вики</span>
+    <span class="b"><svg class="i"><use href="#i-users"/></svg>Персонажи</span>
+    <span class="b sq"><svg class="i"><use href="#i-gear"/></svg></span>
+  </div>
+  <div class="body">
+    <div class="pnl l" style="width:270px">
+      <div class="ph">Библиотека миров</div>
+      <div class="pb">
+        <div class="tome on"><div class="spine" style="background:linear-gradient(90deg,#3a1f28,#5a2a38,#3a1f28)"></div><div><div class="t">Тени Серого Предела</div><div class="mut s">2 кампании · 14 сцен</div><div class="dim s">открыт сегодня</div></div></div>
+        <div class="tome"><div class="spine" style="background:linear-gradient(90deg,#1f2a3a,#2a3a5a,#1f2a3a)"></div><div><div class="t">Пепельный трон</div><div class="mut s">1 кампания · 6 сцен</div><div class="dim s">3 недели назад</div></div></div>
+        <div class="tome"><div class="spine" style="background:linear-gradient(90deg,#1f3a2a,#2a5a3a,#1f3a2a)"></div><div><div class="t">Ваншот: Маяк</div><div class="mut s">1 сцена</div><div class="dim s">2 месяца назад</div></div></div>
+        <div class="tome" style="opacity:.6"><div class="spine" style="background:none;border:1px dashed var(--seam2);box-shadow:none"></div><div><div class="t mut">Новый мир…</div><div class="dim s">или импорт из архива</div></div></div>
+        <div class="orn"></div>
+        <div class="ph left" style="padding:4px 0 8px">Кампании</div>
+        <div class="li on"><svg class="i"><use href="#i-scroll"/></svg>Затопленные склепы<span class="c">сессия 7</span></div>
+        <div class="li"><svg class="i"><use href="#i-scroll"/></svg>Пролог в Вейлморе<span class="c">завершена</span></div>
+      </div>
+    </div>
+
+    <div style="flex:1;padding:24px 30px;overflow:hidden">
+      <div class="hero"><svg><use href="#vista"/></svg>
+        <div class="cap"><h1>Тени Серого Предела</h1>
+          <div class="meta"><span>Кампания «Затопленные склепы»</span><span>·</span><span>D&amp;D 5e (2024)</span><span>·</span><span>4 героя, 5 уровень</span></div></div>
+        <span class="b" style="position:absolute;right:20px;top:18px"><svg class="i"><use href="#i-quill"/></svg>Править мир</span>
+      </div>
+      <div style="display:flex;align-items:center;margin:30px 0 18px">
+        <h2 class="sc" style="font-size:22px;color:var(--brass-hi)">Сцены</h2><span class="mut" style="margin-left:14px">перетащите, чтобы изменить порядок</span>
+        <span class="sp"></span><span class="b"><svg class="i"><use href="#i-plus"/></svg>Новая сцена</span>
+      </div>
+      <div class="gallery">
+        <div class="pic act"><span class="badge">идёт игра</span><div class="fr"><svg viewBox="150 60 700 480" preserveAspectRatio="xMidYMid slice"><use href="#dungeon" width="1000" height="700"/></svg></div><div class="pl">Затопленный склеп<small>20×14 · 8 токенов</small></div></div>
+        <div class="pic"><div class="fr"><svg viewBox="0 0 400 220" preserveAspectRatio="xMidYMid slice">
+          <rect width="400" height="220" fill="#2c3a22"/><circle cx="60" cy="40" r="30" fill="#24301c"/><circle cx="330" cy="170" r="40" fill="#24301c"/><circle cx="360" cy="40" r="26" fill="#1f2a18"/>
+          <path d="M-10 150 Q120 100 200 130 T420 90" stroke="#6b5a3a" stroke-width="30" fill="none"/><path d="M-10 150 Q120 100 200 130 T420 90" stroke="#7d6a46" stroke-width="18" fill="none"/>
+          <g fill="#1a2412"><circle cx="110" cy="60" r="18"/><circle cx="250" cy="60" r="22"/><circle cx="160" cy="190" r="20"/><circle cx="40" cy="190" r="16"/></g></svg></div><div class="pl">Дорога на Вейлмор<small>30×20 · 3 токена</small></div></div>
+        <div class="pic"><div class="fr"><svg viewBox="0 0 400 220" preserveAspectRatio="xMidYMid slice">
+          <rect width="400" height="220" fill="#1a120c"/><rect x="40" y="30" width="320" height="160" fill="url(#wood)"/>
+          <g fill="#3a2414" stroke="#120a05" stroke-width="3"><circle cx="120" cy="90" r="24"/><circle cx="240" cy="80" r="24"/><circle cx="180" cy="150" r="24"/><rect x="290" y="40" width="50" height="140"/></g>
+          <circle cx="315" cy="110" r="60" fill="url(#glow)"/></svg></div><div class="pl">Таверна «Сломанный рог»<small>16×12 · 11 токенов</small></div></div>
+        <div class="pic"><div class="fr"><svg viewBox="0 0 400 220" preserveAspectRatio="xMidYMid slice">
+          <rect width="400" height="220" fill="#10131f"/><circle cx="200" cy="110" r="90" fill="#1f2438" stroke="#3a4160" stroke-width="4"/>
+          <circle cx="200" cy="110" r="60" fill="none" stroke="#6a72a0" stroke-dasharray="3 6"/><path d="M200 110 L270 60" stroke="#c9a24a" stroke-width="6"/>
+          <g fill="#f3e7cd"><circle cx="60" cy="30" r="1.5"/><circle cx="340" cy="50" r="1.5"/><circle cx="330" cy="190" r="1"/></g></svg></div><div class="pl">Обсерватория<small class="dim">черновик</small></div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:22px;margin-top:30px">
+        <div class="parch" style="border-radius:3px;padding:18px 24px;height:236px;position:relative;overflow:hidden">
+          <div style="display:flex;align-items:baseline"><span class="rub" style="font-size:18px">Летопись · сессия 6</span><span class="sp"></span><span style="font-family:var(--serif);font-style:italic;color:#7a6448">25 ноября</span></div>
+          <div class="rule"></div>
+          <p style="font-family:var(--serif);font-size:15px;line-height:1.6;margin:8px 0;color:#2a1a0e">Отряд спустился в старый склеп под часовней Вейлмора. Кай нашёл тайник с картой нижних залов, а Торин едва не утонул в затопленном коридоре. Смотритель склепа пропал — на алтаре остались свежие следы воска…</p>
+          <div style="display:flex;gap:18px;font-family:var(--serif);font-size:13.5px;color:#5a4128;margin-top:10px"><span>◆ +650 опыта</span><span>◆ 3 новые статьи в вики</span><span>◆ 47 бросков</span></div>
+        </div>
+        <div class="glass" style="padding:16px 20px;height:236px">
+          <div class="serif sc" style="font-size:17px;color:var(--brass-hi);margin-bottom:10px">Готовность к сессии 7</div>
+          <div class="chk"><i class="on"></i>Сцена «Затопленный склеп» — стены и свет</div>
+          <div class="chk"><i class="on"></i>Монстры расставлены (8)</div>
+          <div class="chk"><i class="on"></i>Заметка: тайна смотрителя</div>
+          <div class="chk"><i></i>Раздаточный материал: карта нижних залов</div>
+          <div class="chk"><i></i>Музыка: «Капли в темноте»</div>
+          <div style="height:5px;border-radius:3px;background:#0d0a08;margin-top:14px"><i style="display:block;width:60%;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--brass-lo),var(--brass-hi))"></i></div>
+          <div class="dim s" style="margin-top:6px">3 из 5 готово</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pnl r" style="width:340px">
+      <div class="ph">Врата</div>
+      <div class="pb" style="padding-top:0">
+        <div style="text-align:center"><span class="tag ok" style="font-size:12px">● открыты · порт 7777</span></div>
+        <div class="portal">
+          <svg class="ring" viewBox="0 0 270 270">
+            <circle cx="135" cy="135" r="132" fill="none" stroke="var(--brass-lo)" stroke-width="1.5"/>
+            <circle cx="135" cy="135" r="104" fill="none" stroke="var(--brass-lo)" stroke-width="1.5"/>
+            <circle cx="135" cy="135" r="128" fill="none" stroke="var(--brass)" stroke-width=".8" stroke-dasharray="1 7"/>
+            <text font-size="15" fill="#c99a45" letter-spacing="5.4" font-family="Segoe UI Historic,Segoe UI Symbol,serif"><textPath href="#runepath">ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜ</textPath></text>
+            <g fill="var(--brass-hi)"><path d="M135 0l5 8-5 8-5-8z"/><path d="M135 254l5 8-5 8-5-8z"/><path d="M0 135l8-5 8 5-8 5z"/><path d="M254 135l8-5 8 5-8 5z"/></g>
+          </svg>
+          <canvas id="qr" width="134" height="134"></canvas>
+        </div>
+        <div class="plaque">http://192.168.1.42:7777<svg class="i"><use href="#i-copy"/></svg></div>
+        <div style="display:flex;gap:10px">
+          <div class="fld" style="flex:1"><span class="lab">Сеть</span><div class="f">Wi‑Fi · 192.168.1.42 ▾</div></div>
+          <div class="fld" style="width:120px"><span class="lab">Пароль</span><div class="f">лунный‑камень</div></div>
+        </div>
+        <div class="ph left" style="padding:6px 0 4px">За столом · 3 из 4</div>
+        <div class="seat"><span class="candle"></span><span class="med sm" style="--c:#2f6a3e">А</span><div class="who"><b>Арвен</b><div class="mut s">Аня · Chrome · 4 мс</div></div></div>
+        <div class="seat"><span class="candle"></span><span class="med sm" style="--c:#2c4f8a">Т</span><div class="who"><b>Торин</b><div class="mut s">Дима · iPad · 11 мс</div></div></div>
+        <div class="seat"><span class="candle"></span><span class="med sm" style="--c:#6a3a8a">М</span><div class="who"><b>Мира</b><div class="mut s">Лена · Firefox · 6 мс</div></div></div>
+        <div class="seat" style="opacity:.5"><span class="candle out"></span><span class="med sm" style="--c:#8a6a1f">К</span><div class="who"><b>Кай</b><div class="mut s">ещё не пришёл</div></div></div>
+        <div style="display:flex;gap:8px;margin-top:16px"><span class="b gold" style="flex:1;height:40px;font-size:16px"><svg class="i"><use href="#i-play"/></svg>Начать игру</span><span class="b ember" style="height:40px"><svg class="i" style="color:#ffe0c8"><use href="#i-stop"/></svg>Закрыть</span></div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<!-- ================================================================ -->
+<!-- 2. РЕДАКТОР СЦЕНЫ (режим «чертёж»)                                -->
+<!-- ================================================================ -->
+<div class="frame" data-title="Редактор сцены" data-stage="Этапы 2, 6"
+ data-note="Режим <b>«Редактирование»</b> — холодный «чертёжный» цвет, чтобы его нельзя было спутать с игрой. Выбран инструмент «Стены»: узлы, отрезки, радиусы света, выделенный токен. Слева слои и бестиарий, справа свойства.">
+<div class="app edit">
+  <div class="wbar">RustForge<span class="x">—☐✕</span></div>
+  <div class="top">
+    <div class="logo"><svg viewBox="0 0 24 24" class="i" style="width:30px;height:30px;color:var(--cyan)"><use href="#i-d20"/></svg><span>Rust·Forge</span></div>
+    <div class="crumb">Тени Серого Предела<i>›</i><b>Затопленный склеп</b></div>
+    <div class="mode"><span class="ed on"><svg class="i"><use href="#i-quill"/></svg>Редактирование</span><span class="pl"><svg class="i"><use href="#i-swords"/></svg>Игра</span></div>
+    <div class="sp"></div>
+    <span class="dim s">сохранено · 12:41</span>
+    <span class="b sq"><svg class="i"><use href="#i-undo"/></svg></span><span class="b sq"><svg class="i"><use href="#i-redo"/></svg></span>
+    <span class="tag ok" style="font-size:12px">3 игрока ждут</span>
+    <span class="b sq"><svg class="i"><use href="#i-book"/></svg></span>
+  </div>
+  <div class="body">
+    <div class="rail">
+      <div class="tool"><svg class="i"><use href="#i-select"/></svg><span class="k">V</span></div>
+      <div class="tool"><svg class="i"><use href="#i-token"/></svg><span class="k">T</span></div>
+      <div class="tool"><svg class="i"><use href="#i-image"/></svg><span class="k">B</span></div>
+      <hr>
+      <div class="tool on"><svg class="i"><use href="#i-wall"/></svg><span class="k">W</span></div>
+      <div class="tool"><svg class="i"><use href="#i-door"/></svg><span class="k">D</span></div>
+      <div class="tool"><svg class="i"><use href="#i-light"/></svg><span class="k">L</span></div>
+      <div class="tool"><svg class="i"><use href="#i-fog"/></svg><span class="k">F</span></div>
+      <hr>
+      <div class="tool"><svg class="i"><use href="#i-pin"/></svg><span class="k">N</span></div>
+      <div class="tool"><svg class="i"><use href="#i-ruler"/></svg><span class="k">R</span></div>
+      <div class="tool"><svg class="i"><use href="#i-grid"/></svg><span class="k">G</span></div>
+    </div>
+    <div class="pnl l" style="width:250px">
+      <div class="ph">Слои</div>
+      <div class="pb">
+        <div class="li"><svg class="i"><use href="#i-eye"/></svg>Заметки мастера<span class="c">3</span></div>
+        <div class="li"><svg class="i"><use href="#i-eye"/></svg>Токены<span class="c">8</span></div>
+        <div class="li on"><svg class="i" style="color:var(--cyan)"><use href="#i-eye"/></svg>Стены и двери<span class="c">21</span></div>
+        <div class="li"><svg class="i"><use href="#i-eye"/></svg>Свет<span class="c">2</span></div>
+        <div class="li"><svg class="i"><use href="#i-eye"/></svg>Объекты<span class="c">6</span></div>
+        <div class="li"><svg class="i"><use href="#i-lock"/></svg>Фон — карта<span class="c"></span></div>
+      </div>
+      <div class="ph">Бестиарий</div>
+      <div class="pb">
+        <div class="f" style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><svg class="i" style="width:15px;color:var(--muted)"><use href="#i-search"/></svg><span class="dim">монстры, NPC…</span></div>
+        <div class="li"><span class="med sm foe" style="--c:#7a2a1f">Г</span><div>Гоблин<div class="dim s">ПО ¼ · маленький</div></div></div>
+        <div class="li"><span class="med sm foe" style="--c:#5a1f18">О</span><div>Огр<div class="dim s">ПО 2 · большой</div></div></div>
+        <div class="li"><span class="med sm foe" style="--c:#4a4a52">С</span><div>Скелет<div class="dim s">ПО ¼ · средний</div></div></div>
+        <div class="li"><span class="med sm foe" style="--c:#1f4a55">У</span><div>Утопленник<div class="dim s">свой · ПО 1</div></div></div>
+        <div class="li"><span class="med sm" style="--c:#5a4a1f">С</span><div>Старый смотритель<div class="dim s">NPC мира</div></div></div>
+        <div class="dim s" style="text-align:center;margin-top:8px">перетащите на карту</div>
+      </div>
+    </div>
+    <div class="table"><svg class="map" data-map="edit" viewBox="40 0 920 720" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="float glass" style="left:16px;top:16px;padding:9px 14px;display:flex;gap:16px;align-items:center;font-size:12px">
+        <span style="color:var(--cyan);font-family:var(--serif);font-variant:small-caps;letter-spacing:.08em;font-size:14px">Стены</span>
+        <span class="mut">клик — точка</span><span class="mut">двойной клик — конец</span><span class="mut">Shift — без сетки</span><span class="mut">Alt — дверь</span>
+      </div>
+      <div class="float glass" style="right:16px;bottom:16px;display:flex;align-items:center;gap:2px;padding:3px">
+        <span class="b ghost sq"><svg class="i"><use href="#i-plus"/></svg></span><span class="mut s" style="width:44px;text-align:center">100%</span><span class="b ghost sq" style="font-size:20px">−</span>
+      </div>
+    </div>
+    <div class="pnl r" style="width:300px">
+      <div class="tabs"><span class="on">Сцена</span><span>Объект</span></div>
+      <div class="pb" style="padding-top:14px">
+        <div class="fld"><span class="lab">Название</span><div class="f">Затопленный склеп</div></div>
+        <div class="fld"><span class="lab">Карта</span><div class="f" style="display:flex;align-items:center;gap:8px"><svg class="i" style="width:15px;color:var(--muted)"><use href="#i-image"/></svg>crypt_flooded.webp</div></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px">
+          <div class="fld"><span class="lab">Сетка</span><div class="f">Квадрат ▾</div></div>
+          <div class="fld"><span class="lab">Клетка</span><div class="f">50 px</div></div>
+          <div class="fld"><span class="lab">Масштаб</span><div class="f">1 клетка = 5 фт</div></div>
+          <div class="fld"><span class="lab">Смещение</span><div class="f">0 · 0</div></div>
+        </div>
+        <span class="b cy" style="width:100%"><svg class="i"><use href="#i-grid"/></svg>Калибровать сетку</span>
+        <div class="ph" style="padding:16px 0 8px">Стена</div>
+        <div class="fld"><span class="lab">Тип</span><div class="f">Обычная ▾</div></div>
+        <div class="chk"><i class="on"></i>Блокирует движение</div>
+        <div class="chk"><i class="on"></i>Блокирует зрение</div>
+        <div class="chk"><i class="on"></i>Блокирует свет</div>
+        <div class="chk"><i></i>Блокирует звук</div>
+        <div class="ph" style="padding:16px 0 8px">Освещение</div>
+        <div class="lab">Тьма сцены · 70%</div>
+        <div style="height:6px;border-radius:3px;background:#0d0a08;box-shadow:inset 0 1px 2px #000;position:relative;margin:8px 0 14px"><i style="position:absolute;left:0;top:0;bottom:0;width:70%;border-radius:3px;background:linear-gradient(90deg,var(--cyan-lo),var(--cyan))"></i><i style="position:absolute;left:70%;top:-5px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:#d6f6ff;box-shadow:0 0 0 2px #000,0 0 10px var(--cyan)"></i></div>
+        <div class="chk"><i class="on"></i>Туман войны</div>
+        <div class="chk"><i></i>Динамическое зрение токенов</div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<!-- ================================================================ -->
+<!-- 3. ИГРА — МАСТЕР                                                  -->
+<!-- ================================================================ -->
+<div class="frame" data-title="Игра — мастер" data-stage="Этапы 1, 5"
+ data-note="Режим <b>«Игра»</b> глазами мастера: туман полупрозрачный, тьма с пятнами света, скрытый шаман виден только ему (фиолетовый). Лента инициативы сверху, карточка монстра, лоток кубов, справа — «Летопись» с бросками.">
+<div class="app">
+  <div class="wbar">RustForge<span class="x">—☐✕</span></div>
+  <div class="top">
+    <div class="logo"><svg viewBox="0 0 24 24" class="i" style="width:30px;height:30px;color:var(--brass-hi)"><use href="#i-d20"/></svg><span>Rust·Forge</span></div>
+    <div class="crumb">Тени Серого Предела<i>›</i><b>Затопленный склеп</b></div>
+    <div class="mode"><span class="ed"><svg class="i"><use href="#i-quill"/></svg>Редактирование</span><span class="pl on"><svg class="i"><use href="#i-swords"/></svg>Игра</span></div>
+    <div class="sp"></div>
+    <span class="b"><svg class="i"><use href="#i-map"/></svg>Сцена для всех</span>
+    <span class="b"><svg class="i"><use href="#i-image"/></svg>Показать игрокам</span>
+    <span class="tag ok" style="font-size:12px">3 игрока</span>
+    <span class="b sq"><svg class="i"><use href="#i-book"/></svg></span>
+  </div>
+  <div class="body">
+    <div class="rail">
+      <div class="tool on"><svg class="i"><use href="#i-select"/></svg></div>
+      <div class="tool"><svg class="i"><use href="#i-ruler"/></svg></div>
+      <div class="tool"><svg class="i"><use href="#i-cone"/></svg></div>
+      <div class="tool"><svg class="i"><use href="#i-fog"/></svg></div>
+      <div class="tool"><svg class="i"><use href="#i-ping"/></svg></div>
+      <hr>
+      <div class="tool"><svg class="i"><use href="#i-eyeoff"/></svg></div>
+    </div>
+    <div class="table">
+      <svg class="map" data-map="gm" viewBox="60 -40 900 760" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="float init" data-init="gm"></div>
+      <div class="float glass" style="left:16px;top:120px;width:236px;overflow:hidden">
+        <div style="height:4px;background:linear-gradient(90deg,var(--blood),var(--blood-hi),var(--blood))"></div>
+        <div style="padding:12px 14px">
+          <div style="display:flex;align-items:center;gap:10px"><span class="med foe" style="--c:#5a1f18">О</span><div><div class="serif" style="font-size:18px">Огр</div><div class="dim s">большой великан · ПО 2</div></div></div>
+          <div style="display:flex;gap:14px;margin:12px 0 6px;font-family:var(--serif)"><div><span class="mut s">КЗ</span> <b style="font-weight:normal;font-size:18px">11</b></div><div><span class="mut s">Хиты</span> <b style="font-weight:normal;font-size:18px;color:#ffb0a0">47</b><span class="dim">/59</span></div><div><span class="mut s">Скор.</span> 40</div></div>
+          <div style="height:6px;border-radius:3px;background:#2a0f0b"><i style="display:block;width:80%;height:100%;border-radius:3px;background:linear-gradient(90deg,#8f2a20,#e0604a)"></i></div>
+          <div style="display:flex;gap:6px;margin:10px 0"><span class="b sq" style="width:28px;height:28px">−</span><div class="f" style="width:56px;height:28px;text-align:center;line-height:26px">12</div><span class="b sq" style="width:28px;height:28px">+</span><span class="sp"></span><span class="tag no" style="align-self:center">сбит с ног</span></div>
+          <div class="orn" style="margin:8px 0"></div>
+          <div style="font-family:var(--serif);font-size:14px;line-height:1.7"><span style="color:var(--brass-hi);border-bottom:1px dotted var(--brass)">Дубина</span> <span class="dim s">+6 · 2d8+4</span><br><span style="color:var(--brass-hi);border-bottom:1px dotted var(--brass)">Метательное копьё</span> <span class="dim s">+6 · 2d6+4</span></div>
+        </div>
+      </div>
+      <div class="float glass tray" data-tray></div>
+      <div class="float glass" style="right:16px;bottom:16px;display:flex;flex-direction:column;padding:3px">
+        <span class="b ghost sq"><svg class="i"><use href="#i-plus"/></svg></span><span class="b ghost sq" style="font-size:20px">−</span>
+      </div>
+    </div>
+    <div class="pnl r" style="width:340px">
+      <div class="tabs"><span class="on"><svg class="i"><use href="#i-scroll"/></svg>Летопись</span><span><svg class="i"><use href="#i-swords"/></svg>Бой</span><span><svg class="i"><use href="#i-quill"/></svg>Заметки</span></div>
+      <div class="log" data-log="gm"></div>
+      <div class="say"><div class="f" style="flex:1"><span class="dim">Сообщение или /r 1d20+3</span></div><span class="b sq gold"><svg class="i"><use href="#i-send"/></svg></span></div>
+    </div>
+  </div>
+</div></div>
+
+<!-- ================================================================ -->
+<!-- 4. ВХОД ИГРОКА                                                    -->
+<!-- ================================================================ -->
+<div class="frame" data-title="Вход игрока" data-stage="Этап 0"
+ data-note="Игрок открыл ссылку в браузере. Вместо формы — <b>приглашение мастера</b>: имя, пароль комнаты, выбор героя (занятые — бледные). При повторном заходе этот экран пропускается.">
+<div class="app">
+  <div class="bbar"><div class="d"><i></i><i></i><i></i></div><div class="u">192.168.1.42:7777<b>/join</b></div></div>
+  <div class="joinbg">
+    <svg viewBox="0 0 1600 940" preserveAspectRatio="xMidYMid slice">
+      <use href="#vista" width="1600" height="560"/>
+      <rect y="540" width="1600" height="400" fill="#0b0809"/>
+      <!-- арка -->
+      <g>
+        <path d="M520 940 V420 Q800 140 1080 420 V940z" fill="#16110d"/>
+        <path d="M580 940 V440 Q800 210 1020 440 V940z" fill="#ffb24a" opacity=".12"/>
+        <path d="M600 940 V450 Q800 240 1000 450 V940z" fill="#1a0f08"/>
+        <g fill="none" stroke="#2a221c" stroke-width="6"><path d="M520 940 V420 Q800 140 1080 420 V940"/></g>
+        <g fill="#211a15" stroke="#0b0809" stroke-width="3">
+          <path d="M520 420 l60 20 v500 h-60z"/><path d="M1080 420 l-60 20 v500 h60z"/>
+        </g>
+      </g>
+      <!-- факелы -->
+      <g><rect x="470" y="470" width="10" height="60" fill="#3a2414"/><circle cx="475" cy="460" r="90" fill="url(#glow)"/><path d="M475 470 q-12 -18 0 -40 q12 22 0 40z" fill="#ffcf6a"/></g>
+      <g><rect x="1120" y="470" width="10" height="60" fill="#3a2414"/><circle cx="1125" cy="460" r="90" fill="url(#glow)"/><path d="M1125 470 q-12 -18 0 -40 q12 22 0 40z" fill="#ffcf6a"/></g>
+    </svg>
+    <div class="letter parch">
+      <div style="text-align:center;color:#8e1f17"><svg viewBox="0 0 24 24" class="i" style="width:34px;height:34px"><use href="#i-d20"/></svg></div>
+      <h2>Тени Серого Предела</h2>
+      <div class="lead">Мастер зовёт вас к столу. Сессия седьмая — «Затопленные склепы».</div>
+      <div class="rule"></div>
+      <div style="height:14px"></div>
+      <div class="inkf"><label>Ваше имя</label><span>Аня</span></div>
+      <div class="inkf"><label>Слово-пропуск</label><span>лунный‑камень</span></div>
+      <div class="rub" style="text-align:center;margin:18px 0 0;font-size:15px">Кем вы придёте?</div>
+      <div class="heroes">
+        <div class="hero-c on"><span class="med" style="--c:#2f6a3e">А</span>Арвен<small>Следопыт 5</small></div>
+        <div class="hero-c taken"><span class="med" style="--c:#2c4f8a">Т</span>Торин<small>занят · Дима</small></div>
+        <div class="hero-c"><span class="med" style="--c:#8a6a1f">К</span>Кай<small>Плут 5</small></div>
+        <div class="hero-c add"><span class="med">+</span>Новый<small>конструктор</small></div>
+      </div>
+      <div style="text-align:center"><span class="b gold" style="height:44px;padding:0 40px;font-size:17px">Войти в игру</span></div>
+      <svg class="seal" viewBox="0 0 110 110">
+        <path d="M55 6 C70 4 78 14 90 18 C100 30 104 40 104 55 C106 70 96 80 90 92 C78 100 68 106 55 104 C40 106 30 98 20 92 C10 80 4 70 6 55 C4 40 12 28 20 18 C32 10 42 4 55 6z" fill="#8e1f17"/>
+        <circle cx="55" cy="55" r="34" fill="#a8261c" stroke="#6a1610" stroke-width="3"/>
+        <circle cx="55" cy="55" r="27" fill="none" stroke="#d04a3a" stroke-width="1" opacity=".6"/>
+        <g transform="translate(37 37) scale(1.5)" fill="none" stroke="#5a100a" stroke-width="1.8"><use href="#i-d20" width="24" height="24"/></g>
+        <ellipse cx="42" cy="38" rx="14" ry="7" fill="#fff" opacity=".12" transform="rotate(-30 42 38)"/>
+      </svg>
+    </div>
+  </div>
+</div></div>
+
+<!-- ================================================================ -->
+<!-- 5. ИГРА — ИГРОК                                                   -->
+<!-- ================================================================ -->
+<div class="frame" data-title="Игра — игрок" data-stage="Этапы 1, 3, 5"
+ data-note="Та же сцена в браузере игрока. Туман плотный и «дымный», огра и шамана нет — сервер их <b>не отправляет</b>. Хиты врагов — словом. Внизу — панель героя: кольцо здоровья, щит КЗ, ячейки-самоцветы, действия (клик = бросок).">
+<div class="app">
+  <div class="bbar"><div class="d"><i></i><i></i><i></i></div><div class="u">192.168.1.42:7777<b>/play</b></div></div>
+  <div class="top" style="height:52px">
+    <div class="logo"><svg viewBox="0 0 24 24" class="i" style="width:26px;height:26px;color:var(--brass-hi)"><use href="#i-d20"/></svg><span style="font-size:17px">Rust·Forge</span></div>
+    <div class="crumb"><b>Затопленный склеп</b></div>
+    <div class="sp"></div>
+    <span class="tag" style="font-size:12px;border-color:var(--brass);color:var(--brass-hi)">ваш ход — следующий</span>
+    <span class="b"><svg class="i"><use href="#i-book"/></svg>Вики</span>
+    <span class="b"><svg class="i"><use href="#i-scroll"/></svg>Лист героя</span>
+  </div>
+  <div class="body">
+    <div class="rail">
+      <div class="tool on"><svg class="i"><use href="#i-hand"/></svg></div>
+      <div class="tool"><svg class="i"><use href="#i-ruler"/></svg></div>
+      <div class="tool"><svg class="i"><use href="#i-cone"/></svg></div>
+      <div class="tool"><svg class="i"><use href="#i-ping"/></svg></div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+      <div class="table">
+        <svg class="map" data-map="player" viewBox="60 -10 900 700" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="float init" data-init="player"></div>
+        <div class="float glass" style="right:16px;bottom:16px;display:flex;flex-direction:column;padding:3px">
+          <span class="b ghost sq"><svg class="i"><use href="#i-plus"/></svg></span><span class="b ghost sq" style="font-size:20px">−</span>
+        </div>
+      </div>
+      <div class="hud">
+        <div class="port">
+          <svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="44" fill="none" stroke="#2a0f0b" stroke-width="6"/>
+            <circle cx="48" cy="48" r="44" fill="none" stroke="url(#ironred)" stroke-width="6" stroke-dasharray="194 277" transform="rotate(-90 48 48)" stroke-linecap="round"/></svg>
+          <span class="med" style="--c:#2f6a3e">А</span>
+          <span class="hpv">31 / 44</span>
+        </div>
+        <div style="width:170px;flex:none"><div class="serif" style="font-size:22px">Арвен</div><div class="mut s">Следопыт 5 · Охотник</div>
+          <div style="display:flex;gap:4px;margin-top:6px"><span class="tag">метка охотника</span></div></div>
+        <div class="crest"><svg viewBox="0 0 56 62"><path d="M28 2l24 8v18c0 15-10 26-24 31C14 54 4 43 4 28V10z" fill="#1a130e" stroke="url(#brassg)" stroke-width="2.5"/></svg><b>15</b><small>КЗ</small></div>
+        <div class="crest"><svg viewBox="0 0 56 62"><circle cx="28" cy="28" r="24" fill="#1a130e" stroke="url(#brassg)" stroke-width="2.5"/></svg><b>+3</b><small>инициатива</small></div>
+        <div class="crest"><svg viewBox="0 0 56 62"><rect x="4" y="6" width="48" height="44" rx="6" fill="#1a130e" stroke="url(#brassg)" stroke-width="2.5"/></svg><b>35</b><small>скорость</small></div>
+        <div class="gems"><div class="gr">1 ур. <i class="gem f"></i><i class="gem f"></i><i class="gem"></i><i class="gem"></i></div><div class="gr">2 ур. <i class="gem f"></i><i class="gem"></i></div></div>
+        <div class="sp"></div>
+        <div class="slots">
+          <div class="slot"><span class="k">1</span><span class="m">+7</span><svg class="i"><use href="#i-bow"/></svg><span class="n">Длинный лук</span></div>
+          <div class="slot"><span class="k">2</span><span class="m">+7</span><svg class="i"><use href="#i-sword"/></svg><span class="n">Короткий меч</span></div>
+          <div class="slot sp"><span class="k">3</span><svg class="i"><use href="#i-star"/></svg><span class="n">Метка охотника</span></div>
+          <div class="slot sp"><span class="k">4</span><svg class="i"><use href="#i-heart"/></svg><span class="n">Лечение ран</span></div>
+          <div class="slot cd"><span class="k">5</span><svg class="i"><use href="#i-fog"/></svg><span class="n">Туманное облако</span></div>
+        </div>
+        <span class="b ember" style="height:46px;padding:0 18px">Конец хода</span>
+      </div>
+    </div>
+    <div class="pnl r" style="width:320px">
+      <div class="tabs"><span class="on"><svg class="i"><use href="#i-scroll"/></svg>Летопись</span><span><svg class="i"><use href="#i-quill"/></svg>Заметки</span></div>
+      <div class="log" data-log="player"></div>
+      <div class="say"><div class="f" style="flex:1"><span class="dim">Сообщение или /r 1d20+3</span></div><span class="b sq gold"><svg class="i"><use href="#i-send"/></svg></span></div>
+    </div>
+  </div>
+</div></div>
+
+<!-- ================================================================ -->
+<!-- 6. КОНСТРУКТОР                                                    -->
+<!-- ================================================================ -->
+<div class="frame" data-title="Конструктор героя" data-stage="Этап 3"
+ data-note="Создание героя — путь из 9 шагов. Шаг «Характеристики»: способ, пул значений стандартного набора, шесть гербов (ключевые для класса — в латуни), бонусы предыстории. Справа — карточка героя считается на лету.">
+<div class="app">
+  <div class="bbar"><div class="d"><i></i><i></i><i></i></div><div class="u">192.168.1.42:7777<b>/heroes/new</b></div></div>
+  <div class="top" style="height:52px">
+    <div class="logo"><svg viewBox="0 0 24 24" class="i" style="width:26px;height:26px;color:var(--brass-hi)"><use href="#i-d20"/></svg><span style="font-size:17px">Rust·Forge</span></div>
+    <div class="crumb">Герои<i>›</i><b>Новый герой</b></div><div class="sp"></div><span class="dim s">черновик сохраняется сам</span>
+  </div>
+  <div class="body">
+    <div class="pnl l path" style="width:280px">
+      <div class="stp done"><span class="n">✓</span><div>Вид<span class="v">Эльф (лесной)</span></div></div>
+      <div class="stp done"><span class="n">✓</span><div>Класс<span class="v">Следопыт</span></div></div>
+      <div class="stp done"><span class="n">✓</span><div>Предыстория<span class="v">Проводник</span></div></div>
+      <div class="stp on"><span class="n">4</span><div>Характеристики</div></div>
+      <div class="stp"><span class="n">5</span><div>Навыки</div></div>
+      <div class="stp"><span class="n">6</span><div>Снаряжение</div></div>
+      <div class="stp"><span class="n">7</span><div>Заклинания</div></div>
+      <div class="stp"><span class="n">8</span><div>Облик и история</div></div>
+      <div class="stp"><span class="n">9</span><div>Итог</div></div>
+    </div>
+    <div style="flex:1;padding:30px 40px;overflow:hidden">
+      <div class="dim sc" style="font-family:var(--serif);font-size:14px">Шаг 4 из 9</div>
+      <h1 class="sc" style="font-size:38px;color:var(--brass-hi)">Характеристики</h1>
+      <div class="mut" style="font-family:var(--serif);font-size:16px;font-style:italic;margin-top:2px">Из чего сделан ваш герой: сила рук, точность глаза, крепость духа.</div>
+      <div class="meth">
+        <div class="mc on"><svg class="i"><use href="#i-scroll"/></svg><b>Стандартный набор</b><small>15 · 14 · 13 · 12 · 10 · 8</small></div>
+        <div class="mc"><svg class="i"><use href="#i-hourglass"/></svg><b>Покупка очков</b><small>27 очков, от 8 до 15</small></div>
+        <div class="mc"><svg class="i"><use href="#i-dice4"/></svg><b>Броски 4d6</b><small>отбросить меньший, ×6</small></div>
+        <div class="mc"><svg class="i"><use href="#i-quill"/></svg><b>Вручную</b><small>для своих правил</small></div>
+      </div>
+      <div class="pool"><span class="mut s" style="margin-right:4px">Значения:</span><span class="chipv used">15</span><span class="chipv used">14</span><span class="chipv used">13</span><span class="chipv used">12</span><span class="chipv used">10</span><span class="chipv used">8</span><span class="dim s" style="margin-left:8px">все распределены · перетащите, чтобы поменять местами</span></div>
+      <div class="crests">
+        <div class="abw"><div class="ab"><span class="nm">Сила</span><span class="val">12</span><span class="mod">+1</span><span class="bon"></span></div></div>
+        <div class="abw key"><div class="ab"><span class="nm">Ловкость</span><span class="val">17</span><span class="mod">+3</span><span class="bon">15 + 2 предыстория</span></div></div>
+        <div class="abw"><div class="ab"><span class="nm">Телосложение</span><span class="val">14</span><span class="mod">+2</span><span class="bon">13 + 1 предыстория</span></div></div>
+        <div class="abw"><div class="ab"><span class="nm">Интеллект</span><span class="val">8</span><span class="mod">−1</span><span class="bon"></span></div></div>
+        <div class="abw key"><div class="ab"><span class="nm">Мудрость</span><span class="val">14</span><span class="mod">+2</span><span class="bon"></span></div></div>
+        <div class="abw"><div class="ab"><span class="nm">Харизма</span><span class="val">10</span><span class="mod">+0</span><span class="bon"></span></div></div>
+      </div>
+      <div style="display:flex;gap:16px;margin-top:26px">
+        <div class="glass" style="flex:1;padding:14px 16px"><div class="serif" style="font-size:16px;color:var(--brass-hi)">Дар предыстории «Проводник»</div><div class="mut s" style="margin:2px 0 10px">+2 и +1 (или +1 трижды) к Ловкости, Телосложению, Мудрости</div>
+          <div style="display:flex;gap:8px"><span class="chip on">+2 Ловкость</span><span class="chip on">+1 Телосложение</span><span class="chip">+1 Мудрость</span></div></div>
+        <div class="glass" style="width:380px;padding:14px 16px;border-color:var(--brass-lo)"><div style="display:flex;gap:10px"><svg class="i" style="color:var(--brass-hi);width:22px;height:22px"><use href="#i-star"/></svg><div class="serif" style="font-size:14.5px;line-height:1.5">Следопыту важнее всего <span style="color:var(--brass-hi)">Ловкость</span> — атаки и КЗ — и <span style="color:var(--brass-hi)">Мудрость</span> — заклинания. <span style="color:#8fb7ef;border-bottom:1px dashed #5577aa">Подробнее в вики</span></div></div></div>
+      </div>
+      <div style="display:flex;margin-top:24px"><span class="b">← Предыстория</span><span class="sp"></span><span class="b gold" style="height:40px;padding:0 26px;font-size:16px">Навыки →</span></div>
+    </div>
+    <div class="pnl r" style="width:310px;padding:20px 18px">
+      <div class="parch" style="border-radius:3px;padding:20px 18px;height:100%">
+        <div style="text-align:center"><span class="med" style="--c:#3a5a3a;width:78px;height:78px;margin:0 auto;font-size:30px;--ring:#8a6a38">Л</span></div>
+        <h2 class="sc" style="text-align:center;font-size:26px;margin-top:12px;color:#2a1608">Лиран</h2>
+        <div style="text-align:center;font-family:var(--serif);font-style:italic;color:#5a4128">Эльф · Следопыт 1 · Проводник</div>
+        <div class="rule"></div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center;font-family:var(--serif);margin:12px 0">
+          <div><div class="rub" style="font-size:11px">КЗ</div><div style="font-size:26px">14</div></div>
+          <div><div class="rub" style="font-size:11px">Хиты</div><div style="font-size:26px">12</div></div>
+          <div><div class="rub" style="font-size:11px">Мастерство</div><div style="font-size:26px">+2</div></div>
+          <div><div class="rub" style="font-size:11px">Иниц.</div><div style="font-size:26px">+3</div></div>
+          <div><div class="rub" style="font-size:11px">Скорость</div><div style="font-size:26px">35</div></div>
+          <div><div class="rub" style="font-size:11px">Внимат.</div><div style="font-size:26px">12</div></div>
+        </div>
+        <div class="rule"></div>
+        <div class="rub" style="font-size:13px;margin:10px 0 4px">Откуда цифры</div>
+        <div style="font-family:var(--serif);font-size:14px;line-height:1.65;color:#3a2412">КЗ <b style="font-weight:normal;color:#7a1a12">14</b> = 11 кожаный доспех + 3 Лвк<br>Хиты <b style="font-weight:normal;color:#7a1a12">12</b> = 10 (к10) + 2 Тел<br>Иниц. <b style="font-weight:normal;color:#7a1a12">+3</b> = модификатор Лвк</div>
+        <div class="rub" style="font-size:13px;margin:12px 0 4px">Спасброски</div>
+        <div style="font-family:var(--serif);font-size:14px;line-height:1.65;color:#3a2412">◆ Сила +3 &nbsp; ◆ Ловкость +5</div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<!-- ================================================================ -->
+<!-- 7. ЛИСТ ПЕРСОНАЖА                                                 -->
+<!-- ================================================================ -->
+<div class="frame" data-title="Лист героя" data-stage="Этап 3"
+ data-note="Лист героя — пергамент, как бумажный, но живой: всё <b style='color:#e08a7a'>красное с точками</b> кликабельно и бросает кубы в летопись, <b style='color:#8fb7ef'>синее</b> — ссылки в вики. Владение — ромб, мастерство — красный ромб.">
+<div class="app">
+  <div class="bbar"><div class="d"><i></i><i></i><i></i></div><div class="u">192.168.1.42:7777<b>/heroes/arven</b></div></div>
+  <div class="top" style="height:52px">
+    <div class="logo"><svg viewBox="0 0 24 24" class="i" style="width:26px;height:26px;color:var(--brass-hi)"><use href="#i-d20"/></svg><span style="font-size:17px">Rust·Forge</span></div>
+    <div class="crumb">Герои<i>›</i><b>Арвен</b></div><div class="sp"></div>
+    <span class="b gold"><svg class="i"><use href="#i-star"/></svg>Повысить уровень</span><span class="b">Экспорт</span>
+  </div>
+  <div class="body" style="background:radial-gradient(ellipse at center,#22190f,#0d0907)">
+    <div class="sheet parch">
+      <div class="sh-head">
+        <span class="med" style="--c:#2f6a3e;width:96px;height:96px;font-size:40px;--ring:#8a6a38">А</span>
+        <div><h1>Арвен</h1><div class="cl">Эльф (лесной) · Следопыт 5, путь Охотника · Проводник · хаотично-добрая</div>
+          <div style="display:flex;gap:16px;margin-top:8px;font-family:var(--serif);font-size:14px;color:#5a4128"><span>Опыт 6 500 / 14 000</span><span>Вдохновение ◇</span><span>Мастерство +3</span></div></div>
+        <div class="vit">
+          <div class="vb shield"><div class="n">Класс доспеха</div><b>15</b></div>
+          <div class="vb"><div class="n">Инициатива</div><b class="clk" style="display:inline-block">+4</b></div>
+          <div class="vb"><div class="n">Скорость</div><b>35</b></div>
+          <div class="vb" style="width:230px;height:auto;min-height:82px;text-align:left;padding:6px 12px"><div class="n">Хиты</div><b style="display:inline">31</b><span style="font-family:var(--serif);font-size:18px;color:#7a6448"> / 44</span>
+            <div style="height:6px;border-radius:3px;background:rgba(106,74,40,.25);margin-top:4px"><i style="display:block;width:70%;height:100%;border-radius:3px;background:#8e1f17"></i></div>
+            <div style="font-size:11px;color:#7a6448;margin-top:4px;font-family:var(--serif)">Кости хитов 3/5 к10 · Спасы от смерти ○○○</div></div>
+        </div>
+      </div>
+      <div class="rule" style="margin:14px 0 18px"></div>
+      <div class="sh-cols">
+        <div>
+          <div class="abx"><div class="n">Сила</div><div class="m clk" style="display:inline-block">+1</div><div class="v">12</div></div>
+          <div class="abx"><div class="n">Ловкость</div><div class="m clk" style="display:inline-block">+4</div><div class="v">18</div></div>
+          <div class="abx"><div class="n">Телосложение</div><div class="m clk" style="display:inline-block">+2</div><div class="v">14</div></div>
+          <div class="abx"><div class="n">Интеллект</div><div class="m clk" style="display:inline-block">−1</div><div class="v">8</div></div>
+          <div class="abx"><div class="n">Мудрость</div><div class="m clk" style="display:inline-block">+2</div><div class="v">14</div></div>
+          <div class="abx" style="margin-bottom:0"><div class="n">Харизма</div><div class="m clk" style="display:inline-block">+0</div><div class="v">10</div></div>
+        </div>
+        <div>
+          <div class="rub" style="font-size:15px">Спасброски</div><div class="rule" style="height:3px;margin:4px 0 6px"></div>
+          <div class="sk"><span class="p on"></span>Сила<span class="val clk">+4</span></div>
+          <div class="sk"><span class="p on"></span>Ловкость<span class="val clk">+7</span></div>
+          <div class="sk"><span class="p"></span>Телосложение<span class="val clk">+2</span></div>
+          <div class="sk"><span class="p"></span>Мудрость<span class="val clk">+2</span></div>
+          <div class="rub" style="font-size:15px;margin-top:18px">Навыки</div><div class="rule" style="height:3px;margin:4px 0 6px"></div>
+          <div class="sk"><span class="p on"></span>Акробатика <span class="a">лвк</span><span class="val clk">+7</span></div>
+          <div class="sk"><span class="p"></span>Атлетика <span class="a">сил</span><span class="val clk">+1</span></div>
+          <div class="sk"><span class="p ex"></span>Восприятие <span class="a">мдр</span><span class="val clk">+8</span></div>
+          <div class="sk"><span class="p on"></span>Выживание <span class="a">мдр</span><span class="val clk">+5</span></div>
+          <div class="sk"><span class="p"></span>Медицина <span class="a">мдр</span><span class="val clk">+2</span></div>
+          <div class="sk"><span class="p on"></span>Природа <span class="a">инт</span><span class="val clk">+2</span></div>
+          <div class="sk"><span class="p ex"></span>Скрытность <span class="a">лвк</span><span class="val clk">+10</span></div>
+          <div class="sk"><span class="p"></span>Убеждение <span class="a">хар</span><span class="val clk">+0</span></div>
+          <div style="font-family:var(--serif);font-style:italic;color:#7a6448;font-size:13px;margin-top:6px">…и ещё 10 навыков</div>
+        </div>
+        <div>
+          <div class="rub" style="font-size:15px">Атаки</div><div class="rule" style="height:3px;margin:4px 0 6px"></div>
+          <table class="atk"><tr><th>Оружие</th><th>Попад.</th><th>Урон</th></tr>
+            <tr><td>Длинный лук</td><td><span class="clk">+9</span></td><td><span class="clk">1d8+4</span> кол.</td></tr>
+            <tr><td>Короткий меч</td><td><span class="clk">+7</span></td><td><span class="clk">1d6+4</span> кол.</td></tr>
+            <tr><td>Кинжал</td><td><span class="clk">+7</span></td><td><span class="clk">1d4+4</span> кол.</td></tr></table>
+          <div class="rub" style="font-size:15px;margin-top:18px">Умения</div><div class="rule" style="height:3px;margin:4px 0 6px"></div>
+          <div class="feat"><b>Избранный враг.</b> <span class="wlk">Метка охотника</span> без траты ячеек, 3 раза в день.<br>
+            <b>Боевой стиль.</b> <span class="wlk">Стрельба</span>: +2 к дальним атакам.<br>
+            <b>Дополнительная атака.</b> Две атаки за действие.<br>
+            <b>Добыча охотника.</b> <span class="wlk">Убийца колоссов</span>.<br>
+            <b>Тёмное зрение.</b> 60 футов.<br>
+            <b>Наследие фей.</b> Преимущество против очарования.</div>
+          <div class="rub" style="font-size:15px;margin-top:18px">Владения и языки</div><div class="rule" style="height:3px;margin:4px 0 6px"></div>
+          <div class="feat"><b>Доспехи:</b> лёгкие, средние, щиты<br><b>Оружие:</b> простое, воинское<br><b>Инструменты:</b> набор картографа<br><b>Языки:</b> общий, эльфийский, сильван</div>
+        </div>
+        <div>
+          <div style="display:flex;align-items:baseline"><span class="rub" style="font-size:15px">Заклинания</span><span class="sp"></span><span style="font-family:var(--serif);font-size:13px;color:#5a4128">Сл 13 · атака <span class="clk">+5</span></span></div><div class="rule" style="height:3px;margin:4px 0 8px"></div>
+          <div style="font-family:var(--serif);font-size:14px;margin-bottom:8px">1 ур. <span class="pip f"></span><span class="pip f"></span><span class="pip"></span><span class="pip"></span> &nbsp; 2 ур. <span class="pip f"></span><span class="pip"></span></div>
+          <div class="sk"><span class="wlk">Метка охотника</span><span class="val" style="font-size:13px;color:#7a6448">1 · конц.</span></div>
+          <div class="sk"><span class="wlk">Лечение ран</span><span class="val" style="font-size:13px;color:#7a6448">1</span></div>
+          <div class="sk"><span class="wlk">Туманное облако</span><span class="val" style="font-size:13px;color:#7a6448">1 · конц.</span></div>
+          <div class="sk"><span class="wlk">Бесследное передвижение</span><span class="val" style="font-size:13px;color:#7a6448">2 · конц.</span></div>
+          <div class="rub" style="font-size:15px;margin-top:18px">Снаряжение</div><div class="rule" style="height:3px;margin:4px 0 6px"></div>
+          <div class="feat">Проклёпанная кожа · длинный лук · стрелы ×34 · короткий меч · кинжал · набор путешественника<div style="margin-top:6px;color:#5a4128">◉ 47 зм &nbsp; ◉ 12 см &nbsp; ◉ 5 мм</div></div>
+          <div class="rub" style="font-size:15px;margin-top:18px">Характер</div><div class="rule" style="height:3px;margin:4px 0 6px"></div>
+          <div class="feat"><b>Идеал.</b> Лес помнит всё — и я тоже.<br><b>Привязанность.</b> Старый смотритель, что вывел меня из пожара.<br><b>Слабость.</b> Не прощаю тех, кто жжёт рощи.</div>
+          <div class="rub" style="font-size:15px;margin-top:18px">Заметки</div><div class="rule" style="height:3px;margin:4px 0 6px"></div>
+          <div class="feat" style="font-style:italic;color:#5a4128">Карта нижних залов у Кая. Спросить смотрителя про воск на алтаре.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<!-- ================================================================ -->
+<!-- 8. ВИКИ                                                           -->
+<!-- ================================================================ -->
+<div class="frame" data-title="Вики" data-stage="Этап 4"
+ data-note="Вики как фолиант: слева оглавление (правила SRD + <b>«Мой мир»</b>), по центру поиск со словоформами и фильтрами, справа страница с буквицей. Наведение на синюю ссылку — записка с кратким содержанием статьи.">
+<div class="app">
+  <div class="wbar">RustForge · Вики<span class="x">—☐✕</span></div>
+  <div class="top">
+    <div class="logo"><svg viewBox="0 0 24 24" class="i" style="width:30px;height:30px;color:var(--brass-hi)"><use href="#i-book"/></svg><span>Вики</span></div>
+    <div class="crumb">Заклинания<i>›</i>Воплощение<i>›</i><b>Огненный шар</b></div>
+    <div class="sp"></div>
+    <span class="b"><svg class="i"><use href="#i-plus"/></svg>Новая статья</span>
+  </div>
+  <div class="body">
+    <div class="pnl l idx" style="width:260px">
+      <div class="ph">Оглавление</div>
+      <div class="pb">
+        <div class="c"><svg class="i"><use href="#i-scroll"/></svg>Правила<span class="n">48</span></div>
+        <div class="sub"><div class="c">Бой</div><div class="c">Состояния</div><div class="c">Отдых</div></div>
+        <div class="c"><svg class="i"><use href="#i-users"/></svg>Виды<span class="n">9</span></div>
+        <div class="c"><svg class="i"><use href="#i-swords"/></svg>Классы<span class="n">12</span></div>
+        <div class="c"><svg class="i"><use href="#i-feather"/></svg>Предыстории<span class="n">16</span></div>
+        <div class="c on"><svg class="i"><use href="#i-wand"/></svg>Заклинания<span class="n">339</span></div>
+        <div class="c"><svg class="i"><use href="#i-sword"/></svg>Снаряжение<span class="n">210</span></div>
+        <div class="c"><svg class="i"><use href="#i-star"/></svg>Чудесные предметы<span class="n">240</span></div>
+        <div class="c"><svg class="i"><use href="#i-skull"/></svg>Бестиарий<span class="n">330</span></div>
+        <div class="ph" style="padding:16px 0 6px">Мой мир</div>
+        <div class="c"><svg class="i"><use href="#i-map"/></svg>Места<span class="n">14</span></div>
+        <div class="c"><svg class="i"><use href="#i-token"/></svg>Лица<span class="n">22</span></div>
+        <div class="c"><svg class="i"><use href="#i-lock"/></svg>Сюжет<span class="n">9</span></div>
+        <div class="c"><svg class="i"><use href="#i-flame"/></svg>Своё (homebrew)<span class="n">6</span></div>
+      </div>
+    </div>
+    <div class="pnl l" style="width:360px;background:var(--noise),linear-gradient(#1a140f,#120e0b)">
+      <div class="srch"><svg class="i"><use href="#i-search"/></svg><span>огненн</span></div>
+      <div class="chips"><span class="chip on">Заклинания</span><span class="chip">3 уровень</span><span class="chip">Воплощение</span><span class="chip">Волшебник</span><span class="chip">+ фильтр</span></div>
+      <div class="dim s" style="padding:0 16px 6px">7 находок · 2 мс</div>
+      <div class="hit on"><b><mark>Огненн</mark>ый шар</b><div class="m">Заклинание · Воплощение</div><div class="q">…взрывается <mark>огненн</mark>ым рёвом в сфере радиусом 20 футов…</div><span class="lvl">3</span></div>
+      <div class="hit"><b><mark>Огненн</mark>ый снаряд</b><div class="m">Заговор · Воплощение</div><span class="lvl">0</span></div>
+      <div class="hit"><b><mark>Огненн</mark>ый щит</b><div class="m">Заклинание · Воплощение</div><span class="lvl">4</span></div>
+      <div class="hit"><b>Стена огня</b><div class="m">Заклинание · Воплощение</div><div class="q">…<mark>огненн</mark>ая завеса длиной до 60 футов…</div><span class="lvl">4</span></div>
+      <div class="hit"><b>Адская гончая</b><div class="m">Бестиарий · ПО 3</div><div class="q">…<mark>огненн</mark>ое дыхание…</div></div>
+      <div class="hit"><b>Кузня Вейлмора</b><div class="m">Мой мир · Место · <span style="color:var(--life)">видна игрокам</span></div></div>
+    </div>
+    <div class="page parch">
+      <div class="pagebar"><span class="pb2"><svg class="i"><use href="#i-plus"/></svg>Герою</span><span class="pb2"><svg class="i"><use href="#i-d20"/></svg>Бросить 8d6</span><span class="pb2"><svg class="i"><use href="#i-cone"/></svg>Шаблон на карту</span><span class="pb2"><svg class="i"><use href="#i-eye"/></svg>Показать игрокам</span><span class="sp"></span><span class="pb2"><svg class="i"><use href="#i-quill"/></svg>Править</span></div>
+      <h1>Огненный шар</h1>
+      <div class="sub">Заклинание 3 уровня, воплощение · Волшебник, Чародей</div>
+      <div class="rule"></div>
+      <div class="stats"><div><small>Время</small>1 действие</div><div><small>Дистанция</small>150 футов</div><div><small>Компоненты</small>В, С, М</div><div><small>Длительность</small>Мгновенная</div></div>
+      <div class="rule" style="margin-bottom:18px"></div>
+      <p class="drop">Яркая искра срывается с вашего пальца, летит в выбранную точку в пределах дистанции и взрывается рёвом пламени. Каждое существо в <span class="wl">сфере</span> радиусом 20 футов с центром в этой точке совершает <span class="wl" style="background:rgba(42,74,138,.1)">спасбросок Ловкости</span>. При провале оно получает 8d6 урона огнём, при успехе — половину.</p>
+      <p>Огонь огибает углы и поджигает горючие предметы в области, если их никто не несёт и не носит.</p>
+      <p><i style="color:var(--rubric)">На более высоких уровнях.</i> Урон увеличивается на 1d6 за каждый уровень ячейки выше третьего.</p>
+      <div class="note parch" style="left:470px;top:322px">
+        <h4>Спасбросок</h4><div class="src">Правила › Проверки</div>
+        Бросок d20 + модификатор характеристики (+ бонус мастерства при владении). Успех — если результат не ниже Сл. Ловкостью уворачиваются от взрывов и ловушек.
+        <div style="margin-top:8px;color:#2a4a8a;font-size:13px">Открыть статью →</div>
+      </div>
+      <div class="attr">Источник: System Reference Document 5.2 © Wizards of the Coast, лицензия CC‑BY‑4.0. Перевод — RustForge.</div>
+    </div>
+  </div>
+</div></div>
+
+</div></div>
+
+<script>
+/* ---------------- навигация и масштаб ---------------- */
+const frames=[...document.querySelectorAll('.frame')];
+const nav=document.getElementById('nav'),note=document.getElementById('note'),fit=document.getElementById('fit');
+frames.forEach((f,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' · '+f.dataset.title;b.onclick=()=>show(i);nav.appendChild(b)});
+function show(i){
+  frames.forEach((f,j)=>f.classList.toggle('on',i===j));
+  [...nav.querySelectorAll('button')].forEach((b,j)=>b.classList.toggle('on',i===j));
+  note.innerHTML=`<span class="stg">${frames[i].dataset.stage}</span>${frames[i].dataset.note}`;
+  history.replaceState(null,'','#'+(i+1));
+}
+function scale(){
+  const W=innerWidth-24,H=innerHeight-64-20,s=Math.min(W/1600,H/1000);
+  fit.style.width=1600*s+'px';fit.style.height=1000*s+'px';
+  frames.forEach(f=>f.style.transform=`scale(${s})`);
+}
+addEventListener('resize',scale);
+addEventListener('keydown',e=>{const c=frames.findIndex(f=>f.classList.contains('on'));
+  if(e.key==='ArrowRight')show(Math.min(c+1,frames.length-1));if(e.key==='ArrowLeft')show(Math.max(c-1,0));});
+
+/* ---------------- токены и карта ---------------- */
+const T=[
+  {l:'А',n:'Арвен',x:275,y:225,c:'#2f6a3e'},
+  {l:'Т',n:'Торин',x:325,y:275,c:'#2c4f8a',cur:true},
+  {l:'М',n:'Мира',x:225,y:275,c:'#6a3a8a'},
+  {l:'К',n:'Кай',x:475,y:225,c:'#8a6a1f'},
+  {l:'Г',n:'Гоблин',x:625,y:175,c:'#7a2a1f',hp:.6,foe:1},
+  {l:'Г',n:'Гоблин',x:675,y:325,c:'#7a2a1f',hp:1,foe:1},
+  {l:'О',n:'Огр',x:750,y:300,c:'#5a1f18',r:44,hp:.8,foe:1,prone:1},
+  {l:'Ш',n:'Шаман',x:775,y:425,c:'#4a2a6a',hid:1,foe:1},
+];
+function tok(t,mode){
+  const r=t.r||21, ring=t.hid?'url(#arcg)':t.foe?'url(#ironred)':'url(#brassg)';
+  let s=`<g transform="translate(${t.x} ${t.y})" ${t.hid?'opacity=".55"':''}>`;
+  if(t.cur&&mode!=='edit') s+=`<circle r="${r+12}" fill="url(#glow)"/><circle r="${r+8}" fill="none" stroke="#f0d388" stroke-width="2" stroke-dasharray="4 5"><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="12s" repeatCount="indefinite"/></circle>`;
+  s+=`<g filter="url(#tsh)"><circle r="${r+3}" fill="${ring}"/><circle r="${r-1}" fill="#0c0907"/><circle r="${r-2.5}" fill="${t.c}"/><circle r="${r-2.5}" fill="url(#shine)"/></g>`;
+  s+=`<text text-anchor="middle" dy="${r>30?9:6.5}" font-family="Palatino Linotype,Georgia,serif" font-size="${r>30?28:19}" fill="#fff" style="paint-order:stroke" stroke="#000" stroke-width="1.5" stroke-opacity=".5">${t.l}</text>`;
+  if(mode==='gm'&&t.hp!==undefined){const C=2*Math.PI*(r+6);s+=`<circle r="${r+6}" fill="none" stroke="#2a0f0b" stroke-width="3.5"/><circle r="${r+6}" fill="none" stroke="#e0604a" stroke-width="3.5" stroke-dasharray="${C*t.hp} ${C}" transform="rotate(-90)" stroke-linecap="round"/>`}
+  if(t.prone&&mode==='gm') s+=`<g transform="translate(${r*.7} ${-r*.85})"><circle r="11" fill="#1a120c" stroke="#d24a3a" stroke-width="2"/><text text-anchor="middle" dy="4.5" font-size="12" fill="#ffb0a0">↓</text></g>`;
+  if(t.hid) s+=`<g transform="translate(0 ${-r-14})"><rect x="-26" y="-9" width="52" height="16" rx="8" fill="#1f1a2c" stroke="#9b7fe0"/><text text-anchor="middle" dy="3" font-size="10" fill="#cbb8ff" font-family="Segoe UI">скрыт</text></g>`;
+  if(mode==='player'&&!t.foe) s+=`<g transform="translate(0 ${r+15})"><rect x="-28" y="-9" width="56" height="17" rx="3" fill="rgba(12,9,7,.85)" stroke="#7a5520"/><text text-anchor="middle" dy="3.5" font-size="11" fill="#ebe0cb" font-family="Segoe UI">${t.n}</text></g>`;
+  return s+'</g>';
+}
+function renderMap(svg){
+  const m=svg.dataset.map;let s=`<rect x="-600" y="-600" width="2200" height="1900" fill="#2a2520"/><rect x="-600" y="-600" width="2200" height="1900" filter="url(#rock)"/><use href="#dungeon" width="1000" height="700"/>`;
+  if(m==='edit'){
+    s+=`<rect x="-600" y="-600" width="2200" height="1900" fill="#06202a" opacity=".28"/><rect x="-600" y="-600" width="2200" height="1900" fill="url(#gridc)"/>`;
+    s+=`<g fill="none" stroke="#66c6dd" stroke-dasharray="6 6" opacity=".7"><circle cx="725" cy="125" r="150"/><circle cx="725" cy="125" r="80"/><circle cx="250" cy="575" r="120"/></g>`;
+    s+=`<g stroke="#9fe6f7" stroke-width="3.5" fill="none" style="filter:drop-shadow(0 0 4px #66c6dd)"><path d="M100 100H400V200M400 250V350H250M200 350H100V100M550 200V100H900V450H550V250M200 350V500M250 350V500M200 500H100V650H450V500H250"/></g>`;
+    s+=`<path d="M550 450V250" stroke="#fff" stroke-width="6" style="filter:drop-shadow(0 0 8px #66c6dd)"/>`;
+    const P=[[100,100],[400,100],[400,200],[400,250],[400,350],[250,350],[200,350],[100,350],[550,200],[550,100],[900,100],[900,450],[550,450],[550,250],[200,500],[100,500],[100,650],[450,650],[450,500],[250,500]];
+    s+=P.map(([x,y])=>`<rect x="${x-6}" y="${y-6}" width="12" height="12" transform="rotate(45 ${x} ${y})" fill="#0b1a20" stroke="#9fe6f7" stroke-width="2"/>`).join('');
+    s+=`<g><rect x="508" y="193" width="22" height="64" fill="none" stroke="#f0d388" stroke-width="2" stroke-dasharray="4 3"/><text x="519" y="185" text-anchor="middle" font-size="11" fill="#f0d388" font-family="Segoe UI">дверь</text></g>`;
+    s+=`<g font-family="Segoe UI" font-size="11" fill="#9fe6f7"><text x="800" y="90" text-anchor="middle" opacity=".9">свет 30 / 15 фт</text></g>`;
+    s+=T.map(t=>tok(t,'edit')).join('');
+    s+=`<g fill="none" stroke="#9fe6f7" stroke-width="2"><rect x="598" y="148" width="54" height="54" stroke-dasharray="5 4"/></g><g fill="#0b1a20" stroke="#9fe6f7" stroke-width="2"><rect x="594" y="144" width="8" height="8"/><rect x="648" y="144" width="8" height="8"/><rect x="594" y="198" width="8" height="8"/><rect x="648" y="198" width="8" height="8"/></g>`;
+    s+=`<g transform="translate(345 595)"><circle r="17" fill="#1f1a2c" stroke="#9b7fe0" stroke-width="2"/><g transform="translate(-9 -9) scale(.75)" fill="none" stroke="#cbb8ff" stroke-width="2"><use href="#i-pin" width="24" height="24"/></g></g>`;
+    s+=`<path d="M550 450 L620 520" stroke="#9fe6f7" stroke-dasharray="3 3"/><g transform="translate(620 520)"><rect width="126" height="24" rx="3" fill="#0b1a20" stroke="#66c6dd"/><text x="10" y="16" font-size="12" fill="#d6f6ff" font-family="Segoe UI">отрезок 200 px · 20 фт</text></g>`;
+  }
+  if(m==='gm'){
+    s+=`<rect x="-600" y="-600" width="2200" height="1900" fill="#000" opacity=".45" mask="url(#darkmask)"/>`;
+    s+=T.map(t=>tok(t,'gm')).join('');
+    s+=`<g mask="url(#fogmask)"><rect x="-600" y="-600" width="2200" height="1900" fill="#0a0c14" opacity=".55"/><rect x="-600" y="-600" width="2200" height="1900" filter="url(#clouds)" opacity=".35"/></g>`;
+    s+=`<path d="M325 275 L625 175" stroke="#f0d388" stroke-width="3" stroke-dasharray="10 7" fill="none"/><circle cx="625" cy="175" r="5" fill="#f0d388"/>`;
+    s+=`<g transform="translate(470 210)"><circle r="24" fill="#120d09" stroke="url(#brassg)" stroke-width="2.5"/><text text-anchor="middle" dy="1" font-family="Palatino Linotype,Georgia,serif" font-size="16" fill="#f0d388">30</text><text text-anchor="middle" dy="13" font-size="9" fill="#9c8a70" font-family="Segoe UI">фт</text></g>`;
+  }
+  if(m==='player'){
+    s+=`<rect x="-600" y="-600" width="2200" height="1900" fill="#000" opacity=".4" mask="url(#darkmask)"/>`;
+    s+=`<circle cx="275" cy="225" r="150" fill="#6fbf7a" opacity=".07"/><circle cx="275" cy="225" r="150" fill="none" stroke="#6fbf7a" stroke-opacity=".5" stroke-dasharray="3 7" stroke-width="2"/>`;
+    s+=T.filter(t=>!t.hid&&t.x+(t.r||21)<=705).map(t=>tok(t,'player')).join('');
+    s+=`<g mask="url(#fogmask)"><rect x="-600" y="-600" width="2200" height="1900" fill="#07060a"/><rect x="-600" y="-600" width="2200" height="1900" filter="url(#clouds)" opacity=".9"/></g>`;
+    s+=`<g transform="translate(625 175)"><circle r="8" fill="none" stroke="#f0d388" stroke-width="3"><animate attributeName="r" from="8" to="50" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" from="1" to="0" dur="1.6s" repeatCount="indefinite"/></circle></g>`;
+    s+=`<text x="275" y="392" text-anchor="middle" fill="#a8e0b0" font-size="12" font-family="Segoe UI" opacity=".85">ход: 30 фт</text>`;
+  }
+  svg.innerHTML=s;
+}
+document.querySelectorAll('svg.map').forEach(renderMap);
+
+/* ---------------- инициатива ---------------- */
+const INIT=[['К','Кай',19,'#8a6a1f',.9],['Т','Торин',17,'#2c4f8a',.7,'cur'],['Г','Гоблин',15,'#7a2a1f',.6,'foe'],['А','Арвен',14,'#2f6a3e',.7],['Ш','Шаман',12,'#4a2a6a',1,'foe hid'],['М','Мира',9,'#6a3a8a',1],['О','Огр',7,'#5a1f18',.8,'foe']];
+document.querySelectorAll('[data-init]').forEach(el=>{
+  const pl=el.dataset.init==='player';
+  let h=`<div class="rd">раунд<b>2</b></div>`;
+  INIT.forEach(([l,n,v,c,hp,f=''])=>{
+    if(pl&&f.includes('hid'))return;
+    const foe=f.includes('foe'),hid=f.includes('hid'),cur=f.includes('cur');
+    const unknown=pl&&n==='Огр';
+    h+=`<div class="ic ${cur?'cur':''} ${hid?'hid':''}"><span class="ini">${unknown?'?':v}</span><span class="med ${foe?'foe':''}" style="--c:${unknown?'#2a2420':c}">${unknown?'?':l}</span><span class="nm">${unknown?'???':n}${pl&&n==='Арвен'?' (вы)':''}</span>`;
+    h+= pl&&foe? `<span class="nm" style="color:#d08070;font-size:10px">${unknown?'':'ранен'}</span>` : `<span class="hpl"><i style="width:${hp*100}%"></i></span>`;
+    h+=`</div>`;
+  });
+  if(!pl) h+=`<span class="b gold" style="height:30px;align-self:center;margin-left:4px">След. ход →</span>`;
+  el.innerHTML=h;
+});
+
+/* ---------------- кубы ---------------- */
+const DIE={
+  4:'<path d="M17 3L31 29H3z" />',
+  6:'<rect x="6" y="6" width="22" height="22" rx="2"/>',
+  8:'<path d="M17 2L31 17 17 32 3 17z"/><path d="M3 17h28" opacity=".5"/>',
+  10:'<path d="M17 2L31 15 17 32 3 15z"/><path d="M3 15l14 5 14-5M17 20v12" opacity=".5"/>',
+  12:'<path d="M17 2l14 10-5 18H8L3 12z"/><path d="M17 8l8 6-3 9h-10l-3-9z" opacity=".5"/>',
+  20:'<path d="M17 2l13 7.5v15L17 32 4 24.5v-15z"/><path d="M17 2l-6.5 11h13zM10.5 13L17 24l6.5-11M4 9.5l6.5 3.5M30 9.5L23.5 13M17 24v8M4 24.5L10.5 13M30 24.5L23.5 13M4 24.5h26" opacity=".5"/>',
+};
+const dieSvg=(n,col='#c99a45')=>`<svg class="dz" viewBox="0 0 34 34" fill="rgba(201,154,69,.08)" stroke="${col}" stroke-width="1.6" stroke-linejoin="round">${DIE[n]}</svg>`;
+document.querySelectorAll('[data-tray]').forEach(el=>{
+  el.innerHTML=[4,6,8,10,12,20].map(n=>`<div class="dw ${n===20?'on':''}">${dieSvg(n,n===20?'#f0d388':'#9c8a70')}d${n}</div>`).join('')+
+  `<div class="dw">${dieSvg(10,'#9c8a70')}d100</div><div style="width:1px;height:40px;background:var(--seam);margin:0 6px"></div>
+   <div class="f" style="width:130px;font-family:Consolas,monospace;color:var(--brass-hi)">2d20kh1+5</div>
+   <div class="f" style="width:130px">Публично ▾</div><span class="b gold" style="height:34px">Бросить</span>`;
+});
+
+/* ---------------- летопись ---------------- */
+function roll(o){return `<div class="roll ${o.k||''}">${dieSvg(20,o.k==='secret'?'#cbb8ff':o.k==='crit'?'#b8f0c0':'#c99a45')}
+  <div class="lbl">${o.lbl}</div><div class="fx">${o.fx}</div><div style="margin-top:3px">${o.dice}</div><span class="tot">${o.tot}</span>${o.extra||''}</div>`}
+const who=(l,c,n,what,foe)=>`<div class="who"><span class="med ${foe?'foe':''}" style="--c:${c}">${l}</span><b>${n}</b>${what?' · '+what:''}</div>`;
+const LOG={
+ gm:[
+  who('К','#8a6a1f','Кай','Скрытность')+roll({lbl:'проверка',fx:'1d20+7',dice:'<span class="dc">16</span>+7',tot:23}),
+  who('Т','#2c4f8a','Торин','Боевой топор → Гоблин')+roll({k:'crit',lbl:'атака <span class="tag ok">крит!</span>',fx:'1d20+5',dice:'<span class="dc crit">20</span>+5',tot:25})+
+   roll({lbl:'урон · рубящий ×2',fx:'2d8+3',dice:'<span class="dc">6</span><span class="dc">3</span>+3',tot:12,extra:'<div class="acts"><span>Применить</span><span>½</span><span>×2</span><span>Отменить</span></div>'}),
+  who('Ш','#4a2a6a','Мастер','только мне <span class="tag gm">тайно</span>',1)+roll({k:'secret',lbl:'Восприятие шамана',fx:'1d20+2',dice:'<span class="dc">8</span>+2',tot:10}),
+  who('М','#6a3a8a','Мира')+`<div class="txt">«Держись за моей спиной, Арвен, — я прикрою щитом!»</div>`,
+  who('А','#2f6a3e','Арвен','спасбросок Тел, преимущество')+roll({lbl:'спасбросок',fx:'2d20kh1+2',dice:'<span class="dc drop">4</span><span class="dc">13</span>+2',tot:15}),
+ ],
+ player:[
+  who('К','#8a6a1f','Кай','Скрытность')+roll({lbl:'проверка',fx:'1d20+7',dice:'<span class="dc">16</span>+7',tot:23}),
+  who('Т','#2c4f8a','Торин','Боевой топор → Гоблин')+roll({k:'crit',lbl:'атака <span class="tag ok">крит!</span>',fx:'1d20+5',dice:'<span class="dc crit">20</span>+5',tot:25}),
+  who('Ш','#4a2a6a','Мастер','бросает кубы втайне',1)+roll({k:'secret',lbl:'скрытый бросок',fx:'—',dice:'<span class="dc">?</span>',tot:'?'}),
+  who('М','#6a3a8a','Мира')+`<div class="txt">«Держись за моей спиной, Арвен, — я прикрою щитом!»</div>`,
+  who('Ш','#4a2a6a','Мастер','',1)+`<div class="txt" style="font-style:normal;font-family:var(--sans);font-size:12px;color:var(--brass-hi)">◎ отметил точку на карте</div>`,
+ ]};
+document.querySelectorAll('[data-log]').forEach(el=>el.innerHTML=LOG[el.dataset.log].map(x=>`<div class="ev">${x}</div>`).join(''));
+
+/* ---------------- QR (заглушка) ---------------- */
+(function(){const c=document.getElementById('qr'),g=c.getContext('2d'),N=25,k=c.width/N;let s=42;const r=()=>((s=(s*16807)%2147483647)/2147483647);
+  g.fillStyle='#f3e7cd';g.fillRect(0,0,c.width,c.height);g.fillStyle='#1a1208';
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(r()>.52)g.fillRect(x*k,y*k,k,k);
+  const F=(ox,oy)=>{g.fillStyle='#f3e7cd';g.fillRect((ox-1)*k,(oy-1)*k,9*k,9*k);g.fillStyle='#1a1208';g.fillRect(ox*k,oy*k,7*k,7*k);g.fillStyle='#f3e7cd';g.fillRect((ox+1)*k,(oy+1)*k,5*k,5*k);g.fillStyle='#1a1208';g.fillRect((ox+2)*k,(oy+2)*k,3*k,3*k)};
+  F(0,0);F(N-7,0);F(0,N-7);
+  g.fillStyle='#f3e7cd';g.fillRect(10*k,10*k,5*k,5*k);g.fillStyle='#8e1f17';g.beginPath();g.arc(12.5*k,12.5*k,2.2*k,0,7);g.fill();})();
+
+scale();
+show(Math.min(Math.max((parseInt(location.hash.slice(1))||1)-1,0),frames.length-1));
+</script>
+</body>
+</html>

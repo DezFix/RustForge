@@ -1,0 +1,33 @@
+[package]
+name = "rustforge-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "RustForge — приложение мастера"
+
+[lib]
+name = "rustforge_app_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+anyhow = "1.0.105"
+rustforge-protocol = { version = "0.1.0", path = "../../crates/protocol" }
+rustforge-server = { version = "0.1.0", path = "../../crates/server" }
+rustforge-storage = { version = "0.1.0", path = "../../crates/storage" }
+imagesize = "0.15.0"
+local-ip-address = "0.6.13"
+qrcode = "0.15.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-dialog = "2.9.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync"] }
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[lints]
+workspace = true

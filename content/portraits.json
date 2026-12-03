@@ -1,0 +1,114 @@
+[
+ {
+  "id": "elf-archer",
+  "name": "Эльфийка-лучница"
+ },
+ {
+  "id": "dwarf-warrior",
+  "name": "Дварф-воин"
+ },
+ {
+  "id": "human-knight",
+  "name": "Рыцарь"
+ },
+ {
+  "id": "old-wizard",
+  "name": "Старый маг"
+ },
+ {
+  "id": "tiefling-warlock",
+  "name": "Тифлинг-колдун"
+ },
+ {
+  "id": "halfling-rogue",
+  "name": "Полурослик-плут"
+ },
+ {
+  "id": "orc-barbarian",
+  "name": "Орк-варвар"
+ },
+ {
+  "id": "dragonborn-red",
+  "name": "Красный драконорождённый"
+ },
+ {
+  "id": "gnome-tinker",
+  "name": "Гном-изобретатель"
+ },
+ {
+  "id": "goliath",
+  "name": "Голиаф"
+ },
+ {
+  "id": "priestess",
+  "name": "Жрица"
+ },
+ {
+  "id": "druid",
+  "name": "Друид"
+ },
+ {
+  "id": "bard",
+  "name": "Бард"
+ },
+ {
+  "id": "monk",
+  "name": "Монах"
+ },
+ {
+  "id": "hooded-ranger",
+  "name": "Следопыт в капюшоне"
+ },
+ {
+  "id": "sorceress",
+  "name": "Чародейка"
+ },
+ {
+  "id": "paladin",
+  "name": "Паладин"
+ },
+ {
+  "id": "masked-rogue",
+  "name": "Плут в маске"
+ },
+ {
+  "id": "drow",
+  "name": "Дроу"
+ },
+ {
+  "id": "shield-maiden",
+  "name": "Воительница"
+ },
+ {
+  "id": "dwarf-priest",
+  "name": "Дварф-жрец"
+ },
+ {
+  "id": "young-mage",
+  "name": "Юная волшебница"
+ },
+ {
+  "id": "elf-noble",
+  "name": "Эльф-аристократ"
+ },
+ {
+  "id": "dragonborn-bronze",
+  "name": "Бронзовый драконорождённый"
+ },
+ {
+  "id": "dragonborn-blue",
+  "name": "Синий драконорождённый"
+ },
+ {
+  "id": "half-orc-ranger",
+  "name": "Орчиха-охотница"
+ },
+ {
+  "id": "tiefling-bard",
+  "name": "Тифлинг-бард"
+ },
+ {
+  "id": "sellsword",
+  "name": "Наёмник"
+ }
+]

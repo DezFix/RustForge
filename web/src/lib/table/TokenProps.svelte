@@ -1,0 +1,138 @@
+<!-- Свойства токена (мастер): имя, цвет, размер, владелец, скрытость. -->
+<script lang="ts">
+  import Icon from '../ui/Icon.svelte'
+  import type { Token } from '../protocol/Token'
+  import type { TableLink, TableState } from './state.svelte'
+  import type { MasterActions } from './actions'
+  import { CARRIED_LIGHTS } from './walls'
+
+  let {
+    token,
+    table,
+    link,
+    actions,
+    onClose,
+  }: { token: Token; table: TableState; link: TableLink; actions: MasterActions; onClose?: () => void } = $props()
+
+  const TOKEN_COLORS = ['#7a2a1f', '#5a1f18', '#4a2a6a', '#2c4f8a', '#1f4a55', '#2f6a3e', '#8a6a1f', '#4a4a52']
+
+  let name = $state('')
+  $effect(() => {
+    name = token.name
+  })
+
+  function commitName() {
+    if (name.trim() && name !== token.name) actions.updateToken(token, { name })
+  }
+
+  /** Привязать токен к герою: имя, цвет и владелец — от героя. */
+  function bindHero(id: string) {
+    const h = table.hero(id)
+    if (!h) return actions.updateToken(token, { character: null })
+    actions.updateToken(token, { character: h.id, name: h.name, color: h.color, owner: h.owner })
+  }
+
+  const sight = $derived(token.vision ?? { darkvision: 0, bright: 0, dim: 0 })
+  const heroDark = $derived(table.character(token.character)?.derived.darkvision ?? 0)
+  const carried = $derived(CARRIED_LIGHTS.find((l) => l.bright === sight.bright && l.dim === sight.dim)?.id ?? 'none')
+
+  function setLight(id: string) {
+    const l = CARRIED_LIGHTS.find((x) => x.id === id) ?? CARRIED_LIGHTS[0]
+    actions.updateToken(token, { vision: { ...sight, bright: l.bright, dim: l.dim } })
+  }
+
+  function setDarkvision(e: Event) {
+    const v = Math.max(0, Math.min(1000, Math.round(Number((e.currentTarget as HTMLInputElement).value) || 0)))
+    actions.updateToken(token, { vision: { ...sight, darkvision: v } })
+  }
+
+  function toLibrary() {
+    const note = token.owner ? `герой · ${table.playerName(token.owner)}` : 'из сцены'
+    link.send({ type: 'saveTemplate', id: null, template: { name: token.name, size: token.size, color: token.color, note } })
+    table.flash(`«${token.name}» добавлен в библиотеку.`)
+  }
+</script>
+
+<div class="props">
+  <div class="head">
+    <span class="dot" style="background:{token.color}"></span>
+    <input class="name" bind:value={name} onblur={commitName} onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} maxlength="40" aria-label="Имя токена" />
+    {#if onClose}<button class="b ghost sq" onclick={onClose} title="Снять выделение"><Icon name="close" size={16} /></button>{/if}
+  </div>
+
+  <span class="lab">Цвет</span>
+  <div class="swatches">
+    {#each TOKEN_COLORS as c (c)}
+      <button class="sw" class:on={c === token.color} style="background:{c}" onclick={() => actions.updateToken(token, { color: c })} aria-label="Цвет {c}"></button>
+    {/each}
+  </div>
+
+  <div class="two">
+    <label>
+      <span class="lab">Размер</span>
+      <select class="f" value={token.size} onchange={(e) => actions.updateToken(token, { size: Number((e.currentTarget as HTMLSelectElement).value) })}>
+        <option value={1}>Средний · 1×1</option>
+        <option value={2}>Большой · 2×2</option>
+        <option value={3}>Огромный · 3×3</option>
+        <option value={4}>Громадный · 4×4</option>
+      </select>
+    </label>
+    <label>
+      <span class="lab">Владелец</span>
+      <select class="f" value={token.owner ?? ''} disabled={!!token.character} title={token.character ? 'Владелец — тот, кто играет героем' : ''}
+        onchange={(e) => actions.updateToken(token, { owner: (e.currentTarget as HTMLSelectElement).value || null })}>
+        <option value="">Мастер</option>
+        {#each table.roster as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+      </select>
+    </label>
+  </div>
+
+  <label class="hero">
+    <span class="lab">Герой</span>
+    <select class="f" value={token.character ?? ''} onchange={(e) => bindHero((e.currentTarget as HTMLSelectElement).value)}>
+      <option value="">— не привязан —</option>
+      {#each table.heroes as h (h.id)}<option value={h.id}>{h.name}{h.owner ? ` · ${table.playerName(h.owner)}` : ''}</option>{/each}
+    </select>
+  </label>
+
+  <div class="two">
+    <label>
+      <span class="lab">Тёмное зрение, фт</span>
+      <input class="f" type="number" min="0" max="1000" step="10" value={Math.max(sight.darkvision, heroDark)} onchange={setDarkvision}
+        title={heroDark ? `У героя по листу: ${heroDark} фт` : ''} />
+    </label>
+    <label>
+      <span class="lab">Несёт свет</span>
+      <select class="f" value={carried} onchange={(e) => setLight((e.currentTarget as HTMLSelectElement).value)}>
+        {#each CARRIED_LIGHTS as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+      </select>
+    </label>
+  </div>
+
+  <button class="b wide hide" class:on={token.hidden} onclick={() => actions.updateToken(token, { hidden: !token.hidden })}>
+    <Icon name={token.hidden ? 'eyeoff' : 'eye'} size={16} />
+    {token.hidden ? 'Скрыт от игроков' : 'Виден игрокам'}
+  </button>
+  <div class="row">
+    <button class="b grow" onclick={toLibrary} title="Сохранить как заготовку"><Icon name="plus" size={15} />В библиотеку</button>
+    <button class="b ember" onclick={() => { actions.deleteToken(token); onClose?.() }} title="Удалить (Ctrl+Z — вернуть)"><Icon name="trash" size={15} /></button>
+  </div>
+</div>
+
+<style>
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--accent-lo); }
+  .name { flex: 1; min-width: 0; background: none; border: 0; border-bottom: 1px solid var(--seam2); color: var(--text); font: 20px var(--serif); padding: 2px 0; outline: none; }
+  .name:focus { border-color: var(--accent); }
+  .swatches { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .sw { width: 22px; height: 22px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--seam2); }
+  .sw.on { box-shadow: 0 0 0 2px #000, 0 0 0 4px var(--accent); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .two .f { font-size: 12.5px; padding: 0 6px; }
+  .wide { width: 100%; margin-bottom: 8px; }
+  .hero { display: block; margin-bottom: 10px; }
+  .hero .f { font-size: 12.5px; }
+  .hide.on { background: linear-gradient(#2c2340, #1a1428); border-color: #5a4a8a; color: #cbb8ff; }
+  .row { display: flex; gap: 8px; }
+  .grow { flex: 1; }
+</style>

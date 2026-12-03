@@ -1,0 +1,192 @@
+<script lang="ts">
+  import { tick } from 'svelte'
+  import Icon from '../ui/Icon.svelte'
+  import Die from './Die.svelte'
+  import type { ChatEntry } from '../protocol/ChatEntry'
+  import type { RollResult } from '../protocol/RollResult'
+  import type { ApplyMode } from '../protocol/ApplyMode'
+  import type { Token } from '../protocol/Token'
+  import type { TableLink, TableState } from './state.svelte'
+  import { parseRollCommand, toAudience, type AudienceChoice } from './audience'
+
+  let {
+    table,
+    link,
+    audience = $bindable(),
+    target = null,
+  }: { table: TableState; link: TableLink; audience: AudienceChoice; target?: Token | null } = $props()
+
+  function apply(entry: number, mode: ApplyMode) {
+    if (!target) return table.flash('Выберите цель на карте — щёлкните по токену.')
+    link.send({ type: 'applyRoll', entry, tokens: [target.id], mode })
+  }
+
+  let text = $state('')
+  let list: HTMLDivElement
+
+  const meIsMaster = $derived(table.me?.isMaster ?? false)
+  const whisperTargets = $derived([
+    ...(meIsMaster ? [] : [{ id: 'master', name: 'Мастер' }]),
+    ...table.roster.filter((p) => p.id !== table.me?.id).map((p) => ({ id: p.id, name: p.name })),
+  ])
+
+  // Прокрутка вниз при новых записях.
+  $effect(() => {
+    void table.chat.length
+    tick().then(() => list?.scrollTo({ top: list.scrollHeight }))
+  })
+
+  function submit(e: SubmitEvent) {
+    e.preventDefault()
+    const t = text.trim()
+    if (!t) return
+    const aud = toAudience(audience)
+    const roll = parseRollCommand(t)
+    if (roll) link.send({ type: 'roll', formula: roll.formula, label: roll.label, audience: aud })
+    else link.send({ type: 'say', text: t, audience: aud })
+    text = ''
+  }
+
+  function initial(name: string) {
+    return (name.trim()[0] ?? '?').toUpperCase()
+  }
+
+  /** Единственный d20 выпал на 20 / на 1 — подсветить. */
+  function d20Face(r: RollResult): 'crit' | 'fumble' | null {
+    const d20 = r.terms.flatMap((t) => (t.kind === 'dice' && t.sides === 20 ? t.dice.filter((d) => d.kept) : []))
+    if (d20.length !== 1) return null
+    return d20[0].value === 20 ? 'crit' : d20[0].value === 1 ? 'fumble' : null
+  }
+
+  /** Грани первого куба в формуле — для иконки. */
+  function mainSides(r: RollResult): number {
+    for (const t of r.terms) if (t.kind === 'dice') return t.sides
+    return 20
+  }
+
+  function audienceTag(e: ChatEntry): string | null {
+    if (e.audience.kind === 'master') return e.author.id === 'master' ? 'тайно' : 'мастеру'
+    if (e.audience.kind === 'whisper') return `шёпот → ${e.audience.to.map((id) => (id === 'master' ? 'Мастер' : table.playerName(id))).join(', ')}`
+    return null
+  }
+
+  const time = (at: number) => new Date(at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
+</script>
+
+<div class="chronicle">
+  <div class="ph">Летопись</div>
+  <div class="log" bind:this={list}>
+    {#each table.chat as e (e.id)}
+      {@const tag = audienceTag(e)}
+      <div class="ev">
+        <div class="who">
+          <span class="dot" style="--c:{e.author.color}">{initial(e.author.name)}</span>
+          <b>{e.author.name}</b>
+          {#if e.body.kind !== 'text' && e.body.label}<span class="muted">· {e.body.label}</span>{/if}
+          {#if tag}<span class="tag gm">{tag}</span>{/if}
+          <span class="at">{time(e.at)}</span>
+        </div>
+        {#if e.body.kind === 'text'}
+          <div class="txt">{e.body.text}</div>
+        {:else if e.body.kind === 'secretRoll'}
+          <div class="roll secret">
+            <span class="dz"><Die sides={20} color="#cbb8ff" /></span>
+            <div class="lbl">бросает кубы втайне</div>
+            <span class="tot">?</span>
+          </div>
+        {:else}
+          {@const r = e.body.roll}
+          {@const face = d20Face(r)}
+          <div class="roll" class:crit={face === 'crit'} class:fumble={face === 'fumble'} class:secret={e.audience.kind !== 'public'}>
+            <span class="dz"><Die sides={mainSides(r)} color={face === 'crit' ? '#b8f0c0' : face === 'fumble' ? '#f0a8a0' : '#c99a45'} /></span>
+            <div class="fx">{r.formula}{#if face === 'crit'} <span class="tag ok">крит!</span>{:else if face === 'fumble'} <span class="tag no">провал</span>{/if}</div>
+            <div class="dice">
+              {#each r.terms as t, i}
+                {#if i > 0 || t.negative}<span class="op">{t.negative ? '−' : '+'}</span>{/if}
+                {#if t.kind === 'dice'}
+                  {#each t.dice as d}<span class="dc" class:drop={!d.kept} class:max={d.kept && d.value === t.sides}>{d.value}</span>{/each}
+                {:else}
+                  <span class="flat">{t.value}</span>
+                {/if}
+              {/each}
+            </div>
+            <span class="tot">{r.total}</span>
+          </div>
+          {#if e.body.effect && (meIsMaster || e.author.id === table.me?.id)}
+            <div class="acts">
+              {#if e.body.effect === 'damage'}
+                <button onclick={() => apply(e.id, 'full')} title="Отнять хиты у выбранного токена">Применить</button>
+                <button onclick={() => apply(e.id, 'half')} title="Половина — успешный спасбросок или сопротивление">½</button>
+                <button onclick={() => apply(e.id, 'double')} title="Вдвое — уязвимость">×2</button>
+              {:else}
+                <button onclick={() => apply(e.id, 'full')} title="Вылечить выбранный токен">Лечить</button>
+              {/if}
+              <span class="tgt">{target ? `→ ${target.name}` : 'выберите цель на карте'}</span>
+            </div>
+          {/if}
+        {/if}
+      </div>
+    {:else}
+      <p class="empty">Летопись пуста. Бросьте кубы или скажите слово.</p>
+    {/each}
+  </div>
+
+  <form class="say" onsubmit={submit}>
+    <div class="aud">
+      <select class="f" bind:value={audience.mode} title="Кому">
+        <option value="public">Всем</option>
+        <option value="master">{meIsMaster ? 'Тайно' : 'Мастеру'}</option>
+        <option value="whisper" disabled={!whisperTargets.length}>Шёпот…</option>
+      </select>
+      {#if audience.mode === 'whisper'}
+        <select class="f" bind:value={audience.to}>
+          {#each whisperTargets as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
+        </select>
+      {/if}
+    </div>
+    <div class="row">
+      <input class="f" bind:value={text} maxlength="2000" placeholder="Сообщение или /r 1d20+3 # подпись" />
+      <button class="b gold sq" title="Отправить"><Icon name="send" size={16} /></button>
+    </div>
+  </form>
+</div>
+
+<style>
+  .chronicle { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .log { flex: 1; overflow-y: auto; padding: 4px 14px 10px; min-height: 0; }
+  .ev { margin-bottom: 12px; }
+  .who { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); margin-bottom: 4px; flex-wrap: wrap; }
+  .who b { color: var(--text); font-weight: 600; }
+  .dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 10px var(--serif); color: #fff; background: var(--c); box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--brass-lo); flex: none; }
+  .at { margin-left: auto; color: var(--dim); font-size: 11px; }
+  .tag.gm { border-color: #5a4a8a; color: #cbb8ff; }
+  .txt { font-family: var(--serif); font-size: 15px; color: #e0d3ba; padding-left: 27px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .roll {
+    margin-left: 27px; position: relative; border-radius: 5px; padding: 8px 56px 8px 52px; min-height: 52px;
+    background: linear-gradient(#271d16, #1a140f); border: 1px solid var(--seam2); box-shadow: inset 0 1px 0 rgba(255, 230, 180, .06);
+  }
+  .roll .dz { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); display: flex; }
+  .roll .lbl { font-size: 12px; color: var(--muted); padding-top: 8px; }
+  .roll .fx { font: 12px var(--mono); color: var(--muted); }
+  .roll .dice { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+  .dc { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 4px; border-radius: 3px; background: #0c0907; border: 1px solid var(--seam2); font-size: 12px; }
+  .dc.max { border-color: var(--brass); color: var(--brass-hi); }
+  .dc.drop { opacity: .35; text-decoration: line-through; }
+  .op { color: var(--dim); padding: 0 2px; }
+  .flat { font-size: 13px; }
+  .tot { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font: 30px var(--serif); color: var(--brass-hi); text-shadow: 0 0 12px rgba(240, 180, 80, .35); }
+  .roll.crit { border-color: #3e6a44; background: linear-gradient(#1f2a1c, #151a12); }
+  .roll.crit .tot { color: #b8f0c0; }
+  .roll.fumble { border-color: #6a2a24; }
+  .roll.secret { border: 1px dashed #5a4a8a; background: linear-gradient(#1f1a2c, #15111d); }
+  .roll.secret .tot { color: #cbb8ff; text-shadow: 0 0 12px rgba(155, 127, 224, .5); }
+  .empty { font-family: var(--serif); font-style: italic; color: var(--muted); text-align: center; margin-top: 30px; }
+  .say { padding: 10px 12px 12px; border-top: 1px solid var(--seam); display: flex; flex-direction: column; gap: 6px; }
+  .aud { display: flex; gap: 6px; }
+  .aud .f { height: 30px; font-size: 13px; }
+  .row { display: flex; gap: 8px; }
+  .acts { display: flex; align-items: center; gap: 6px; margin: 4px 0 0 27px; flex-wrap: wrap; }
+  .acts button { padding: 2px 10px; border-radius: 3px; border: 1px solid var(--brass-lo); background: #1d1611; color: var(--brass-hi); font: 13px var(--serif); font-variant: small-caps; cursor: pointer; }
+  .acts button:hover { background: #2e2418; }
+  .tgt { font: italic 12px var(--serif); color: var(--muted); }
+</style>

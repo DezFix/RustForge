@@ -1,0 +1,1130 @@
+//! Протокол обмена между сервером мастера и клиентами.
+//!
+//! Все типы отсюда экспортируются в TypeScript (`web/src/lib/protocol`) командой
+//! `cargo test -p rustforge-protocol` — руками на стороне фронта их не дублируем.
+//!
+//! Модель: клиент шлёт *намерения* ([`ClientMsg`]), сервер проверяет права,
+//! меняет состояние и рассылает *события* ([`ServerMsg`]) — каждому только то,
+//! что ему положено видеть.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+pub mod character;
+pub mod combat;
+pub mod srd;
+pub mod vision;
+pub mod wiki;
+
+pub use character::{Character, HeroSummary, Portrait, Sheet, SheetRoll};
+
+/// Версия протокола; меняется при несовместимых изменениях сообщений.
+pub const PROTOCOL_VERSION: u32 = 7;
+
+/// Максимальная длина имени игрока (в символах).
+pub const MAX_NAME_LEN: usize = 32;
+
+/// Идентификатор мастера как участника (автор сообщений, владелец действий).
+pub const MASTER_ID: &str = "master";
+
+// ---------------------------------------------------------------------------
+// Сообщения
+// ---------------------------------------------------------------------------
+
+/// Сообщение от клиента к серверу.
+///
+/// Намерения из разделов «только мастер» от игроков отклоняются сервером.
+/// Где есть `id: Option<String>` — это id, заранее выбранный клиентом
+/// (нужен для отмены/повтора); `None` — id назначит сервер.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum ClientMsg {
+    // --- вход (только игроки, первым сообщением) ---
+    /// Первый вход в комнату.
+    Join {
+        name: String,
+        password: String,
+    },
+    /// Повторный вход по токену сессии (перезагрузка вкладки, обрыв связи).
+    Resume {
+        token: String,
+    },
+    /// Ответ на [`ServerMsg::Ping`].
+    Pong {
+        nonce: u32,
+    },
+
+    // --- стол (все) ---
+    /// Передвинуть токен в клетку. Игрок — только свой и только на активной сцене.
+    MoveToken {
+        id: String,
+        col: i32,
+        row: i32,
+    },
+    /// Сообщение в летопись.
+    Say {
+        text: String,
+        audience: Audience,
+    },
+    /// Бросок кубов по формуле (`2d20kh1+5`). Бросает сервер.
+    Roll {
+        formula: String,
+        label: Option<String>,
+        audience: Audience,
+        /// Урон или лечение — тогда под броском кнопки «Применить», «½», «×2».
+        #[serde(default)]
+        #[ts(optional)]
+        effect: Option<combat::RollEffect>,
+    },
+    /// Линейка: `points` = [x1, y1, x2, y2] в клетках; `None` — убрать.
+    /// У игрока сцена всегда активная, что бы он ни прислал.
+    Ruler {
+        scene_id: String,
+        points: Option<[f32; 4]>,
+    },
+    /// Отметить точку на карте (в клетках).
+    MapPing {
+        scene_id: String,
+        x: f32,
+        y: f32,
+    },
+
+    // --- только мастер: токены ---
+    CreateToken {
+        scene_id: String,
+        id: Option<String>,
+        token: TokenDraft,
+    },
+    /// Полная замена полей токена (кроме id).
+    UpdateToken {
+        id: String,
+        token: TokenDraft,
+    },
+    DeleteToken {
+        id: String,
+    },
+
+    // --- только мастер: объекты и заметки ---
+    CreateObject {
+        scene_id: String,
+        id: Option<String>,
+        object: ObjectDraft,
+    },
+    UpdateObject {
+        id: String,
+        object: ObjectDraft,
+    },
+    DeleteObject {
+        id: String,
+    },
+    CreateNote {
+        scene_id: String,
+        id: Option<String>,
+        note: NoteDraft,
+    },
+    UpdateNote {
+        id: String,
+        note: NoteDraft,
+    },
+    DeleteNote {
+        id: String,
+    },
+
+    // --- только мастер: стены, двери, свет, туман ---
+    CreateWall {
+        scene_id: String,
+        id: Option<String>,
+        wall: vision::WallDraft,
+    },
+    /// Полная замена стены (так же открывают и закрывают двери).
+    UpdateWall {
+        id: String,
+        wall: vision::WallDraft,
+    },
+    DeleteWall {
+        id: String,
+    },
+    CreateLight {
+        scene_id: String,
+        id: Option<String>,
+        light: vision::LightDraft,
+    },
+    UpdateLight {
+        id: String,
+        light: vision::LightDraft,
+    },
+    DeleteLight {
+        id: String,
+    },
+    /// Туман, динамическое зрение и тьма сцены.
+    SetLighting {
+        scene_id: String,
+        lighting: vision::Lighting,
+    },
+    /// Открыть (`reveal`) или закрыть туманом клетки `[col, row]`.
+    Fog {
+        scene_id: String,
+        cells: Vec<[i32; 2]>,
+        reveal: bool,
+    },
+    /// Открыть или закрыть всю сцену.
+    FogAll {
+        scene_id: String,
+        reveal: bool,
+    },
+
+    // --- только мастер: сцены и кампании ---
+    SetGrid {
+        scene_id: String,
+        grid: Grid,
+    },
+    SetLayers {
+        scene_id: String,
+        layers: Layers,
+    },
+    RenameScene {
+        scene_id: String,
+        name: String,
+    },
+    CreateScene {
+        campaign_id: String,
+        id: Option<String>,
+        name: String,
+    },
+    /// Удалить сцену со всем содержимым (последнюю сцену мира удалить нельзя).
+    DeleteScene {
+        scene_id: String,
+    },
+    /// «Сцена для всех»: игроки переключаются на эту сцену.
+    SetActiveScene {
+        scene_id: String,
+    },
+    CreateCampaign {
+        name: String,
+    },
+    RenameCampaign {
+        id: String,
+        name: String,
+    },
+    /// Удалить кампанию вместе с её сценами (последнюю удалить нельзя).
+    DeleteCampaign {
+        id: String,
+    },
+    RenameWorld {
+        name: String,
+    },
+
+    // --- только мастер: библиотека токенов ---
+    SaveTemplate {
+        id: Option<String>,
+        template: TemplateDraft,
+    },
+    DeleteTemplate {
+        id: String,
+    },
+
+    // --- герои (права проверяет сервер: свой герой или мастер) ---
+    /// Создать героя. Игрок становится его владельцем, у мастера герой свободен.
+    CreateCharacter {
+        id: Option<String>,
+        start: CharacterStart,
+    },
+    /// Новый лист героя целиком; сервер проверит выбор и пересчитает.
+    UpdateCharacter {
+        id: String,
+        sheet: Box<Sheet>,
+    },
+    /// Сгенерировать случайного героя заново (на месте этого).
+    RerollCharacter {
+        id: String,
+    },
+    /// Бросить 4d6 ×6 для способа «Броски».
+    RollAbilities {
+        id: String,
+    },
+    /// Завершить конструктор (если всё выбрано).
+    FinishCharacter {
+        id: String,
+    },
+    DeleteCharacter {
+        id: String,
+    },
+    /// Игрок берёт свободного героя себе.
+    ClaimCharacter {
+        id: String,
+    },
+    /// Игрок отказывается от героя (герой становится свободным).
+    ReleaseCharacter {
+        id: String,
+    },
+    /// Мастер отдаёт героя игроку (`None` — забрать).
+    AssignCharacter {
+        id: String,
+        owner: Option<String>,
+    },
+    /// Повысить уровень; хиты — среднее или бросок кости хитов.
+    LevelUp {
+        id: String,
+        roll_hp: bool,
+    },
+    /// Бросок с листа героя: формулу считает сервер.
+    SheetRoll {
+        id: String,
+        roll: SheetRoll,
+        audience: Audience,
+    },
+
+    // --- вики (все; правка и показ — только мастер) ---
+    /// Оглавление: все статьи, которые видит участник.
+    WikiCatalog,
+    /// Поиск; `req` возвращается в ответе, чтобы клиент отбросил устаревшие.
+    WikiSearch {
+        req: u32,
+        query: String,
+        filter: wiki::WikiFilter,
+    },
+    WikiOpen {
+        id: String,
+    },
+    /// Создать или изменить статью мира (только мастер).
+    WikiSave {
+        id: Option<String>,
+        draft: wiki::WikiDraft,
+    },
+    WikiDelete {
+        id: String,
+    },
+    /// «Показать игрокам»: статья открывается у всех игроков.
+    WikiShow {
+        id: String,
+    },
+
+    // --- бой ---
+    /// Начать бой на сцене: в него входят все токены сцены, инициатива бросается сама.
+    StartCombat {
+        scene_id: String,
+    },
+    EndCombat,
+    /// Бросить инициативу за всех заново.
+    RollInitiative,
+    /// Следующий ход: мастер или тот, чей сейчас ход («Конец хода»).
+    NextTurn,
+    SetInitiative {
+        token: String,
+        value: i32,
+    },
+    JoinCombat {
+        token: String,
+    },
+    LeaveCombat {
+        token: String,
+    },
+    /// Изменить хиты токена (у токена героя — хиты в листе героя).
+    ChangeHp {
+        id: String,
+        change: combat::HpChange,
+    },
+    /// Включить или снять состояние на токене.
+    SetCondition {
+        id: String,
+        condition: String,
+        on: bool,
+    },
+    /// «Применить» бросок урона или лечения из летописи к токенам.
+    ApplyRoll {
+        entry: u32,
+        tokens: Vec<String>,
+        mode: combat::ApplyMode,
+    },
+    /// Шаблон области заклинания на карте (видят все на сцене); `None` — убрать.
+    AreaTemplate {
+        scene_id: String,
+        template: Option<combat::PlacedArea>,
+    },
+}
+
+/// С чего начать нового героя.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum CharacterStart {
+    /// Пустой черновик для конструктора.
+    Blank,
+    /// Полностью готовый случайный герой.
+    Random,
+    /// Лист из файла (экспорт JSON).
+    Import { sheet: Box<Sheet> },
+}
+
+/// Сообщение от сервера клиенту.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum ServerMsg {
+    // --- вход ---
+    /// Вход принят. `token` клиент хранит у себя для повторного входа.
+    Welcome {
+        player: PlayerInfo,
+        token: String,
+        room: RoomInfo,
+    },
+    /// Вход отклонён; после этого сервер закрывает соединение.
+    Rejected {
+        reason: RejectReason,
+    },
+    /// Проверка связи; клиент отвечает [`ClientMsg::Pong`] с тем же `nonce`.
+    Ping {
+        nonce: u32,
+    },
+
+    // --- стол ---
+    /// Полное состояние стола глазами получателя (после входа).
+    Snapshot {
+        table: Box<TableView>,
+    },
+    /// Игроков перевели на другую сцену: её содержимое целиком.
+    SceneSwitch {
+        content: Box<SceneContent>,
+    },
+    Scene {
+        scene: Scene,
+    },
+    TokenUpsert {
+        scene_id: String,
+        token: Token,
+    },
+    TokenRemove {
+        scene_id: String,
+        id: String,
+    },
+    ObjectUpsert {
+        scene_id: String,
+        object: SceneObject,
+    },
+    ObjectRemove {
+        scene_id: String,
+        id: String,
+    },
+    NoteUpsert {
+        scene_id: String,
+        note: Note,
+    },
+    NoteRemove {
+        scene_id: String,
+        id: String,
+    },
+    /// Сцена удалена (только мастеру; игроков до этого переводят на другую).
+    SceneRemove {
+        scene_id: String,
+    },
+    /// Кампании, сцены, активная сцена (только мастеру).
+    Library {
+        library: Library,
+    },
+    /// Библиотека токенов (только мастеру).
+    Templates {
+        templates: Vec<TokenTemplate>,
+    },
+    Roster {
+        players: Vec<PlayerPublic>,
+    },
+    /// Список всех героев (видят все).
+    Heroes {
+        heroes: Vec<HeroSummary>,
+    },
+    /// Герой целиком (владельцу и мастеру).
+    CharacterUpsert {
+        character: Box<Character>,
+    },
+    CharacterRemove {
+        id: String,
+    },
+    Chat {
+        entry: ChatEntry,
+    },
+    Ruler {
+        by: String,
+        color: String,
+        scene_id: String,
+        points: Option<[f32; 4]>,
+    },
+    MapPing {
+        by: String,
+        color: String,
+        scene_id: String,
+        x: f32,
+        y: f32,
+    },
+    /// Оглавление вики (ответ на `WikiCatalog`).
+    WikiCatalog {
+        articles: Vec<wiki::ArticleMeta>,
+    },
+    WikiResults {
+        req: u32,
+        hits: Vec<wiki::WikiHit>,
+        total: u32,
+        /// Время поиска на сервере, мкс.
+        micros: u32,
+    },
+    WikiArticle {
+        article: Box<wiki::Article>,
+    },
+    /// Статья появилась или изменилась (в оглавлении получателя).
+    WikiChanged {
+        meta: wiki::ArticleMeta,
+    },
+    /// Статья исчезла из оглавления получателя (удалена или скрыта).
+    WikiRemoved {
+        id: String,
+    },
+    /// Мастер показывает статью игрокам.
+    WikiShown {
+        article: Box<wiki::Article>,
+    },
+    /// Состояние боя (`None` — боя нет). Игрокам — без скрытых токенов.
+    Combat {
+        combat: Option<combat::CombatView>,
+    },
+    /// Шаблон области заклинания другого участника.
+    AreaTemplate {
+        by: String,
+        color: String,
+        scene_id: String,
+        template: Option<combat::PlacedArea>,
+    },
+    /// Стена или дверь (только мастеру).
+    WallUpsert {
+        scene_id: String,
+        wall: vision::Wall,
+    },
+    WallRemove {
+        scene_id: String,
+        id: String,
+    },
+    /// Источник света (только мастеру).
+    LightUpsert {
+        scene_id: String,
+        light: vision::Light,
+    },
+    LightRemove {
+        scene_id: String,
+        id: String,
+    },
+    /// Что видят игроки: туман, глаза токенов, свет. Игрокам — без того, что под туманом.
+    Vision {
+        scene_id: String,
+        vision: vision::VisionView,
+    },
+    /// Намерение отклонено (нет прав, ошибка в формуле…).
+    Denied {
+        reason: String,
+    },
+}
+
+/// Почему сервер не пустил клиента.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RejectReason {
+    WrongPassword,
+    NameEmpty,
+    NameTooLong,
+    NameTaken,
+    /// Токен неизвестен — нужен обычный вход.
+    UnknownToken,
+    /// Первое сообщение не было `join`/`resume` или не пришло вовремя.
+    Protocol,
+}
+
+// ---------------------------------------------------------------------------
+// Участники
+// ---------------------------------------------------------------------------
+
+/// Игрок за столом (для панели «Врата» у мастера).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PlayerInfo {
+    pub id: String,
+    pub name: String,
+    /// Краткое описание клиента: «Chrome · Windows», «Safari · iPad».
+    pub client: String,
+    /// Последняя измеренная задержка, мс.
+    pub ping_ms: Option<u32>,
+}
+
+/// Участник стола, каким его видят все (включая офлайн-игроков).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PlayerPublic {
+    pub id: String,
+    pub name: String,
+    /// Цвет игрока (линейка, пинг, рамка в летописи), `#rrggbb`.
+    pub color: String,
+    pub online: bool,
+}
+
+/// Кто я за этим столом.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Me {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub is_master: bool,
+}
+
+/// Сведения о комнате, которые видит игрок.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RoomInfo {
+    pub title: String,
+    pub has_password: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Мир, сцены, токены
+// ---------------------------------------------------------------------------
+
+/// Состояние стола, отфильтрованное для конкретного получателя.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TableView {
+    pub me: Me,
+    /// Сцена, которую показывает клиент (у игрока — всегда активная).
+    pub content: SceneContent,
+    /// Заметки мастера на этой сцене (игрокам — всегда пусто).
+    pub notes: Vec<Note>,
+    /// Кампании и сцены (игрокам — `None`).
+    pub library: Option<Library>,
+    /// Библиотека токенов (игрокам — пусто).
+    pub templates: Vec<TokenTemplate>,
+    pub roster: Vec<PlayerPublic>,
+    /// Все герои мира кратко.
+    pub heroes: Vec<HeroSummary>,
+    /// Герои целиком: игроку — свои, мастеру — все.
+    pub characters: Vec<Character>,
+    /// Бой на столе (игрокам — без скрытых токенов).
+    pub combat: Option<combat::CombatView>,
+    /// Последние сообщения летописи, видимые получателю (старые — первыми).
+    pub chat: Vec<ChatEntry>,
+}
+
+/// Содержимое одной сцены глазами получателя.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SceneContent {
+    pub scene: Scene,
+    pub tokens: Vec<Token>,
+    pub objects: Vec<SceneObject>,
+    /// Стены и двери (игрокам — пусто).
+    #[serde(default)]
+    pub walls: Vec<vision::Wall>,
+    /// Источники света (игрокам — пусто).
+    #[serde(default)]
+    pub lights: Vec<vision::Light>,
+    /// Туман и зрение глазами получателя.
+    #[serde(default)]
+    pub vision: vision::VisionView,
+}
+
+/// Структура мира для мастера.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Library {
+    pub world_name: String,
+    pub campaigns: Vec<Campaign>,
+    pub scenes: Vec<SceneSummary>,
+    pub active_scene_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Campaign {
+    pub id: String,
+    pub name: String,
+}
+
+/// Сцена в списке (для галереи и миниатюр).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SceneSummary {
+    pub id: String,
+    pub campaign_id: String,
+    pub name: String,
+    pub map: Option<MapImage>,
+    pub grid: Grid,
+    pub tokens: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Scene {
+    pub id: String,
+    #[serde(default)]
+    pub campaign_id: String,
+    pub name: String,
+    pub map: Option<MapImage>,
+    pub grid: Grid,
+    #[serde(default)]
+    pub layers: Layers,
+    #[serde(default)]
+    pub lighting: vision::Lighting,
+}
+
+/// Картинка: имя файла ассета (`/media/<asset>`) и размер в пикселях.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MapImage {
+    pub asset: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum GridKind {
+    #[default]
+    Square,
+    /// Гексы рядами (вершиной вверх), нечётные ряды сдвинуты вправо.
+    HexRows,
+    /// Гексы колонками (гранью вверх), нечётные колонки сдвинуты вниз.
+    HexCols,
+    /// Без сетки: клетки есть для привязки, но не рисуются.
+    None,
+}
+
+/// Сетка поверх карты (координаты — пиксели картинки).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Grid {
+    #[serde(default)]
+    pub kind: GridKind,
+    /// Расстояние между центрами соседних клеток, в пикселях картинки.
+    pub size: u32,
+    pub offset_x: f32,
+    pub offset_y: f32,
+    /// Сколько футов в одной клетке.
+    pub feet: u32,
+    /// Размер сцены в клетках (когда карты нет — рисуем пустое поле).
+    pub cols: u32,
+    pub rows: u32,
+}
+
+impl Default for Grid {
+    fn default() -> Self {
+        Self {
+            kind: GridKind::Square,
+            size: 70,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            feet: 5,
+            cols: 30,
+            rows: 20,
+        }
+    }
+}
+
+/// Видимость и блокировка слоя в редакторе мастера.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LayerState {
+    pub visible: bool,
+    pub locked: bool,
+}
+
+impl Default for LayerState {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            locked: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Layers {
+    pub background: LayerState,
+    pub objects: LayerState,
+    pub tokens: LayerState,
+    pub notes: LayerState,
+    #[serde(default)]
+    pub walls: LayerState,
+    #[serde(default)]
+    pub lights: LayerState,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            // Карту по умолчанию не трогаем случайным кликом.
+            background: LayerState {
+                visible: true,
+                locked: true,
+            },
+            objects: LayerState::default(),
+            tokens: LayerState::default(),
+            notes: LayerState::default(),
+            walls: LayerState::default(),
+            lights: LayerState::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Token {
+    pub id: String,
+    pub name: String,
+    /// Клетка, которую занимает токен (для больших — левая верхняя).
+    pub col: i32,
+    pub row: i32,
+    /// Размер в клетках: 1 — средний, 2 — большой и т.д.
+    pub size: u8,
+    pub color: String,
+    /// id игрока-владельца; `None` — токен мастера.
+    pub owner: Option<String>,
+    /// Скрытый токен игрокам не отправляется вообще.
+    pub hidden: bool,
+    /// Привязанный герой (портрет, имя, владелец берутся у него).
+    #[serde(default)]
+    pub character: Option<String>,
+    /// Хиты (у токена героя — из листа героя).
+    #[serde(default)]
+    pub hp: Option<combat::TokenHp>,
+    /// Состояния SRD (id: `prone`, `poisoned`…).
+    #[serde(default)]
+    pub conditions: Vec<String>,
+    /// Монстр бестиария (id) — для карточки с атаками.
+    #[serde(default)]
+    pub stat: Option<String>,
+    /// Хиты словом для игроков, которым точные хиты не положены («ранен»).
+    #[serde(default)]
+    pub health: Option<String>,
+    /// Тёмное зрение и свет, который несёт токен.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub vision: Option<vision::TokenVision>,
+}
+
+/// Поля токена, которые задаёт мастер при создании и правке.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TokenDraft {
+    pub name: String,
+    pub col: i32,
+    pub row: i32,
+    pub size: u8,
+    pub color: String,
+    pub owner: Option<String>,
+    pub hidden: bool,
+    #[serde(default)]
+    pub character: Option<String>,
+    #[serde(default)]
+    pub hp: Option<combat::TokenHp>,
+    #[serde(default)]
+    pub conditions: Vec<String>,
+    #[serde(default)]
+    pub stat: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub vision: Option<vision::TokenVision>,
+}
+
+/// Картинка-объект на сцене (мебель, декор); координаты — пиксели сцены.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SceneObject {
+    pub id: String,
+    pub asset: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ObjectDraft {
+    pub asset: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Заметка мастера на карте (игрокам не отправляется никогда); координаты — пиксели сцены.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Note {
+    pub id: String,
+    pub x: f32,
+    pub y: f32,
+    pub title: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NoteDraft {
+    pub x: f32,
+    pub y: f32,
+    pub title: String,
+    pub text: String,
+}
+
+/// Заготовка токена в библиотеке мира.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TokenTemplate {
+    pub id: String,
+    pub name: String,
+    pub size: u8,
+    pub color: String,
+    /// Подпись в списке: «ПО ¼ · маленький», «NPC мира».
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TemplateDraft {
+    pub name: String,
+    pub size: u8,
+    pub color: String,
+    pub note: String,
+}
+
+// ---------------------------------------------------------------------------
+// Летопись и кубы
+// ---------------------------------------------------------------------------
+
+/// Кому адресовано сообщение или бросок.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum Audience {
+    /// Видят все.
+    Public,
+    /// Видят автор и мастер. Тайный бросок мастера игроки видят как «???».
+    Master,
+    /// Видят автор, адресаты и мастер.
+    Whisper { to: Vec<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatEntry {
+    pub id: u32,
+    /// Время, мс с начала эпохи.
+    #[ts(type = "number")]
+    pub at: i64,
+    pub author: Author,
+    pub audience: Audience,
+    pub body: ChatBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Author {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatBody {
+    Text {
+        text: String,
+    },
+    Roll {
+        label: Option<String>,
+        roll: RollResult,
+        /// Урон или лечение: такой бросок можно «Применить» к токенам.
+        #[serde(default)]
+        #[ts(optional)]
+        effect: Option<combat::RollEffect>,
+    },
+    /// Тайный бросок мастера глазами игрока: результат скрыт.
+    SecretRoll {
+        label: Option<String>,
+    },
+}
+
+/// Результат броска (считает сервер).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RollResult {
+    /// Формула в нормализованном виде: `2d20kh1+5`.
+    pub formula: String,
+    pub total: i32,
+    pub terms: Vec<RollTerm>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum RollTerm {
+    Dice {
+        negative: bool,
+        count: u32,
+        sides: u32,
+        /// `kh1`, `dl1`… или `None`.
+        keep: Option<String>,
+        dice: Vec<DieRoll>,
+        subtotal: i32,
+    },
+    Flat {
+        negative: bool,
+        value: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DieRoll {
+    pub value: u32,
+    pub kept: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Окно мастера (Tauri)
+// ---------------------------------------------------------------------------
+
+/// Сетевой интерфейс ПК мастера, по которому игроки могут подключиться.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NetInterface {
+    pub name: String,
+    pub ip: String,
+}
+
+/// Мир в списке библиотеки (окно мастера).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WorldInfo {
+    pub id: String,
+    pub name: String,
+    pub campaigns: u32,
+    pub scenes: u32,
+    /// Время последнего изменения, мс с начала эпохи.
+    #[ts(type = "number")]
+    pub modified: i64,
+    pub open: bool,
+}
+
+/// Состояние «Врат» (локального сервера) для окна мастера.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GateStatus {
+    pub running: bool,
+    pub port: u16,
+    pub password: String,
+    pub interfaces: Vec<NetInterface>,
+    pub players: Vec<PlayerInfo>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_msg_json_shape() {
+        let m: ClientMsg =
+            serde_json::from_str(r#"{"type":"join","name":"Аня","password":"x"}"#).unwrap();
+        assert_eq!(
+            m,
+            ClientMsg::Join {
+                name: "Аня".into(),
+                password: "x".into()
+            }
+        );
+        let m: ClientMsg = serde_json::from_str(
+            r#"{"type":"roll","formula":"1d20","label":null,"audience":{"kind":"whisper","to":["a"]}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            m,
+            ClientMsg::Roll {
+                audience: Audience::Whisper { .. },
+                ..
+            }
+        ));
+        // Поля вариантов — в camelCase, как и у структур.
+        let m: ClientMsg =
+            serde_json::from_str(r#"{"type":"setActiveScene","sceneId":"s1"}"#).unwrap();
+        assert_eq!(
+            m,
+            ClientMsg::SetActiveScene {
+                scene_id: "s1".into()
+            }
+        );
+    }
+
+    #[test]
+    fn server_msg_json_shape() {
+        let s = serde_json::to_string(&ServerMsg::Rejected {
+            reason: RejectReason::WrongPassword,
+        })
+        .unwrap();
+        assert_eq!(s, r#"{"type":"rejected","reason":"wrongPassword"}"#);
+        let s = serde_json::to_string(&ServerMsg::TokenRemove {
+            scene_id: "s".into(),
+            id: "t".into(),
+        })
+        .unwrap();
+        assert_eq!(s, r#"{"type":"tokenRemove","sceneId":"s","id":"t"}"#);
+    }
+
+    #[test]
+    fn old_scene_json_still_loads() {
+        // Сцены, сохранённые этапом 1, — без кампании, слоёв и вида сетки.
+        let s: Scene = serde_json::from_str(
+            r#"{"id":"main","name":"Сцена","map":null,"grid":{"size":70,"offsetX":0,"offsetY":0,"feet":5,"cols":30,"rows":20}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.grid.kind, GridKind::Square);
+        assert!(s.layers.background.locked);
+        assert!(s.campaign_id.is_empty());
+    }
+}

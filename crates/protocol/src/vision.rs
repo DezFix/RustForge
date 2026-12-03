@@ -1,0 +1,174 @@
+//! Туман войны, стены и двери, свет и зрение токенов (этап 6).
+//!
+//! Координаты стен и источников света — пиксели сцены, радиусы света и
+//! тёмного зрения — футы (как в правилах). Что видят игроки, считает сервер
+//! и присылает готовым ([`VisionView`]); стены игрокам не отправляются.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Что задерживает стена.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WallBlocks {
+    pub movement: bool,
+    pub sight: bool,
+    pub light: bool,
+    pub sound: bool,
+}
+
+impl Default for WallBlocks {
+    /// Обычная стена задерживает всё.
+    fn default() -> Self {
+        Self {
+            movement: true,
+            sight: true,
+            light: true,
+            sound: true,
+        }
+    }
+}
+
+/// Дверь в стене. Открытая дверь ничего не задерживает.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Door {
+    pub open: bool,
+    /// Запертую дверь игрок не откроет (пока открывает только мастер).
+    pub locked: bool,
+}
+
+/// Отрезок стены (или дверь) на сцене.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Wall {
+    pub id: String,
+    pub x1: f32,
+    pub y1: f32,
+    pub x2: f32,
+    pub y2: f32,
+    pub blocks: WallBlocks,
+    pub door: Option<Door>,
+}
+
+impl Wall {
+    /// Что стена задерживает сейчас (открытая дверь — ничего).
+    pub fn active(&self) -> Option<WallBlocks> {
+        match self.door {
+            Some(Door { open: true, .. }) => None,
+            _ => Some(self.blocks),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WallDraft {
+    pub x1: f32,
+    pub y1: f32,
+    pub x2: f32,
+    pub y2: f32,
+    pub blocks: WallBlocks,
+    pub door: Option<Door>,
+}
+
+/// Источник света на сцене (факел на стене, жаровня).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Light {
+    pub id: String,
+    pub x: f32,
+    pub y: f32,
+    /// Яркий свет, футы.
+    pub bright: u16,
+    /// Тусклый свет (дальше яркого), футы.
+    pub dim: u16,
+    /// Цвет, `#rrggbb`.
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LightDraft {
+    pub x: f32,
+    pub y: f32,
+    pub bright: u16,
+    pub dim: u16,
+    pub color: String,
+}
+
+/// Зрение и свет токена (футы). У токена героя тёмное зрение берётся и из листа.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TokenVision {
+    pub darkvision: u16,
+    /// Свет, который токен несёт с собой (факел: 20 / 40).
+    pub bright: u16,
+    pub dim: u16,
+}
+
+/// Освещение и туман сцены.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Lighting {
+    /// Ручной туман войны: игроки видят только открытые мастером клетки.
+    pub fog: bool,
+    /// Динамическое зрение: игроки видят только то, что видят их токены.
+    pub vision: bool,
+    /// Тьма сцены, 0…1. От 0.5 и выше без света и тёмного зрения ничего не видно.
+    pub darkness: f32,
+}
+
+impl Lighting {
+    /// Темно настолько, что без света не видно.
+    pub fn is_dark(&self) -> bool {
+        self.darkness >= 0.5
+    }
+}
+
+/// Что видят игроки на сцене — готовое для отрисовки.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct VisionView {
+    /// Открытые клетки тумана `[col, row]`.
+    pub revealed: Vec<[i32; 2]>,
+    /// Глаза токенов игроков (только при динамическом зрении).
+    pub eyes: Vec<Eye>,
+    /// Освещённые области (игрокам — только там, где не туман).
+    pub lights: Vec<LitArea>,
+}
+
+/// Откуда смотрит токен игрока и докуда ему не мешают стены.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Eye {
+    pub x: f32,
+    pub y: f32,
+    /// Тёмное зрение, пиксели сцены.
+    pub darkvision: f32,
+    /// Многоугольник видимости: x1, y1, x2, y2…
+    pub poly: Vec<f32>,
+}
+
+/// Освещённая область: источник, радиусы (пиксели) и многоугольник до стен.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LitArea {
+    pub x: f32,
+    pub y: f32,
+    pub bright: f32,
+    pub dim: f32,
+    pub color: String,
+    pub poly: Vec<f32>,
+}

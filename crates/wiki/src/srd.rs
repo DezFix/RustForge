@@ -1,0 +1,609 @@
+//! Статьи SRD: собираются из тех же данных, по которым считается герой,
+//! плюс главы правил, состояния, бестиарий и чудесные предметы.
+
+use rustforge_core::rules;
+use rustforge_protocol::srd::{ArmorKind, ItemKind, School, Spell};
+use rustforge_protocol::wiki::{
+    Area, AreaShape, Article, ArticleMeta, ArticleUse, Fact, MonsterAttack, MonsterToken,
+    WikiSection,
+};
+
+use crate::SRD_SOURCE;
+use crate::content::{self, Monster};
+
+fn fact(label: &str, value: impl Into<String>) -> Fact {
+    Fact {
+        label: label.to_owned(),
+        value: value.into(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn article(
+    id: String,
+    section: WikiSection,
+    title: &str,
+    subtitle: String,
+    summary: &str,
+    body: String,
+    facts: Vec<Fact>,
+    usage: ArticleUse,
+) -> Article {
+    Article {
+        meta: ArticleMeta {
+            id,
+            section,
+            title: title.to_owned(),
+            subtitle,
+            summary: summary.to_owned(),
+            visible: true,
+        },
+        body,
+        facts,
+        source: Some(SRD_SOURCE.to_owned()),
+        editable: false,
+        usage,
+    }
+}
+
+pub fn school_name(s: School) -> &'static str {
+    rules::srd()
+        .meta
+        .schools
+        .iter()
+        .find(|x| x.id == s)
+        .map(|x| x.name.as_str())
+        .unwrap_or("")
+}
+
+fn class_name(id: &str) -> String {
+    rules::class(id).map_or(id.to_owned(), |c| c.name.clone())
+}
+
+/// Область заклинания по дистанции или описанию: «Конус 15 фт», «Сфера 20 фт».
+pub fn spell_area(sp: &Spell) -> Option<Area> {
+    let shapes = [
+        ("Сфера", AreaShape::Sphere),
+        ("Конус", AreaShape::Cone),
+        ("Линия", AreaShape::Line),
+        ("Куб", AreaShape::Cube),
+        ("Цилиндр", AreaShape::Cylinder),
+        ("Квадрат", AreaShape::Cube),
+    ];
+    for text in [sp.range.as_str(), sp.summary.as_str()] {
+        for (word, shape) in shapes {
+            if let Some(i) = text.find(word) {
+                let rest = &text[i + word.len()..];
+                let digits: String = rest
+                    .trim_start()
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                if let Ok(feet) = digits.parse::<u16>() {
+                    return Some(Area { shape, feet });
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn articles() -> Vec<Article> {
+    let srd = rules::srd();
+    let mut out = Vec::new();
+
+    for ch in content::rules() {
+        out.push(article(
+            format!("rule/{}", ch.id),
+            WikiSection::Rules,
+            &ch.title,
+            "Правила".into(),
+            &ch.summary,
+            ch.body.clone(),
+            Vec::new(),
+            ArticleUse::default(),
+        ));
+    }
+    for ch in content::conditions() {
+        out.push(article(
+            format!("condition/{}", ch.id),
+            WikiSection::Conditions,
+            &ch.title,
+            "Состояние".into(),
+            &ch.summary,
+            ch.body.clone(),
+            Vec::new(),
+            ArticleUse::default(),
+        ));
+    }
+
+    for s in &srd.species {
+        let mut body = format!("{}\n\n### Черты\n", s.summary);
+        for t in &s.traits {
+            body.push_str(&format!("- **{}.** {}\n", t.name, t.text));
+        }
+        if !s.lineages.is_empty() {
+            body.push_str(&format!("\n### {}\n", s.lineage_label));
+            for l in &s.lineages {
+                body.push_str(&format!("- **{}.** {}\n", l.name, l.summary));
+            }
+        }
+        let size = s
+            .sizes
+            .iter()
+            .map(|z| match z {
+                rustforge_protocol::srd::Size::Small => "Маленький",
+                rustforge_protocol::srd::Size::Medium => "Средний",
+            })
+            .collect::<Vec<_>>()
+            .join(" или ");
+        let mut facts = vec![
+            fact("Размер", size),
+            fact("Скорость", format!("{} фт", s.speed)),
+        ];
+        if s.darkvision > 0 {
+            facts.push(fact("Тёмное зрение", format!("{} фт", s.darkvision)));
+        }
+        out.push(article(
+            format!("species/{}", s.id),
+            WikiSection::Species,
+            &s.name,
+            "Вид".into(),
+            &s.summary,
+            body,
+            facts,
+            ArticleUse::default(),
+        ));
+    }
+
+    for c in &srd.classes {
+        let mut body = format!(
+            "{}\n\n### Умения по уровням\n| Ур. | Умение | Суть |\n|---|---|---|\n",
+            c.summary
+        );
+        for f in &c.features {
+            body.push_str(&format!("| {} | {} | {} |\n", f.level, f.name, f.text));
+        }
+        for sc in &c.subclasses {
+            body.push_str(&format!(
+                "\n### {}: {}\n{}\n\n",
+                c.subclass_label, sc.name, sc.summary
+            ));
+            for f in &sc.features {
+                body.push_str(&format!("- **{} ({} ур.).** {}\n", f.name, f.level, f.text));
+            }
+        }
+        if c.spellcasting.is_some() {
+            body.push_str(&format!(
+                "\nСписок заклинаний — в разделе «Заклинания» с фильтром «{}».\n",
+                c.name
+            ));
+        }
+        let primary = c
+            .primary
+            .iter()
+            .map(|a| rules::ability_name(a.index()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let saves = c
+            .saves
+            .iter()
+            .map(|a| rules::ability_name(a.index()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let armor = c
+            .armor
+            .iter()
+            .map(|a| match a {
+                ArmorKind::Light => "лёгкие",
+                ArmorKind::Medium => "средние",
+                ArmorKind::Heavy => "тяжёлые",
+                ArmorKind::Shield => "щиты",
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push(article(
+            format!("class/{}", c.id),
+            WikiSection::Classes,
+            &c.name,
+            "Класс".into(),
+            &c.summary,
+            body,
+            vec![
+                fact("Кость хитов", format!("к{}", c.hit_die)),
+                fact("Основные", primary),
+                fact("Спасброски", saves),
+                fact(
+                    "Доспехи",
+                    if armor.is_empty() {
+                        "нет".into()
+                    } else {
+                        armor
+                    },
+                ),
+                fact("Оружие", c.weapons_text.clone()),
+            ],
+            ArticleUse::default(),
+        ));
+    }
+
+    for b in &srd.backgrounds {
+        let feat = rules::feat(&b.feat).map_or(b.feat.clone(), |f| f.name.clone());
+        let skills = b
+            .skills
+            .iter()
+            .map(|s| rules::skill_name(*s))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let abilities = b
+            .abilities
+            .iter()
+            .map(|a| rules::ability_name(a.index()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push(article(
+            format!("background/{}", b.id),
+            WikiSection::Backgrounds,
+            &b.name,
+            "Предыстория".into(),
+            &b.summary,
+            format!(
+                "{}\n\nЧерта происхождения: [[{feat}]]. Бонусы характеристик: +2 и +1 (или +1 трижды) к {abilities}.",
+                b.summary
+            ),
+            vec![
+                fact("Характеристики", abilities.clone()),
+                fact("Черта", feat),
+                fact("Навыки", skills),
+                fact("Инструменты", b.tool.clone()),
+            ],
+            ArticleUse::default(),
+        ));
+    }
+
+    for f in &srd.feats {
+        use rustforge_protocol::srd::FeatCategory::*;
+        let cat = match f.category {
+            Origin => "Черта происхождения",
+            General => "Общая черта",
+            FightingStyle => "Боевой стиль",
+            EpicBoon => "Эпический дар",
+        };
+        let mut facts = vec![fact("Вид черты", cat)];
+        if f.level > 0 {
+            facts.push(fact("Уровень", format!("{}+", f.level)));
+        }
+        if f.repeatable {
+            facts.push(fact("Повторяемая", "да"));
+        }
+        out.push(article(
+            format!("feat/{}", f.id),
+            WikiSection::Feats,
+            &f.name,
+            cat.into(),
+            &f.summary,
+            f.summary.clone(),
+            facts,
+            ArticleUse::default(),
+        ));
+    }
+
+    for i in &srd.items {
+        let mut facts = vec![fact("Цена", i.cost.clone())];
+        if i.weight > 0.0 {
+            facts.push(fact("Вес", format!("{} фнт", i.weight)));
+        }
+        let mut subtitle = match i.kind {
+            ItemKind::Weapon => "Оружие",
+            ItemKind::Armor => "Доспех",
+            ItemKind::Tool => "Инструменты",
+            ItemKind::Ammo => "Боеприпасы",
+            ItemKind::Focus => "Фокусировка",
+            ItemKind::Pack => "Набор снаряжения",
+            ItemKind::Gear => "Снаряжение",
+        }
+        .to_owned();
+        let mut usage = ArticleUse::default();
+        if let Some(w) = &i.weapon {
+            subtitle = format!(
+                "{} оружие{}",
+                if w.martial {
+                    "Воинское"
+                } else {
+                    "Простое"
+                },
+                if w.ranged {
+                    ", дальнобойное"
+                } else {
+                    ""
+                }
+            );
+            facts.push(fact("Урон", format!("{} {}", w.damage, w.damage_type)));
+            if let Some(v) = &w.versatile {
+                facts.push(fact("Двумя руками", v.clone()));
+            }
+            if let Some(r) = &w.range {
+                facts.push(fact("Дистанция", format!("{r} фт")));
+            }
+            facts.push(fact("Мастерство", w.mastery.clone()));
+            usage.roll = Some(w.damage.clone());
+        }
+        if let Some(a) = &i.armor {
+            let ac = match (a.category, a.dex_cap) {
+                (ArmorKind::Shield, _) => format!("+{}", a.base),
+                (_, Some(0)) => a.base.to_string(),
+                (_, Some(cap)) => format!("{} + Лвк (макс. {cap})", a.base),
+                (_, None) => format!("{} + Лвк", a.base),
+            };
+            facts.push(fact("КЗ", ac));
+            if a.strength > 0 {
+                facts.push(fact("Сила", a.strength.to_string()));
+            }
+            if a.stealth_disadvantage {
+                facts.push(fact("Скрытность", "помеха"));
+            }
+        }
+        let summary = if i.summary.is_empty() {
+            subtitle.clone()
+        } else {
+            i.summary.clone()
+        };
+        out.push(article(
+            format!("item/{}", i.id),
+            WikiSection::Equipment,
+            &i.name,
+            subtitle,
+            &summary,
+            i.summary.clone(),
+            facts,
+            usage,
+        ));
+    }
+
+    for sp in &srd.spells {
+        let school = school_name(sp.school);
+        let subtitle = if sp.level == 0 {
+            format!("Заговор, {school}")
+        } else {
+            format!("Заклинание {} круга, {school}", sp.level)
+        };
+        let classes = sp
+            .classes
+            .iter()
+            .map(|c| class_name(c))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut duration = sp.duration.clone();
+        if sp.concentration {
+            duration = format!("Концентрация, до {}", duration.to_lowercase());
+        }
+        let mut facts = vec![
+            fact("Время", sp.time.clone()),
+            fact("Дистанция", sp.range.clone()),
+            fact("Компоненты", sp.components.clone()),
+            fact("Длительность", duration),
+        ];
+        if sp.ritual {
+            facts.push(fact("Ритуал", "да"));
+        }
+        let mut body = sp.summary.clone();
+        if !sp.text.is_empty() {
+            body = sp.text.clone();
+        }
+        if let Some(a) = sp.save {
+            body.push_str(&format!(
+                "\n\nСпасбросок: [[Спасброски|{}]].",
+                rules::ability_name(a.index())
+            ));
+        }
+        body.push_str(&format!("\n\n**Классы:** {classes}."));
+        out.push(article(
+            format!("spell/{}", sp.id),
+            WikiSection::Spells,
+            &sp.name,
+            subtitle,
+            &sp.summary,
+            body,
+            facts,
+            ArticleUse {
+                spell: Some(sp.id.clone()),
+                roll: sp.damage.clone(),
+                area: spell_area(sp),
+                token: None,
+            },
+        ));
+    }
+
+    for m in content::magic_items() {
+        let mut facts = vec![
+            fact("Вид", m.kind.clone()),
+            fact("Редкость", m.rarity.clone()),
+        ];
+        if m.attunement {
+            facts.push(fact("Настройка", "требуется"));
+        }
+        out.push(article(
+            format!("magic/{}", m.id),
+            WikiSection::MagicItems,
+            &m.name,
+            format!("{}, {}", m.kind, m.rarity),
+            &m.summary,
+            m.text.clone(),
+            facts,
+            ArticleUse {
+                roll: m.roll.clone(),
+                ..ArticleUse::default()
+            },
+        ));
+    }
+
+    for m in content::monsters() {
+        out.push(monster_article(m));
+    }
+    out
+}
+
+fn monster_article(m: &Monster) -> Article {
+    let mods: Vec<String> = m
+        .abilities
+        .iter()
+        .map(|v| {
+            let md = (i16::from(*v) - 10).div_euclid(2);
+            if md >= 0 {
+                format!("{v} (+{md})")
+            } else {
+                format!("{v} (−{})", -md)
+            }
+        })
+        .collect();
+    let mut body = format!(
+        "*{} {}, {}*\n\n{}\n\n| Сил | Лвк | Тел | Инт | Мдр | Хар |\n|---|---|---|---|---|---|\n| {} |\n",
+        m.size,
+        m.kind,
+        m.alignment,
+        m.summary,
+        mods.join(" | ")
+    );
+    let block = |title: &str, list: &[content::Named], body: &mut String| {
+        if list.is_empty() {
+            return;
+        }
+        body.push_str(&format!("\n### {title}\n"));
+        for n in list {
+            body.push_str(&format!("- **{}.** {}\n", n.name, n.text));
+        }
+    };
+    block("Особенности", &m.traits, &mut body);
+    block("Действия", &m.actions, &mut body);
+    block("Бонусные действия", &m.bonus, &mut body);
+    block("Реакции", &m.reactions, &mut body);
+    block("Легендарные действия", &m.legendary, &mut body);
+    let mut facts = vec![
+        fact(
+            "КЗ",
+            if m.ac_note.is_empty() {
+                m.ac.to_string()
+            } else {
+                format!("{} ({})", m.ac, m.ac_note)
+            },
+        ),
+        fact("Хиты", format!("{} ({})", m.hp, m.hp_dice)),
+        fact("Скорость", m.speed.clone()),
+    ];
+    for (label, v) in [
+        ("Спасброски", &m.saves),
+        ("Навыки", &m.skills),
+        ("Сопротивления", &m.resist),
+        ("Иммунитеты", &m.immune),
+    ] {
+        if !v.is_empty() {
+            facts.push(fact(label, v.clone()));
+        }
+    }
+    facts.push(fact("Чувства", m.senses.clone()));
+    facts.push(fact("Языки", m.languages.clone()));
+    facts.push(fact("Опасность", format!("{} ({} опыта)", m.cr, m.xp)));
+    article(
+        format!("monster/{}", m.id),
+        WikiSection::Monsters,
+        &m.name,
+        format!("Бестиарий · ПО {} · {}", m.cr, m.kind),
+        &m.summary,
+        body,
+        facts,
+        ArticleUse {
+            spell: None,
+            roll: Some(m.hp_dice.clone()),
+            area: None,
+            token: Some(MonsterToken {
+                stat: m.id.clone(),
+                name: m.name.clone(),
+                size: m.cells(),
+                color: m.color.clone(),
+                note: format!("ПО {} · {}", m.cr, m.size.to_lowercase()),
+                hp: m.hp,
+                ac: m.ac,
+                initiative: (i16::from(m.abilities[1]) - 10).div_euclid(2) as i8,
+                attacks: m.actions.iter().filter_map(attack_of).collect(),
+            }),
+        },
+    )
+}
+
+/// Значения фильтров статьи (для индекса).
+pub struct Filters {
+    pub level: Option<u8>,
+    pub school: Option<String>,
+    pub classes: Vec<String>,
+    pub cr: Option<String>,
+}
+
+pub fn filters(a: &Article) -> Filters {
+    let mut f = Filters {
+        level: None,
+        school: None,
+        classes: Vec::new(),
+        cr: None,
+    };
+    let id = a.meta.id.as_str();
+    if let Some(sp) = id.strip_prefix("spell/").and_then(rules::spell) {
+        f.level = Some(sp.level);
+        f.school = serde_json::to_value(sp.school)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned));
+        f.classes = sp.classes.clone();
+    }
+    if let Some(m) = id
+        .strip_prefix("monster/")
+        .and_then(|mid| content::monsters().iter().find(|m| m.id == mid))
+    {
+        f.cr = Some(m.cr.clone());
+    }
+    f
+}
+
+/// Атака из текста действия: «… +7 к попаданию … Попадание: 11 (2d6+4) …»
+/// или «спасбросок Ловкости Сл 12, 17 (5d6) урона».
+fn attack_of(n: &content::Named) -> Option<MonsterAttack> {
+    let t = &n.text;
+    let bonus = t.find(": +").and_then(|i| {
+        let digits: String = t[i + 3..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse::<i8>().ok()
+    });
+    let damage = t.match_indices('(').find_map(|(i, _)| {
+        let rest = &t[i + 1..];
+        let inner = &rest[..rest.find(')')?];
+        (inner.contains('d')
+            && inner
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-'))
+        .then(|| inner.to_owned())
+    });
+    let save = t.find("спасбросок ").and_then(|i| {
+        let rest = &t[i + "спасбросок ".len()..];
+        let ability = match rest.chars().take(3).collect::<String>().as_str() {
+            "Лов" => "Лвк".to_owned(),
+            "Муд" => "Мдр".to_owned(),
+            other => other.to_owned(),
+        };
+        let dc = rest.find("Сл ").map(|j| {
+            rest[j + "Сл ".len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+        })?;
+        Some(format!("{ability} Сл {dc}"))
+    });
+    if bonus.is_none() && damage.is_none() {
+        return None;
+    }
+    Some(MonsterAttack {
+        name: n.name.clone(),
+        bonus,
+        damage,
+        save,
+    })
+}
