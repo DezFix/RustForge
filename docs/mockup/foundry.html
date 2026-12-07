@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustForge — макет стола (раскладка Foundry)</title>
+<style>
+:root {
+  --bg: #0b0a09; --panel: #1b1a19ee; --panel-solid: #232120; --panel-2: #2c2a28; --line: #4a4542;
+  --line-hi: #7a6f68; --text: #e8e2da; --dim: #9d958d; --accent: #ff6400; --accent-2: #c9aa71;
+  --ok: #5fae5f; --bad: #c9473b; --blue: #5a8fd6; --radius: 5px;
+  --sans: "Signika", "Segoe UI", system-ui, sans-serif; --head: "Modesto Condensed", "Palatino Linotype", Georgia, serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 14px/1.35 var(--sans); }
+button { font: inherit; color: inherit; cursor: pointer; }
+svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---------- полоска макета (только для просмотра) ---------- */
+#demo { position: fixed; z-index: 200; right: 320px; top: 8px; display: flex; gap: 6px; align-items: center;
+  padding: 4px 8px; background: #000c; border: 1px dashed #ff640088; border-radius: 6px; font-size: 12px; }
+#demo b { color: var(--accent); font-weight: 600; margin-right: 4px; }
+#demo button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
+#demo button.on { border-color: var(--accent); color: #fff; box-shadow: 0 0 6px #ff640066 inset; }
+
+/* ---------- доска ---------- */
+#board { position: fixed; inset: 0; overflow: hidden; background: radial-gradient(#1a1816, #050404); cursor: grab; }
+#world { position: absolute; left: 0; top: 0; width: 1000px; height: 700px; transform-origin: 0 0; }
+#world img, #world svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.token { cursor: pointer; }
+.token .ring { fill: none; stroke-width: 3; }
+.token.sel .ring { stroke: var(--accent); stroke-width: 3.5; filter: drop-shadow(0 0 4px #ff6400); }
+.token.hidden-tok { opacity: .45; }
+.fog { fill: #000; opacity: .82; pointer-events: none; }
+body.master .fog { opacity: .45; }
+.tmpl { fill: #ff640033; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+
+/* ---------- навигация по сценам (сверху слева) ---------- */
+#navigation { position: fixed; left: 64px; top: 8px; display: flex; gap: 4px; z-index: 20; }
+#navigation .scene { padding: 4px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); white-space: nowrap; }
+#navigation .scene.active { border-color: var(--accent); }
+#navigation .scene.view { box-shadow: 0 0 0 1px var(--accent-2) inset; }
+#navigation .scene small { color: var(--dim); margin-left: 6px; }
+#navigation .toggle { width: 28px; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+body.player #navigation .scene:not(.active) { display: none; }
+
+/* ---------- инструменты сцены (слева) ---------- */
+#controls { position: fixed; left: 8px; top: 8px; z-index: 20; display: flex; gap: 4px; align-items: flex-start; }
+#controls .col { display: flex; flex-direction: column; gap: 4px; }
+.ctl { width: 40px; height: 40px; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--dim); position: relative; }
+.ctl svg.i { width: 20px; height: 20px; }
+.ctl:hover { color: var(--text); border-color: var(--line-hi); }
+.ctl.on { color: #fff; border-color: var(--accent); box-shadow: 0 0 8px #ff640055 inset; }
+.ctl.toggle.on { border-color: var(--accent-2); box-shadow: 0 0 8px #c9aa7155 inset; }
+.ctl[data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 46px; top: 50%; transform: translateY(-50%); white-space: nowrap;
+  background: #000e; border: 1px solid var(--line); padding: 3px 8px; border-radius: 4px; color: var(--text); font-size: 12px; pointer-events: none; z-index: 5; }
+#controls .sub { margin-top: 0; }
+
+/* ---------- боковая панель (справа) ---------- */
+#sidebar { position: fixed; right: 0; top: 0; bottom: 0; width: 310px; z-index: 30; display: flex; flex-direction: column;
+  background: var(--panel); border-left: 1px solid var(--line); box-shadow: -4px 0 12px #0008; transition: width .15s; }
+#sidebar.collapsed { width: 36px; }
+#sidebar.collapsed .tabs { flex-direction: column; }
+#sidebar.collapsed .content { display: none; }
+#sidebar .tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line); background: #0006; }
+#sidebar .tabs button { flex: 1 0 22px; height: 28px; display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--dim); }
+#sidebar .tabs button:hover { color: var(--text); }
+#sidebar .tabs button.on { color: #fff; border-color: var(--accent); background: #ff640018; }
+#sidebar .content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tab { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.tab.on { display: flex; }
+.tab header { padding: 8px 10px 6px; display: flex; gap: 6px; align-items: center; border-bottom: 1px solid var(--line); }
+.tab header h3 { margin: 0; flex: 1; font: 600 15px var(--head); letter-spacing: .5px; text-transform: uppercase; color: var(--accent-2); }
+.tab .scroll { flex: 1; overflow: auto; padding: 6px 8px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; }
+.btn:hover { border-color: var(--line-hi); }
+.btn.primary { border-color: var(--accent); }
+.btn.sm { padding: 2px 7px; font-size: 12px; }
+.search { display: flex; gap: 4px; padding: 6px 8px; }
+.search input, .f { flex: 1; min-width: 0; background: #0008; border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; color: var(--text); font: inherit; }
+.dir-folder { margin: 6px 0 2px; padding: 3px 6px; background: #ffffff0d; border-left: 3px solid var(--accent-2); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.dir-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+.dir-item:hover { background: #ffffff10; }
+.dir-item .av { width: 32px; height: 32px; border-radius: 4px; border: 1px solid var(--line); background: #333 center/cover; display: grid; place-items: center; font-weight: 700; }
+.dir-item small { display: block; color: var(--dim); font-size: 11.5px; }
+.badge { font-size: 11px; padding: 0 6px; border-radius: 9px; background: #ffffff14; color: var(--dim); white-space: nowrap; }
+.badge.sys { background: #ff640022; color: #ffb27a; }
+
+/* чат */
+#chat-log { flex: 1; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+.msg { background: #f0e9dc; color: #2a2420; border: 1px solid #c9b99a; border-radius: 4px; padding: 6px 8px; font-size: 13px; }
+.msg .who { display: flex; justify-content: space-between; font-weight: 700; font-size: 12.5px; }
+.msg .who small { font-weight: 400; color: #7a6c5c; }
+.msg .flavor { color: #5a4c3c; font-style: italic; margin: 2px 0 4px; }
+.msg .roll { text-align: center; font: 700 20px var(--sans); background: #e2d8c4; border: 1px solid #b9a988; border-radius: 3px; padding: 2px; }
+.msg .roll small { display: block; font: 400 11px var(--sans); color: #6a5c4c; }
+.msg .roll.crit { color: #18761b; } .msg .roll.fail { color: #a11; }
+.msg .acts { display: flex; gap: 4px; margin-top: 5px; flex-wrap: wrap; }
+.msg .acts button { flex: 1; background: #d9ceb8; border: 1px solid #b9a988; border-radius: 3px; font-size: 12px; padding: 2px; color: #2a2420; }
+.msg.whisper { background: #e4dcef; border-color: #a99ac0; }
+.msg.whisper .who small::before { content: "шёпот мастеру · "; }
+#chat-form { padding: 6px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+#chat-form textarea { height: 56px; resize: none; background: #0008; border: 1px solid var(--line); border-radius: 4px; color: var(--text); font: inherit; padding: 4px 6px; }
+#chat-form .row { display: flex; gap: 4px; align-items: center; }
+#chat-form select { background: #0008; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.dice-row { display: flex; gap: 2px; }
+.dice-row button { flex: 1; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; font-size: 11.5px; padding: 2px 0; }
+
+/* бой */
+.encounter-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.encounter-bar b { flex: 1; text-align: center; font: 600 15px var(--head); }
+.combatant { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 4px; border: 1px solid transparent; }
+.combatant.active { border-color: var(--accent); background: #ff640014; }
+.combatant.defeated { opacity: .45; text-decoration: line-through; }
+.combatant .av { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-weight: 700; }
+.combatant .nm { flex: 1; min-width: 0; }
+.combatant .nm small { display: block; color: var(--dim); font-size: 11.5px; }
+.combatant .init { width: 34px; text-align: center; font: 700 16px var(--sans); background: #0006; border: 1px solid var(--line); border-radius: 4px; }
+.combatant .hidden-ic { color: var(--dim); }
+.econ { display: flex; gap: 4px; margin-top: 2px; }
+.econ i { font-style: normal; font-size: 10.5px; padding: 0 5px; border-radius: 3px; background: #ffffff14; color: var(--dim); }
+.econ i.used { text-decoration: line-through; opacity: .5; }
+.econ i.left { background: #5fae5f33; color: #a8e0a8; }
+.combat-foot { display: flex; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); }
+.combat-foot .btn { flex: 1; }
+
+/* ---------- игроки и хотбар (снизу) ---------- */
+#players { position: fixed; left: 8px; bottom: 8px; z-index: 20; min-width: 190px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; font-size: 13px; }
+#players h4 { margin: 0 0 2px; font: 600 12px var(--sans); color: var(--dim); text-transform: uppercase; letter-spacing: .6px; display: flex; justify-content: space-between; }
+#players li { list-style: none; display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+#players ul { margin: 0; padding: 0; }
+#players .dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #000; }
+#players .off { opacity: .45; }
+#hotbar { position: fixed; left: 50%; bottom: 8px; transform: translateX(calc(-50% - 155px)); z-index: 20; display: flex; gap: 3px; align-items: stretch; }
+#hotbar .slot { width: 50px; height: 50px; position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); display: grid; place-items: center; font-size: 10.5px; text-align: center; line-height: 1.1; padding: 2px; color: var(--text); }
+#hotbar .slot:hover { border-color: var(--accent); }
+#hotbar .slot .k { position: absolute; left: 3px; top: 1px; font-size: 10px; color: var(--dim); }
+#hotbar .slot svg.i { width: 20px; height: 20px; color: var(--accent-2); }
+#hotbar .slot.empty { opacity: .5; }
+#hotbar .page { display: flex; flex-direction: column; justify-content: center; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 4px; font-size: 12px; }
+
+/* ---------- HUD токена ---------- */
+#token-hud { position: absolute; z-index: 15; display: none; pointer-events: none; }
+#token-hud.on { display: block; }
+#token-hud .colL, #token-hud .colR { position: absolute; top: 0; display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
+#token-hud .colL { right: calc(100% + 16px); } #token-hud .colR { left: calc(100% + 16px); }
+#token-hud .bar { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: auto; }
+#token-hud .bar.top { bottom: calc(100% + 6px); } #token-hud .bar.bot { top: calc(100% + 6px); }
+#token-hud .bar input { width: 74px; text-align: center; background: #000c; border: 1px solid var(--line); border-radius: 4px; color: #fff; font: 600 14px var(--sans); padding: 3px; }
+.hb { width: 36px; height: 36px; display: grid; place-items: center; background: #000c; border: 1px solid var(--line); border-radius: 6px; color: var(--dim); position: relative; }
+.hb:hover, .hb.on { color: #fff; border-color: var(--accent); }
+.hb[data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); white-space: nowrap; background: #000e; border: 1px solid var(--line); padding: 2px 7px; border-radius: 4px; color: var(--text); font-size: 12px; }
+.palette { position: absolute; left: calc(100% + 6px); top: 0; display: none; grid-template-columns: repeat(4, 30px); gap: 3px; padding: 4px; background: #000d; border: 1px solid var(--line); border-radius: 6px; }
+.palette.on { display: grid; }
+.palette button { width: 30px; height: 30px; display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--dim); }
+.palette button.on { color: var(--accent); border-color: var(--accent); }
+
+/* ---------- окна-приложения ---------- */
+.app { position: fixed; z-index: 40; min-width: 320px; min-height: 120px; display: flex; flex-direction: column; background: var(--panel-solid); border: 1px solid var(--line-hi);
+  border-radius: 6px; box-shadow: 0 6px 30px #000c; resize: both; overflow: hidden; }
+.app.min { resize: none; height: auto !important; min-height: 0; }
+.app.min .body { display: none; }
+.app .hdr { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; background: #000a; border-bottom: 1px solid var(--line); cursor: move; user-select: none; }
+.app .hdr h2 { flex: 1; margin: 0; font: 600 14px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app .hdr button { background: none; border: 0; color: var(--dim); padding: 2px 4px; font-size: 12px; display: inline-flex; gap: 3px; align-items: center; }
+.app .hdr button:hover { color: #fff; }
+.app .body { flex: 1; overflow: auto; }
+.app.focus { z-index: 45; border-color: var(--accent-2); }
+
+/* лист персонажа: пергамент, как у системного листа */
+.sheet { background: #ece3d2 linear-gradient(#0000, #0000); color: #2a2420; min-height: 100%; display: flex; flex-direction: column; }
+.sheet .top { display: flex; gap: 10px; padding: 10px; border-bottom: 2px solid #b29a6e; }
+.sheet .portrait { width: 92px; height: 92px; border: 2px solid #8a7550; border-radius: 4px; background: radial-gradient(circle at 50% 35%, #b98a5a, #4c3222); display: grid; place-items: center; font: 700 36px var(--head); color: #f3e5c8; }
+.sheet h1 { margin: 0; font: 700 24px var(--head); color: #5b1d13; }
+.sheet .sub { color: #6a5a48; font-size: 12.5px; }
+.sheet .stats { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.sheet .stat { border: 1px solid #b29a6e; border-radius: 4px; padding: 2px 8px; background: #f6efe2; text-align: center; min-width: 58px; }
+.sheet .stat b { display: block; font-size: 17px; } .sheet .stat small { font-size: 10.5px; color: #6a5a48; text-transform: uppercase; }
+.sheet nav { display: flex; gap: 0; border-bottom: 1px solid #b29a6e; padding: 0 8px; }
+.sheet nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 6px 10px; color: #6a5a48; font-weight: 600; }
+.sheet nav button.on { color: #5b1d13; border-bottom-color: #8b2a1d; }
+.sheet .pane { display: none; padding: 10px; } .sheet .pane.on { display: block; }
+.abil { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.abil button { border: 1px solid #b29a6e; border-radius: 6px; background: #f6efe2; padding: 4px 0; color: #2a2420; }
+.abil button b { display: block; font-size: 20px; } .abil button small { font-size: 10.5px; text-transform: uppercase; color: #6a5a48; }
+.abil button:hover { background: #fff7e6; border-color: #8b2a1d; }
+.rows { margin-top: 8px; border-top: 1px solid #c9b99a; }
+.rows .r { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-bottom: 1px solid #d9ccb2; }
+.rows .r .n { flex: 1; } .rows .r small { color: #6a5a48; }
+.rows .r button.use { background: #8b2a1d; color: #fff; border: 0; border-radius: 3px; padding: 2px 10px; font-size: 12px; }
+.rows .r button.use.alt { background: #4d5f7a; }
+.rows h5 { margin: 10px 0 2px; font: 700 13px var(--head); color: #5b1d13; text-transform: uppercase; letter-spacing: .5px; display: flex; justify-content: space-between; }
+.pips { display: inline-flex; gap: 3px; } .pips i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #8b2a1d; display: inline-block; }
+.pips i.f { background: #8b2a1d; }
+.cp-sheet { background: #101418; color: #d8f3ff; }
+.cp-sheet .top { border-bottom-color: #00e1ff66; }
+.cp-sheet h1 { color: #ff2e88; font-family: var(--sans); letter-spacing: 1px; text-transform: uppercase; }
+.cp-sheet .sub { color: #79a9bb; } .cp-sheet .portrait { background: linear-gradient(135deg, #ff2e88, #2b1a4a); border-color: #00e1ff; color: #fff; }
+.cp-sheet .stat { background: #0b1f28; border-color: #00e1ff55; color: #d8f3ff; } .cp-sheet .stat small { color: #79a9bb; }
+.cp-sheet nav { border-bottom-color: #00e1ff44; } .cp-sheet nav button { color: #79a9bb; } .cp-sheet nav button.on { color: #00e1ff; border-bottom-color: #00e1ff; }
+.cp-sheet .abil button { background: #0b1f28; color: #d8f3ff; border-color: #00e1ff55; } .cp-sheet .abil button small { color: #79a9bb; }
+.cp-sheet .rows .r { border-bottom-color: #00e1ff22; } .cp-sheet .rows h5 { color: #ff2e88; }
+.cp-sheet .rows .r button.use { background: #ff2e88; }
+.cp-sheet .rows small { color: #79a9bb; }
+
+/* модули */
+.modlist .mod { display: flex; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); align-items: flex-start; }
+.modlist .mod input { margin-top: 3px; accent-color: var(--accent); }
+.modlist .mod .t { flex: 1; } .modlist .mod .t b { font-size: 14px; } .modlist .mod .t p { margin: 2px 0 0; color: var(--dim); font-size: 12.5px; }
+.modlist .mod .tags { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.modlist .warn { color: #e9a23b; }
+.foot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); justify-content: flex-end; background: #0005; }
+.syslist { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; padding: 10px; }
+.sys { border: 1px solid var(--line); border-radius: 6px; padding: 10px; background: #0004; cursor: pointer; }
+.sys.on { border-color: var(--accent); box-shadow: 0 0 10px #ff640044 inset; }
+.sys b { display: block; } .sys small { color: var(--dim); font-size: 12px; }
+.sys .art { height: 60px; border-radius: 4px; margin-bottom: 6px; }
+.journal { background: #ece3d2; color: #2a2420; padding: 14px 18px; min-height: 100%; font-family: Georgia, serif; }
+.journal h1 { font: 700 22px var(--head); color: #5b1d13; margin: 0 0 6px; }
+.journal .secret { background: #e1d3bd; border-left: 4px solid #8b2a1d; padding: 6px 10px; margin: 8px 0; }
+.journal .secret::before { content: "Секрет мастера"; display: block; font: 700 11px var(--sans); color: #8b2a1d; text-transform: uppercase; }
+.journal a { color: #8b2a1d; border-bottom: 1px dotted; text-decoration: none; }
+.hint { position: fixed; z-index: 60; left: 50%; top: 44px; transform: translateX(-50%); padding: 5px 14px; background: #000d; border: 1px solid var(--accent); border-radius: 4px; font-size: 13px; display: none; }
+.hint.on { display: block; }
+body.player .gm { display: none !important; }
+body.master .pl { display: none !important; }
+#legend { position: fixed; z-index: 199; left: 8px; top: 50%; transform: translateY(-50%) translateX(-100%); }
+</style>
+</head>
+<body class="master">
+
+<!-- Переключатели только для просмотра макета -->
+<div id="demo">
+  <b>Макет</b>
+  <span>Роль:</span><button data-role="master" class="on">Мастер</button><button data-role="player">Игрок</button>
+  <span style="margin-left:8px">Система мира:</span><button data-sys="dnd5e" class="on">D&amp;D 5e</button><button data-sys="cyber">Киберпанк (пример модуля)</button>
+</div>
+
+<div id="board">
+  <div id="world">
+    <img src="crypt.svg" alt="">
+    <svg id="layer" viewBox="0 0 1000 700">
+      <defs>
+        <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#ffffff22" stroke-width="1"/></pattern>
+        <radialGradient id="lit"><stop offset="0" stop-color="#000" stop-opacity="1"/><stop offset=".7" stop-color="#000" stop-opacity=".6"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+        <mask id="fogmask"><rect width="1000" height="700" fill="#fff"/><circle cx="275" cy="375" r="230" fill="url(#lit)"/><circle cx="425" cy="325" r="200" fill="url(#lit)"/></mask>
+      </defs>
+      <rect width="1000" height="700" fill="url(#grid)"/>
+      <circle class="tmpl" id="tmpl" cx="625" cy="325" r="100" style="display:none"/>
+      <g id="tokens"></g>
+      <rect class="fog" width="1000" height="700" mask="url(#fogmask)"/>
+    </svg>
+    <div id="token-hud">
+      <div class="bar top"><input id="hud-hp" value="24 / 31" title="Хиты: можно ввести −7 или +5"></div>
+      <div class="bar bot gm"><input value="0 фт" title="Высота"></div>
+      <div class="colL">
+        <button class="hb gm" data-tip="Скрыть от игроков"><svg class="i"><use href="#i-eye"/></svg></button>
+        <button class="hb" data-tip="Выбрать целью"><svg class="i"><use href="#i-target"/></svg></button>
+        <button class="hb" data-tip="Открыть лист" data-open="sheet"><svg class="i"><use href="#i-user"/></svg></button>
+        <button class="hb gm" data-tip="Настройки токена"><svg class="i"><use href="#i-gear"/></svg></button>
+      </div>
+      <div class="colR">
+        <button class="hb" data-tip="Состояния" id="hud-cond"><svg class="i"><use href="#i-spark"/></svg>
+          <div class="palette" id="palette"></div></button>
+        <button class="hb on" data-tip="В бою"><svg class="i"><use href="#i-swords"/></svg></button>
+        <button class="hb" data-tip="Действия: атака, заклинание, предмет" data-open="actions"><svg class="i"><use href="#i-bolt"/></svg></button>
+        <button class="hb gm" data-tip="Запросить спасбросок" data-open="request"><svg class="i"><use href="#i-shield"/></svg></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Навигация по сценам -->
+<nav id="navigation">
+  <button class="toggle" title="Свернуть"><svg class="i"><use href="#i-chev"/></svg></button>
+  <button class="scene active view">Затопленный склеп<small class="gm">игроки здесь</small></button>
+  <button class="scene gm">Таверна «Ржавый якорь»</button>
+  <button class="scene gm">Карта мира</button>
+</nav>
+
+<!-- Инструменты сцены -->
+<div id="controls">
+  <div class="col" id="layers"></div>
+  <div class="col sub" id="tools"></div>
+</div>
+
+<div class="hint" id="hint"></div>
+
+<!-- Игроки -->
+<aside id="players">
+  <h4>Игроки <span>3 / 4</span></h4>
+  <ul>
+    <li><span class="dot" style="background:#ff6400"></span><b>Мастер</b></li>
+    <li><span class="dot" style="background:#5a8fd6"></span>Аня <span style="color:var(--dim)">[Лира]</span></li>
+    <li><span class="dot" style="background:#5fae5f"></span>Денис <span style="color:var(--dim)">[Торвальд]</span></li>
+    <li class="off"><span class="dot" style="background:#b05ad6"></span>Кира <span style="color:var(--dim)">[не в сети]</span></li>
+  </ul>
+</aside>
+
+<!-- Хотбар -->
+<div id="hotbar"></div>
+
+<!-- Боковая панель -->
+<aside id="sidebar">
+  <div class="tabs" id="tabs"></div>
+  <div class="content">
+    <section class="tab on" data-tab="chat">
+      <div id="chat-log"></div>
+      <form id="chat-form" onsubmit="return false">
+        <div class="dice-row"><button>к4</button><button>к6</button><button>к8</button><button>к10</button><button>к12</button><button>к20</button><button>к100</button></div>
+        <textarea placeholder="Сообщение или /r 1к20+5"></textarea>
+        <div class="row">
+          <select title="Видимость броска"><option>Всем</option><option>Мастеру</option><option>Тайно (только мастер)</option><option>Себе</option></select>
+          <span style="flex:1"></span>
+          <button class="btn sm">Отправить</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="tab" data-tab="combat">
+      <div class="encounter-bar">
+        <button class="btn sm gm" title="Предыдущий ход">‹</button>
+        <b>Раунд 2</b>
+        <button class="btn sm gm" title="Следующий ход">›</button>
+      </div>
+      <div class="scroll" id="tracker"></div>
+      <div class="combat-foot">
+        <button class="btn gm">Бросить NPC</button>
+        <button class="btn primary pl" id="end-turn">Завершить ход</button>
+        <button class="btn gm primary">Следующий ход</button>
+        <button class="btn gm">Конец боя</button>
+      </div>
+    </section>
+
+    <section class="tab" data-tab="scenes">
+      <header><h3>Сцены</h3><button class="btn sm gm">+ Сцена</button><button class="btn sm gm">Подземелье</button></header>
+      <div class="scroll">
+        <div class="dir-folder">Глава 1</div>
+        <div class="dir-item"><div class="av" style="background:#2c3a33">С</div><div>Затопленный склеп<small>тактическая · активна</small></div></div>
+        <div class="dir-item"><div class="av" style="background:#3b2c22">Т</div><div>Таверна «Ржавый якорь»<small>тактическая</small></div></div>
+        <div class="dir-folder">Мир</div>
+        <div class="dir-item"><div class="av" style="background:#2b3446">К</div><div>Карта мира<small>карта путешествий</small></div></div>
+      </div>
+    </section>
+
+    <section class="tab" data-tab="actors">
+      <header><h3>Персонажи</h3><button class="btn sm">+ Создать</button></header>
+      <div class="search"><input placeholder="Поиск…"><button class="btn sm">Папка</button></div>
+      <div class="scroll" id="actors"></div>
+    </section>
+
+    <section class="tab" data-tab="items">
+      <header><h3>Предметы</h3><button class="btn sm gm">+ Создать</button></header>
+      <div class="search"><input placeholder="Поиск…"></div>
+      <div class="scroll" id="items"></div>
+    </section>
+
+    <section class="tab" data-tab="journal">
+      <header><h3>Журнал</h3><button class="btn sm gm">+ Запись</button></header>
+      <div class="search"><input placeholder="Поиск…"></div>
+      <div class="scroll">
+        <div class="dir-folder">Мой мир</div>
+        <div class="dir-item" data-open="journal"><div class="av">Ж</div><div>Затопленный склеп<small>место · 3 страницы</small></div></div>
+        <div class="dir-item"><div class="av">Н</div><div>Капитан Мара Сол<small>NPC</small></div></div>
+        <div class="dir-item gm"><div class="av">С</div><div>Тайна культа<small>видит только мастер</small></div></div>
+      </div>
+    </section>
+
+    <section class="tab" data-tab="tables">
+      <header><h3>Таблицы</h3><button class="btn sm gm">+ Таблица</button></header>
+      <div class="scroll">
+        <div class="dir-item"><div class="av">к8</div><div>Встречи на болотах<small>8 исходов</small></div><button class="btn sm">Бросить</button></div>
+        <div class="dir-item"><div class="av">к6</div><div>Добыча из сундука<small>6 исходов</small></div><button class="btn sm">Бросить</button></div>
+      </div>
+    </section>
+
+    <section class="tab" data-tab="playlists">
+      <header><h3>Звук</h3><button class="btn sm gm">+ Плейлист</button></header>
+      <div class="scroll">
+        <div class="dir-folder">Склеп <span class="badge">играет</span></div>
+        <div class="dir-item"><div class="av">♪</div><div>Капающая вода<small>фон · повтор</small></div><input type="range" style="width:70px"></div>
+        <div class="dir-item"><div class="av">♪</div><div>Гул под землёй<small>фон</small></div><input type="range" style="width:70px"></div>
+        <div class="dir-folder">Бой</div>
+        <div class="dir-item"><div class="av">♪</div><div>Барабаны<small>музыка</small></div></div>
+      </div>
+    </section>
+
+    <section class="tab" data-tab="compendium">
+      <header><h3>Компендиумы</h3></header>
+      <div class="search"><input placeholder="Поиск по всем пакетам…"></div>
+      <div class="scroll" id="packs"></div>
+    </section>
+
+    <section class="tab" data-tab="settings">
+      <header><h3>Настройки</h3></header>
+      <div class="scroll" style="display:flex;flex-direction:column;gap:6px">
+        <div style="padding:6px;border:1px solid var(--line);border-radius:5px">
+          <div style="color:var(--dim);font-size:12px">Игровая система</div>
+          <b id="sys-name">D&amp;D 5e (SRD 5.2)</b> <span class="badge sys">v1.0</span>
+          <div style="color:var(--dim);font-size:12px">Мир «Хроники Ржавого берега» · RustForge 0.4</div>
+        </div>
+        <button class="btn" data-open="settings">Настроить параметры</button>
+        <button class="btn gm" data-open="modules">Управление модулями</button>
+        <button class="btn gm" data-open="systems">Игровые системы</button>
+        <button class="btn">Клавиши управления</button>
+        <button class="btn gm">Права игроков</button>
+        <button class="btn gm">Пригласить игроков (ссылка и QR)</button>
+        <button class="btn">Вернуться на главную</button>
+      </div>
+    </section>
+  </div>
+</aside>
+
+<!-- ===== Окна ===== -->
+<template id="tpl-sheet-dnd5e">
+  <div class="sheet">
+    <div class="top">
+      <div class="portrait">Л</div>
+      <div style="flex:1">
+        <h1>Лира Звёздный Шёпот</h1>
+        <div class="sub">Эльф · Волшебник 5 · Мудрец · Опыт 6 500 / 14 000</div>
+        <div class="stats">
+          <div class="stat"><b>24/31</b><small>Хиты</small></div>
+          <div class="stat"><b>13</b><small>КЗ</small></div>
+          <div class="stat"><b>+3</b><small>Инициатива</small></div>
+          <div class="stat"><b>30</b><small>Скорость</small></div>
+          <div class="stat"><b>+3</b><small>Мастерство</small></div>
+        </div>
+      </div>
+    </div>
+    <nav><button class="on" data-pane="a">Характеристики</button><button data-pane="b">Действия</button><button data-pane="c">Заклинания</button><button data-pane="d">Инвентарь</button><button data-pane="e">Эффекты</button><button data-pane="f">Биография</button></nav>
+    <div class="pane on" data-pane="a">
+      <div class="abil">
+        <button><small>Сил</small><b>−1</b>8</button><button><small>Лов</small><b>+3</b>16</button><button><small>Тел</small><b>+1</b>13</button>
+        <button><small>Инт</small><b>+4</b>18</button><button><small>Мдр</small><b>+1</b>12</button><button><small>Хар</small><b>+0</b>10</button>
+      </div>
+      <div class="rows"><h5>Навыки <small style="font-weight:400">щелчок — бросок</small></h5>
+        <div class="r"><span class="n">Магия</span><small>Инт</small><b>+7</b></div>
+        <div class="r"><span class="n">История</span><small>Инт</small><b>+7</b></div>
+        <div class="r"><span class="n">Внимательность</span><small>Мдр</small><b>+1</b></div>
+      </div>
+    </div>
+    <div class="pane" data-pane="b">
+      <div class="rows"><h5>Действие <span class="pips" title="Действие этого хода"><i class="f"></i></span></h5>
+        <div class="r"><span class="n">Кинжал<br><small>+6 · 1к4+3 колющий · 20/60 фт</small></span><button class="use">Атака</button></div>
+        <div class="r"><span class="n">Огненный снаряд<br><small>+7 · 2к10 огонь · 120 фт</small></span><button class="use">Атака</button></div>
+        <h5>Бонусное действие <span class="pips"><i class="f"></i></span></h5>
+        <div class="r"><span class="n">Зелье лечения ×2<br><small>2к4+2 · выпить</small></span><button class="use alt">Выпить</button></div>
+        <h5>Реакция <span class="pips"><i class="f"></i></span></h5>
+        <div class="r"><span class="n">Щит<br><small>+5 КЗ до начала хода · ячейка 1 круга</small></span><button class="use alt">Применить</button></div>
+      </div>
+    </div>
+    <div class="pane" data-pane="c">
+      <div class="rows"><h5>1 круг <span class="pips"><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span></h5>
+        <div class="r"><span class="n">Волшебная стрела<br><small>3 дротика · 1к4+1 силовое</small></span><button class="use">Сотворить</button></div>
+        <div class="r"><span class="n">Щит<br><small>реакция</small></span><button class="use alt">Сотворить</button></div>
+        <h5>3 круг <span class="pips"><i class="f"></i><i class="f"></i></span></h5>
+        <div class="r"><span class="n">Огненный шар<br><small>сфера 20 фт · Лов СЛ 15 · 8к6 огонь</small></span><button class="use" data-open="tmpl">Сотворить</button></div>
+      </div>
+    </div>
+    <div class="pane" data-pane="d"><div class="rows"><h5>Снаряжение <small style="font-weight:400">вес 18 / 120</small></h5>
+      <div class="r"><span class="n">Посох (надет)</span><button class="use alt">Снять</button></div>
+      <div class="r"><span class="n">Зелье лечения ×2</span><button class="use">Выпить</button></div>
+      <div class="r"><span class="n">Книга заклинаний</span></div></div></div>
+    <div class="pane" data-pane="e"><div class="rows"><h5>Активные эффекты</h5><div class="r"><span class="n">Доспехи мага<br><small>КЗ 13 + Лов · 8 часов</small></span></div></div></div>
+    <div class="pane" data-pane="f"><p>Выросла в библиотеке Серебряного шпиля…</p></div>
+  </div>
+</template>
+
+<template id="tpl-sheet-cyber">
+  <div class="sheet cp-sheet">
+    <div class="top">
+      <div class="portrait">V</div>
+      <div style="flex:1">
+        <h1>Вектор</h1>
+        <div class="sub">Нетраннер · ранг 4 · Репутация 3</div>
+        <div class="stats">
+          <div class="stat"><b>35/40</b><small>Здоровье</small></div>
+          <div class="stat"><b>11</b><small>Броня</small></div>
+          <div class="stat"><b>62</b><small>Человечность</small></div>
+          <div class="stat"><b>2 450</b><small>Эдди</small></div>
+        </div>
+      </div>
+    </div>
+    <nav><button class="on" data-pane="a">Параметры</button><button data-pane="b">Оружие</button><button data-pane="c">Киберимпланты</button><button data-pane="d">Снаряжение</button></nav>
+    <div class="pane on" data-pane="a">
+      <div class="abil">
+        <button><small>Инт</small><b>8</b></button><button><small>Реф</small><b>6</b></button><button><small>Лов</small><b>7</b></button>
+        <button><small>Тех</small><b>7</b></button><button><small>Хлад</small><b>5</b></button><button><small>Удача</small><b>4</b></button>
+      </div>
+      <div class="rows"><h5>Навыки <small style="font-weight:400">бросок 1к10 + параметр + навык</small></h5>
+        <div class="r"><span class="n">Взлом</span><small>Инт</small><b>14</b></div>
+        <div class="r"><span class="n">Скрытность</span><small>Лов</small><b>11</b></div>
+      </div>
+    </div>
+    <div class="pane" data-pane="b"><div class="rows"><h5>Оружие</h5><div class="r"><span class="n">Тяжёлый пистолет<br><small>3к6 · магазин 8/8</small></span><button class="use">Выстрел</button></div></div></div>
+    <div class="pane" data-pane="c"><div class="rows"><h5>Импланты</h5><div class="r"><span class="n">Нейропорт<br><small>−2 человечности</small></span></div></div></div>
+    <div class="pane" data-pane="d"><div class="rows"><h5>Снаряжение</h5><div class="r"><span class="n">Кибердека</span></div></div></div>
+  </div>
+</template>
+
+<template id="tpl-modules">
+  <div style="display:flex;flex-direction:column;height:100%">
+    <div class="search"><input placeholder="Фильтр модулей…"><button class="btn sm">Все</button><button class="btn sm">Включённые</button><button class="btn sm">Установить…</button></div>
+    <div class="modlist" style="flex:1;overflow:auto">
+      <div class="mod"><input type="checkbox" checked><div class="t"><b>Анимации атак</b> <span class="badge">1.2.0</span>
+        <p>Полёт снарядов, вспышки и звуки попаданий.</p><div class="tags"><span class="badge">любая система</span><span class="badge">права: доска, звук</span></div></div></div>
+      <div class="mod"><input type="checkbox" checked><div class="t"><b>Генератор подземелий</b> <span class="badge">0.9.1</span>
+        <p>Собирает сцену из шаблонов комнат.</p><div class="tags"><span class="badge">любая система</span><span class="badge">права: сцены</span></div></div></div>
+      <div class="mod"><input type="checkbox"><div class="t"><b>Многоуровневые карты</b> <span class="badge">0.3.0</span>
+        <p>Этажи и высота токенов.</p><div class="tags"><span class="badge">любая система</span><span class="badge warn">требует: «Библиотека слоёв» — не установлена</span></div></div></div>
+      <div class="mod"><input type="checkbox" checked><div class="t"><b>Автоматизация 5e: концентрация</b> <span class="badge">1.0.0</span>
+        <p>Проверка концентрации при уроне.</p><div class="tags"><span class="badge sys">только D&amp;D 5e</span><span class="badge">права: правила</span></div></div></div>
+      <div class="mod"><input type="checkbox" disabled><div class="t"><b>Хакерские сети</b> <span class="badge">0.5.0</span>
+        <p>Схемы сетевой архитектуры для нетраннеров.</p><div class="tags"><span class="badge sys">только «Киберпанк»</span><span class="badge warn">не подходит к системе этого мира</span></div></div></div>
+    </div>
+    <div class="foot"><span style="flex:1;color:var(--dim);font-size:12px;align-self:center">Модули мастера не видят скрытое игроков. Ошибка модуля не роняет стол.</span><button class="btn">Отмена</button><button class="btn primary">Сохранить</button></div>
+  </div>
+</template>
+
+<template id="tpl-systems">
+  <div>
+    <p style="margin:10px 10px 0;color:var(--dim)">Система выбирается при создании мира. Она задаёт лист персонажа, броски, бой, предметы и компендиумы. Системы — модули в папке <code>systems/</code>.</p>
+    <div class="syslist">
+      <div class="sys on"><div class="art" style="background:linear-gradient(135deg,#8b2a1d,#2a1a12)"></div><b>D&amp;D 5e (SRD 5.2)</b><small>встроенная · к20 · ячейки заклинаний</small></div>
+      <div class="sys"><div class="art" style="background:linear-gradient(135deg,#1f4a7a,#101828)"></div><b>Pathfinder-подобная</b><small>модуль · три действия за ход</small></div>
+      <div class="sys"><div class="art" style="background:linear-gradient(135deg,#ff2e88,#1a1030)"></div><b>Киберпанк (пример)</b><small>модуль · к10 + параметр + навык</small></div>
+      <div class="sys"><div class="art" style="background:linear-gradient(135deg,#5a0a14,#0d0608)"></div><b>Готический хоррор</b><small>модуль · пулы к10, голод</small></div>
+      <div class="sys"><div class="art" style="background:#2228;border:1px dashed var(--line)"></div><b>+ Установить систему</b><small>из папки или архива</small></div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-journal">
+  <div class="journal">
+    <h1>Затопленный склеп</h1>
+    <p>Под часовней у пристани вода поднялась до колен. Ступени скользкие: <a href="#">проверка Ловкости (Акробатика) СЛ 10</a>.</p>
+    <div class="secret gm">В нише за саркофагом прячется <a href="#">Утопленник</a>. Он нападает, когда кто-то трогает крышку.</div>
+    <p>На стенах — знаки Ржавого берега. Подробнее: <a href="#">Культ Прилива</a>.</p>
+  </div>
+</template>
+
+<template id="tpl-request">
+  <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+    <label>Бросок <select class="f"><option>Спасбросок Ловкости</option><option>Спасбросок Телосложения</option><option>Проверка: Внимательность</option></select></label>
+    <label>СЛ <input class="f" value="15" style="width:60px"></label>
+    <div>Кто бросает: <button class="btn sm primary">Вся группа</button> <button class="btn sm">Лира</button> <button class="btn sm">Торвальд</button></div>
+    <label><input type="checkbox" checked> Скрыть СЛ от игроков</label>
+    <div class="foot" style="margin:0 -10px -10px"><button class="btn primary">Запросить</button></div>
+  </div>
+</template>
+
+<template id="tpl-actions">
+  <div style="padding:8px">
+    <div style="color:var(--dim);font-size:12px;margin-bottom:6px">Ход Лиры · осталось: действие, бонусное, 25 фт</div>
+    <div class="rows" style="border:0">
+      <div class="r" style="border-color:var(--line)"><span class="n">Кинжал <small style="color:var(--dim)">+6 · 1к4+3</small></span><button class="btn sm primary">Атака → цель</button></div>
+      <div class="r" style="border-color:var(--line)"><span class="n">Огненный шар <small style="color:var(--dim)">3 круг · 2 ячейки</small></span><button class="btn sm primary" data-open="tmpl">Сотворить</button></div>
+      <div class="r" style="border-color:var(--line)"><span class="n">Зелье лечения ×2 <small style="color:var(--dim)">бонусное</small></span><button class="btn sm">Выпить</button></div>
+      <div class="r" style="border-color:var(--line)"><span class="n">Рывок / Отход / Уклонение</span><button class="btn sm">…</button></div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-settings">
+  <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+    <b>Ядро</b>
+    <label><input type="checkbox" checked> Плавное перемещение токенов</label>
+    <label><input type="checkbox" checked> Показывать имена токенов при наведении</label>
+    <b>Система: D&amp;D 5e</b>
+    <label><input type="checkbox" checked> Автоматически применять урон</label>
+    <label><input type="checkbox" checked> Учитывать действия, бонусные действия и реакции</label>
+    <label><input type="checkbox"> Вариант: изнурение по правилам 2014</label>
+    <b>Модуль: Анимации атак</b>
+    <label><input type="checkbox" checked> Звук попаданий</label>
+  </div>
+</template>
+
+<!-- Иконки -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
+  <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></symbol>
+  <symbol id="i-shapes" viewBox="0 0 24 24"><circle cx="8" cy="8" r="5"/><path d="M14 13h7v7h-7z"/></symbol>
+  <symbol id="i-tile" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 16l5-5 5 5 3-3 5 5"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l4-1L20 7l-3-3L5 16z"/></symbol>
+  <symbol id="i-wall" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 12h18M9 5v7M15 12v7"/></symbol>
+  <symbol id="i-light" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10c1 1 1 2 1 3h6c0-1 0-2 1-3a6 6 0 0 0-4-10z"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM17 8a5 5 0 0 1 0 8"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5"/></symbol>
+  <symbol id="i-fog" viewBox="0 0 24 24"><path d="M3 9h12M6 13h15M3 17h12"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-swords" viewBox="0 0 24 24"><path d="M14 4h6v6L9 21l-3-3zM4 14l6 6M3 21l3-3"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14M15 6v14"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c1-3.5 3.5-5 7-5s6 1.5 7 5"/><circle cx="17" cy="7" r="2.5"/><path d="M17 13c2.5 0 4.5 1.5 5 4"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 0 1 3 3v14a3 3 0 0 0-3-3H4zM20 4h-3a3 3 0 0 0-3 3"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5M12 12v10M12 12L3 7"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4M12 11v10"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2l2 7 7 3-7 3-2 7-2-7-7-3 7-3z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-door" viewBox="0 0 24 24"><path d="M6 21V3h12v18M3 21h18M14 12h1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V5a1.5 1.5 0 0 1 3 0v6V4a1.5 1.5 0 0 1 3 0v7V6a1.5 1.5 0 0 1 3 0v8c0 4-3 7-7 7-3 0-5-2-6-4l-2-4a1.5 1.5 0 0 1 2.5-1.5L8 14"/></symbol>
+  <symbol id="i-ping" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="10"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s)
+const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+const ic = (id) => `<svg class="i"><use href="#i-${id}"/></svg>`
+let role = 'master', sys = 'dnd5e'
+
+/* ---------- инструменты сцены ---------- */
+const LAYERS = [
+  { id: 'token', icon: 'user', name: 'Токены', player: true, tools: [['select', 'Выбор и перемещение'], ['target', 'Выбор цели'], ['ruler', 'Линейка'], ['ping', 'Пинг']] },
+  { id: 'measure', icon: 'shapes', name: 'Шаблоны областей', player: true, tools: [['shapes', 'Круг'], ['bolt', 'Конус'], ['ruler', 'Линия'], ['trash', 'Убрать мои шаблоны']] },
+  { id: 'tiles', icon: 'tile', name: 'Тайлы и картинки', tools: [['select', 'Выбор'], ['tile', 'Поставить картинку'], ['box', 'Сундук'], ['plus', 'Библиотека ассетов']] },
+  { id: 'draw', icon: 'pen', name: 'Рисунки', player: true, tools: [['pen', 'Карандаш'], ['shapes', 'Фигура'], ['note', 'Текст'], ['trash', 'Очистить мои']] },
+  { id: 'walls', icon: 'wall', name: 'Стены', tools: [['wall', 'Обычная стена'], ['eye', 'Окно (видно, но не пройти)'], ['door', 'Дверь'], ['door', 'Секретная дверь'], ['trash', 'Удалить все стены']] },
+  { id: 'lights', icon: 'light', name: 'Освещение', tools: [['light', 'Источник света'], ['spark', 'Время суток'], ['fog', 'Погода'], ['trash', 'Убрать свет']] },
+  { id: 'sounds', icon: 'sound', name: 'Звуки на карте', tools: [['sound', 'Источник звука'], ['eye', 'Предпросмотр']] },
+  { id: 'notes', icon: 'note', name: 'Заметки журнала', player: true, tools: [['note', 'Поставить заметку'], ['eye', 'Показать все заметки']] },
+  { id: 'fog', icon: 'fog', name: 'Туман войны', tools: [['fog', 'Открыть кистью'], ['fog', 'Закрыть кистью'], ['trash', 'Сбросить туман']] },
+]
+let layer = 'token', tool = 0
+function renderControls() {
+  const ls = LAYERS.filter((l) => role === 'master' || l.player)
+  if (!ls.find((l) => l.id === layer)) layer = 'token'
+  $('#layers').innerHTML = ls.map((l) => `<button class="ctl ${l.id === layer ? 'on' : ''}" data-layer="${l.id}" data-tip="${l.name}">${ic(l.icon)}</button>`).join('')
+  const L = LAYERS.find((l) => l.id === layer)
+  $('#tools').innerHTML = L.tools.map(([i, n], k) => `<button class="ctl ${k === tool ? 'on' : ''}" data-tool="${k}" data-tip="${n}">${ic(i)}</button>`).join('')
+}
+$('#controls').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return
+  if (b.dataset.layer) { layer = b.dataset.layer; tool = 0 }
+  if (b.dataset.tool) tool = +b.dataset.tool
+  renderControls()
+  hint(`${LAYERS.find((l) => l.id === layer).name}: ${LAYERS.find((l) => l.id === layer).tools[tool][1]}`)
+})
+
+/* ---------- вкладки боковой панели ---------- */
+const TABS = [['chat', 'chat', 'Чат'], ['combat', 'swords', 'Бой'], ['scenes', 'map', 'Сцены', 1], ['actors', 'users', 'Персонажи'], ['items', 'bag', 'Предметы'],
+  ['journal', 'book', 'Журнал'], ['tables', 'table', 'Таблицы'], ['playlists', 'music', 'Звук', 1], ['compendium', 'box', 'Компендиумы'], ['settings', 'gear', 'Настройки']]
+function renderTabs() {
+  const cur = $('.tab.on').dataset.tab
+  $('#tabs').innerHTML = TABS.filter((t) => role === 'master' || !t[3]).map(([id, i, n]) => `<button class="${id === cur ? 'on' : ''}" data-tab="${id}" title="${n}">${ic(i)}</button>`).join('')
+    + `<button data-collapse title="Свернуть панель">${ic('chev')}</button>`
+}
+$('#tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return
+  if (b.hasAttribute('data-collapse')) { $('#sidebar').classList.toggle('collapsed'); return }
+  $('#sidebar').classList.remove('collapsed')
+  $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === b.dataset.tab))
+  renderTabs()
+})
+
+/* ---------- данные ---------- */
+const TOKENS = [
+  { id: 'lira', n: 'Лира', x: 275, y: 375, c: '#5a8fd6', hp: [24, 31], pc: true },
+  { id: 'torv', n: 'Торвальд', x: 325, y: 425, c: '#5fae5f', hp: [40, 44], pc: true },
+  { id: 'kira', n: 'Кира', x: 225, y: 425, c: '#b05ad6', hp: [18, 27], pc: true },
+  { id: 'g1', n: 'Утопленник', x: 475, y: 325, c: '#8b2a1d', hp: [22, 22] },
+  { id: 'g2', n: 'Утопленник', x: 525, y: 375, c: '#8b2a1d', hp: [9, 22] },
+  { id: 'gh', n: 'Призрак', x: 725, y: 225, c: '#777', hp: [45, 45], hidden: true },
+]
+let sel = null
+function renderTokens() {
+  $('#tokens').innerHTML = TOKENS.filter((t) => role === 'master' || !t.hidden).map((t) => {
+    const frac = t.hp[0] / t.hp[1], len = 2 * Math.PI * 21
+    return `<g class="token ${sel === t.id ? 'sel' : ''} ${t.hidden ? 'hidden-tok' : ''}" data-id="${t.id}" transform="translate(${t.x} ${t.y})">
+      <circle r="22" fill="${t.c}" stroke="#000" stroke-width="2"/>
+      <text text-anchor="middle" dy="6" font-size="17" font-weight="700" fill="#fff" font-family="Georgia">${t.n[0]}</text>
+      <circle class="ring" r="21" stroke="${frac > .5 ? '#5fae5f' : frac > .25 ? '#e9a23b' : '#c9473b'}" stroke-dasharray="${len * frac} ${len}" transform="rotate(-90)"/>
+      ${role === 'master' || t.pc ? `<text text-anchor="middle" y="38" font-size="11" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-family="Segoe UI">${t.n}</text>` : ''}
+    </g>`
+  }).join('')
+}
+$('#tokens').addEventListener('click', (e) => {
+  const g = e.target.closest('.token'); if (!g) return
+  e.stopPropagation()
+  sel = g.dataset.id
+  const t = TOKENS.find((x) => x.id === sel)
+  if (role === 'player' && !t.pc) { hint(`Цель: ${t.n}. Атака — через «Действия» на своём токене.`); sel = null; renderTokens(); return }
+  renderTokens(); placeHud(t)
+})
+function placeHud(t) {
+  const hud = $('#token-hud')
+  hud.style.left = (t.x - 25) + 'px'; hud.style.top = (t.y - 25) + 'px'; hud.style.width = '50px'; hud.style.height = '50px'
+  $('#hud-hp').value = `${t.hp[0]} / ${t.hp[1]}`
+  hud.classList.add('on')
+}
+$('#board').addEventListener('click', (e) => {
+  if (e.target.closest('#token-hud')) return
+  sel = null; renderTokens(); $('#token-hud').classList.remove('on'); $('#palette').classList.remove('on')
+})
+const CONDS = ['Ослеплён', 'Очарован', 'Оглох', 'Испуган', 'Схвачен', 'Недееспособен', 'Невидим', 'Парализован', 'Окаменел', 'Отравлен', 'Лежит', 'Опутан', 'Ошеломлён', 'Без сознания', 'Истощение', 'Концентрация']
+$('#palette').innerHTML = CONDS.map((c, i) => `<button title="${c}" class="${i === 9 ? 'on' : ''}">${ic(['eye', 'spark', 'sound', 'bolt', 'hand', 'trash', 'eye', 'shield', 'box', 'fog', 'chev', 'wall', 'spark', 'user', 'fog', 'target'][i])}</button>`).join('')
+$('#hud-cond').addEventListener('click', (e) => { e.stopPropagation(); if (!e.target.closest('.palette')) $('#palette').classList.toggle('on'); else e.target.closest('button')?.classList.toggle('on') })
+
+/* ---------- хотбар ---------- */
+function renderHotbar() {
+  const dnd = [['bolt', 'Кинжал'], ['spark', 'Волшебная стрела'], ['shapes', 'Огненный шар'], ['bag', 'Зелье лечения'], ['shield', 'Щит'], ['target', 'Внимат.'], [], [], [], []]
+  const cp = [['bolt', 'Выстрел'], ['target', 'Взлом'], ['spark', 'Перезарядка'], [], [], [], [], [], [], []]
+  const list = sys === 'dnd5e' ? dnd : cp
+  $('#hotbar').innerHTML = list.map((m, i) => `<button class="slot ${m.length ? '' : 'empty'}" title="${m[1] ?? 'Перетащите сюда действие, заклинание или предмет'}"><span class="k">${(i + 1) % 10}</span>${m.length ? ic(m[0]) + '<span>' + m[1] + '</span>' : ''}</button>`).join('')
+    + `<div class="page"><button style="background:none;border:0">▲</button>1<button style="background:none;border:0">▼</button></div>`
+}
+
+/* ---------- чат ---------- */
+function renderChat() {
+  $('#chat-log').innerHTML = `
+  <div class="msg"><div class="who">Торвальд <small>21:04</small></div><div class="flavor">Боевой топор — атака по «Утопленник»</div>
+    <div class="roll crit">23<small>1к20 (18) + 5 · попадание (КЗ скрыт)</small></div>
+    <div class="roll">9<small>1к12 (6) + 3 рубящий · урон применён</small></div></div>
+  ${role === 'master' ? `<div class="msg whisper"><div class="who">Мастер <small>21:05</small></div><div class="flavor">Скрытность призрака</div><div class="roll">17<small>1к20 (14) + 3</small></div></div>` : ''}
+  <div class="msg"><div class="who">Мастер <small>21:06</small></div><div class="flavor">Запрос: спасбросок Ловкости${role === 'master' ? ' · СЛ 13' : ''}</div>
+    <div class="acts"><button>Лира ✓ 16</button><button>Торвальд ✗ 8</button><button>Кира — ждём</button></div>
+    ${role === 'player' ? '<div class="acts"><button style="background:#8b2a1d;color:#fff">Бросить спасбросок</button></div>' : ''}</div>
+  <div class="msg"><div class="who">Лира <small>21:07</small></div><div class="flavor">Огненный шар · ячейка 3 круга (осталось 1)</div>
+    <div class="roll">27<small>8к6 огонь · Утопленник ✗, Утопленник ✓ (половина)</small></div>
+    ${role === 'master' ? '<div class="acts"><button>Применить</button><button>Половину</button><button>Вдвое</button><button>Лечение</button></div>' : ''}</div>`
+  $('#chat-log').scrollTop = 1e6
+}
+
+/* ---------- бой ---------- */
+function renderTracker() {
+  const rows = [
+    { n: 'Лира', c: '#5a8fd6', init: 19, hp: '24/31', act: true, econ: [['Действие', 'left'], ['Бонусное', 'left'], ['Реакция', 'left'], ['25 фт', 'left']] },
+    { n: 'Утопленник', c: '#8b2a1d', init: 15, hp: role === 'master' ? '22/22' : 'не ранен' },
+    { n: 'Торвальд', c: '#5fae5f', init: 12, hp: '40/44', econ: [['Действие', 'used'], ['Бонусное', 'left'], ['Реакция', 'used']] },
+    { n: 'Утопленник', c: '#8b2a1d', init: 9, hp: role === 'master' ? '9/22' : 'тяжело ранен' },
+    { n: 'Призрак', c: '#777', init: 7, hp: '45/45', hidden: true },
+    { n: 'Кира', c: '#b05ad6', init: 4, hp: '18/27' },
+  ].filter((r) => role === 'master' || !r.hidden)
+  $('#tracker').innerHTML = rows.map((r) => `<div class="combatant ${r.act ? 'active' : ''}">
+    <div class="av" style="background:${r.c}">${r.n[0]}</div>
+    <div class="nm">${r.n} ${r.hidden ? `<span class="hidden-ic" title="Скрыт">${ic('eye')}</span>` : ''}<small>${r.hp}</small>
+      ${r.econ && sys === 'dnd5e' ? `<div class="econ">${r.econ.map(([t, s]) => `<i class="${s}">${t}</i>`).join('')}</div>` : ''}</div>
+    <div class="init">${r.init}</div></div>`).join('')
+}
+
+/* ---------- каталоги ---------- */
+function renderDirs() {
+  const dnd = sys === 'dnd5e'
+  $('#actors').innerHTML = `<div class="dir-folder">Герои</div>
+    ${(dnd ? [['Лира', 'Волшебник 5', '#5a8fd6'], ['Торвальд', 'Воин 5', '#5fae5f'], ['Кира', 'Плут 4', '#b05ad6']] : [['Вектор', 'Нетраннер 4', '#ff2e88'], ['Шрам', 'Соло 3', '#00b3c7']])
+      .map(([n, s, c]) => `<div class="dir-item" data-open="sheet"><div class="av" style="background:${c}">${n[0]}</div><div>${n}<small>${s}</small></div></div>`).join('')}
+    ${role === 'master' ? `<div class="dir-folder">NPC и противники</div>
+      <div class="dir-item"><div class="av" style="background:#8b2a1d">У</div><div>${dnd ? 'Утопленник<small>ПО 1 · из компендиума SRD</small>' : 'Охранник корпорации<small>угроза 2</small>'}</div></div>
+      <div class="dir-item"><div class="av" style="background:#777">П</div><div>${dnd ? 'Призрак<small>ПО 4</small>' : 'Дрон-разведчик<small>угроза 1</small>'}</div></div>` : ''}`
+  $('#items').innerHTML = (dnd ? [['Зелье лечения', 'расходник · 50 зм'], ['Длинный меч', 'оружие · 1к8'], ['Кольцо защиты', 'чудесный · настройка']] : [['Аптечка', 'расходник · 50 эдди'], ['Тяжёлый пистолет', 'оружие · 3к6'], ['Нейропорт', 'имплант']])
+    .map(([n, s]) => `<div class="dir-item"><div class="av">${n[0]}</div><div>${n}<small>${s}</small></div></div>`).join('')
+  $('#packs').innerHTML = `<div class="dir-folder">Система: ${dnd ? 'D&amp;D 5e' : 'Киберпанк'}</div>
+    ${(dnd ? [['Заклинания SRD', '339 записей'], ['Бестиарий SRD', '330 существ'], ['Чудесные предметы SRD', '258'], ['Снаряжение', '80'], ['Классы и виды', '12 · 9']] : [['Оружие', '42'], ['Киберимпланты', '64'], ['Программы', '18']])
+      .map(([n, s]) => `<div class="dir-item"><div class="av">${ic('box')}</div><div>${n}<small>${s}</small></div><span class="badge sys">система</span></div>`).join('')}
+    <div class="dir-folder">Модули</div>
+    <div class="dir-item"><div class="av">${ic('box')}</div><div>Шаблоны комнат<small>Генератор подземелий · 40</small></div><span class="badge">модуль</span></div>
+    <div class="dir-folder">Мир</div>
+    <div class="dir-item"><div class="av">${ic('box')}</div><div>Мои монстры<small>7</small></div><span class="badge">мир</span></div>`
+  $('#sys-name').textContent = dnd ? 'D&D 5e (SRD 5.2)' : 'Киберпанк (пример модуля)'
+}
+
+/* ---------- окна ---------- */
+let zTop = 0
+const WINDOWS = {
+  sheet: () => ({ title: sys === 'dnd5e' ? 'Лира Звёздный Шёпот' : 'Вектор', tpl: sys === 'dnd5e' ? '#tpl-sheet-dnd5e' : '#tpl-sheet-cyber', w: 560, h: 520, extra: ['Токен', 'Импорт'] }),
+  modules: () => ({ title: 'Управление модулями', tpl: '#tpl-modules', w: 540, h: 460 }),
+  systems: () => ({ title: 'Игровые системы', tpl: '#tpl-systems', w: 600, h: 340 }),
+  journal: () => ({ title: 'Журнал: Затопленный склеп', tpl: '#tpl-journal', w: 440, h: 320, extra: ['Показать игрокам'] }),
+  request: () => ({ title: 'Запрос броска', tpl: '#tpl-request', w: 360, h: 270 }),
+  actions: () => ({ title: 'Действия · Лира', tpl: '#tpl-actions', w: 380, h: 240 }),
+  settings: () => ({ title: 'Параметры', tpl: '#tpl-settings', w: 380, h: 330 }),
+}
+function openWin(kind, at) {
+  const ex = $(`.app[data-kind="${kind}"]`)
+  if (ex) { ex.classList.remove('min'); focusWin(ex); return }
+  const d = WINDOWS[kind]()
+  const el = document.createElement('div')
+  el.className = 'app'; el.dataset.kind = kind
+  const n = $$('.app').length
+  el.style.left = (at?.x ?? 120 + n * 30) + 'px'; el.style.top = (at?.y ?? 60 + n * 30) + 'px'
+  el.style.width = d.w + 'px'; el.style.height = d.h + 'px'
+  el.innerHTML = `<div class="hdr"><h2>${d.title}</h2>${(d.extra ?? []).map((x) => `<button class="${x === 'Показать игрокам' ? 'gm' : ''}">${x}</button>`).join('')}
+    <button data-min title="Свернуть">— </button><button data-close title="Закрыть">✕ Закрыть</button></div><div class="body"></div>`
+  el.querySelector('.body').append($(d.tpl).content.cloneNode(true))
+  document.body.append(el); focusWin(el)
+}
+function focusWin(el) { $$('.app').forEach((a) => a.classList.remove('focus')); el.classList.add('focus'); el.style.zIndex = 45 + (++zTop) }
+document.addEventListener('click', (e) => {
+  const o = e.target.closest('[data-open]')
+  if (o) {
+    e.stopPropagation()
+    if (o.dataset.open === 'tmpl') { $('#tmpl').style.display = ''; hint('Огненный шар: наведите и щёлкните. Под угрозой: Утопленник, Утопленник. Правая кнопка — отмена.'); return }
+    openWin(o.dataset.open); return
+  }
+  const app = e.target.closest('.app')
+  if (!app) return
+  focusWin(app)
+  if (e.target.closest('[data-close]')) app.remove()
+  if (e.target.closest('[data-min]')) app.classList.toggle('min')
+  const nb = e.target.closest('.sheet nav button')
+  if (nb) { const sh = nb.closest('.sheet'); $$('nav button', sh).forEach((b) => b.classList.toggle('on', b === nb)); $$('.pane', sh).forEach((p) => p.classList.toggle('on', p.dataset.pane === nb.dataset.pane)) }
+  const sy = e.target.closest('.sys'); if (sy) { $$('.sys', app).forEach((s) => s.classList.toggle('on', s === sy)) }
+}, true)
+let drag = null
+document.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('.app .hdr'); if (!h || e.target.closest('button')) return
+  const app = h.parentElement; focusWin(app)
+  drag = { app, dx: e.clientX - app.offsetLeft, dy: e.clientY - app.offsetTop }
+})
+document.addEventListener('pointermove', (e) => { if (drag) { drag.app.style.left = (e.clientX - drag.dx) + 'px'; drag.app.style.top = Math.max(0, e.clientY - drag.dy) + 'px' } })
+document.addEventListener('pointerup', () => (drag = null))
+
+/* ---------- масштаб и сдвиг доски ---------- */
+let view = { x: 0, y: 0, s: 1 }
+function applyView() { $('#world').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})` }
+function fit() { const w = innerWidth - 310, h = innerHeight; view.s = Math.min(w / 1000, h / 700) * 0.95; view.x = (w - 1000 * view.s) / 2; view.y = (h - 700 * view.s) / 2; applyView() }
+let pan = null
+$('#board').addEventListener('pointerdown', (e) => { if (e.button === 2 || (e.button === 0 && !e.target.closest('.token, #token-hud'))) pan = { x: e.clientX - view.x, y: e.clientY - view.y, moved: false } })
+addEventListener('pointermove', (e) => { if (pan) { view.x = e.clientX - pan.x; view.y = e.clientY - pan.y; pan.moved = true; applyView() } })
+addEventListener('pointerup', () => (pan = null))
+$('#board').addEventListener('wheel', (e) => { e.preventDefault(); const k = e.deltaY < 0 ? 1.1 : 0.9; view.x = e.clientX - (e.clientX - view.x) * k; view.y = e.clientY - (e.clientY - view.y) * k; view.s *= k; applyView() }, { passive: false })
+$('#board').addEventListener('contextmenu', (e) => { e.preventDefault(); $('#tmpl').style.display = 'none' })
+addEventListener('resize', fit)
+
+let hintT
+function hint(t) { const h = $('#hint'); h.textContent = t; h.classList.add('on'); clearTimeout(hintT); hintT = setTimeout(() => h.classList.remove('on'), 2600) }
+
+/* ---------- переключатели макета ---------- */
+$('#demo').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return
+  if (b.dataset.role) { role = b.dataset.role; document.body.className = role; $$('[data-role]').forEach((x) => x.classList.toggle('on', x === b)) }
+  if (b.dataset.sys) { sys = b.dataset.sys; $$('[data-sys]').forEach((x) => x.classList.toggle('on', x === b)); $$('.app[data-kind="sheet"]').forEach((a) => a.remove()) }
+  sel = null; $('#token-hud').classList.remove('on')
+  renderAll()
+})
+function renderAll() { renderControls(); renderTabs(); renderTokens(); renderHotbar(); renderChat(); renderTracker(); renderDirs() }
+renderAll(); fit()
+openWin("sheet", { x: innerWidth - 900, y: 70 })
+</script>
+</body>
+</html>
