@@ -1,0 +1,12 @@
+{
+  "tabs": [
+    {
+      "id": "main",
+      "label": "SD6.tabMain",
+      "fields": [
+        { "path": "bonus", "kind": "number" },
+        { "path": "notes", "kind": "text" }
+      ]
+    }
+  ]
+}

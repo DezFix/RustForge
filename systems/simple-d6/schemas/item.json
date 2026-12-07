@@ -1,0 +1,6 @@
+{
+  "fields": {
+    "bonus": { "type": "number", "label": "SD6.bonus", "default": 0, "min": 0, "max": 3 },
+    "notes": { "type": "text", "label": "SD6.notes", "default": "" }
+  }
+}

@@ -28,9 +28,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rustforge_core::dice::Formula;
 use rustforge_protocol::{
-    Audience, Campaign, ChatBody, ChatEntry, ClientMsg, Grid, Layers, Library, MASTER_ID,
-    MAX_NAME_LEN, Me, PlayerInfo, RejectReason, RoomInfo, Scene, SceneContent, SceneSummary,
-    ServerMsg, TableView,
+    Audience, Campaign, ChatBody, ChatEntry, ClientMsg, GameSystemInfo, Grid, Layers, Library,
+    MASTER_ID, MAX_NAME_LEN, Me, PlayerInfo, RejectReason, RoomInfo, Scene, SceneContent,
+    SceneSummary, ServerMsg, TableView,
 };
 use rustforge_storage::{Store, StoredPlayer};
 use rustforge_system_api::{
@@ -60,6 +60,8 @@ pub struct Admitted {
 
 pub struct Table {
     inner: Mutex<Inner>,
+    /// Почему мир открыт только для чтения (`None` — можно играть).
+    read_only: Option<String>,
     /// Игровая система мира (та же, что в `Inner`; доступна без замка).
     system: Arc<dyn GameSystem>,
     tx: broadcast::Sender<Arc<Outbound>>,
@@ -94,6 +96,16 @@ impl std::ops::DerefMut for Inner {
 impl Table {
     /// Загрузить мир. Пустой или старый (этап 1) мир дополняется кампанией и сценой.
     pub fn open(store: Store, system: Arc<dyn GameSystem>) -> anyhow::Result<Arc<Self>> {
+        Self::open_with(store, system, None)
+    }
+
+    /// Загрузить мир; `read_only` — причина, по которой в нём нельзя ничего менять
+    /// (система мира не установлена или несовместима).
+    pub fn open_with(
+        store: Store,
+        system: Arc<dyn GameSystem>,
+        read_only: Option<String>,
+    ) -> anyhow::Result<Arc<Self>> {
         let world_name = store
             .meta(META_NAME)?
             .unwrap_or_else(|| DEFAULT_WORLD_NAME.to_owned());
@@ -212,6 +224,7 @@ impl Table {
         inner.shown = inner.content_for(inner.active_scene(), false);
         inner.shown_combat = inner.combat_view(false);
         Ok(Arc::new(Self {
+            read_only,
             inner: Mutex::new(inner),
             system,
             tx: broadcast::Sender::new(1024),
@@ -467,12 +480,24 @@ impl Table {
             },
             system: inner.system.view_for(&inner.world, viewer),
             chat: chat.into_iter().skip(skip).collect(),
+            game_system: GameSystemInfo {
+                id: inner.system.id().to_owned(),
+                title: inner.system.title().to_owned(),
+                version: inner.system.version().to_owned(),
+                read_only: self.read_only.clone(),
+            },
         }
     }
 
     /// Применить намерение участника. Отказ уходит самому участнику как `Denied`.
     pub fn act(&self, actor: &str, msg: impl Into<ClientMsg>) {
         let msg = msg.into();
+        if let Some(reason) = &self.read_only
+            && !read_only_allows(&msg)
+        {
+            self.deny(actor, Err(reason.clone()));
+            return;
+        }
         let is_master = actor == MASTER_ID;
         let move_token = matches!(&msg, ClientMsg::MoveToken { .. });
         let result = match msg {
@@ -581,6 +606,11 @@ impl Table {
             self.sync_players();
         }
         self.deny(actor, result);
+    }
+
+    /// Мир открыт только для чтения.
+    pub fn read_only(&self) -> Option<&str> {
+        self.read_only.as_deref()
     }
 
     /// Отказ уходит самому участнику как `Denied`.
@@ -716,6 +746,22 @@ impl Table {
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// Что можно делать в мире, открытом только для чтения: смотреть и показывать.
+fn read_only_allows(msg: &ClientMsg) -> bool {
+    matches!(
+        msg,
+        ClientMsg::Join { .. }
+            | ClientMsg::Resume { .. }
+            | ClientMsg::Pong { .. }
+            | ClientMsg::Ruler { .. }
+            | ClientMsg::MapPing { .. }
+            | ClientMsg::PlaybackReport { .. }
+            | ClientMsg::WikiCatalog
+            | ClientMsg::WikiSearch { .. }
+            | ClientMsg::WikiOpen { .. }
+    )
 }
 
 /// Мир под замком стола — то, что видит система.

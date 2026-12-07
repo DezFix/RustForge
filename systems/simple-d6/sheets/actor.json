@@ -1,0 +1,20 @@
+{
+  "tabs": [
+    {
+      "id": "main",
+      "label": "SD6.tabMain",
+      "fields": [
+        { "path": "might", "kind": "number" },
+        { "path": "agility", "kind": "number" },
+        { "path": "wits", "kind": "number" },
+        { "path": "hp", "kind": "counter", "max": "derived.maxHp" }
+      ],
+      "actions": true
+    },
+    {
+      "id": "notes",
+      "label": "SD6.tabNotes",
+      "fields": [{ "path": "notes", "kind": "text" }]
+    }
+  ]
+}

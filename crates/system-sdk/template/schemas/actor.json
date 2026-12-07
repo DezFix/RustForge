@@ -1,0 +1,5 @@
+{
+  "fields": {
+    "hp": { "type": "number", "label": "MY.hp", "default": 10, "min": 0, "max": 99 }
+  }
+}

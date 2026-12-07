@@ -675,6 +675,23 @@ pub struct TableView {
     pub system: SystemData,
     /// Последние сообщения летописи, видимые получателю (старые — первыми).
     pub chat: Vec<ChatEntry>,
+    /// Игровая система мира.
+    pub game_system: GameSystemInfo,
+}
+
+/// Игровая система, в которой открыт мир.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GameSystemInfo {
+    pub id: String,
+    pub title: String,
+    pub version: String,
+    /// Почему мир открыт только для чтения: система не установлена или
+    /// несовместима. `None` — можно играть.
+    #[serde(default)]
+    #[ts(optional)]
+    pub read_only: Option<String>,
 }
 
 /// Содержимое одной сцены глазами получателя.

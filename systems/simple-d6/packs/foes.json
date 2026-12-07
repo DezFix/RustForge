@@ -1,0 +1,5 @@
+[
+  { "id": "goblin", "name": "Гоблин", "type": "npc", "data": { "might": 1, "agility": 3, "wits": 1, "hp": 6 } },
+  { "id": "orc", "name": "Орк", "type": "npc", "data": { "might": 3, "agility": 1, "wits": 1, "hp": 10 } },
+  { "id": "wolf", "name": "Волк", "type": "npc", "data": { "might": 2, "agility": 3, "wits": 1, "hp": 8 } }
+]

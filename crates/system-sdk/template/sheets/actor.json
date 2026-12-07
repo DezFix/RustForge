@@ -1,0 +1,10 @@
+{
+  "tabs": [
+    {
+      "id": "main",
+      "label": "MY.main",
+      "fields": [{ "path": "hp", "kind": "counter", "max": "derived.maxHp" }],
+      "actions": true
+    }
+  ]
+}

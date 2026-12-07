@@ -239,6 +239,7 @@ impl Table {
             }
         }
         let mut c = inner.combat.take().expect("бой есть");
+        let ended = c.order.get(c.turn).map(|x| x.token.clone());
         let mut new_round = false;
         // Пропускаем токены, которых уже нет на сцене.
         for _ in 0..c.order.len().max(1) {
@@ -265,10 +266,16 @@ impl Table {
         c.movement = Default::default();
         inner.combat = Some(c);
         inner.save_combat();
+        let started = inner
+            .combat
+            .as_ref()
+            .and_then(|c| c.order.get(c.turn))
+            .map(|x| x.token.clone());
+        let system = inner.system.clone();
         if new_round {
-            let system = inner.system.clone();
             system.new_round(self, &mut inner.world, &scene, round)?;
         }
+        system.turn_changed(self, &mut inner.world, ended.as_deref(), started.as_deref())?;
         drop(inner);
         self.send_combat();
         if new_round {

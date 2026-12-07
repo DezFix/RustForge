@@ -83,6 +83,14 @@ impl GameSystem for Dnd5e {
         "dnd5e"
     }
 
+    fn title(&self) -> &str {
+        "D&D 5e"
+    }
+
+    fn version(&self) -> &str {
+        env!("CARGO_PKG_VERSION")
+    }
+
     fn prepare(&self, world: &mut World) -> anyhow::Result<()> {
         migrate_records(world)?;
         // Расчёты листа пересчитываем: правила могли обновиться.

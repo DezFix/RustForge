@@ -1,0 +1,28 @@
+{
+  "id": "simple-d6",
+  "title": "Простая к6",
+  "version": "1.0.0",
+  "core": ">=0.1.0, <0.2.0",
+  "author": "RustForge",
+  "license": "MIT",
+  "description": "Три характеристики, один бросок к6 и хиты. Пример системы для авторов.",
+  "rules": "rules.wasm",
+  "schemas": {
+    "actor": "schemas/actor.json",
+    "item": "schemas/item.json"
+  },
+  "sheets": {
+    "actor": "sheets/actor.json",
+    "item": "sheets/item.json"
+  },
+  "packs": [
+    { "id": "foes", "title": "Противники", "kind": "actor", "path": "packs/foes.json" }
+  ],
+  "languages": [
+    { "lang": "ru", "path": "lang/ru.json" }
+  ],
+  "conditions": [
+    { "id": "defending", "name": "В защите" },
+    { "id": "out", "name": "Выбыл" }
+  ]
+}

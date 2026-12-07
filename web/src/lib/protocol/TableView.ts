@@ -3,6 +3,7 @@ import type { Actor } from "./Actor";
 import type { AudibleTrack } from "./AudibleTrack";
 import type { ChatEntry } from "./ChatEntry";
 import type { CombatView } from "./CombatView";
+import type { GameSystemInfo } from "./GameSystemInfo";
 import type { HeroSummary } from "./HeroSummary";
 import type { Library } from "./Library";
 import type { Me } from "./Me";
@@ -52,4 +53,8 @@ monsterArt: Record<string, string>, soundMix: Array<AudibleTrack>,
 /**
  * Последние сообщения летописи, видимые получателю (старые — первыми).
  */
-chat: Array<ChatEntry>, };
+chat: Array<ChatEntry>, 
+/**
+ * Игровая система мира.
+ */
+gameSystem: GameSystemInfo, };

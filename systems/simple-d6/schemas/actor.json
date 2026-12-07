@@ -1,0 +1,9 @@
+{
+  "fields": {
+    "might": { "type": "number", "label": "SD6.might", "default": 2, "min": 1, "max": 6 },
+    "agility": { "type": "number", "label": "SD6.agility", "default": 2, "min": 1, "max": 6 },
+    "wits": { "type": "number", "label": "SD6.wits", "default": 2, "min": 1, "max": 6 },
+    "hp": { "type": "number", "label": "SD6.hp", "default": 8, "min": 0, "max": 16 },
+    "notes": { "type": "text", "label": "SD6.notes", "default": "" }
+  }
+}

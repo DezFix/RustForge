@@ -22,6 +22,8 @@ const DEFAULT_WORLD: &str = "default";
 
 pub struct Worlds {
     root: PathBuf,
+    /// Установленные игровые системы.
+    systems: Arc<rustforge_systems::Registry>,
     settings: PathBuf,
     current: RwLock<(String, Arc<Table>)>,
     app: AppHandle,
@@ -41,6 +43,7 @@ impl Worlds {
         let root = data.join("worlds");
         std::fs::create_dir_all(&root)?;
         let settings = data.join("settings.json");
+        let systems = Arc::new(load_systems(app, &data));
         let last = std::fs::read_to_string(&settings)
             .ok()
             .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
@@ -49,9 +52,10 @@ impl Worlds {
         let id = last
             .or_else(|| list_ids(&root).into_iter().next())
             .unwrap_or_else(|| DEFAULT_WORLD.to_owned());
-        let table = open_table(&root, &id)?;
+        let table = open_table(&root, &systems, &id)?;
         let worlds = Self {
             root,
+            systems,
             settings,
             current: RwLock::new((id.clone(), table.clone())),
             app: app.clone(),
@@ -91,7 +95,7 @@ impl Worlds {
 
     /// Открыть другой мир. Возвращает новый стол.
     fn switch(&self, id: &str) -> Result<Arc<Table>> {
-        let table = open_table(&self.root, id)?;
+        let table = open_table(&self.root, &self.systems, id)?;
         *self.current.write().unwrap_or_else(|e| e.into_inner()) = (id.to_owned(), table.clone());
         self.forward(&table);
         self.remember(id);
@@ -182,11 +186,25 @@ impl Worlds {
     }
 }
 
-fn open_table(root: &Path, id: &str) -> Result<Arc<Table>> {
-    Table::open(
-        Store::open(&root.join(id))?,
-        Arc::new(rustforge_dnd5e::Dnd5e),
-    )
+fn open_table(root: &Path, systems: &rustforge_systems::Registry, id: &str) -> Result<Arc<Table>> {
+    rustforge_server::open_world(Store::open(&root.join(id))?, systems)
+}
+
+/// Встроенная D&D 5e, системы из поставки (`<ресурсы>/systems`) и
+/// установленные мастером (`<данные>/systems`).
+fn load_systems(app: &AppHandle, data: &Path) -> rustforge_systems::Registry {
+    let mut registry = rustforge_systems::Registry::new();
+    registry.add_builtin(Arc::new(rustforge_dnd5e::Dnd5e));
+    if let Ok(resources) = app.path().resource_dir() {
+        registry.scan(&resources.join("systems"));
+    }
+    let own = data.join("systems");
+    let _ = std::fs::create_dir_all(&own);
+    registry.scan(&own);
+    for (path, reason) in &registry.broken {
+        tracing::warn!("система {} не загружена: {reason}", path.display());
+    }
+    registry
 }
 
 fn world_exists(root: &Path, id: &str) -> bool {
@@ -237,7 +255,7 @@ pub fn worlds_list(worlds: State<'_, Worlds>) -> Result<Vec<WorldInfo>, String> 
 #[tauri::command]
 pub fn world_create(worlds: State<'_, Worlds>, name: String) -> Result<WorldInfo, String> {
     let id = uuid::Uuid::new_v4().simple().to_string();
-    let table = open_table(&worlds.root, &id).map_err(err)?;
+    let table = open_table(&worlds.root, &worlds.systems, &id).map_err(err)?;
     let name = if name.trim().is_empty() {
         "Новый мир".to_owned()
     } else {

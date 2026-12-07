@@ -9,7 +9,7 @@
 use std::io::BufRead;
 
 use rustforge_protocol::{ClientMsg, MASTER_ID, MapImage};
-use rustforge_server::{DEFAULT_PORT, ServerConfig, Table, start};
+use rustforge_server::{DEFAULT_PORT, Registry, ServerConfig, Table, open_world, start};
 use rustforge_storage::Store;
 
 #[tokio::main]
@@ -21,10 +21,22 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(DEFAULT_PORT);
     let dir = args.next().unwrap_or_else(|| "target/debug-world".into());
-    let table = Table::open(
-        Store::open(dir.as_ref())?,
-        std::sync::Arc::new(rustforge_dnd5e::Dnd5e),
-    )?;
+    // Системы: встроенная D&D 5e и папки из `systems/` (или $RUSTFORGE_SYSTEMS).
+    // Новый мир получает систему из $RUSTFORGE_SYSTEM (по умолчанию dnd5e).
+    let mut registry = Registry::new();
+    registry.add_builtin(std::sync::Arc::new(rustforge_dnd5e::Dnd5e));
+    let systems = std::env::var("RUSTFORGE_SYSTEMS").unwrap_or_else(|_| "systems".into());
+    registry.scan(systems.as_ref());
+    for (path, reason) in &registry.broken {
+        println!("система {} не загружена: {reason}", path.display());
+    }
+    let store = Store::open(dir.as_ref())?;
+    if let Ok(id) = std::env::var("RUSTFORGE_SYSTEM")
+        && store.meta("system_id")?.is_none()
+    {
+        registry.assign(&store, &id)?;
+    }
+    let table = open_world(store, &registry)?;
     let mut events = table.subscribe();
     let server = start(ServerConfig { port, password }, table.clone()).await?;
     println!(

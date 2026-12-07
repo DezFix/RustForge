@@ -592,6 +592,12 @@
 
   <!-- Интерфейс поверх доски: пустые места пропускают щелчки к карте. -->
   <div class="hud-layer">
+    {#if isMaster && table.gameSystem?.readOnly}
+      <div class="read-only" role="alert">
+        <strong>Только чтение · {table.gameSystem.title} {table.gameSystem.version}</strong>
+        <span>{table.gameSystem.readOnly}</span>
+      </div>
+    {/if}
     {#if !isWorld}
       <div class="tl">
         <SceneControls {ui} {isMaster} onAction={layerAction} onArea={pickArea}>
@@ -775,8 +781,19 @@
       {:else if win.kind === 'modules'}
         <div class="pad mods">
           <div class="mod"><b>Ядро RustForge</b><p>Сцены, токены, стены, свет, туман, чат, рисунки, окна.</p></div>
-          <div class="mod"><b>Система: D&amp;D 5e (SRD 5.2)</b><p>Лист героя, бой, заклинания, инвентарь, отдых. Правила — SRD 5.2, CC‑BY‑4.0.</p></div>
-          <p class="dim">Подключение и отключение модулей появится вместе с WASM-системами (этап 17).</p>
+          {#if table.gameSystem}
+            <div class="mod">
+              <b>Система: {table.gameSystem.title} {table.gameSystem.version}</b>
+              {#if table.gameSystem.readOnly}
+                <p class="warn">{table.gameSystem.readOnly}</p>
+              {:else if table.gameSystem.id === 'dnd5e'}
+                <p>Лист героя, бой, заклинания, инвентарь, отдых. Правила — SRD 5.2, CC‑BY‑4.0.</p>
+              {:else}
+                <p>Правила системы работают в песочнице на сервере стола.</p>
+              {/if}
+            </div>
+          {/if}
+          <p class="dim">Подключение и отключение модулей появится вместе с плагинами (этап 21).</p>
         </div>
       {:else}
         <p class="gone">Окно недоступно.</p>
@@ -826,6 +843,13 @@
   .stage { position: absolute; inset: 0; }
   .hud-layer { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
   .hud-layer > * { pointer-events: auto; }
+  .read-only {
+    position: absolute; left: calc((100% - var(--side)) / 2); top: 52px; transform: translateX(-50%); z-index: 30;
+    width: min(560px, calc(100% - var(--side) - 200px)); display: grid; gap: 2px;
+    padding: 8px 12px; border: 1px solid #b4533c; border-radius: 4px;
+    background: rgba(40, 18, 14, 0.92); color: #f0ddd6; font-size: 13px; line-height: 1.35;
+  }
+  .read-only strong { color: #ffb09c; }
   .wins { position: absolute; inset: 0; z-index: 40; pointer-events: none; }
   .wins > :global(*) { pointer-events: auto; }
   .over { position: absolute; inset: 0; z-index: 100; pointer-events: none; }
@@ -857,6 +881,7 @@
   .gone { color: var(--dim); text-align: center; margin: 24px 10px; }
   .mods .mod { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .mods p { margin: 2px 0 0; color: var(--dim); font-size: 12.5px; }
+  .mods p.warn { color: #ffb09c; }
   .dim { color: var(--dim); }
   .shown { position: absolute; inset: 0; z-index: 80; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 30px; }
   .shown-box { position: relative; width: min(860px, 100%); max-height: 100%; overflow-y: auto; border-radius: 4px; }

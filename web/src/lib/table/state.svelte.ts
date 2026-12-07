@@ -1,6 +1,7 @@
 // Состояние стола на клиенте: применяет события сервера. Источник правды — сервер.
 import { economyOf, shopOf } from '../economy/data'
 import { asHero, type Character } from '../hero/character'
+import type { GameSystemInfo } from '../protocol/GameSystemInfo'
 import type { ChatEntry } from '../protocol/ChatEntry'
 import type { HeroSummary } from '../protocol/HeroSummary'
 import type { Area } from '../protocol/Area'
@@ -55,6 +56,8 @@ const CHAT_LIMIT = 300
 
 export class TableState {
   me = $state<Me | null>(null)
+  /** Игровая система мира; `readOnly` — почему мир открыт только для чтения. */
+  gameSystem = $state<GameSystemInfo | null>(null)
   /** Сцена на экране (у игрока — всегда активная). */
   scene = $state<Scene | null>(null)
   calendar = $state<Calendar | null>(null)
@@ -159,6 +162,7 @@ export class TableState {
         this.movement = msg.table.movement
         this.monsterArt = msg.table.monsterArt ?? {}
         this.soundMix = msg.table.soundMix ?? []
+        this.gameSystem = msg.table.gameSystem
         ;({ recipes: this.recipes, economyActive: this.economyActive } = economyOf(msg.table))
         break
       case 'trapTriggered':

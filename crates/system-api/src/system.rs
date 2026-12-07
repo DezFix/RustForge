@@ -56,6 +56,16 @@ pub trait GameSystem: Send + Sync {
     /// Короткий id системы (`dnd5e`).
     fn id(&self) -> &str;
 
+    /// Название для людей («D&D 5e»).
+    fn title(&self) -> &str {
+        self.id()
+    }
+
+    /// Версия системы (semver), её запоминает мир.
+    fn version(&self) -> &str {
+        "0.0.0"
+    }
+
     /// Подготовить загруженный мир: пересчитать листы, подтянуть хиты токенов.
     fn prepare(&self, world: &mut World) -> anyhow::Result<()>;
 
@@ -67,6 +77,17 @@ pub trait GameSystem: Send + Sync {
 
     /// Начался новый раунд на сцене: истекают эффекты.
     fn new_round(&self, host: &dyn Host, world: &mut World, scene: &str, round: u32) -> R;
+
+    /// Сменился ход в бою: `ended` закончил, `started` начинает (id токенов).
+    fn turn_changed(
+        &self,
+        _host: &dyn Host,
+        _world: &mut World,
+        _ended: Option<&str>,
+        _started: Option<&str>,
+    ) -> R {
+        Ok(())
+    }
 
     /// Изменить хиты токена с последствиями по правилам.
     fn change_hp(&self, host: &dyn Host, world: &mut World, token: &str, change: HpChange) -> R;

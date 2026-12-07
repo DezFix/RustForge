@@ -20,6 +20,7 @@ rustforge-core = { version = "0.1.0", path = "../core" }
 rustforge-protocol = { version = "0.1.0", path = "../protocol" }
 rustforge-storage = { version = "0.1.0", path = "../storage" }
 rustforge-system-api = { version = "0.1.0", path = "../system-api" }
+rustforge-systems = { version = "0.1.0", path = "../systems" }
 rustforge-wiki = { version = "0.1.0", path = "../wiki" }
 fastrand = "2.5.0"
 futures-util = "0.3.34"

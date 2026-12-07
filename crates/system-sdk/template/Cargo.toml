@@ -1,0 +1,18 @@
+# Шаблон новой системы RustForge. Скопируйте папку, замените my-system
+# на id своей системы и укажите путь к rustforge-system-sdk.
+[package]
+name = "my-system"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rustforge-system-sdk = { git = "https://github.com/DezFix/RustForge" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

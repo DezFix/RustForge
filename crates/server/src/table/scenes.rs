@@ -410,6 +410,9 @@ impl Table {
 
     /// Новая картинка карты (из окна мастера). Число клеток пересчитывается.
     pub fn set_map(&self, scene_id: &str, map: MapImage) -> R {
+        if let Some(reason) = self.read_only() {
+            return Err(reason.to_owned());
+        }
         self.edit_scene(scene_id, |s| {
             s.map = Some(map);
             fit_cells(&mut s.grid, s.map.as_ref());

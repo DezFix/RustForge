@@ -22,6 +22,21 @@ use tokio::task::JoinHandle;
 
 pub use table::{Admitted, MASTER_COLOR, MASTER_NAME, Outbound, Table, Visibility, view_entry};
 
+pub use rustforge_systems::Registry;
+
+/// Открыть мир в его игровой системе. Мир с неустановленной или
+/// несовместимой системой открывается только для чтения.
+pub fn open_world(
+    store: rustforge_storage::Store,
+    registry: &Registry,
+) -> anyhow::Result<Arc<Table>> {
+    let opened = registry.open(&store)?;
+    if let Some(reason) = &opened.read_only {
+        tracing::warn!("{reason}");
+    }
+    Table::open_with(store, opened.system, opened.read_only)
+}
+
 /// Порт по умолчанию.
 pub const DEFAULT_PORT: u16 = 7777;
 
