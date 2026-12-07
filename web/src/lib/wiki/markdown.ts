@@ -10,7 +10,7 @@ function esc(s: string): string {
 function inline(src: string): string {
   let s = esc(src)
   s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target: string, label?: string) =>
-    `<a class="wl" data-wiki="${target.trim()}">${(label ?? target).trim()}</a>`,
+    `<a class="wl" href="#" data-wiki="${target.trim()}">${(label ?? target).trim()}</a>`,
   )
   s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
   s = s.replace(/\*([^*]+)\*/g, '<i>$1</i>')

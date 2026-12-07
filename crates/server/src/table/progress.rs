@@ -1,0 +1,439 @@
+//! Награды за бой и восстановление ресурсов. Лист, токены и летопись сохраняются вместе.
+
+use std::collections::{BTreeSet, HashSet};
+
+use rustforge_core::{dice::Formula, hero};
+use rustforge_protocol::{
+    Audience, Character, ChatBody, ChatEntry, MASTER_ID, ServerMsg, Token,
+    progress::{CombatReward, DefeatedFoe, ProgressAction, RestKind, RestTarget, XpAward},
+    srd::Ability,
+};
+
+use super::{
+    Inner, Outbound, Table, Visibility,
+    battle::{Changes, entry},
+    combat::CombatState,
+    heroes::hero_name,
+};
+
+type R = Result<(), String>;
+const MAX_XP: u32 = 999_999;
+
+impl Table {
+    pub(super) fn progress_act(&self, actor: &str, action: ProgressAction) -> R {
+        match action {
+            ProgressAction::PreviewReward if actor == MASTER_ID => {
+                let inner = self.lock();
+                let combat = inner.combat.as_ref().ok_or("Боя нет.")?;
+                let reward = inner.combat_reward(combat);
+                self.send(Outbound::to(
+                    Visibility::Master,
+                    ServerMsg::CombatReward { reward },
+                ));
+                Ok(())
+            }
+            ProgressAction::FinishCombat { combat, awards } if actor == MASTER_ID => {
+                self.finish_combat(Some((&combat, awards)))
+            }
+            ProgressAction::Rest {
+                kind_of_rest,
+                heroes,
+            } => self.rest(actor, kind_of_rest, heroes),
+            ProgressAction::SpendResource { hero, resource } => {
+                self.spend_resource(actor, &hero, &resource)
+            }
+            _ => Err("Это может только мастер.".into()),
+        }
+    }
+
+    pub(super) fn finish_combat(&self, override_awards: Option<(&str, Vec<XpAward>)>) -> R {
+        let mut inner = self.lock();
+        self.finish_combat_locked(&mut inner, override_awards)?;
+        drop(inner);
+        self.send_combat();
+        Ok(())
+    }
+
+    pub(super) fn finish_combat_locked(
+        &self,
+        inner: &mut Inner,
+        override_awards: Option<(&str, Vec<XpAward>)>,
+    ) -> R {
+        let Some(combat) = inner.combat.as_ref() else {
+            return Ok(());
+        };
+        let reward = inner.combat_reward(combat);
+        let awards = if let Some((id, awards)) = override_awards {
+            if id != combat.id {
+                return Err("Бой сменился. Откройте награды заново.".into());
+            }
+            let mut unique = HashSet::new();
+            for award in &awards {
+                if award.xp > MAX_XP
+                    || !unique.insert(&award.hero)
+                    || !reward
+                        .awards
+                        .iter()
+                        .any(|eligible| eligible.hero == award.hero)
+                {
+                    return Err("Проверьте получателей и суммы опыта.".into());
+                }
+            }
+            awards
+        } else {
+            reward.awards
+        };
+        let mut edits = Changes::default();
+        edits.expire_effects(inner, &combat.scene_id, None);
+        let mut records = Vec::new();
+        for award in awards {
+            let Ok(index) = inner.editable(MASTER_ID, &award.hero) else {
+                continue;
+            };
+            let mut character = inner.characters[index].clone();
+            let before = character.sheet.xp;
+            character.sheet.xp = before.saturating_add(award.xp).min(MAX_XP);
+            let gained = character.sheet.xp - before;
+            if gained == 0 {
+                continue;
+            }
+            let ready = hero::next_level_xp(character.sheet.level)
+                .is_some_and(|xp| before < xp && character.sheet.xp >= xp);
+            let text = format!(
+                "{} получает {gained} опыта.{}",
+                hero_name(&character),
+                if ready {
+                    " Вы получили новый уровень. Откройте лист, чтобы прокачать героя."
+                } else {
+                    ""
+                }
+            );
+            records.push(private_note(inner, &character, text, records.len()));
+            edits.stage_hero(inner, index, character, false);
+        }
+        self.commit_changes(inner, edits, &records, None, true)
+    }
+
+    fn rest(&self, actor: &str, kind: RestKind, targets: Vec<RestTarget>) -> R {
+        let mut inner = self.lock();
+        if inner.active_scene().scene.map_kind == rustforge_protocol::travel::MapKind::World {
+            return Err("На карте мира отдых группы запускается с карты.".into());
+        }
+        let mut edits = Changes::default();
+        let mut records = Vec::new();
+        let mut clock = inner.campaign_clock(&inner.active_scene().scene.campaign_id)?;
+        check_rest_clock(&clock.1, kind, &targets)?;
+        advance_rest_clock(&mut clock.1, kind, &targets)?;
+        stage_rest(&mut inner, actor, kind, &targets, &mut edits, &mut records)?;
+        edits.campaign = Some(clock);
+        self.commit_changes(&mut inner, edits, &records, None, false)
+    }
+
+    fn spend_resource(&self, actor: &str, id: &str, resource: &str) -> R {
+        let mut inner = self.lock();
+        let index = inner.editable(actor, id)?;
+        let mut c = inner.characters[index].clone();
+        if c.draft {
+            return Err("Сначала завершите создание героя.".into());
+        }
+        let pool = c
+            .derived
+            .resources
+            .iter()
+            .find(|pool| pool.id == resource)
+            .ok_or("У героя нет такого ресурса.")?;
+        if pool.remaining == 0 {
+            return Err("Этот ресурс закончился.".into());
+        }
+        c.sheet
+            .resources_spent
+            .insert(pool.id.clone(), pool.max - pool.remaining + 1);
+        c.derived = hero::derive(&c.sheet);
+        let mut edits = Changes::default();
+        edits.stage_hero(&inner, index, c, false);
+        self.commit_changes(&mut inner, edits, &[], None, false)
+    }
+}
+
+pub(super) fn check_rest_clock(
+    c: &rustforge_protocol::Campaign,
+    kind: RestKind,
+    targets: &[RestTarget],
+) -> R {
+    if kind == RestKind::Long
+        && targets.iter().any(|target| {
+            c.long_rests
+                .get(&target.hero)
+                .is_some_and(|last| c.calendar.minute < last.saturating_add(960))
+        })
+    {
+        return Err("После предыдущего долгого отдыха группы должно пройти 16 часов.".into());
+    }
+    Ok(())
+}
+
+fn advance_rest_clock(
+    c: &mut rustforge_protocol::Campaign,
+    kind: RestKind,
+    targets: &[RestTarget],
+) -> R {
+    super::travel::forward(&mut c.calendar, rest_minutes(kind))?;
+    remember_long_rest(c, kind, targets);
+    Ok(())
+}
+
+pub(super) fn rest_minutes(kind: RestKind) -> u32 {
+    if kind == RestKind::Short { 60 } else { 480 }
+}
+
+pub(super) fn remember_long_rest(
+    c: &mut rustforge_protocol::Campaign,
+    kind: RestKind,
+    targets: &[RestTarget],
+) {
+    if kind == RestKind::Long {
+        for target in targets {
+            c.long_rests.insert(target.hero.clone(), c.calendar.minute);
+        }
+    }
+}
+
+pub(super) fn rest_targets(
+    inner: &Inner,
+    actor: &str,
+    kind: RestKind,
+    targets: &[RestTarget],
+) -> Result<Vec<(usize, u8)>, String> {
+    if targets.is_empty() || (actor != MASTER_ID && targets.len() != 1) {
+        return Err("Выберите героев для отдыха.".into());
+    }
+    let mut unique = HashSet::new();
+    let mut checked = Vec::new();
+    for target in targets {
+        let index = inner.editable(actor, &target.hero)?;
+        let character = &inner.characters[index];
+        if !unique.insert(index) {
+            return Err("Герой выбран дважды.".into());
+        }
+        if character.draft || character.derived.hp == 0 {
+            return Err(format!("{} не может начать отдых.", hero_name(character)));
+        }
+        if inner.hero_in_combat(&character.id) {
+            return Err("Отдых доступен после боя.".into());
+        }
+        if kind == RestKind::Short
+            && target.dice
+                > character
+                    .sheet
+                    .level
+                    .saturating_sub(character.sheet.hp.dice_used)
+        {
+            return Err(format!(
+                "{}: недостаточно костей хитов.",
+                hero_name(character)
+            ));
+        }
+        checked.push((index, target.dice));
+    }
+    Ok(checked)
+}
+
+pub(super) fn stage_rest(
+    inner: &mut Inner,
+    actor: &str,
+    kind: RestKind,
+    targets: &[RestTarget],
+    edits: &mut Changes,
+    records: &mut Vec<ChatEntry>,
+) -> R {
+    for (index, dice) in rest_targets(inner, actor, kind, targets)? {
+        let mut c = inner.characters[index].clone();
+        let mut changes = recover(&mut c, kind, dice, &mut inner.rng)?;
+        if kind == RestKind::Long
+            && inner
+                .scenes
+                .iter()
+                .flat_map(|scene| &scene.tokens)
+                .any(|token| {
+                    token.character.as_deref() == Some(&c.id)
+                        && super::battle::has(token, "exhaustion")
+                })
+        {
+            changes.push_str(" Истощение снято.");
+        }
+        let label = if kind == RestKind::Short {
+            "короткий отдых"
+        } else {
+            "долгий отдых"
+        };
+        records.push(private_note(
+            inner,
+            &c,
+            format!("{} · {label}. {changes}", hero_name(&c)),
+            records.len(),
+        ));
+        edits.stage_hero(inner, index, c, kind == RestKind::Long);
+    }
+    Ok(())
+}
+
+impl Inner {
+    pub(super) fn hero_in_combat(&self, hero: &str) -> bool {
+        self.combat.as_ref().is_some_and(|combat| {
+            combat.order.iter().any(|x| {
+                self.token(&x.token)
+                    .is_some_and(|token| token.character.as_deref() == Some(hero))
+            })
+        })
+    }
+
+    fn combat_reward(&self, combat: &CombatState) -> CombatReward {
+        let mut ids = BTreeSet::new();
+        let mut foes = Vec::new();
+        for x in &combat.order {
+            if let Some(token) = self.token(&x.token) {
+                if let Some(id) = &token.character {
+                    ids.insert(id.clone());
+                } else if let Some(foe) = defeated_foe(combat, token) {
+                    foes.push(foe);
+                }
+            }
+        }
+        for (id, foe) in &combat.archived_foes {
+            if self.token(id).is_none() {
+                foes.push(foe.clone());
+            }
+        }
+        let mut awards: Vec<_> = ids
+            .into_iter()
+            .filter(|id| self.characters.iter().any(|c| &c.id == id && !c.draft))
+            .map(|hero| XpAward { hero, xp: 0 })
+            .collect();
+        let count = awards.len() as u32;
+        let total = foes.iter().map(|foe| foe.xp).sum::<u32>();
+        if let Some(share) = total.checked_div(count) {
+            for (index, award) in awards.iter_mut().enumerate() {
+                award.xp = share + u32::from((index as u32) < total % count);
+            }
+        }
+        CombatReward {
+            combat: combat.id.clone(),
+            scene_id: combat.scene_id.clone(),
+            foes,
+            awards,
+        }
+    }
+}
+
+pub(super) fn defeated_foe(combat: &CombatState, token: &Token) -> Option<DefeatedFoe> {
+    let hp = token.hp?;
+    if token.owner.is_some()
+        || token.character.is_some()
+        || hp.max == 0
+        || hp.current != 0
+        || combat.starting_defeated.contains(&token.id)
+    {
+        return None;
+    }
+    let stat = token.stat.as_deref()?;
+    let monster = rustforge_wiki::monsters().iter().find(|m| m.id == stat)?;
+    Some(DefeatedFoe {
+        name: token.name.clone(),
+        xp: monster.xp,
+    })
+}
+
+fn private_note(inner: &Inner, character: &Character, text: String, offset: usize) -> ChatEntry {
+    let audience = character
+        .owner
+        .as_ref()
+        .map_or(Audience::Master, |owner| Audience::Whisper {
+            to: vec![owner.clone()],
+        });
+    entry(
+        inner,
+        MASTER_ID,
+        audience,
+        ChatBody::Text { text },
+        offset as u32,
+    )
+}
+
+fn recover(
+    character: &mut Character,
+    kind: RestKind,
+    dice: u8,
+    rng: &mut fastrand::Rng,
+) -> Result<String, String> {
+    let d = &character.derived;
+    let s = &mut character.sheet;
+    let old_hp = d.hp;
+    let old_slots = s.slots_used;
+    let old_dice = s.hp.dice_used;
+    let mut notes = Vec::new();
+    if kind == RestKind::Long {
+        s.hp = Default::default();
+        s.slots_used.fill(0);
+    } else {
+        if dice > 0 {
+            let modifier = d.mods[Ability::Con.index()];
+            let formula = Formula::parse(&format!("1d{}{modifier:+}", d.hit_die))?;
+            let rolls: Vec<_> = (0..dice).map(|_| formula.roll(rng).total.max(1)).collect();
+            let healing = rolls.iter().sum::<i32>() as u16;
+            s.hp.current = Some(old_hp.saturating_add(healing).min(d.hp_max));
+            s.hp.dice_used += dice;
+            notes.push(format!(
+                "Кости хитов · {} ({}).",
+                dice,
+                rolls
+                    .iter()
+                    .map(i32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if let Some(pact) = d
+            .spellcasting
+            .as_ref()
+            .map(|stats| stats.pact_level)
+            .filter(|level| *level > 0)
+        {
+            s.slots_used[usize::from(pact - 1)] = 0;
+        }
+    }
+    for pool in &d.resources {
+        let spent = pool.max - pool.remaining;
+        let next = if kind == RestKind::Long {
+            0
+        } else {
+            spent.saturating_sub(pool.recover_short)
+        };
+        if spent > next {
+            notes.push(format!("{} · +{}.", pool.name, spent - next));
+        }
+        if next == 0 {
+            s.resources_spent.remove(&pool.id);
+        } else {
+            s.resources_spent.insert(pool.id.clone(), next);
+        }
+    }
+    let regained: u16 = old_slots
+        .iter()
+        .zip(s.slots_used)
+        .map(|(before, after)| u16::from(before.saturating_sub(after)))
+        .sum();
+    if regained > 0 {
+        notes.push(format!("Ячейки · +{regained}."));
+    }
+    if old_dice > s.hp.dice_used {
+        notes.push(format!("Кости хитов · +{}.", old_dice - s.hp.dice_used));
+    }
+    character.derived = hero::derive(&character.sheet);
+    if character.derived.hp > old_hp {
+        notes.insert(0, format!("Хиты · +{}.", character.derived.hp - old_hp));
+    }
+    if notes.is_empty() {
+        notes.push("Ресурсы не изменились.".into());
+    }
+    Ok(notes.join(" "))
+}

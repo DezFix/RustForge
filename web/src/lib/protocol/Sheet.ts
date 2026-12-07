@@ -47,7 +47,7 @@ hpRolls: Array<number>, hp: HitPoints,
 /**
  * Потраченные ячейки по кругам 1–9.
  */
-slotsUsed: [number, number, number, number, number, number, number, number, number], inspiration: boolean, xp: number, details: Details, 
+slotsUsed: [number, number, number, number, number, number, number, number, number], inspiration: boolean, xp: number, resourcesSpent: { [key in string]: number }, details: Details, 
 /**
  * Шаг конструктора, на котором остановились (1–9).
  */

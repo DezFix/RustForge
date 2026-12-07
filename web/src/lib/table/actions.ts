@@ -9,20 +9,22 @@ import type { TokenDraft } from '../protocol/TokenDraft'
 import type { Light } from '../protocol/Light'
 import type { LightDraft } from '../protocol/LightDraft'
 import type { Lighting } from '../protocol/Lighting'
+import type { Atmosphere } from '../protocol/Atmosphere'
 import type { Wall } from '../protocol/Wall'
 import type { WallDraft } from '../protocol/WallDraft'
 import type { History } from './history.svelte'
 import { newId, type TableState } from './state.svelte'
 
 export const tokenDraft = (t: Token): TokenDraft => ({
+  image: t.image,
   name: t.name, col: t.col, row: t.row, size: t.size, color: t.color, owner: t.owner, hidden: t.hidden, character: t.character,
   hp: t.hp, conditions: t.conditions, stat: t.stat, vision: t.vision ?? undefined,
 })
 export const wallDraft = (w: Wall): WallDraft => ({ x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, blocks: { ...w.blocks }, door: w.door ? { ...w.door } : null })
-const lightDraft = (l: Light): LightDraft => ({ x: l.x, y: l.y, bright: l.bright, dim: l.dim, color: l.color })
+const lightDraft = (l: Light): LightDraft => ({ x: l.x, y: l.y, bright: l.bright, dim: l.dim, color: l.color, flame: l.flame, disabled: l.disabled, hidden: l.hidden })
 const cellKey = (c: [number, number]) => `${c[0]},${c[1]}`
 const objectDraft = (o: SceneObject): ObjectDraft => ({ asset: o.asset, x: o.x, y: o.y, w: o.w, h: o.h })
-const noteDraft = (n: Note): NoteDraft => ({ x: n.x, y: n.y, title: n.title, text: n.text })
+const noteDraft = (n: Note): NoteDraft => ({ x: n.x, y: n.y, title: n.title, text: n.text, mechanism: n.mechanism })
 
 export class MasterActions {
   constructor(private table: TableState, private history: History) {}
@@ -46,10 +48,7 @@ export class MasterActions {
   }
 
   moveToken(t: Token, col: number, row: number) {
-    // Оптимистично: сервер подтвердит или вернёт.
     const from = { col: t.col, row: t.row }
-    t.col = col
-    t.row = row
     this.history.do('Перемещение', [{ type: 'moveToken', id: t.id, col, row }], [{ type: 'moveToken', id: t.id, ...from }])
   }
 
@@ -168,6 +167,15 @@ export class MasterActions {
       [{ type: 'fogAll', sceneId, reveal }],
       [{ type: 'fogAll', sceneId, reveal: false }, { type: 'fog', sceneId, cells: before, reveal: true }],
     )
+  }
+
+  setAtmosphere(patch: Partial<Atmosphere>, darkness?: number) {
+    const s = this.table.scene
+    if (!s) return
+    const before = { ...s.atmosphere }
+    const after = { ...before, ...patch }
+    this.history.do('Атмосфера', [{ type: 'setAtmosphere', sceneId: s.id, atmosphere: after, darkness: darkness ?? s.lighting.darkness }],
+      [{ type: 'setAtmosphere', sceneId: s.id, atmosphere: before, darkness: s.lighting.darkness }])
   }
 
   setLighting(patch: Partial<Lighting>) {

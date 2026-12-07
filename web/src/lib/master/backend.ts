@@ -13,7 +13,7 @@ export interface Backend {
 }
 
 const tauri: Backend = {
-  invoke: (cmd, args, opts) => tauriInvoke(cmd, args as Record<string, unknown>, opts),
+  invoke: (cmd, args, opts) => tauriInvoke(cmd === 'read_sound' ? 'media' : cmd, args as Record<string, unknown>, opts),
   listen: (event, cb) => tauriListen(event, (e) => cb(e.payload as never)),
 }
 
@@ -74,6 +74,16 @@ function dev(): Backend {
         }
         case 'media':
           return (await (await fetch(`/media/${encodeURIComponent(String(a.name))}`)).arrayBuffer()) as T
+        case 'read_sound': {
+          const r = await fetch(`/dev/sound/${encodeURIComponent(String(a.name))}`)
+          if (!r.ok) throw await r.text()
+          return (await r.arrayBuffer()) as T
+        }
+        case 'upload_sound': {
+          const r = await fetch('/dev/sound', { method: 'POST', body: args as Uint8Array<ArrayBuffer> })
+          if (!r.ok) throw await r.text()
+          return (await r.json()) as T
+        }
         case 'gate_status':
         case 'gate_open':
         case 'gate_close':

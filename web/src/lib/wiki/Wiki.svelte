@@ -10,9 +10,11 @@
   import type { WikiSection } from '../protocol/WikiSection'
   import { newId, type TableLink, type TableState } from '../table/state.svelte'
   import { srd } from '../hero/srd'
+  import { newItemTemplate } from '../hero/items'
   import ArticlePage from './ArticlePage.svelte'
   import { SECTIONS, WORLD_SECTIONS, sectionName } from './sections'
   import WikiEditor from './WikiEditor.svelte'
+  import WikiArtwork from './WikiArtwork.svelte'
 
   let {
     table,
@@ -26,7 +28,7 @@
     link: TableLink
     isMaster: boolean
     onClose: () => void
-    onTemplate: (area: Area, label: string) => void
+    onTemplate: (area: Area, label: string, spell?: string) => void
     onToken?: (t: MonsterToken) => void
   } = $props()
 
@@ -43,6 +45,13 @@
   $effect(() => {
     if (!table.wikiCatalog) link.send({ type: 'wikiCatalog' })
   })
+  $effect(() => {
+    const id = table.wikiTarget
+    if (id) {
+      table.wikiTarget = null
+      open(id)
+    }
+  })
 
   // Поиск при каждом изменении запроса или фильтров (с короткой задержкой).
   $effect(() => {
@@ -54,11 +63,14 @@
       cr: section === 'monsters' && cr ? cr : null,
     }
     const q = query
-    const t = setTimeout(() => link.send({ type: 'wikiSearch', req: ++req, query: q, filter }), q ? 120 : 0)
+    const t = setTimeout(() => {
+      req = Math.max(req, table.wikiHits?.req ?? 0) + 1
+      link.send({ type: 'wikiSearch', req, query: q, filter })
+    }, q ? 120 : 0)
     return () => clearTimeout(t)
   })
 
-  const article = $derived(selected && table.wikiArticle?.meta.id === selected ? table.wikiArticle : null)
+  const article = $derived(selected ? table.wikiCache[selected] : undefined)
   const counts = $derived.by(() => {
     const m = new Map<WikiSection, number>()
     for (const a of table.wikiCatalog ?? []) m.set(a.section, (m.get(a.section) ?? 0) + 1)
@@ -88,10 +100,16 @@
     const s: WikiSection = section && WORLD_SECTIONS.some((w) => w.id === section) ? section : 'places'
     editing = { id: `world/${newId()}`, isNew: true, draft: { section: s, title: '', summary: '', body: '', visible: false } }
   }
+  function newItem() {
+    section = 'homebrew'
+    editing = { id: `world/${newId()}`, isNew: true, draft: {
+      section: 'homebrew', title: '', summary: '', body: '', visible: false, item: newItemTemplate(),
+    } }
+  }
   function edit() {
     const a = article
     if (!a) return
-    editing = { id: a.meta.id, isNew: false, draft: { section: a.meta.section, title: a.meta.title, summary: a.meta.summary, body: a.body, visible: a.meta.visible } }
+    editing = { id: a.meta.id, isNew: false, draft: { section: a.meta.section, title: a.meta.title, summary: a.meta.summary, body: a.body, visible: a.meta.visible, item: a.use.item } }
   }
   function save(d: WikiDraft) {
     if (!editing) return
@@ -116,12 +134,18 @@
   <header class="bar">
     <button class="b ghost" onclick={onClose} title="Вернуться к столу"><Icon name="back" size={16} />К столу</button>
     <div class="logo"><Icon name="book" size={24} /><span>Вики</span></div>
+    {#if article || editing}
+      <button class="b ghost search-back" onclick={() => { selected = null; editing = null }}>К поиску</button>
+    {/if}
     <div class="crumb">{#each crumbs as c, i (i)}{#if i}<i>›</i>{/if}{#if i === crumbs.length - 1}<b>{c}</b>{:else}{c}{/if}{/each}</div>
     <span class="sp"></span>
-    {#if isMaster}<button class="b" onclick={newArticle}><Icon name="plus" size={16} />Новая статья</button>{/if}
+    {#if isMaster}
+      <button class="b" onclick={newItem}><Icon name="sparkle" size={16} />Новый предмет</button>
+      <button class="b" onclick={newArticle}><Icon name="plus" size={16} />Новая статья</button>
+    {/if}
   </header>
 
-  <div class="body">
+  <div class="body" class:reading={!!(article || editing)}>
     <nav class="pnl idx">
       <div class="ph">Оглавление</div>
       <div class="pb">
@@ -130,7 +154,7 @@
             <Icon name={s.icon} size={17} />{s.name}<span class="n">{counts.get(s.id) ?? ''}</span>
           </button>
           {#if s.id === 'rules' && section === 'rules'}
-            <div class="sub">{#each rulesList as r (r.id)}<button class="c" class:on={selected === r.id} onclick={() => open(r.id)}>{r.title}</button>{/each}</div>
+            <div class="sub">{#each rulesList as r (r.id)}<button class="c" class:on={selected === r.id} onclick={() => open(r.id)}><WikiArtwork meta={r} {link} size={23} />{r.title}</button>{/each}</div>
           {/if}
         {/each}
         <div class="world">Мой мир</div>
@@ -163,6 +187,7 @@
       <div class="hits">
         {#each hits as h (h.meta.id)}
           <button class="hit" class:on={selected === h.meta.id} onclick={() => open(h.meta.id)}>
+            <span class="em"><WikiArtwork meta={h.meta} {link} size={38} /></span>
             <b>{@render marked(h.title)}</b>
             <div class="m">{h.meta.subtitle}</div>
             {#if h.snippet.length}<div class="q">{@render marked(h.snippet)}</div>{/if}
@@ -176,11 +201,15 @@
 
     <main class="view">
       {#if editing}
-        <WikiEditor initial={editing.draft} isNew={editing.isNew} onSave={save} onDelete={remove} onCancel={() => (editing = null)} />
+        {#key editing.id}
+          <WikiEditor initial={editing.draft} isNew={editing.isNew} {link} {table} onSave={save} onDelete={remove} onCancel={() => (editing = null)} />
+        {/key}
       {:else if article}
         <div class="scroll">
-          <ArticlePage {article} {table} {link} {isMaster} onOpen={open} onEdit={edit} onTemplate={(a, l) => (onTemplate(a, l), onClose())}
-            onToken={onToken ? (t) => (onToken(t), onClose()) : undefined} />
+          {#key article.meta.id}
+            <ArticlePage {article} {table} {link} {isMaster} onOpen={open} onEdit={edit} onTemplate={(a, l, spell) => (onTemplate(a, l, spell), onClose())}
+              onToken={onToken ? (t) => (onToken(t), onClose()) : undefined} />
+          {/key}
         </div>
       {:else}
         <div class="welcome">
@@ -201,6 +230,7 @@
   .crumb i { font-style: normal; color: var(--dim); margin: 0 6px; }
   .crumb b { font-weight: normal; color: var(--text); }
   .sp { flex: 1; }
+  .search-back { display: none; }
   .body { flex: 1; display: flex; min-height: 0; }
   .idx { width: 250px; flex: none; overflow-y: auto; box-shadow: 1px 0 0 #000, 2px 0 0 var(--seam); }
   .pb { padding: 0 8px 14px; display: flex; flex-direction: column; }
@@ -210,7 +240,7 @@
   .c:hover { color: var(--text); }
   .c.on { background: linear-gradient(90deg, rgba(240, 211, 136, .12), transparent); color: var(--brass-hi); }
   .c.on :global(svg) { color: var(--brass-hi); }
-  .sub .c { padding-left: 37px; font-size: 14px; color: var(--muted); width: 100%; }
+  .sub .c { padding-left: 18px; font-size: 14px; color: var(--muted); width: 100%; }
   .world { margin: 14px 10px 4px; font: 14px var(--serif); font-variant: small-caps; letter-spacing: .12em; color: var(--brass-hi); border-top: 1px solid var(--seam); padding-top: 10px; }
   .mid { width: 380px; flex: none; box-shadow: 1px 0 0 #000, 2px 0 0 var(--seam); }
   .srch { display: flex; align-items: center; gap: 10px; margin: 14px; padding: 0 14px; height: 44px; border-radius: 22px; background: #0d0a08; box-shadow: inset 0 1px 5px #000, 0 0 0 1px var(--seam2); color: var(--brass); }
@@ -219,7 +249,9 @@
   .mini { height: 28px; font-size: 12.5px; width: auto; flex: 1; }
   .count { padding: 0 16px 6px; min-height: 18px; }
   .hits { flex: 1; overflow-y: auto; }
-  .hit { display: block; width: 100%; text-align: left; padding: 11px 48px 11px 16px; border: 0; border-bottom: 1px solid rgba(59, 45, 32, .6); position: relative; background: none; color: var(--text); cursor: pointer; }
+  .hit { display: block; width: 100%; min-height: 61px; text-align: left; padding: 11px 48px 11px 62px; border: 0; border-bottom: 1px solid rgba(59, 45, 32, .6); position: relative; background: none; color: var(--text); cursor: pointer; }
+  .hit .em { position: absolute; left: 14px; top: 12px; color: var(--brass-lo); }
+  .hit.on .em { color: var(--brass-hi); }
   .hit:hover { background: rgba(240, 211, 136, .05); }
   .hit b { font: 16px var(--serif); font-weight: normal; }
   .hit .m { font-size: 11.5px; color: var(--muted); }
@@ -235,4 +267,11 @@
   .welcome p { font: italic 17px var(--serif); color: var(--muted); max-width: 420px; margin: 0; }
   @media (max-width: 1100px) { .idx { width: 200px; } .mid { width: 300px; } }
   @media (max-width: 800px) { .idx { display: none; } }
+  @media (max-width: 620px) {
+    .bar { height: auto; min-height: 54px; padding-block: 8px; flex-wrap: wrap; gap: 8px; }
+    .crumb, .view, .reading .mid { display: none; }
+    .mid { width: 100%; }
+    .reading .view, .search-back { display: flex; }
+    .scroll { padding: 8px; }
+  }
 </style>

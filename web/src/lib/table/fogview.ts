@@ -18,6 +18,9 @@ export interface FogInput {
   vision: VisionView
   /** Мастер видит туман и тьму полупрозрачными. */
   master: boolean
+  /** Время для мерцания света, секунды. */
+  flicker?: number
+  visualDarkness?: number
 }
 
 export class FogView {
@@ -53,13 +56,13 @@ export class FogView {
     ctx.filter = 'none'
     ctx.clearRect(0, 0, this.dark.width, this.dark.height)
     const { vision, darkness } = o.lighting
-    if (!vision && darkness <= 0.01) return false
     // Насколько темно там, где не видно: игрокам — почти черно, мастеру — полупрозрачно.
-    const alpha = vision ? (o.master ? 0.4 : 0.86) : darkness * (o.master ? 0.55 : 0.92)
+    const visualDarkness = o.visualDarkness ?? darkness
+    if (!vision && visualDarkness <= 0.01) return false
+    const alpha = vision ? (o.master ? 0.4 : 0.86) : visualDarkness * (o.master ? 0.55 : 0.92)
     ctx.fillStyle = `rgba(5, 4, 10, ${alpha})`
     ctx.fillRect(0, 0, this.dark.width, this.dark.height)
     ctx.globalCompositeOperation = 'destination-out'
-    ctx.filter = `blur(${Math.max(1, o.grid.size * k * 0.12)}px)`
     if (vision) {
       const isDark = darkness >= 0.5
       for (const eye of o.vision.eyes) {
@@ -76,7 +79,7 @@ export class FogView {
             t.arc(eye.x, eye.y, eye.darkvision, 0, Math.PI * 2)
             t.fill()
           }
-          for (const l of o.vision.lights) fillLight(t, l)
+          for (const l of o.vision.lights) fillLight(t, l, o.flicker ?? 0)
         } else {
           t.fillStyle = '#fff'
           t.fillRect(0, 0, o.w, o.h)
@@ -86,10 +89,16 @@ export class FogView {
         polyPath(t, eye.poly)
         t.fill()
         ctx.drawImage(this.#tmp, 0, 0)
+        if (eye.truesight > 0) {
+          ctx.fillStyle = '#fff'
+          ctx.beginPath()
+          ctx.arc(eye.x * k, eye.y * k, eye.truesight * k, 0, 2 * Math.PI)
+          ctx.fill()
+        }
       }
     } else {
       ctx.setTransform(k, 0, 0, k, 0, 0)
-      for (const l of o.vision.lights) fillLight(ctx, l)
+      for (const l of o.vision.lights) fillLight(ctx, l, o.flicker ?? 0)
     }
     // Тёплый оттенок света — только там, где видно (под тьмой его не разглядеть).
     ctx.filter = 'none'
@@ -158,10 +167,14 @@ export class FogView {
 }
 
 /** Свет: ярко до `bright`, дальше тускнеет до `dim`; только внутри многоугольника до стен. */
-function fillLight(ctx: CanvasRenderingContext2D, l: LitArea) {
-  const outer = Math.max(l.dim, l.bright, 1)
+function fillLight(ctx: CanvasRenderingContext2D, l: LitArea, flicker: number) {
+  // Живой огонь: радиус и яркость чуть «дышат», у каждого источника свой ритм.
+  // Магия и фонарь светят ровно.
+  const phase = flicker * 5.3 + (l.x + l.y) * 0.013
+  const wave = l.flame ? 0.95 + 0.05 * (0.6 * Math.sin(phase) + 0.4 * Math.sin(phase * 2.3 + 1.7)) : 1
+  const outer = Math.max(l.dim, l.bright, 1) * wave
   const g = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, outer)
-  const b = Math.min(0.999, l.bright / outer)
+  const b = Math.min(0.999, (l.bright * wave) / outer)
   g.addColorStop(0, 'rgba(255,255,255,1)')
   if (b > 0) g.addColorStop(b, 'rgba(255,255,255,1)')
   g.addColorStop(Math.min(1, b + (1 - b) * 0.85), 'rgba(255,255,255,0.55)')

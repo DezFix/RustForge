@@ -137,6 +137,7 @@ async fn join_play_and_reconnect() {
         hp: None,
         conditions: Vec::new(),
         stat: None,
+        image: None,
         vision: None,
     };
     table.act(
@@ -172,12 +173,15 @@ async fn join_play_and_reconnect() {
         },
     )
     .await;
-    let ServerMsg::TokenUpsert { token: moved, .. } =
-        hear_until(&mut ws, |m| matches!(m, ServerMsg::TokenUpsert { .. })).await
+    let ServerMsg::TokenWalk {
+        token: moved, path, ..
+    } = hear_until(&mut ws, |m| matches!(m, ServerMsg::TokenWalk { .. })).await
     else {
         unreachable!()
     };
     assert_eq!((moved.col, moved.row), (4, 3));
+    assert_eq!(path.first(), Some(&[2, 2]));
+    assert_eq!(path.last(), Some(&[4, 3]));
 
     // Бросок кубов — считает сервер.
     say(

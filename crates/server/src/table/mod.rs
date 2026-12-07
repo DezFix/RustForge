@@ -7,11 +7,19 @@
 //! Игроки видят только *активную* сцену. Мастер видит все сцены и сам решает,
 //! какую показывать у себя; события несут `scene_id`.
 
+mod atmosphere;
+mod battle;
 mod combat;
+mod dungeon;
+mod economy;
 mod heroes;
+mod inventory;
+mod movement;
+mod progress;
 mod scenes;
 #[cfg(test)]
 mod tests;
+mod travel;
 mod vision;
 #[cfg(test)]
 mod vision_tests;
@@ -19,7 +27,7 @@ mod wiki;
 
 pub use vision::FOG_MAP_PREFIX;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -96,6 +104,15 @@ impl Outbound {
                     ServerMsg::TokenUpsert { scene_id, token } => ServerMsg::TokenUpsert {
                         scene_id: scene_id.clone(),
                         token: combat::mask_token(token.clone()),
+                    },
+                    ServerMsg::TokenWalk {
+                        scene_id,
+                        token,
+                        path,
+                    } => ServerMsg::TokenWalk {
+                        scene_id: scene_id.clone(),
+                        token: combat::mask_token(token.clone()),
+                        path: path.clone(),
                     },
                     ServerMsg::SceneSwitch { content } => {
                         let mut c = (**content).clone();
@@ -191,12 +208,16 @@ struct Inner {
     active: String,
     templates: Vec<TokenTemplate>,
     characters: Vec<Character>,
+    recipes: Vec<rustforge_protocol::economy::Recipe>,
+    economy_active: bool,
     wiki: rustforge_wiki::Wiki,
     combat: Option<combat::CombatState>,
     /// Активная сцена в том виде, в каком её уже получили игроки.
     shown: SceneContent,
+    shown_sound: atmosphere::ShownSound,
     /// Бой в том виде, в каком его уже получили игроки.
     shown_combat: Option<rustforge_protocol::combat::CombatView>,
+    shown_movement: movement::ShownMovement,
     players: Vec<Player>,
     chat: VecDeque<ChatEntry>,
     next_chat: u32,
@@ -243,6 +264,9 @@ impl Table {
             let c = Campaign {
                 id: new_id(),
                 name: "Первая кампания".into(),
+                calendar: Default::default(),
+                detour: None,
+                long_rests: Default::default(),
             };
             store.save_campaign(&c)?;
             campaigns.push(c);
@@ -278,6 +302,7 @@ impl Table {
             .characters()?
             .into_iter()
             .map(|mut c| {
+                rustforge_core::hero::assign_item_ids(&mut c.sheet.inventory);
                 c.derived = rustforge_core::hero::derive(&c.sheet);
                 c
             })
@@ -287,7 +312,12 @@ impl Table {
             .iter()
             .map(|a| rustforge_wiki::world_article(&a.id, &a.draft))
             .collect();
-        let wiki = rustforge_wiki::Wiki::new(world_articles);
+        let mut wiki = rustforge_wiki::Wiki::new(world_articles);
+        for (id, asset) in store.wiki_art()? {
+            if store.asset_path(&asset).is_some() {
+                wiki.set_art(&id, Some(asset));
+            }
+        }
         // Токены героев показывают хиты из листа (миры до этапа 5 их не хранили).
         let characters: Vec<Character> = characters;
         for sd in &mut scenes {
@@ -297,6 +327,7 @@ impl Table {
                     .as_ref()
                     .and_then(|h| characters.iter().find(|c| &c.id == h))
                 {
+                    t.health = c.sheet.hp.life_status().map(str::to_owned);
                     t.hp = Some(rustforge_protocol::combat::TokenHp {
                         current: c.derived.hp,
                         max: c.derived.hp_max,
@@ -322,12 +353,15 @@ impl Table {
         let next_chat = store.last_chat_id()? + 1;
         let shown = SceneContent {
             scene: scenes[0].scene.clone(),
+            calendar: Default::default(),
             tokens: Vec::new(),
             objects: Vec::new(),
             walls: Vec::new(),
             lights: Vec::new(),
             vision: Default::default(),
         };
+        let recipes = store.recipes()?;
+        let economy_active = store.meta(economy::META_ECONOMY)?.is_some();
         let mut inner = Inner {
             store,
             world_name,
@@ -337,10 +371,14 @@ impl Table {
             active,
             templates,
             characters,
+            recipes,
+            economy_active,
             wiki,
             combat,
             shown,
+            shown_sound: HashMap::new(),
             shown_combat: None,
+            shown_movement: Default::default(),
             players,
             chat,
             next_chat,
@@ -397,6 +435,10 @@ impl Table {
 
     pub fn put_asset(&self, bytes: &[u8], ext: &str) -> anyhow::Result<String> {
         self.lock().store.put_asset(bytes, ext)
+    }
+
+    pub fn put_sound(&self, bytes: &[u8]) -> anyhow::Result<String> {
+        self.lock().store.put_sound(bytes)
     }
 
     /// id игрока по токену сессии (для загрузки портрета из браузера).
@@ -586,6 +628,15 @@ impl Table {
             heroes: inner.heroes(),
             characters: inner.characters_for(viewer),
             combat: inner.combat_view(is_master),
+            movement: inner.movement_for(viewer),
+            monster_art: inner.wiki.monster_art(),
+            sound_mix: if is_master {
+                Vec::new()
+            } else {
+                inner.sound_mix(viewer)
+            },
+            recipes: inner.recipes_for_play(),
+            economy_active: inner.economy_active,
             chat: chat.into_iter().skip(skip).collect(),
         }
     }
@@ -593,6 +644,7 @@ impl Table {
     /// Применить намерение участника. Отказ уходит самому участнику как `Denied`.
     pub fn act(&self, actor: &str, msg: ClientMsg) {
         let is_master = actor == MASTER_ID;
+        let move_token = matches!(&msg, ClientMsg::MoveToken { .. });
         let result = match msg {
             ClientMsg::Join { .. } | ClientMsg::Resume { .. } | ClientMsg::Pong { .. } => Ok(()),
             ClientMsg::MoveToken { id, col, row } => self.move_token(actor, &id, col, row),
@@ -631,18 +683,50 @@ impl Table {
             | ClientMsg::ClaimCharacter { .. }
             | ClientMsg::ReleaseCharacter { .. }
             | ClientMsg::AssignCharacter { .. }
+            | ClientMsg::SetCharacterControl { .. }
             | ClientMsg::LevelUp { .. }
             | ClientMsg::SheetRoll { .. }) => self.hero_act(actor, msg),
+            ClientMsg::Inventory { hero, action } => self.inventory_act(actor, &hero, action),
+            ClientMsg::Economy { action } => self.economy_act(actor, *action),
+            ClientMsg::ToggleDoor { id } => self.toggle_door(actor, &id),
+            ClientMsg::PlaybackReport {
+                scene_id,
+                playback,
+                status,
+            } => {
+                let inner = self.lock();
+                let scene = &inner.active_scene().scene;
+                if !is_master
+                    && scene.id == scene_id
+                    && scene.audio.as_ref().and_then(|a| a.playback.as_ref()) == Some(&playback)
+                {
+                    self.send(Outbound::to(
+                        Visibility::Master,
+                        ServerMsg::PlaybackReport {
+                            scene_id,
+                            player: actor.into(),
+                            playback,
+                            status,
+                        },
+                    ));
+                }
+                return;
+            }
+            ClientMsg::Battle { action } => self.battle_act(actor, *action),
+            ClientMsg::Progress { action } => self.progress_act(actor, action),
+            ClientMsg::Travel { action } => self.travel_act(actor, *action),
             msg @ (ClientMsg::WikiCatalog
             | ClientMsg::WikiSearch { .. }
             | ClientMsg::WikiOpen { .. }
             | ClientMsg::WikiSave { .. }
+            | ClientMsg::WikiArtwork { .. }
             | ClientMsg::WikiDelete { .. }
             | ClientMsg::WikiShow { .. }) => self.wiki_act(actor, msg),
             msg @ (ClientMsg::StartCombat { .. }
             | ClientMsg::EndCombat
             | ClientMsg::RollInitiative
             | ClientMsg::NextTurn
+            | ClientMsg::Dash { .. }
             | ClientMsg::SetInitiative { .. }
             | ClientMsg::JoinCombat { .. }
             | ClientMsg::LeaveCombat { .. }
@@ -651,6 +735,18 @@ impl Table {
             | ClientMsg::ApplyRoll { .. }
             | ClientMsg::AreaTemplate { .. }) => self.combat_act(actor, msg),
             _ if !is_master => Err("Это может только мастер.".to_owned()),
+            ClientMsg::PlaceLibraryHero {
+                scene_id,
+                id,
+                sheet,
+                token,
+            } => self.place_library_hero(&scene_id, id, *sheet, token),
+            ClientMsg::SetAtmosphere {
+                scene_id,
+                atmosphere,
+                darkness,
+            } => self.set_atmosphere(&scene_id, atmosphere, darkness),
+            ClientMsg::Audio { scene_id, action } => self.audio_act(&scene_id, *action),
             msg @ (ClientMsg::CreateWall { .. }
             | ClientMsg::UpdateWall { .. }
             | ClientMsg::DeleteWall { .. }
@@ -663,7 +759,9 @@ impl Table {
             msg => self.master_act(msg),
         };
         // Что бы ни изменилось — игроки получают ровно то, что теперь видят.
-        self.sync_players();
+        if !move_token {
+            self.sync_players();
+        }
         if let Err(reason) = result {
             self.send(Outbound::to(
                 Visibility::Only(vec![actor.to_owned()]),
@@ -753,14 +851,10 @@ impl Table {
             audience,
             body,
         };
-        inner.next_chat += 1;
         if let Err(e) = inner.store.append_chat(&entry) {
             tracing::error!("не удалось сохранить запись летописи: {e:#}");
         }
-        inner.chat.push_back(entry.clone());
-        while inner.chat.len() > CHAT_KEEP {
-            inner.chat.pop_front();
-        }
+        inner.remember_chat(&entry);
         drop(inner);
         self.send(Outbound::Chat(entry));
         Ok(())
@@ -864,6 +958,7 @@ impl Inner {
                 .scenes
                 .iter()
                 .map(|s| SceneSummary {
+                    map_kind: s.scene.map_kind,
                     id: s.scene.id.clone(),
                     campaign_id: s.scene.campaign_id.clone(),
                     name: s.scene.name.clone(),
@@ -886,6 +981,10 @@ fn new_scene(campaign_id: &str, id: Option<String>, name: &str) -> Scene {
         grid: Grid::default(),
         layers: Layers::default(),
         lighting: Default::default(),
+        atmosphere: Default::default(),
+        audio: None,
+        map_kind: Default::default(),
+        world_map: None,
     }
 }
 

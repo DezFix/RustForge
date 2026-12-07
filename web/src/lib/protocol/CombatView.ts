@@ -4,11 +4,11 @@ import type { Combatant } from "./Combatant";
 /**
  * Бой глазами получателя.
  */
-export type CombatView = { sceneId: string, round: number, 
+export type CombatView = { id: string, sceneId: string, round: number, 
 /**
  * Токен, чей сейчас ход (`None` — ход того, кого получатель не видит).
  */
-turn: string | null, 
+turn: string | null, deathSaveAvailable: boolean, 
 /**
  * По убыванию инициативы.
  */

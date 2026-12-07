@@ -89,7 +89,13 @@ pub async fn start(config: ServerConfig, table: Arc<Table>) -> std::io::Result<S
     #[cfg(feature = "dev-master")]
     let app = app
         .route("/dev/master", get(dev::master_ws))
-        .route("/dev/upload", axum::routing::post(dev::upload));
+        .route("/dev/upload", axum::routing::post(dev::upload))
+        .route(
+            "/dev/sound",
+            axum::routing::post(dev::upload_sound)
+                .layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)),
+        )
+        .route("/dev/sound/{name}", get(dev::sound));
     let app = app.fallback(web::serve).with_state(state);
 
     let (shutdown, rx) = oneshot::channel::<()>();

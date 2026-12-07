@@ -52,6 +52,13 @@ impl Table {
                 id,
                 name,
             } => self.create_scene(&campaign_id, id, &name),
+            ClientMsg::GenerateDungeon {
+                campaign_id,
+                id,
+                name,
+                rooms,
+                seed,
+            } => self.generate_dungeon(&campaign_id, id, &title(&name)?, rooms, seed),
             ClientMsg::DeleteScene { scene_id } => self.delete_scene(&scene_id),
             ClientMsg::SetActiveScene { scene_id } => self.set_active(&scene_id),
             ClientMsg::CreateCampaign { name } => self.create_campaign(&name),
@@ -71,44 +78,66 @@ impl Table {
 
     pub(super) fn move_token(&self, actor: &str, id: &str, col: i32, row: i32) -> R {
         let mut inner = self.lock();
-        let active = inner.active.clone();
         let Some((si, ti)) = inner.find_token(id) else {
             return Err("Такого токена нет.".into());
         };
-        let sd = &mut inner.scenes[si];
-        let t = &mut sd.tokens[ti];
+        let sd = &inner.scenes[si];
+        let t = &sd.tokens[ti];
+        if sd.scene.map_kind == rustforge_protocol::travel::MapKind::World {
+            return Err("На карте мира группа движется по маршрутам.".into());
+        }
         let is_master = actor == MASTER_ID;
-        let can =
-            is_master || (sd.scene.id == active && !t.hidden && t.owner.as_deref() == Some(actor));
-        let (c, r) = clamp_cell(&sd.scene.grid, t.size, col, row);
-        let real = t.clone();
-        if !can {
+        if !is_master
+            && (sd.scene.id != inner.active || t.hidden || !inner.controls_token(actor, t))
+        {
+            let real = t.clone();
             drop(inner);
             self.bounce(actor, &real);
             return Err("Это не ваш токен.".into());
         }
-        if !is_master {
-            drop(inner);
-            // Стены и закрытые двери игрок не проходит.
-            if self.wall_in_way(&real, c, r) {
-                self.bounce(actor, &real);
-                return Err("Там стена.".into());
-            }
-            inner = self.lock();
+        if inner
+            .combat
+            .as_ref()
+            .is_some_and(|combat| combat.scene_id == sd.scene.id)
+        {
+            return self.walk_in_combat(&mut inner, actor, si, ti, [col, row]);
         }
-        let Some((si, ti)) = inner.find_token(id) else {
-            return Err("Такого токена нет.".into());
+        if !is_master && t.hp.is_some_and(|hp| hp.max > 0 && hp.current == 0) {
+            let real = t.clone();
+            drop(inner);
+            self.bounce(actor, &real);
+            return Err("Токен не может идти при нуле хитов.".into());
+        }
+        let (c, r) = clamp_cell(&sd.scene.grid, t.size, col, row);
+        if [c, r] == [t.col, t.row] {
+            return Ok(());
+        }
+        let Some(mut path) = inner.free_path(sd, t, [c, r]) else {
+            let real = t.clone();
+            drop(inner);
+            self.bounce(actor, &real);
+            return Err("До этой клетки нет свободного маршрута.".into());
         };
-        let sd = &mut inner.scenes[si];
-        let t = &mut sd.tokens[ti];
-        t.col = c;
-        t.row = r;
-        let token = t.clone();
+        let traps = sd.stop_at_trap(t, &mut path);
+        let view = super::vision::View::new(sd, &inner);
+        let public_path = if !t.hidden && path.iter().copied().all(|cell| view.sees_cell(cell)) {
+            path.clone()
+        } else {
+            Vec::new()
+        };
         let scene_id = sd.scene.id.clone();
-        inner.save_token(&scene_id, &token);
-        let to = Visibility::Master;
-        drop(inner);
-        self.send(Outbound::to(to, ServerMsg::TokenUpsert { scene_id, token }));
+        let mut token = t.clone();
+        [token.col, token.row] = *path.last().expect("маршрут содержит начало");
+        self.save_walk(&mut inner, si, ti, &token, &traps, None)?;
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::TokenWalk {
+                scene_id,
+                token,
+                path,
+            },
+        ));
+        self.sync_players_locked(&mut inner, Some((id, &public_path)));
         Ok(())
     }
 
@@ -163,7 +192,15 @@ impl Table {
         let mut inner = self.lock();
         let (si, ti) = inner.find_token(id).ok_or("Такого токена нет.")?;
         let grid = inner.scenes[si].scene.grid.clone();
-        let token = inner.make_token(id.to_owned(), draft, &grid)?;
+        let mut token = inner.make_token(id.to_owned(), draft, &grid)?;
+        token.shop = inner.scenes[si].tokens[ti].shop.clone();
+        token.effects = inner.scenes[si].tokens[ti].effects.clone();
+        token.concentration = inner.scenes[si].tokens[ti].concentration.clone();
+        if token.shop.is_some() && (token.owner.is_some() || token.character.is_some()) {
+            return Err(
+                "Токен с магазином должен принадлежать мастеру и оставаться без героя.".into(),
+            );
+        }
         inner.scenes[si].tokens[ti] = token.clone();
         let scene_id = inner.scenes[si].scene.id.clone();
         inner.save_token(&scene_id, &token);
@@ -177,11 +214,34 @@ impl Table {
     fn delete_token(&self, id: &str) -> R {
         let mut inner = self.lock();
         let (si, ti) = inner.find_token(id).ok_or("Такого токена нет.")?;
-        let token = inner.scenes[si].tokens.remove(ti);
+        let token = &inner.scenes[si].tokens[ti];
         let scene_id = inner.scenes[si].scene.id.clone();
-        if let Err(e) = inner.store.delete_token(id) {
-            tracing::error!("не удалось удалить токен: {e:#}");
+        let changed_combat = inner.combat.as_ref().and_then(|combat| {
+            if combat.scene_id != scene_id || !combat.order.iter().any(|x| x.token == id) {
+                return None;
+            }
+            let foe = super::progress::defeated_foe(combat, token)?;
+            let mut updated = combat.clone();
+            updated.archived_foes.insert(id.to_owned(), foe);
+            Some(updated)
+        });
+        inner
+            .store
+            .transaction(|store| {
+                store.delete_token(id)?;
+                if let Some(combat) = &changed_combat {
+                    store.set_meta(super::combat::META_COMBAT, &serde_json::to_string(combat)?)?;
+                }
+                Ok(())
+            })
+            .map_err(|e| {
+                tracing::error!("не удалось удалить токен: {e:#}");
+                "Не удалось удалить токен.".to_owned()
+            })?;
+        if let Some(combat) = changed_combat {
+            inner.combat = Some(combat);
         }
+        let token = inner.scenes[si].tokens.remove(ti);
         let to = Visibility::Master;
         drop(inner);
         self.send(Outbound::to(
@@ -225,13 +285,25 @@ impl Table {
 
     fn update_object(&self, id: &str, d: ObjectDraft) -> R {
         let mut inner = self.lock();
-        inner.check_object(&d)?;
-        let o = object(id.to_owned(), d);
-        let sd = inner
+        let si = inner
             .scenes
-            .iter_mut()
-            .find(|s| s.objects.iter().any(|x| x.id == id))
+            .iter()
+            .position(|s| s.objects.iter().any(|x| x.id == id))
             .ok_or("Такого объекта нет.")?;
+        let slot = inner.scenes[si]
+            .objects
+            .iter()
+            .find(|x| x.id == id)
+            .unwrap();
+        inner.check_object_position(&d)?;
+        let mut o = object(id.to_owned(), d);
+        if let Some(chest) = &slot.chest {
+            o.asset.clear();
+            o.chest = Some(chest.clone());
+        } else if inner.store.asset_path(&o.asset).is_none() {
+            return Err("Картинка объекта не найдена.".into());
+        }
+        let sd = &mut inner.scenes[si];
         let slot = sd.objects.iter_mut().find(|x| x.id == id).unwrap();
         *slot = o.clone();
         let scene_id = sd.scene.id.clone();
@@ -438,19 +510,86 @@ impl Table {
 
     fn delete_scene(&self, scene_id: &str) -> R {
         let mut inner = self.lock();
-        if inner.scene(scene_id).is_none() {
-            return Err("Такой сцены нет.".into());
-        }
+        let campaign_id = &inner
+            .scene(scene_id)
+            .ok_or("Такой сцены нет.")?
+            .scene
+            .campaign_id;
         if inner.scenes.len() == 1 {
             return Err("Это последняя сцена мира — её нельзя удалить.".into());
         }
         let was_active = inner.active == scene_id;
+        let (campaign_index, mut campaign) = inner.campaign_clock(campaign_id)?;
+        let detour = campaign
+            .detour
+            .take_if(|d| d.world == scene_id || d.tactical == scene_id);
+        if detour.is_some()
+            && inner
+                .combat
+                .as_ref()
+                .is_some_and(|c| c.scene_id == scene_id)
+        {
+            return Err("Завершите бой, прежде чем удалить сцену встречи.".into());
+        }
+        let next = was_active.then(|| {
+            detour
+                .as_ref()
+                .filter(|d| d.tactical == scene_id)
+                .and_then(|d| inner.scene(&d.world))
+                .or_else(|| inner.scenes.iter().find(|s| s.scene.id != scene_id))
+                .expect("останется хотя бы одна сцена")
+                .scene
+                .id
+                .clone()
+        });
+        let mut updated_maps = Vec::new();
+        for (index, data) in inner.scenes.iter().enumerate() {
+            if data.scene.id == scene_id || data.scene.campaign_id != campaign.id {
+                continue;
+            }
+            if let Some(original) = &data.scene.world_map {
+                let mut map = original.clone();
+                map.remove_tactical_link(scene_id);
+                if &map != original {
+                    let mut scene = data.scene.clone();
+                    scene.world_map = Some(map);
+                    updated_maps.push((index, scene));
+                }
+            }
+        }
+        inner
+            .store
+            .delete_scene_and_update(scene_id, |store| {
+                if detour.is_some() {
+                    store.save_campaign(&campaign)?;
+                }
+                if let Some(next) = &next {
+                    store.set_meta(META_ACTIVE, next)?;
+                }
+                for (_, scene) in &updated_maps {
+                    store.save_scene(scene)?;
+                }
+                Ok(())
+            })
+            .map_err(|e| {
+                tracing::error!("не удалось удалить сцену: {e:#}");
+                "Не удалось удалить сцену.".to_owned()
+            })?;
+        if detour.is_some() {
+            inner.campaigns[campaign_index] = campaign;
+        }
+        for (index, scene) in updated_maps {
+            inner.scenes[index].scene = scene.clone();
+            self.send(Outbound::to(Visibility::Master, ServerMsg::Scene { scene }));
+        }
         inner.scenes.retain(|s| s.scene.id != scene_id);
-        inner.persist(|s| s.delete_scene(scene_id));
+        if let Some(next) = next {
+            inner.active = next;
+        }
         drop(inner);
         if was_active {
-            let next = self.lock().scenes[0].scene.id.clone();
-            self.set_active(&next)?;
+            self.sync_players();
+            self.send_combat();
         }
         self.send(Outbound::to(
             Visibility::Master,
@@ -465,9 +604,40 @@ impl Table {
     /// «Сцена для всех».
     pub(super) fn set_active(&self, scene_id: &str) -> R {
         let mut inner = self.lock();
-        inner.scene(scene_id).ok_or("Такой сцены нет.")?;
+        let campaign_id = inner
+            .scene(scene_id)
+            .ok_or("Такой сцены нет.")?
+            .scene
+            .campaign_id
+            .clone();
+        let (index, mut campaign) = inner.campaign_clock(&campaign_id)?;
+        let returning = campaign
+            .detour
+            .as_ref()
+            .is_some_and(|d| d.world == scene_id);
+        if returning && inner.combat.is_some() {
+            return Err("Завершите бой, прежде чем вернуться к маршруту.".into());
+        }
+        if returning {
+            campaign.detour = None;
+        }
+        inner
+            .store
+            .transaction(|store| {
+                store.set_meta(META_ACTIVE, scene_id)?;
+                if returning {
+                    store.save_campaign(&campaign)?;
+                }
+                Ok(())
+            })
+            .map_err(|e| {
+                tracing::error!("не удалось включить сцену: {e:#}");
+                "Не удалось переключить сцену.".to_owned()
+            })?;
         inner.active = scene_id.to_owned();
-        inner.persist(|s| s.set_meta(META_ACTIVE, scene_id));
+        if returning {
+            inner.campaigns[index] = campaign;
+        }
         drop(inner);
         // Новая сцена уходит игрокам целиком (`SceneSwitch`).
         self.sync_players();
@@ -483,7 +653,13 @@ impl Table {
     fn create_campaign(&self, name: &str) -> R {
         let name = title(name)?;
         let mut inner = self.lock();
-        let campaign = Campaign { id: new_id(), name };
+        let campaign = Campaign {
+            id: new_id(),
+            name,
+            calendar: Default::default(),
+            detour: None,
+            long_rests: Default::default(),
+        };
         inner.persist(|s| s.save_campaign(&campaign));
         // В новой кампании сразу одна пустая сцена.
         let scene = new_scene(&campaign.id, None, "Новая сцена");
@@ -617,7 +793,7 @@ impl Table {
         Ok(())
     }
 
-    fn send_library(&self) {
+    pub(super) fn send_library(&self) {
         let library = self.lock().library();
         self.send(Outbound::to(
             Visibility::Master,
@@ -660,7 +836,18 @@ impl Inner {
         Ok(id)
     }
 
-    fn make_token(&self, id: String, d: TokenDraft, grid: &Grid) -> Result<Token, String> {
+    pub(super) fn make_token(
+        &self,
+        id: String,
+        d: TokenDraft,
+        grid: &Grid,
+    ) -> Result<Token, String> {
+        if d.image
+            .as_ref()
+            .is_some_and(|asset| self.store.asset_path(asset).is_none())
+        {
+            return Err("Картинка токена не найдена.".into());
+        }
         let name: String = d.name.trim().chars().take(MAX_TOKEN_NAME).collect();
         if name.is_empty() {
             return Err("У токена должно быть имя.".into());
@@ -672,7 +859,7 @@ impl Inner {
             return Err("Нет такого игрока.".into());
         }
         // Токен героя принадлежит тому, кто играет героем; хиты — из листа героя.
-        let (owner, hp) = match &d.character {
+        let (owner, hp, health) = match &d.character {
             Some(hero) => {
                 let c = self
                     .characters
@@ -686,9 +873,10 @@ impl Inner {
                         max: c.derived.hp_max,
                         temp: c.sheet.hp.temp,
                     }),
+                    c.sheet.hp.life_status().map(str::to_owned),
                 )
             }
-            None => (d.owner, d.hp),
+            None => (d.owner, d.hp, None),
         };
         let conditions: Vec<String> = d
             .conditions
@@ -697,6 +885,7 @@ impl Inner {
             .collect();
         let (col, row) = clamp_cell(grid, d.size, d.col, d.row);
         Ok(Token {
+            image: d.image,
             id,
             name,
             col,
@@ -709,22 +898,32 @@ impl Inner {
             hp,
             conditions,
             stat: d.stat,
-            health: None,
+            health,
+            shop: None,
+            effects: Vec::new(),
+            concentration: None,
             vision: d.vision.map(|v| rustforge_protocol::vision::TokenVision {
                 darkvision: v.darkvision.min(1000),
+                truesight: v.truesight.min(1000),
                 bright: v.bright.min(1000),
                 dim: v.dim.min(1000),
+                flame: v.flame,
             }),
         })
     }
 
     fn check_object(&self, d: &ObjectDraft) -> R {
+        self.check_object_position(d)?;
+        if self.store.asset_path(&d.asset).is_none() {
+            return Err("Картинка объекта не найдена.".into());
+        }
+        Ok(())
+    }
+
+    fn check_object_position(&self, d: &ObjectDraft) -> R {
         let finite = [d.x, d.y, d.w, d.h].iter().all(|v| v.is_finite());
         if !finite || d.w < 1.0 || d.h < 1.0 || d.w > 20_000.0 || d.h > 20_000.0 {
             return Err("Неверный размер объекта.".into());
-        }
-        if self.store.asset_path(&d.asset).is_none() {
-            return Err("Картинка объекта не найдена.".into());
         }
         Ok(())
     }
@@ -749,6 +948,7 @@ fn object(id: String, d: ObjectDraft) -> SceneObject {
         y: d.y,
         w: d.w,
         h: d.h,
+        chest: None,
     }
 }
 
@@ -758,6 +958,7 @@ fn note(id: String, d: NoteDraft) -> Result<Note, String> {
     }
     let title: String = d.title.trim().chars().take(MAX_TITLE).collect();
     Ok(Note {
+        mechanism: d.mechanism,
         id,
         x: d.x,
         y: d.y,

@@ -2,20 +2,24 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
   import type { WikiDraft } from '../protocol/WikiDraft'
+  import ItemFields from '../hero/ItemFields.svelte'
+  import type { TableLink, TableState } from '../table/state.svelte'
   import { renderMarkdown } from './markdown'
   import { WORLD_SECTIONS } from './sections'
 
   let {
     initial,
     isNew,
+    link,
+    table,
     onSave,
     onDelete,
     onCancel,
-  }: { initial: WikiDraft; isNew: boolean; onSave: (d: WikiDraft) => void; onDelete?: () => void; onCancel: () => void } = $props()
+  }: { initial: WikiDraft; isNew: boolean; link: TableLink; table: TableState; onSave: (d: WikiDraft) => void; onDelete?: () => void; onCancel: () => void } = $props()
 
   // Черновик правки — копия, отдельная от пришедшей статьи.
   // svelte-ignore state_referenced_locally
-  let d = $state<WikiDraft>({ ...initial })
+  let d = $state<WikiDraft>({ ...initial, item: initial.item ? { ...initial.item } : undefined })
   let area: HTMLTextAreaElement
   let sure = $state(false)
   const preview = $derived(renderMarkdown(d.body))
@@ -40,14 +44,19 @@
 
 <div class="ed">
   <div class="row">
-    <label class="grow"><span class="lab">Название</span><input class="f big" bind:value={d.title} maxlength="80" placeholder="Кузня Вейлмора" /></label>
+    <label class="grow"><span class="lab">Название</span><input class="f big" bind:value={d.title} maxlength="80" placeholder={d.item ? 'Название предмета' : 'Кузня Вейлмора'} /></label>
+    {#if !d.item}
     <label><span class="lab">Раздел</span>
       <select class="f" bind:value={d.section}>
         {#each WORLD_SECTIONS as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
       </select>
     </label>
+    {/if}
     <label class="vis"><input type="checkbox" bind:checked={d.visible} /> Видна игрокам</label>
   </div>
+  {#if d.item}
+    <ItemFields bind:item={d.item} name={d.title} {link} {table} />
+  {/if}
   <label><span class="lab">Кратко (для подсказки при наведении)</span><input class="f" bind:value={d.summary} maxlength="300" placeholder="Если пусто — первая фраза текста" /></label>
   <div class="tools">
     <button class="b ghost sq" onclick={() => wrap('**')} title="Жирный"><b>Ж</b></button>
@@ -58,7 +67,7 @@
     <span class="dim small">Ссылки: [[Огненный шар]] или [[Огненный шар|подпись]]</span>
   </div>
   <div class="split">
-    <textarea class="f src" bind:this={area} bind:value={d.body} placeholder="Текст статьи в Markdown…"></textarea>
+    <textarea class="f src" bind:this={area} bind:value={d.body} placeholder={d.item ? 'Описание и правила предмета…' : 'Текст статьи в Markdown…'}></textarea>
     <div class="prev parch">{@html preview}</div>
   </div>
   <div class="row end">
@@ -73,14 +82,14 @@
 </div>
 
 <style>
-  .ed { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 18px 22px; }
+  .ed { display: flex; flex-direction: column; gap: 10px; height: 100%; overflow-y: auto; padding: 18px 22px; }
   .row { display: flex; gap: 12px; align-items: flex-end; }
   .row.end { align-items: center; }
   .grow { flex: 1; }
   .big { height: 40px; font: 20px var(--serif); }
   .vis { display: flex; align-items: center; gap: 6px; font: 14px var(--serif); color: var(--text); height: 34px; white-space: nowrap; }
   .tools { display: flex; align-items: center; gap: 4px; }
-  .split { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .split { flex: 1; min-height: 120px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .src { height: 100%; padding: 10px 12px; resize: none; font: 14px/1.55 var(--mono); }
   .prev { overflow-y: auto; padding: 16px 20px; border-radius: 3px; font: 15.5px/1.55 var(--serif); color: #2a1a0e; }
   .prev :global(a.wl) { color: #2a4a8a; border-bottom: 1px dashed #2a4a8a; }

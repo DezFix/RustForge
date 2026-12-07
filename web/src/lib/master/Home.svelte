@@ -2,12 +2,15 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from '../ui/Icon.svelte'
+  import { isDevMaster } from '../env'
   import InlineEdit from '../ui/InlineEdit.svelte'
   import Vista from '../ui/Vista.svelte'
   import type { WorldInfo } from '../protocol/WorldInfo'
+  import type { LanOffer } from '../protocol/LanOffer'
+  import { newId } from '../table/state.svelte'
   import type { MasterTable } from './link'
   import SceneThumb from './SceneThumb.svelte'
-  import { confirmDanger, exportWorld, importWorld, worldCreate, worldDelete, worldOpen, worldsList } from './worlds'
+  import { confirmDanger, exportWorld, importWorld, shareDiscover, shareImport, shareStart, shareStop, worldCreate, worldDelete, worldOpen, worldsList } from './worlds'
 
   let { master, onOpenScene }: { master: MasterTable; onOpenScene: (sceneId: string, edit: boolean) => void } = $props()
 
@@ -17,6 +20,14 @@
   let campaignId = $state('')
   let busy = $state(false)
   let newWorld = $state<string | null>(null)
+  let sharing = $state(false)
+  let published = $state<LanOffer | null>(null)
+  let offers = $state<LanOffer[] | null>(null)
+  let dungeonDialog: HTMLDialogElement
+  let dungeonName = $state('')
+  let dungeonRooms = $state<number | undefined>(6)
+  let dungeonSeed = $state<number | undefined>()
+  let pendingDungeon = $state<string | null>(null)
 
   const SPINES = ['#5a2a38', '#2a3a5a', '#2a5a3a', '#5a4a2a', '#3a2a5a', '#2a5a5a']
   const spine = (id: string) => SPINES[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % SPINES.length]
@@ -44,6 +55,14 @@
 
   const scenes = $derived(lib?.scenes.filter((s) => s.campaignId === campaignId) ?? [])
   const campaign = $derived(lib?.campaigns.find((c) => c.id === campaignId))
+
+  $effect(() => {
+    if (pendingDungeon && lib?.scenes.some((scene) => scene.id === pendingDungeon)) {
+      const id = pendingDungeon
+      pendingDungeon = null
+      onOpenScene(id, true)
+    }
+  })
 
   async function run(f: () => Promise<unknown>) {
     busy = true
@@ -79,10 +98,43 @@
     run(async () => {
       if (lib && (await exportWorld(lib.worldName))) table.flash('Архив мира сохранён.')
     })
+  const exportCampaign = () =>
+    run(async () => {
+      if (campaign && (await exportWorld(campaign.name, campaign.id))) table.flash('Архив кампании сохранён.')
+    })
+  const publish = (id: string | null) => run(async () => {
+    published = await shareStart(id)
+    sharing = true
+  })
+  const unpublish = () => run(async () => {
+    await shareStop()
+    published = null
+  })
+  const discover = () => run(async () => {
+    sharing = true
+    offers = await shareDiscover()
+  })
+  const receive = (offer: LanOffer) => run(async () => {
+    const w = await shareImport(offer)
+    table.flash(`Копия «${w.name}» добавлена на полку.`)
+  })
 
   function newScene() {
     if (!campaignId) return
     master.link.send({ type: 'createScene', campaignId, id: null, name: `Сцена ${scenes.length + 1}` })
+  }
+  function openDungeonDialog() {
+    dungeonName = `Подземелье ${scenes.length + 1}`
+    dungeonDialog.showModal()
+  }
+  function generateDungeon(event: SubmitEvent) {
+    event.preventDefault()
+    const name = dungeonName.trim()
+    if (!name || !campaignId || dungeonRooms === undefined) return
+    const id = newId()
+    pendingDungeon = id
+    master.link.send({ type: 'generateDungeon', campaignId, id, name, rooms: dungeonRooms, seed: dungeonSeed ?? null })
+    dungeonDialog.close()
   }
   async function deleteScene(id: string, name: string) {
     if (await confirmDanger(`Удалить сцену «${name}» со всеми токенами и заметками?`)) master.link.send({ type: 'deleteScene', sceneId: id })
@@ -122,6 +174,11 @@
       <button class="b" onclick={doImport} disabled={busy}><Icon name="upload" size={15} />Из архива</button>
       <button class="b" onclick={doExport} disabled={busy || !lib}><Icon name="download" size={15} />В архив</button>
     </div>
+    {#if !isDevMaster}
+      <div class="shelf-actions network">
+        <button class="b" onclick={() => (sharing = !sharing)} aria-expanded={sharing}><Icon name="broadcast" size={15} />Обмен по сети</button>
+      </div>
+    {/if}
   </aside>
 
   <main class="main">
@@ -134,6 +191,32 @@
         </div>
       </div>
 
+      {#if sharing}
+        <section class="sharing" aria-label="Обмен по локальной сети">
+          <div class="sharing-actions">
+            {#if published}
+              <span>Открыто для обмена: «{published.name}»</span>
+              <button class="b" onclick={unpublish} disabled={busy}>Закрыть обмен</button>
+            {:else}
+              <button class="b" onclick={() => publish(null)} disabled={busy}>Поделиться миром</button>
+              <button class="b" onclick={() => campaign && publish(campaign.id)} disabled={busy || !campaign}>Поделиться кампанией</button>
+            {/if}
+            <button class="b" onclick={discover} disabled={busy}>Найти в сети</button>
+          </div>
+          {#if offers !== null}
+            {@const visible = offers.filter((offer) => offer.id !== published?.id)}
+            {#each visible as offer (offer.id)}
+              <div class="offer">
+                <span>{offer.campaign ? 'Кампания' : 'Мир'} «{offer.name}» · {offer.host}</span>
+                <button class="b" onclick={() => receive(offer)} disabled={busy}>Забрать копию</button>
+              </div>
+            {:else}
+              <p class="muted">Открытых для обмена миров и кампаний не найдено.</p>
+            {/each}
+          {/if}
+        </section>
+      {/if}
+
       <div class="campaigns">
         {#each lib.campaigns as c (c.id)}
           <button class="camp" class:on={c.id === campaignId} onclick={() => (campaignId = c.id)}>
@@ -145,6 +228,9 @@
         {/each}
         <button class="camp add" onclick={() => master.link.send({ type: 'createCampaign', name: 'Новая кампания' })}><Icon name="plus" size={15} />Кампания</button>
         <span class="sp"></span>
+        {#if campaign && !isDevMaster}
+          <button class="b" onclick={exportCampaign} disabled={busy}><Icon name="download" size={15} />Архив кампании</button>
+        {/if}
         {#if lib.campaigns.length > 1}
           <button class="b ghost" onclick={deleteCampaign} title="Удалить кампанию"><Icon name="trash" size={15} /></button>
         {/if}
@@ -171,10 +257,27 @@
           </div>
         {/each}
         <button class="pic new" onclick={newScene}><span class="fr"><Icon name="plus" size={30} /></span><span class="pl">Новая сцена</span></button>
+        <button class="pic new" onclick={openDungeonDialog} disabled={!campaign}><span class="fr"><Icon name="map" size={30} /></span><span class="pl">Сгенерировать подземелье</span></button>
       </div>
     {/if}
   </main>
 </div>
+
+<dialog bind:this={dungeonDialog} aria-labelledby="dungeon-title">
+  <form class="dungeon-form" onsubmit={generateDungeon}>
+    <h2 id="dungeon-title">Генератор подземелий</h2>
+    <label>Название сцены<input class="f" bind:value={dungeonName} required maxlength="60" /></label>
+    <div class="dungeon-options">
+      <label>Число комнат<input class="f" type="number" bind:value={dungeonRooms} required min="3" max="12" /></label>
+      <label>Код карты<input class="f" type="number" bind:value={dungeonSeed} min="0" max="4294967295" placeholder="Случайный" /></label>
+    </div>
+    <p class="muted small">Одинаковый код и число комнат дают одну и ту же карту.</p>
+    <div class="dungeon-actions">
+      <button class="b" type="button" onclick={() => dungeonDialog.close()}>Отмена</button>
+      <button class="b gold" disabled={!dungeonName.trim()}>Создать сцену</button>
+    </div>
+  </form>
+</dialog>
 
 <style>
   .home { flex: 1; display: flex; min-height: 0; min-width: 0; }
@@ -199,6 +302,10 @@
   .new .f { height: 30px; }
   .shelf-actions { display: flex; gap: 8px; padding: 10px 12px 14px; }
   .shelf-actions .b { flex: 1; font-size: 13px; padding: 0 8px; }
+  .network { padding-top: 0; }
+  .sharing { display: grid; gap: 8px; padding: 12px; margin-top: 22px; border: 1px solid var(--seam2); border-radius: 4px; }
+  .sharing-actions, .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .offer { justify-content: space-between; }
 
   .main { flex: 1; min-width: 0; padding: 24px 30px; overflow-y: auto; }
   .hero { position: relative; height: 250px; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px #000, 0 0 0 3px var(--seam2), 0 0 0 4px #000, 0 14px 30px rgba(0, 0, 0, .6); }
@@ -225,4 +332,13 @@
   .pic.new { cursor: pointer; }
   .pic.new .fr { background: none; border: 1px dashed var(--seam2); box-shadow: none; display: grid; place-items: center; color: var(--dim); }
   .pic.new .pl { color: var(--muted); }
+  dialog { width: min(430px, calc(100vw - 32px)); border: 1px solid var(--seam2); border-radius: 6px; padding: 22px; background: #221910; color: var(--text); box-shadow: 0 12px 45px #0009; }
+  dialog::backdrop { background: #000a; }
+  .dungeon-form, .dungeon-form label { display: grid; gap: 6px; }
+  .dungeon-form { gap: 14px; }
+  .dungeon-form h2 { margin: 0; color: var(--brass-hi); }
+  .dungeon-form p { margin: 0; }
+  .dungeon-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .dungeon-form input { min-width: 0; width: 100%; }
+  .dungeon-actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

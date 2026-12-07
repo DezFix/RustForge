@@ -60,13 +60,21 @@ pub fn upload_image(worlds: State<'_, Worlds>, request: Request<'_>) -> Result<M
     Ok(image)
 }
 
-/// Байты картинки мира (окно мастера не ходит за ними по HTTP).
+#[tauri::command]
+pub fn upload_sound(worlds: State<'_, Worlds>, request: Request<'_>) -> Result<String, String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Ожидались байты звука.".into());
+    };
+    worlds.current().put_sound(bytes).map_err(|e| e.to_string())
+}
+
+/// Байты ассета мира (окно мастера не ходит за ними по HTTP).
 #[tauri::command]
 pub fn media(worlds: State<'_, Worlds>, name: String) -> Result<Response, String> {
     let path = worlds
         .current()
         .asset_path(&name)
-        .ok_or("Картинка не найдена.")?;
+        .ok_or("Файл не найден.")?;
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     Ok(Response::new(bytes))
 }

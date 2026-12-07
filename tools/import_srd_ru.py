@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""Импорт русского перевода SRD 5.2.1 (CC BY 4.0) в данные RustForge.
+
+Источник текста — OmnisGM Rules: https://rules.omnisgm.com
+Репозиторий: https://github.com/OmnisGM-App/OmnisGM-Rules
+Перевод © 2026 Petr Radilov (OmnisGM), лицензия CC BY 4.0.
+
+Запуск:
+    python tools/import_srd_ru.py <путь к src/dnd/srd-5.2/ru>
+
+Скрипт перезаписывает:
+    content/srd/spells.json
+    content/srd/monsters.json
+    content/srd/magic-items.json
+и дополняет описания в content/srd/items.json.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRD = ROOT / "content" / "srd"
+
+SIZE = ["Крошечный", "Маленький", "Средний", "Большой", "Огромный", "Громадный"]
+SCHOOL = {
+    "Ограждение": "abjuration",
+    "Вызов": "conjuration",
+    "Прорицание": "divination",
+    "Очарование": "enchantment",
+    "Воплощение": "evocation",
+    "Иллюзия": "illusion",
+    "Некромантия": "necromancy",
+    "Преобразование": "transmutation",
+}
+ABIL = ["Сила", "Ловкость", "Телосложение", "Интеллект", "Мудрость", "Харизма"]
+ABIL_SHORT = ["Сил", "Лвк", "Тел", "Инт", "Мдр", "Хар"]
+SAVE_KEYS = {"Силы": "str", "Ловкости": "dex", "Телосложения": "con", "Интеллекта": "int", "Мудрости": "wis", "Харизмы": "cha"}
+COLORS = ["#7a2a1f", "#2a4a6a", "#3a5a2a", "#5a3a6a", "#6a4a1f", "#4a3a2a", "#2a5a5a", "#6a2a4a"]
+
+
+def lines_of(path):
+    return Path(path).read_text(encoding="utf-8").splitlines()
+
+
+def slug(name):
+    s = name.lower().replace("'", "").replace("’", "")
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    return s
+
+
+def clean_inline(s):
+    s = s.replace("**", "").replace("__", "").replace("*", "")
+    s = re.sub(r"\[\[([^|\]]+)\|?[^\]]*\]\]", r"\1", s)
+    return s.strip()
+
+
+def one_sentence(text, limit=220):
+    text = clean_inline(text.replace("\n", " "))
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return ""
+    m = re.search(r"[.!?](?:\s|$)", text)
+    out = text[: m.end()] if m else text
+    if len(out) > limit:
+        out = out[: limit - 1].rstrip() + "…"
+    return out
+
+
+def heading_blocks(path, level):
+    """(русское имя, английское имя, тело) для заголовков вида «Имя (English)»."""
+    lines = lines_of(path)
+    out = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"^(#{2,5}) (.+)$", line)
+        if m and len(m.group(1)) == level:
+            head = m.group(2)
+            hm = re.match(r"^(.+?) \((.+)\)$", head)
+            if hm and re.search(r"[A-Za-z]", hm.group(2)):
+                body = []
+                i += 1
+                while i < len(lines):
+                    nxt = re.match(r"^(#{1,5}) ", lines[i])
+                    if nxt and len(nxt.group(1)) <= level:
+                        break
+                    body.append(lines[i])
+                    i += 1
+                out.append((hm.group(1).strip(), hm.group(2).strip(), "\n".join(body).strip()))
+                continue
+        i += 1
+    return out
+
+
+def first_paragraph(text):
+    for para in re.split(r"\n\s*\n", text.strip()):
+        para = para.strip()
+        if not para or para.startswith(("*", "**", "-", "|", ">", "#")):
+            continue
+        return para
+    return ""
+
+
+def parse_spells(src):
+    parsed = {slug(en): (ru, body) for ru, en, body in heading_blocks(src / "07_Spells.md", 3)}
+    old = json.loads((SRD / "spells.json").read_text(encoding="utf-8"))
+    by_id = {s["id"]: s for s in old}
+
+    # 15 заклинаний SRD 5.2, которых не было в стартовом наборе.
+    classes = {
+        "aura-of-life": ["paladin"],
+        "charm-monster": ["bard", "druid", "sorcerer", "warlock", "wizard"],
+        "chromatic-orb": ["sorcerer", "wizard"],
+        "dissonant-whispers": ["bard"],
+        "dragons-breath": ["sorcerer", "wizard"],        "ensnaring-strike": ["ranger"],
+        "enthrall": ["bard", "warlock"],
+        "freezing-sphere": ["sorcerer", "wizard"],
+        "hex": ["warlock"],
+        "ice-knife": ["druid", "sorcerer", "wizard"],
+        "mind-spike": ["sorcerer", "warlock", "wizard"],
+        "searing-smite": ["paladin"],
+        "shining-smite": ["paladin"],
+        "summon-dragon": ["wizard"],
+        "vitriolic-sphere": ["sorcerer", "wizard"],
+    }
+    aliases = {"arcanist-s-magic-aura": "arcanists-magic-aura", "hunter-s-mark": "hunters-mark"}
+
+    out = []
+    for en_slug, (ru, body) in sorted(parsed.items(), key=lambda kv: kv[0]):
+        sid = aliases.get(en_slug, en_slug)
+        base = by_id.get(sid)
+        if base is None and sid not in classes:
+            continue
+        subtitle = re.search(r"^\*(.+?)\*$", body, re.M)
+        subtitle = subtitle.group(1) if subtitle else ""
+        lvl = 0
+        lm = re.search(r"(\d+)-го (?:круга|уровня)", subtitle)
+        if lm:
+            lvl = int(lm.group(1))
+        school_ru = next((name for name in SCHOOL if name in subtitle), "")
+        school = SCHOOL.get(school_ru, "evocation")
+        fields = {}
+        for key, label in [
+            ("time", "Время накладывания"),
+            ("range", "Дистанция"),
+            ("components", "Компоненты"),
+            ("duration", "Длительность"),
+        ]:
+            m = re.search(rf"\*\*{label}:\*\*\s*(.+)", body)
+            fields[key] = clean_inline(m.group(1)) if m else ""
+        # Описание — всё после последней записи шапки.
+        desc = body
+        pos = 0
+        for label in ["Время накладывания", "Дистанция", "Компоненты", "Длительность"]:
+            m = re.search(rf"\*\*{label}:\*\*[^\n]*", body)
+            if m:
+                pos = max(pos, m.end())
+        desc = body[pos:].strip()
+        if not desc:
+            desc = body
+        item = base or {
+            "id": sid,
+            "name": ru,
+            "level": lvl,
+            "school": school,
+            "classes": classes.get(sid, []),
+            "time": fields["time"],
+            "range": fields["range"],
+            "components": fields["components"],
+            "duration": fields["duration"],
+            "concentration": "концентрация" in (fields["duration"] + subtitle).lower(),
+            "ritual": "ритуал" in (fields["time"] + subtitle).lower(),
+            "summary": one_sentence(first_paragraph(desc)),
+            "attack": False,
+            "save": None,
+            "damage": None,
+        }
+        item["name"] = ru
+        item["text"] = desc
+        item["level"] = lvl
+        item["school"] = school
+        item["time"] = fields["time"]
+        item["range"] = fields["range"]
+        item["components"] = fields["components"]
+        item["duration"] = fields["duration"]
+        item["concentration"] = "концентрация" in (fields["duration"] + subtitle).lower()
+        item["ritual"] = "ритуал" in (fields["time"] + subtitle).lower()
+        if not item.get("summary"):
+            item["summary"] = one_sentence(first_paragraph(desc))
+        out.append(item)
+    # «Притворной смерти» в SRD 5.2 нет.
+    out = [s for s in out if s["id"] != "feign-death"]
+    return out
+
+
+def parse_monsters(src):
+    out = []
+    for path in [src / "12_MonstersA-Z.md", src / "13_Animals.md"]:
+        lines = lines_of(path)
+        i = 0
+        while i < len(lines):
+            m = re.match(r"^### (.+?) \(([A-Za-z][^)]*)\)$", lines[i])
+            if not m:
+                i += 1
+                continue
+            ru, en = m.group(1).strip(), m.group(2).strip()
+            body = []
+            i += 1
+            while i < len(lines) and not re.match(r"^#{1,3} ", lines[i]):
+                body.append(lines[i])
+                i += 1
+            text = "\n".join(body).strip()
+            mon = parse_monster(ru, en, text)
+            if mon:
+                out.append(mon)
+    out.sort(key=lambda x: x["name"])
+    return out
+
+
+def parse_monster(ru, en, text):
+    sub = re.search(r"^\*(.+?)\*$", text, re.M)
+    sub = sub.group(1) if sub else ""
+    size = next((s for s in SIZE if s.lower() in sub.lower()), "Средний")
+    rest = re.sub(rf"^{re.escape(size)}\s*", "", sub, flags=re.I)
+    kind, _, align = rest.partition(",")
+    kind = kind.strip().lower() or "существо"
+    align = align.strip() or "без мировоззрения"
+
+    def field(label):
+        m = re.search(rf"^- \*\*{label}:\*\*\s*(.+)$", text, re.M)
+        return clean_inline(m.group(1)) if m else ""
+
+    ac_raw = field("Класс доспеха")
+    ac_m = re.match(r"(\d+)\s*(?:\((.+)\))?", ac_raw)
+    ac = int(ac_m.group(1)) if ac_m else 10
+    ac_note = (ac_m.group(2) or "") if ac_m else ""
+
+    hp_raw = field("Хиты")
+    hp_m = re.match(r"(\d+)\s*(?:\((.+)\))?", hp_raw)
+    hp = int(hp_m.group(1)) if hp_m else 1
+    dice = (hp_m.group(2) or f"{hp}").replace(" ", "") if hp_m else str(hp)
+
+    abilities = [10] * 6
+    mods = [0] * 6
+    saves = [0] * 6
+    table = re.search(r"\|\s*ЗНАЧ\s*\|(.+)\|\s*\n\|\s*МОД\s*\|(.+)\|\s*\n\|\s*СПАС\s*\|(.+)", text)
+    if table:
+        def ints(row):
+            return [int(x) for x in re.findall(r"[-+]?\d+", row)]
+
+        vals, mods, saves = ints(table.group(1))[:6], ints(table.group(2))[:6], ints(table.group(3))[:6]
+        if len(vals) == 6:
+            abilities = vals
+        if len(mods) != 6:
+            mods = [0] * 6
+        if len(saves) != 6:
+            saves = [0] * 6
+    save_text = ", ".join(
+        f"{ABIL_SHORT[i]} {saves[i]:+d}" for i in range(6) if i < len(saves) and saves[i] != mods[i]
+    )
+
+    cr_raw = field("ПО")
+    if not cr_raw:
+        m = re.search(r"^- \*\*ПО\*\*:?\s*(.+)$", text, re.M)
+        cr_raw = clean_inline(m.group(1)) if m else ""
+    cr_m = re.search(r"([0-9/]+)", cr_raw)
+    cr = cr_m.group(1) if cr_m else "0"
+    xp_m = re.search(r"ОО\s*(\d+)", cr_raw)
+    xp = int(xp_m.group(1)) if xp_m else 0
+
+    sections = {"Особенности": "traits", "Действия": "actions", "Бонусные действия": "bonus", "Реакции": "reactions", "Легендарные действия": "legendary"}
+    parsed = {k: [] for k in sections.values()}
+    cur = None
+    chunk = []
+    for line in text.splitlines():
+        hm = re.match(r"^#### (.+)$", line)
+        if hm:
+            if cur:
+                parsed[cur].extend(parse_named(chunk))
+            cur = sections.get(hm.group(1).strip())
+            chunk = []
+            continue
+        if cur is not None:
+            chunk.append(line)
+    if cur:
+        parsed[cur].extend(parse_named(chunk))
+
+    # Первое умение или действие — краткая суть для списка.
+    first = parsed["traits"][0]["text"] if parsed["traits"] else ""
+    if not first and parsed["actions"]:
+        first = parsed["actions"][0]["text"]
+    summary = one_sentence(first) or f"{size} {kind}, {align}."
+
+    color = COLORS[sum(map(ord, kind)) % len(COLORS)]
+    return {
+        "id": slug(en),
+        "name": ru,
+        "size": size,
+        "type": kind,
+        "alignment": align,
+        "ac": ac,
+        "acNote": ac_note,
+        "hp": hp,
+        "hpDice": dice,
+        "speed": field("Скорость"),
+        "abilities": abilities,
+        "saves": save_text,
+        "skills": field("Навыки"),
+        "resist": field("Сопротивления"),
+        "immune": field("Иммунитеты"),
+        "senses": field("Чувства"),
+        "languages": field("Языки"),
+        "cr": cr,
+        "xp": xp,
+        "summary": summary,
+        "traits": parsed["traits"],
+        "actions": parsed["actions"],
+        "bonus": parsed["bonus"],
+        "reactions": parsed["reactions"],
+        "legendary": parsed["legendary"],
+        "color": color,
+    }
+
+
+def parse_named(lines):
+    out = []
+    cur = None
+    for line in lines:
+        m = re.match(r"^\s*\*\*(.+?)\*\*\s*(.*)$", line)
+        if m:
+            if cur:
+                out.append(cur)
+            name = m.group(1).strip().strip("_").rstrip(".").strip()
+            cur = {"name": name, "text": m.group(2).strip()}
+            continue
+        if cur is not None:
+            s = line.strip()
+            if s:
+                cur["text"] = (cur["text"] + " " + s).strip()
+    if cur:
+        out.append(cur)
+    return out
+
+
+def split_top(s):
+    """Разделить по запятой вне круглых скобок."""
+    depth = 0
+    for i, ch in enumerate(s):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            return s[:i], s[i + 1:]
+    return s, ""
+
+
+def parse_magic(src):
+    out = []
+    for ru, en, body in heading_blocks(src / "10_MagicItems.md", 4):
+        sub = re.search(r"^\*(.+?)\*$", body, re.M)
+        sub = sub.group(1) if sub else ""
+        kind, rarity = split_top(sub)
+        kind = kind.strip() or "Чудесный предмет"
+        rarity = rarity.strip()
+        attune = "настройка" in rarity.lower()
+        rarity = re.sub(r"\s*\(.*?\)", "", rarity).strip() or "необычный"
+        desc = body
+        m = re.search(r"^\*.*?\*$", body, re.M)
+        if m:
+            desc = body[m.end():].strip()
+        roll = re.search(r"(\d+d\d+(?:\s*[+-]\s*\d+)?)", desc)
+        out.append({
+            "id": slug(en),
+            "name": ru,
+            "kind": kind,
+            "rarity": rarity,
+            "attunement": attune,
+            "summary": one_sentence(first_paragraph(desc)),
+            "text": desc,
+            "roll": roll.group(1).replace(" ", "") if roll else None,
+        })
+    out.sort(key=lambda x: x["name"])
+    return out
+
+
+def fill_items():
+    path = SRD / "items.json"
+    items = json.loads(path.read_text(encoding="utf-8"))
+    for it in items:
+        if it.get("summary"):
+            continue
+        if it.get("weapon"):
+            w = it["weapon"]
+            kind = "Воинское" if w.get("martial") else "Простое"
+            text = f"{kind} оружие, урон {w.get('damage')} {w.get('damageType')}"
+            if w.get("range"):
+                text += f", дистанция {w['range']} фт"
+            text += "."
+        elif it.get("armor"):
+            text = f"{it.get('kind')}, КЗ {it['armor'].get('base')}."
+        else:
+            text = f"{it.get('kind') or 'Снаряжение'}, вес {it.get('weight', 0)} фнт."
+        it["summary"] = text
+    write_list(path, items)
+
+
+def write_list(path, data):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("[\n")
+        f.write(",\n".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) for x in data))
+        f.write("\n]\n")
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("Укажите папку src/dnd/srd-5.2/ru репозитория OmnisGM-Rules")
+        return 1
+    src = Path(sys.argv[1])
+    spells = parse_spells(src)
+    monsters = parse_monsters(src)
+    magic = parse_magic(src)
+    print("заклинаний:", len(spells), "монстров:", len(monsters), "чудесных предметов:", len(magic))
+    write_list(SRD / "spells.json", spells)
+    write_list(SRD / "monsters.json", monsters)
+    write_list(SRD / "magic-items.json", magic)
+    fill_items()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -82,12 +82,29 @@
         <div class="who">
           <span class="dot" style="--c:{e.author.color}">{initial(e.author.name)}</span>
           <b>{e.author.name}</b>
-          {#if e.body.kind !== 'text' && e.body.label}<span class="muted">· {e.body.label}</span>{/if}
+          {#if (e.body.kind === 'roll' || e.body.kind === 'secretRoll') && e.body.label}<span class="muted">· {e.body.label}</span>{/if}
           {#if tag}<span class="tag gm">{tag}</span>{/if}
           <span class="at">{time(e.at)}</span>
         </div>
         {#if e.body.kind === 'text'}
           <div class="txt">{e.body.text}</div>
+        {:else if e.body.kind === 'strike'}
+          {@const result = e.body.outcome}
+          <div class="txt">{result.label}</div>
+          <div class="acts">
+            <span class="tag" class:ok={result.hit} class:no={!result.hit}>{result.critical ? 'Критическое попадание' : result.hit ? 'Попал' : 'Промах'}</span>
+            <span>{result.roll.formula} = {result.roll.total}</span>
+            {#if result.damage != null}<span>{result.damage} урона</span>{/if}
+          </div>
+          {#if result.reason}<div class="tgt">{result.reason}</div>{/if}
+          {#if result.damage != null}
+            <div class="acts">
+              {#if result.applied}<span class="tgt">Урон применён</span>
+              {:else if meIsMaster || e.author.id === table.me?.id}
+                <button onclick={() => link.send({ type: 'battle', action: { kind: 'applyHit', entry: e.id } })}>Применить урон</button>
+              {/if}
+            </div>
+          {/if}
         {:else if e.body.kind === 'secretRoll'}
           <div class="roll secret">
             <span class="dz"><Die sides={20} color="#cbb8ff" /></span>

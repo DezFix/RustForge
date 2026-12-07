@@ -1,6 +1,7 @@
 //! Приложение мастера: окно (Tauri) + миры + стол + локальный сервер «Врата».
 
 mod gate;
+mod sharing;
 mod table;
 mod worlds;
 
@@ -14,6 +15,7 @@ pub fn run() {
             let worlds = worlds::Worlds::init(app.handle())?;
             app.manage(worlds);
             app.manage(gate::Gate::default());
+            app.manage(sharing::Sharing::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -24,6 +26,7 @@ pub fn run() {
             table::table_snapshot,
             table::table_send,
             table::upload_image,
+            table::upload_sound,
             table::media,
             worlds::worlds_list,
             worlds::world_create,
@@ -31,6 +34,10 @@ pub fn run() {
             worlds::world_delete,
             worlds::world_export,
             worlds::world_import,
+            sharing::share_start,
+            sharing::share_stop,
+            sharing::share_discover,
+            sharing::share_import,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение");

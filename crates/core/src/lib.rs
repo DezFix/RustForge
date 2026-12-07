@@ -1,6 +1,7 @@
 //! Модели предметной области и правила: кубы, контент SRD, расчёт героя.
 
 pub mod dice;
+pub mod dungeon;
 pub mod hero;
 pub mod rules;
 pub mod vision;

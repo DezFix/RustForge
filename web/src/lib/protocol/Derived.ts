@@ -3,6 +3,7 @@ import type { Attack } from "./Attack";
 import type { Explain } from "./Explain";
 import type { FeatureLine } from "./FeatureLine";
 import type { Issue } from "./Issue";
+import type { ResourcePool } from "./ResourcePool";
 import type { SaveLine } from "./SaveLine";
 import type { SkillLine } from "./SkillLine";
 import type { SpellStats } from "./SpellStats";
@@ -10,11 +11,19 @@ import type { SpellStats } from "./SpellStats";
 /**
  * Посчитанные значения листа.
  */
-export type Derived = { 
+export type Derived = { resources: Array<ResourcePool>, 
 /**
  * «Эльф · Следопыт 1 · Солдат».
  */
-line: string, scores: [number, number, number, number, number, number], mods: [number, number, number, number, number, number], prof: number, ac: number, hpMax: number, hp: number, hitDie: number, initiative: number, speed: number, darkvision: number, passivePerception: number, saves: Array<SaveLine>, skills: Array<SkillLine>, attacks: Array<Attack>, spellcasting: SpellStats | null, features: Array<FeatureLine>, armorProf: string, weaponProf: string, toolProf: string, 
+line: string, scores: [number, number, number, number, number, number], mods: [number, number, number, number, number, number], prof: number, ac: number, hpMax: number, hp: number, hitDie: number, initiative: number, speed: number, darkvision: number, passivePerception: number, 
+/**
+ * Общий вес инвентаря, фнт. `default` — миры, сохранённые до этого поля.
+ */
+carried: number, 
+/**
+ * Переносимый вес: Сила × 15, фнт.
+ */
+capacity: number, saves: Array<SaveLine>, skills: Array<SkillLine>, attacks: Array<Attack>, spellcasting: SpellStats | null, features: Array<FeatureLine>, armorProf: string, weaponProf: string, toolProf: string, 
 /**
  * «Откуда цифры»: как получено каждое важное число.
  */

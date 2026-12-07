@@ -6,6 +6,8 @@
   import { HeroActions, type HeroView } from './heroes'
   import LevelUp from './LevelUp.svelte'
   import Medallion from './Medallion.svelte'
+  import RestDialog from './RestDialog.svelte'
+  import { srd } from './srd'
   import Sheet from './Sheet.svelte'
 
   let {
@@ -28,7 +30,21 @@
   const me = $derived(table.me)
   const isMaster = $derived(!!me?.isMaster)
   const open = $derived(view && view.screen !== 'list' ? table.character(view.id) : undefined)
+  const readOnly = $derived(!isMaster && !!open?.masterControlled)
   let levelUp = $state(false)
+  let resting = $state(false)
+  const nextXp = $derived(open ? srd.meta.xp[open.sheet.level] : undefined)
+  const levelReady = $derived(!!open && nextXp !== undefined && open.sheet.xp >= nextXp)
+  $effect(() => {
+    if (readOnly && open) {
+      levelUp = false
+      resting = false
+      if (view?.screen === 'builder' || (view?.screen === 'sheet' && view.levelUp)) view = { screen: 'sheet', id: open.id }
+    } else if (view?.screen === 'sheet' && view.levelUp && levelReady) {
+      levelUp = true
+      view = { screen: 'sheet', id: view.id }
+    }
+  })
   let importer: HTMLInputElement
   let confirmDelete = $state<string | null>(null)
 
@@ -55,7 +71,7 @@
     const file = input.files?.[0]
     input.value = ''
     if (!file) return
-    const sheet = await HeroActions.readFile(file)
+    const sheet = await actions.readFile(file)
     if (!sheet) return table.flash('Это не похоже на файл героя.')
     const id = actions.import(sheet)
     view = { screen: 'sheet', id }
@@ -82,8 +98,15 @@
     </div>
     <span class="sp"></span>
     {#if open && view?.screen === 'sheet'}
-      {#if !open.draft}<button class="b gold" onclick={() => (levelUp = true)} disabled={open.sheet.level >= 20}><Icon name="star" size={16} />Повысить уровень</button>{/if}
-      <button class="b" onclick={() => (view = { screen: 'builder', id: open.id })}><Icon name="quill" size={16} />Конструктор</button>
+      {#if !open.draft && !readOnly}
+        <button class="b gold" onclick={() => (levelUp = true)} disabled={open.sheet.level >= 20 || (!isMaster && !levelReady)}>
+          <Icon name="star" size={16} />{levelReady ? 'Прокачать героя' : 'Повысить уровень'}
+        </button>
+        <button class="b" onclick={() => (resting = true)} disabled={open.derived.hp === 0}>Отдых</button>
+      {/if}
+      {#if !readOnly}
+        <button class="b" onclick={() => (view = { screen: 'builder', id: open.id })}><Icon name="quill" size={16} />Конструктор</button>
+      {/if}
       <button class="b" onclick={() => actions.export(open)}><Icon name="download" size={16} />Экспорт</button>
     {:else if open && view?.screen === 'builder'}
       {#if !open.draft}<button class="b" onclick={() => (view = { screen: 'sheet', id: open.id })}><Icon name="scroll" size={16} />Лист героя</button>{/if}
@@ -95,10 +118,10 @@
   </div>
 
   <div class="main">
-    {#if open && view?.screen === 'builder'}
+    {#if open && view?.screen === 'builder' && !readOnly}
       <Builder c={open} {table} {link} {actions} onSheet={() => (view = { screen: 'sheet', id: open.id })} />
-    {:else if open && view?.screen === 'sheet'}
-      <Sheet c={open} {link} {actions} onBuilder={(step) => (actions.edit(open, { step }), (view = { screen: 'builder', id: open.id }))} />
+    {:else if open && (view?.screen === 'sheet' || readOnly)}
+      <Sheet c={open} {table} {link} {actions} onBuilder={(step) => (actions.edit(open, { step }), (view = { screen: 'builder', id: open.id }))} />
     {:else if view && view.screen !== 'list'}
       <p class="wait">Герой собирается…</p>
     {:else}
@@ -109,7 +132,7 @@
           <div class="hero" class:mine class:cur={h.id === current}>
             <Medallion portrait={h.portrait} color={h.color} name={h.name} {link} size={64} />
             <div class="info">
-              <div class="nm">{h.name}{#if h.draft}<span class="tag">черновик</span>{/if}{#if h.id === current}<span class="tag ok">играю</span>{/if}</div>
+              <div class="nm">{h.name}{#if h.draft}<span class="tag">черновик</span>{/if}{#if full?.masterControlled}<span class="tag">Героем управляет мастер</span>{:else if h.id === current}<span class="tag ok">играю</span>{/if}</div>
               <div class="ln">{h.line || '—'}</div>
               {#if isMaster}
                 <select class="f own" value={h.owner ?? ''} onchange={(e) => link.send({ type: 'assignCharacter', id: h.id, owner: (e.currentTarget as HTMLSelectElement).value || null })}>
@@ -130,10 +153,10 @@
               {#if !isMaster && !h.owner}
                 <button class="b gold" onclick={() => (link.send({ type: 'claimCharacter', id: h.id }), onChoose?.(h.id))}>Взять себе</button>
               {/if}
-              {#if !isMaster && mine}
+              {#if !isMaster && mine && !full?.masterControlled}
                 <button class="b ghost" onclick={() => link.send({ type: 'releaseCharacter', id: h.id })} title="Отдать мастеру">Отказаться</button>
               {/if}
-              {#if full}
+              {#if full && (isMaster || !full.masterControlled)}
                 {#if confirmDelete === h.id}
                   <button class="b ember" onclick={() => remove(h.id)}>Удалить навсегда</button>
                 {:else}
@@ -150,8 +173,11 @@
   </div>
 </div>
 
-{#if levelUp && open}
+{#if levelUp && open && !readOnly}
   <LevelUp c={open} {link} onClose={() => (levelUp = false)} />
+{/if}
+{#if resting && open && !readOnly}
+  <RestDialog heroes={[open]} {link} onClose={() => (resting = false)} />
 {/if}
 
 <style>

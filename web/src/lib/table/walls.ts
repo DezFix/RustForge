@@ -24,8 +24,17 @@ export function wallKind(b: WallBlocks): string {
 
 /** Свет, который токен несёт с собой (футы: яркий / тусклый). */
 export const CARRIED_LIGHTS = [
-  { id: 'none', name: 'Нет', bright: 0, dim: 0 },
-  { id: 'candle', name: 'Свеча · 5/10', bright: 5, dim: 10 },
-  { id: 'torch', name: 'Факел · 20/40', bright: 20, dim: 40 },
-  { id: 'lantern', name: 'Фонарь · 30/60', bright: 30, dim: 60 },
+  { id: 'none', name: 'Нет', bright: 0, dim: 0, flame: false },
+  { id: 'candle', name: 'Свеча · 5/10', bright: 5, dim: 10, flame: true },
+  { id: 'torch', name: 'Факел · 20/40', bright: 20, dim: 40, flame: true },
+  { id: 'lantern', name: 'Фонарь · 30/60', bright: 30, dim: 60, flame: false },
+]
+
+/** Пресеты источника света на сцене; огонь мерцает. */
+export const LIGHT_PRESETS = [
+  { id: 'candle', name: 'Свеча', bright: 5, dim: 10, color: '#ffb35c', flame: true },
+  { id: 'torch', name: 'Факел', bright: 20, dim: 40, color: '#ffb35c', flame: true },
+  { id: 'fire', name: 'Костёр', bright: 20, dim: 40, color: '#ff7a3c', flame: true },
+  { id: 'lantern', name: 'Фонарь', bright: 30, dim: 60, color: '#ffd98a', flame: false },
+  { id: 'magic', name: 'Магия', bright: 20, dim: 40, color: '#9fe6f7', flame: false },
 ]

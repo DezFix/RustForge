@@ -32,18 +32,18 @@
     actions.updateToken(token, { character: h.id, name: h.name, color: h.color, owner: h.owner })
   }
 
-  const sight = $derived(token.vision ?? { darkvision: 0, bright: 0, dim: 0 })
+  const sight = $derived(token.vision ?? { darkvision: 0, truesight: 0, bright: 0, dim: 0, flame: false })
   const heroDark = $derived(table.character(token.character)?.derived.darkvision ?? 0)
   const carried = $derived(CARRIED_LIGHTS.find((l) => l.bright === sight.bright && l.dim === sight.dim)?.id ?? 'none')
 
   function setLight(id: string) {
     const l = CARRIED_LIGHTS.find((x) => x.id === id) ?? CARRIED_LIGHTS[0]
-    actions.updateToken(token, { vision: { ...sight, bright: l.bright, dim: l.dim } })
+    actions.updateToken(token, { vision: { ...sight, bright: l.bright, dim: l.dim, flame: l.flame } })
   }
 
-  function setDarkvision(e: Event) {
+  function setRange(e: Event, kind: 'darkvision' | 'truesight') {
     const v = Math.max(0, Math.min(1000, Math.round(Number((e.currentTarget as HTMLInputElement).value) || 0)))
-    actions.updateToken(token, { vision: { ...sight, darkvision: v } })
+    actions.updateToken(token, { vision: { ...sight, [kind]: v } })
   }
 
   function toLibrary() {
@@ -98,8 +98,12 @@
   <div class="two">
     <label>
       <span class="lab">Тёмное зрение, фт</span>
-      <input class="f" type="number" min="0" max="1000" step="10" value={Math.max(sight.darkvision, heroDark)} onchange={setDarkvision}
+      <input class="f" type="number" min="0" max="1000" step="10" value={Math.max(sight.darkvision, heroDark)} onchange={(e) => setRange(e, 'darkvision')}
         title={heroDark ? `У героя по листу: ${heroDark} фт` : ''} />
+    </label>
+    <label>
+      <span class="lab">Истинное зрение, фт</span>
+      <input class="f" type="number" min="0" max="1000" step="5" value={sight.truesight} onchange={(e) => setRange(e, 'truesight')} title="Видит сквозь стены и туман в этом радиусе" />
     </label>
     <label>
       <span class="lab">Несёт свет</span>

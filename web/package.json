@@ -10,6 +10,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
     "app": "cd .. && tauri dev",
     "app:build": "cd .. && tauri build --no-bundle",
+    "app:installer": "cd .. && tauri build --bundles nsis",
     "gate": "cd .. && cargo run -p rustforge-server --features dev-master --example gate --"
   },
   "devDependencies": {

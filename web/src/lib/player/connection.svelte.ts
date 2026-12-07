@@ -48,6 +48,14 @@ export class PlayerConnection {
       if (this.#ws) this.#send(this.#ws, msg)
     },
     mediaUrl: async (asset) => `/media/${encodeURIComponent(asset)}`,
+    readSound: async (asset) => {
+      const response = await fetch(`/media/${encodeURIComponent(asset)}`, {
+        headers: { 'x-session': localStorage.getItem(TOKEN_KEY) ?? '' },
+        cache: 'no-store',
+      })
+      if (!response.ok) throw new Error('Звук недоступен.')
+      return response.arrayBuffer()
+    },
     uploadImage: async (blob) => {
       const r = await fetch('/upload', {
         method: 'POST',

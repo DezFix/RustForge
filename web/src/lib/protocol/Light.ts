@@ -15,4 +15,8 @@ dim: number,
 /**
  * Цвет, `#rrggbb`.
  */
-color: string, };
+color: string, 
+/**
+ * Живой огонь (факел, свеча, костёр): свет мерцает.
+ */
+flame: boolean, disabled: boolean, hidden: boolean, };

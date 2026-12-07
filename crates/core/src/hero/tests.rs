@@ -235,3 +235,52 @@ fn roll_formulas() {
         .is_err()
     );
 }
+
+#[test]
+fn inventory_items_get_ids_and_weight() {
+    use rustforge_protocol::character::InventoryItem;
+    let mut s = ranger();
+    assert!(
+        s.inventory.iter().all(|it| !it.id.is_empty()),
+        "у предметов набора есть id"
+    );
+    let mine = |id: &str, name: &str| InventoryItem {
+        id: id.into(),
+        item: String::new(),
+        name: name.into(),
+        qty: 2,
+        equipped: true,
+        weight: Some(1.5),
+        kind: None,
+        damage: None,
+        armor: None,
+        cost: None,
+        image: None,
+        instance: None,
+    };
+    // Два одинаковых своих предмета и подделанный повтор id.
+    let dup = s.inventory[0].id.clone();
+    s.inventory.push(mine("", "Меч"));
+    s.inventory.push(mine(&dup, "Меч"));
+    let before = carried_weight(&s);
+    let c = sanitize(s.clone(), &s);
+    let ids: std::collections::HashSet<_> = c.inventory.iter().map(|it| it.id.clone()).collect();
+    assert_eq!(ids.len(), c.inventory.len(), "id не повторяются");
+    assert_eq!(derive(&c).carried, before);
+    assert!(
+        (before - carried_weight(&ranger()) - 6.0).abs() < 0.01,
+        "свой предмет: 1,5 × 2 × 2"
+    );
+    assert_eq!(derive(&c).capacity, u16::from(derive(&c).scores[0]) * 15);
+}
+
+#[test]
+fn old_saved_derived_still_loads() {
+    // Мир, сохранённый до полей веса: в `derived` нет `carried` и `capacity`.
+    let mut v = serde_json::to_value(derive(&ranger())).unwrap();
+    let o = v.as_object_mut().unwrap();
+    o.remove("carried");
+    o.remove("capacity");
+    let d: rustforge_protocol::character::Derived = serde_json::from_value(v).unwrap();
+    assert_eq!(d.carried, 0.0);
+}

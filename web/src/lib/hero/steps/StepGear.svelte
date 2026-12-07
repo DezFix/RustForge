@@ -2,6 +2,7 @@
   import Icon from '../../ui/Icon.svelte'
   import type { Character } from '../../protocol/Character'
   import type { InventoryItem } from '../../protocol/InventoryItem'
+  import type { InventoryAction } from '../../protocol/InventoryAction'
   import type { Kit } from '../../protocol/Kit'
   import type { HeroActions } from '../heroes'
   import { findBackground, findClass, findItem } from '../srd'
@@ -10,23 +11,24 @@
   const s = $derived(c.sheet)
   const cl = $derived(findClass(s.class))
   const bg = $derived(findBackground(s.background))
+  const starterOnly = $derived(actions.table.economyActive && !actions.table.me?.isMaster)
   let custom = $state('')
 
   const kitText = (k: Kit) =>
     [...k.items.map((i) => `${findItem(i.item)?.name ?? i.item}${i.qty > 1 ? ` ×${i.qty}` : ''}`), ...(k.gold ? [`${k.gold} зм`] : [])].join(', ')
 
-  function setItems(inventory: InventoryItem[]) {
-    actions.edit(c, { inventory })
+  function send(action: InventoryAction) {
+    actions.link.send({ type: 'inventory', hero: c.id, action })
   }
   function addCustom() {
     const name = custom.trim()
     if (!name) return
-    setItems([...s.inventory, { item: '', name, qty: 1, equipped: false }])
+    send({ kind: 'addCustom', name, weight: 0, cost: '', damage: null, armor: null })
     custom = ''
   }
   const wearable = (it: InventoryItem) => {
     const item = findItem(it.item)
-    return !!(item?.weapon || item?.armor)
+    return !!(item?.weapon || item?.armor || it.damage || it.armor)
   }
 </script>
 
@@ -56,18 +58,18 @@
 <p class="hint">Смена набора собирает снаряжение заново. Надетые доспехи и оружие в руках считаются в КЗ и атаках.</p>
 <table class="inv">
   <tbody>
-    {#each s.inventory as it, i (i)}
+    {#each s.inventory as it (it.id)}
       <tr>
         <td class="eq">
           {#if wearable(it)}
-            <button class="chip" class:on={it.equipped} onclick={() => setItems(s.inventory.map((x, j) => (j === i ? { ...x, equipped: !x.equipped } : x)))}
+            <button class="chip" class:on={it.equipped} onclick={() => send({ kind: 'equip', item: it.id, equipped: !it.equipped })}
               title="Надето / в руках">{it.equipped ? 'надето' : 'в сумке'}</button>
           {/if}
         </td>
         <td>{it.name}<span class="dim">{findItem(it.item)?.cost ? ` · ${findItem(it.item)?.cost}` : ''}</span></td>
-        <td class="q"><input class="f qty" type="number" min="1" max="9999" value={it.qty}
-          onchange={(e) => setItems(s.inventory.map((x, j) => (j === i ? { ...x, qty: Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1) } : x)))} /></td>
-        <td><button class="b ghost sq" onclick={() => setItems(s.inventory.filter((_, j) => j !== i))} title="Убрать"><Icon name="trash" size={15} /></button></td>
+        <td class="q"><input class="f qty" type="number" min="1" max="9999" value={it.qty} disabled={starterOnly || !!it.instance || !it.id.startsWith('i')}
+          onchange={(e) => send({ kind: 'draftQuantity', item: it.id, quantity: Math.max(1, e.currentTarget.valueAsNumber || 1) })} /></td>
+        <td><button class="b ghost sq" onclick={() => send({ kind: 'drop', item: it.id, quantity: it.qty })} title="Убрать"><Icon name="trash" size={15} /></button></td>
       </tr>
     {:else}
       <tr><td colspan="4" class="hint">Пока пусто.</td></tr>
@@ -81,7 +83,7 @@
 <div class="coins">
   {#each [['gp', 'зм'], ['sp', 'см'], ['cp', 'мм']] as [k, label] (k)}
     <label><span>{label}</span>
-      <input class="f" type="number" min="0" value={s.coins[k as 'gp']}
+      <input class="f" type="number" min="0" value={s.coins[k as 'gp']} disabled={starterOnly}
         onchange={(e) => actions.edit(c, { coins: { ...s.coins, [k]: Math.max(0, Number((e.currentTarget as HTMLInputElement).value) || 0) } })} />
     </label>
   {/each}

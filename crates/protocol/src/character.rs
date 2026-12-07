@@ -16,6 +16,9 @@ pub struct Character {
     pub id: String,
     /// id игрока, который играет героем; `None` — свободен (герой мастера).
     pub owner: Option<String>,
+    /// Мастер временно управляет героем игрока.
+    #[serde(default)]
+    pub master_controlled: bool,
     /// Конструктор ещё не завершён.
     pub draft: bool,
     pub sheet: Sheet,
@@ -106,6 +109,7 @@ pub struct Sheet {
     pub slots_used: [u8; 9],
     pub inspiration: bool,
     pub xp: u32,
+    pub resources_spent: std::collections::BTreeMap<String, u8>,
     pub details: Details,
     /// Шаг конструктора, на котором остановились (1–9).
     pub step: u8,
@@ -142,6 +146,7 @@ impl Default for Sheet {
             slots_used: [0; 9],
             inspiration: false,
             xp: 0,
+            resources_spent: Default::default(),
             details: Details::default(),
             step: 1,
         }
@@ -166,10 +171,13 @@ pub struct FeatPick {
     pub list: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct InventoryItem {
+    /// id экземпляра в инвентаре героя; выдаёт сервер.
+    #[serde(default)]
+    pub id: String,
     /// id предмета SRD или пусто для своего предмета.
     #[serde(default)]
     pub item: String,
@@ -177,6 +185,34 @@ pub struct InventoryItem {
     pub qty: u16,
     #[serde(default)]
     pub equipped: bool,
+    /// Вес одной штуки, фнт. У предметов SRD берётся из справочника.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub weight: Option<f32>,
+    /// «Оружие», «Доспех», «Зелье»… — для своего предмета и иконки.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<String>,
+    /// Урон своего оружия, «1d8+2».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub damage: Option<String>,
+    /// КЗ своего доспеха.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub armor: Option<u8>,
+    /// Цена своего предмета, «15 зм».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cost: Option<String>,
+    /// Картинка (имя ассета мира) или пусто — иконка категории.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image: Option<String>,
+    /// Свойства чудесного предмета и состояние его заряда/настройки.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub instance: Option<crate::inventory::ItemInstance>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -198,6 +234,32 @@ pub struct HitPoints {
     pub dice_used: u8,
     pub death_successes: u8,
     pub death_failures: u8,
+}
+
+impl HitPoints {
+    pub fn resolve_death_save(&mut self, result: u8) {
+        match result {
+            20 => {
+                self.current = Some(1);
+                self.death_successes = 0;
+                self.death_failures = 0;
+            }
+            10..=19 => self.death_successes = (self.death_successes + 1).min(3),
+            _ => {
+                self.death_failures = (self.death_failures + if result == 1 { 2 } else { 1 }).min(3)
+            }
+        }
+    }
+
+    pub fn life_status(&self) -> Option<&'static str> {
+        (self.current == Some(0)).then_some(if self.death_failures >= 3 {
+            "Мёртв"
+        } else if self.death_successes >= 3 {
+            "Стабилен"
+        } else {
+            "Без сознания"
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -232,6 +294,8 @@ pub enum Proficiency {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Derived {
+    #[serde(default)]
+    pub resources: Vec<crate::progress::ResourcePool>,
     /// «Эльф · Следопыт 1 · Солдат».
     pub line: String,
     pub scores: [u8; 6],
@@ -245,6 +309,12 @@ pub struct Derived {
     pub speed: u8,
     pub darkvision: u16,
     pub passive_perception: u8,
+    /// Общий вес инвентаря, фнт. `default` — миры, сохранённые до этого поля.
+    #[serde(default)]
+    pub carried: f32,
+    /// Переносимый вес: Сила × 15, фнт.
+    #[serde(default)]
+    pub capacity: u16,
     pub saves: Vec<SaveLine>,
     pub skills: Vec<SkillLine>,
     pub attacks: Vec<Attack>,

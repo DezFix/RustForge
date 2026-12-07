@@ -1,6 +1,7 @@
 <!-- Лента инициативы (экраны 3 и 5): раунд, порядок, чей ход; мастер ведёт очередь,
      игрок в свой ход жмёт «Конец хода». Хиты врагов игроки видят словом. -->
 <script lang="ts">
+  import { lifeStatus } from './battle'
   import Icon from '../ui/Icon.svelte'
   import Medallion from '../hero/Medallion.svelte'
   import type { TableLink, TableState } from './state.svelte'
@@ -8,12 +9,14 @@
   let { table, link, isMaster, onSelect }: { table: TableState; link: TableLink; isMaster: boolean; onSelect: (id: string) => void } = $props()
 
   const c = $derived(table.combat)
+  const movement = $derived(table.turnMovement)
   const rows = $derived(
     (c?.order ?? [])
       .map((x) => ({ x, t: table.tokens.find((t) => t.id === x.token) }))
       .filter((r) => !!r.t),
   )
-  const myTurn = $derived(!!c?.turn && table.tokens.find((t) => t.id === c.turn)?.owner === table.me?.id)
+  const currentHero = $derived(table.tokens.find(t => t.id === c?.turn)?.character)
+  const myTurn = $derived(table.tokens.some((t) => t.id === c?.turn && table.canMove(t)))
 </script>
 
 {#if c && c.sceneId === table.scene?.id}
@@ -28,19 +31,31 @@
           <Medallion portrait={hero?.portrait} color={t!.color} name={t!.name} {link} size={c.turn === x.token ? 50 : 40} ring={foe ? '#7a2a1f' : undefined} />
         </span>
         <span class="nm">{t!.name}{t!.owner && t!.owner === table.me?.id ? ' (вы)' : ''}</span>
-        {#if t!.hp && t!.hp.max > 0}
+        {#if lifeStatus(t!)}
+          <span class="word">{lifeStatus(t!)}</span>
+        {:else if t!.hp && t!.hp.max > 0}
           <span class="hpl"><i style="width:{Math.round((100 * t!.hp.current) / t!.hp.max)}%"></i></span>
         {:else if t!.health}
           <span class="word">{t!.health}</span>
         {/if}
       </button>
     {/each}
+    {#if c.deathSaveAvailable && currentHero && (isMaster || myTurn)}
+      <button class="b ember next" onclick={() => currentHero && link.send({ type: 'sheetRoll', id: currentHero, roll: { kind: 'deathSave' }, audience: { kind: 'public' } })}>Спасбросок от смерти · d20</button>
+    {/if}
+    {#if movement && movement.limit > 0}
+      <div class="ctl stride">
+        <span class="stride-left" aria-live="polite" title="Остаток перемещения">{movement.remaining} из {movement.limit} фт</span>
+        <button class="b ghost next" disabled={movement.dashed || movement.limit === 0} aria-pressed={movement.dashed}
+          onclick={() => link.send({ type: 'dash', token: movement.token })}>Рывок</button>
+      </div>
+    {/if}
     {#if isMaster}
       <div class="ctl">
         <button class="b gold next" onclick={() => link.send({ type: 'nextTurn' })}>След. ход →</button>
         <div class="row">
           <button class="b ghost sq" onclick={() => link.send({ type: 'rollInitiative' })} title="Бросить инициативу за всех заново"><Icon name="dice" size={15} /></button>
-          <button class="b ghost sq" onclick={() => link.send({ type: 'endCombat' })} title="Завершить бой"><Icon name="close" size={15} /></button>
+          <button class="b ghost sq" onclick={() => link.send({ type: 'progress', action: { kind: 'previewReward' } })} title="Завершить бой"><Icon name="close" size={15} /></button>
         </div>
       </div>
     {:else if myTurn}
@@ -68,5 +83,7 @@
   .word { font-size: 10px; color: #d08070; }
   .ctl { display: flex; flex-direction: column; gap: 4px; align-self: center; margin-left: 4px; }
   .ctl .row { display: flex; justify-content: center; }
+  .stride { align-items: center; flex: none; }
+  .stride-left { color: var(--brass-hi); font: 14px var(--serif); white-space: nowrap; }
   .next { height: 30px; padding: 0 12px; font-size: 14px; align-self: center; }
 </style>

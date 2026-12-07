@@ -7,6 +7,9 @@ import type { Article } from '../protocol/Article'
 import type { ArticleMeta } from '../protocol/ArticleMeta'
 import type { WikiHit } from '../protocol/WikiHit'
 import type { CombatView } from '../protocol/CombatView'
+import type { CombatReward } from '../protocol/CombatReward'
+import type { Calendar } from '../protocol/Calendar'
+import type { MovementView } from '../protocol/MovementView'
 import type { PlacedArea } from '../protocol/PlacedArea'
 import type { ClientMsg } from '../protocol/ClientMsg'
 import type { Library } from '../protocol/Library'
@@ -19,9 +22,13 @@ import type { SceneObject } from '../protocol/SceneObject'
 import type { ServerMsg } from '../protocol/ServerMsg'
 import type { Token } from '../protocol/Token'
 import type { TokenTemplate } from '../protocol/TokenTemplate'
+import type { Recipe } from '../protocol/Recipe'
 import type { Light } from '../protocol/Light'
 import type { VisionView } from '../protocol/VisionView'
 import type { Wall } from '../protocol/Wall'
+import type { AudibleTrack } from '../protocol/AudibleTrack'
+import type { BattleVisual } from '../protocol/BattleVisual'
+import type { AttackChoice } from '../protocol/AttackChoice'
 
 /** Канал к серверу: у игрока — WebSocket, у мастера — Tauri. */
 export interface TableLink {
@@ -30,6 +37,8 @@ export interface TableLink {
   mediaUrl(asset: string): Promise<string>
   /** Загрузить картинку в мир (портрет); вернёт имя ассета или `null`. */
   uploadImage(blob: Blob, ext: string): Promise<string | null>
+  readSound(asset: string): Promise<ArrayBuffer>
+  uploadSound?(blob: Blob): Promise<string>
 }
 
 /** Линейка: концы — клетки [col1, row1, col2, row2]. */
@@ -42,6 +51,7 @@ export class TableState {
   me = $state<Me | null>(null)
   /** Сцена на экране (у игрока — всегда активная). */
   scene = $state<Scene | null>(null)
+  calendar = $state<Calendar | null>(null)
   tokens = $state<Token[]>([])
   objects = $state<SceneObject[]>([])
   notes = $state<Note[]>([])
@@ -49,7 +59,7 @@ export class TableState {
   walls = $state<Wall[]>([])
   lights = $state<Light[]>([])
   /** Туман и зрение: что видят игроки (у мастера — для предпросмотра). */
-  vision = $state<VisionView>({ revealed: [], eyes: [], lights: [] })
+  vision = $state<VisionView>({ revealed: [], eyes: [], lights: [], doors: [] })
   library = $state<Library | null>(null)
   templates = $state<TokenTemplate[]>([])
   roster = $state<PlayerPublic[]>([])
@@ -65,36 +75,61 @@ export class TableState {
   /** Вики: оглавление (null — ещё не запрошено), результаты поиска, открытая статья. */
   wikiCatalog = $state<ArticleMeta[] | null>(null)
   wikiHits = $state<{ req: number; hits: WikiHit[]; total: number; micros: number } | null>(null)
-  wikiArticle = $state<Article | null>(null)
+  wikiTarget = $state<string | null>(null)
+  monsterArt = $state<Record<string, string>>({})
+  soundMix = $state<AudibleTrack[]>([])
+  playbackReports = $state<Record<string, Extract<ServerMsg, { type: 'playbackReport' }>>>({})
+  recipes = $state<Recipe[]>([])
+  economyActive = $state(false)
   /** Статья, которую мастер показал игрокам. */
   wikiShown = $state<Article | null>(null)
   /** Бой на столе. */
   combat = $state<CombatView | null>(null)
+  combatReward = $state<CombatReward | null>(null)
+  movement = $state<MovementView | null>(null)
   /** Шаблоны областей других участников. */
   areas = $state<Record<string, { color: string; area: PlacedArea }>>({})
   /** Статьи вики, уже приходившие (монстры для карточек токенов). */
   wikiCache = $state<Record<string, Article>>({})
   /** Шаблон области заклинания, который ставят на карту (только у себя). */
-  areaTemplate = $state<{ area: Area; label: string } | null>(null)
+  areaTemplate = $state<{ area: Area; label: string; spell?: string } | null>(null)
+  placedArea = $state<PlacedArea | null>(null)
+  areaPreviewRequest = $state(0)
+  areaPreview = $state<{ request: number; area: PlacedArea; targets: string[] } | null>(null)
+  attackPick = $state<{ source: string; attack: AttackChoice } | null>(null)
+  battleVisuals = $state<{ id: number; at: number; visual: BattleVisual }[]>([])
+  #visualId = 0
   /** Сцена на экране удалена — мастеру нужно перейти на другую. */
   lostScene = $state(false)
 
   #pingId = 0
   #noticeTimer: ReturnType<typeof setTimeout> | null = null
+  #walks = new Map<string, [number, number][]>()
 
   #here(sceneId: string) {
     return this.scene?.id === sceneId
   }
 
   #show(c: SceneContent) {
+    if (this.scene?.id !== c.scene.id) {
+      this.areaTemplate = null
+      this.placedArea = null
+      this.areaPreview = null
+      this.attackPick = null
+      this.battleVisuals = []
+    }
     this.scene = c.scene
+    this.calendar = c.calendar
     this.tokens = c.tokens
     this.objects = c.objects
     this.walls = c.walls
     this.lights = c.lights
     this.vision = c.vision
+    this.soundMix = []
+    this.playbackReports = {}
     this.rulers = {}
     this.areas = {}
+    this.#walks.clear()
     this.lostScene = false
   }
 
@@ -112,19 +147,51 @@ export class TableState {
         this.characters = msg.table.characters
         this.chat = msg.table.chat
         this.combat = msg.table.combat
+        this.movement = msg.table.movement
+        this.monsterArt = msg.table.monsterArt ?? {}
+        this.soundMix = msg.table.soundMix ?? []
+        this.recipes = msg.table.recipes ?? []
+        this.economyActive = msg.table.economyActive ?? false
+        break
+      case 'trapTriggered':
+        this.flash(`Ловушка остановила движение: ${msg.token}`)
         break
       case 'sceneSwitch':
         this.#show(msg.content)
         this.notes = []
         break
+      case 'soundMix':
+        if (this.#here(msg.sceneId)) this.soundMix = msg.tracks
+        break
+      case 'playbackReport':
+        if (this.#here(msg.sceneId)) this.playbackReports[msg.player] = msg
+        break
       case 'scene':
         if (this.#here(msg.scene.id)) this.scene = msg.scene
+        break
+      case 'calendar':
+        if (this.scene?.campaignId === msg.campaignId) this.calendar = msg.calendar
         break
       case 'tokenUpsert':
         if (this.#here(msg.sceneId)) upsert(this.tokens, msg.token)
         break
+      case 'tokenWalk':
+        if (this.#here(msg.sceneId)) {
+          const previous = this.#walks.get(msg.token.id)
+          const end = previous?.at(-1)
+          const start = msg.path[0]
+          const path = previous && end && start && end[0] === start[0] && end[1] === start[1]
+            ? [...previous, ...msg.path.slice(1)]
+            : msg.path
+          this.#walks.set(msg.token.id, path)
+          upsert(this.tokens, msg.token)
+        }
+        break
       case 'tokenRemove':
-        if (this.#here(msg.sceneId)) this.tokens = this.tokens.filter((t) => t.id !== msg.id)
+        if (this.#here(msg.sceneId)) {
+          this.#walks.delete(msg.id)
+          this.tokens = this.tokens.filter((t) => t.id !== msg.id)
+        }
         break
       case 'objectUpsert':
         if (this.#here(msg.sceneId)) upsert(this.objects, msg.object)
@@ -175,8 +242,21 @@ export class TableState {
         this.characters = this.characters.filter((c) => c.id !== msg.id)
         break
       case 'chat':
-        this.chat.push(msg.entry)
+        upsert(this.chat, msg.entry)
         if (this.chat.length > CHAT_LIMIT) this.chat.splice(0, this.chat.length - CHAT_LIMIT)
+        break
+      case 'combatReward':
+        if (this.#here(msg.reward.sceneId)) this.combatReward = msg.reward
+        break
+      case 'battleAreaPreview':
+        if (this.#here(msg.sceneId) && this.placedArea && this.areaPreviewRequest === msg.request) {
+          this.areaPreview = { request: msg.request, area: msg.area, targets: msg.targets }
+        }
+        break
+      case 'battleVisual':
+        if (this.#here(msg.sceneId)) {
+          this.battleVisuals = [...this.battleVisuals.slice(-11), { id: ++this.#visualId, at: performance.now(), visual: msg.visual }]
+        }
         break
       case 'ruler':
         if (msg.by === this.me?.id) break
@@ -191,29 +271,49 @@ export class TableState {
       case 'wikiCatalog':
         this.wikiCatalog = msg.articles
         break
+      case 'recipes':
+        this.recipes = msg.recipes
+        this.economyActive = msg.economyActive
+        break
       case 'wikiResults':
         // Ответ на устаревший запрос не нужен.
         if (!this.wikiHits || msg.req >= this.wikiHits.req) this.wikiHits = { req: msg.req, hits: msg.hits, total: msg.total, micros: msg.micros }
         break
       case 'wikiArticle':
-        this.wikiArticle = msg.article
         this.wikiCache[msg.article.meta.id] = msg.article
         break
       case 'combat':
         this.combat = msg.combat
+        break
+      case 'movement':
+        this.movement = msg.movement
         break
       case 'areaTemplate':
         if (msg.by === this.me?.id) break
         if (msg.template && this.#here(msg.sceneId)) this.areas[msg.by] = { color: msg.color, area: msg.template }
         else delete this.areas[msg.by]
         break
-      case 'wikiChanged':
+      case 'wikiChanged': {
         if (this.wikiCatalog) upsert(this.wikiCatalog, msg.meta)
-        if (this.wikiArticle?.meta.id === msg.meta.id) this.wikiArticle.meta = msg.meta
+        const hit = this.wikiHits?.hits.find((h) => h.meta.id === msg.meta.id)
+        if (hit) hit.meta = msg.meta
+        if (this.wikiShown?.meta.id === msg.meta.id) this.wikiShown.meta = msg.meta
+        if (this.wikiCache[msg.meta.id]) this.wikiCache[msg.meta.id].meta = msg.meta
+        if (msg.meta.id.startsWith('monster/')) {
+          const id = msg.meta.id.slice('monster/'.length)
+          if (msg.meta.art) this.monsterArt[id] = msg.meta.art.asset
+          else delete this.monsterArt[id]
+        }
         break
+      }
       case 'wikiRemoved':
         if (this.wikiCatalog) this.wikiCatalog = this.wikiCatalog.filter((m) => m.id !== msg.id)
-        if (this.wikiArticle?.meta.id === msg.id) this.wikiArticle = null
+        if (this.wikiHits?.hits.some((h) => h.meta.id === msg.id)) {
+          this.wikiHits.hits = this.wikiHits.hits.filter((h) => h.meta.id !== msg.id)
+          this.wikiHits.total--
+        }
+        if (this.wikiShown?.meta.id === msg.id) this.wikiShown = null
+        delete this.wikiCache[msg.id]
         break
       case 'wikiShown':
         this.wikiShown = msg.article
@@ -222,6 +322,15 @@ export class TableState {
         this.flash(msg.reason)
         break
     }
+  }
+
+  resetWiki() {
+    this.wikiCatalog = null
+    this.wikiHits = null
+    this.wikiShown = null
+    this.wikiTarget = null
+    this.wikiCache = {}
+    this.monsterArt = {}
   }
 
   flash(text: string) {
@@ -233,7 +342,12 @@ export class TableState {
   /** Может ли текущий участник двигать токен (сервер всё равно проверит). */
   canMove(t: Token): boolean {
     if (!this.me) return false
-    return this.me.isMaster || (!t.hidden && t.owner === this.me.id)
+    return this.me.isMaster || (!t.hidden && t.owner === this.me.id && !this.character(t.character)?.masterControlled)
+  }
+
+  /** Доступно ли перемещение по карте в текущем ходу. */
+  canWalk(t: Token): boolean {
+    return !t.shop && this.canMove(t) && (!this.inCombat || this.turnMovement?.token === t.id)
   }
 
   playerName(id: string | null): string {
@@ -254,12 +368,28 @@ export class TableState {
     return this.combat && this.combat.sceneId === this.scene?.id ? this.combat.turn : null
   }
 
+  get inCombat(): boolean {
+    return !!this.combat && this.combat.sceneId === this.scene?.id
+  }
+
+  get turnMovement(): MovementView | null {
+    return this.movement?.sceneId === this.scene?.id && this.movement?.token === this.turnToken
+      ? this.movement
+      : null
+  }
+
+  takeWalk(id: string) {
+    const path = this.#walks.get(id)
+    this.#walks.delete(id)
+    return path
+  }
+
   get isActiveScene(): boolean {
     return !this.library || this.library.activeSceneId === this.scene?.id
   }
 }
 
-function upsert<T extends { id: string }>(list: T[], item: T) {
+function upsert<T extends { id: string | number }>(list: T[], item: T) {
   const i = list.findIndex((x) => x.id === item.id)
   if (i >= 0) list[i] = item
   else list.push(item)

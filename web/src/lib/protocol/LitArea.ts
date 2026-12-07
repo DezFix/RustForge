@@ -3,4 +3,8 @@
 /**
  * Освещённая область: источник, радиусы (пиксели) и многоугольник до стен.
  */
-export type LitArea = { x: number, y: number, bright: number, dim: number, color: string, poly: Array<number>, };
+export type LitArea = { x: number, y: number, bright: number, dim: number, color: string, 
+/**
+ * Мерцает ли свет (живой огонь).
+ */
+flame: boolean, poly: Array<number>, };

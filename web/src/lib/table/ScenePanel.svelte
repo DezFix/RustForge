@@ -1,5 +1,6 @@
 <!-- Свойства сцены (редактор мастера): название, карта, сетка, калибровка. -->
 <script lang="ts">
+  import { daylight } from './daylight'
   import Icon from '../ui/Icon.svelte'
   import type { GridKind } from '../protocol/GridKind'
   import type { TableLink, TableState } from './state.svelte'
@@ -88,6 +89,15 @@
 <div class="panel">
   <label class="fld"><span class="lab">Название</span>
     <input class="f" bind:value={name} maxlength="60" onblur={rename} onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} /></label>
+  <label class="fld"><span class="lab">Тип карты</span>
+    <select class="f" value={scene.mapKind} onchange={(e) => {
+      const mapKind = e.currentTarget.value === 'world' ? 'world' : 'tactical'
+      link.send({ type: 'travel', action: { kind: 'setMapKind', scene: scene.id, mapKind } })
+    }}>
+      <option value="tactical">Тактическая карта</option>
+      <option value="world">Карта мира</option>
+    </select>
+  </label>
 
   <span class="lab">Карта</span>
   <label class="b file" class:busy>
@@ -97,6 +107,7 @@
   </label>
   {#if scene.map}<div class="dim small sub">{scene.map.width}×{scene.map.height} px</div>{/if}
 
+  {#if scene.mapKind !== 'world'}
   <form onsubmit={apply}>
     <div class="ph left">Сетка</div>
     <div class="two">
@@ -130,6 +141,12 @@
   <WallChecks blocks={wallBlocks} onChange={(b) => (wallBlocks = b)} />
 
   <div class="ph left">Освещение</div>
+  <div class="times">
+    {#each daylight as preset (preset.name)}
+      <button class="b sm" class:on={Math.abs(lighting.darkness - preset.darkness) < 0.01}
+        onclick={() => actions.setAtmosphere({ tint: preset.tint }, preset.darkness)}>{preset.name}</button>
+    {/each}
+  </div>
   <label class="lab" for="dark">Тьма сцены · {darkness}%</label>
   <input id="dark" class="slider" type="range" min="0" max="100" step="5" bind:value={darkness}
     onchange={() => actions.setLighting({ darkness: darkness / 100 })} />
@@ -141,6 +158,7 @@
       <button class="b grow" onclick={() => actions.fogAll(true)}>Открыть всё</button>
       <button class="b grow" onclick={() => actions.fogAll(false)}>Закрыть всё</button>
     </div>
+  {/if}
   {/if}
 </div>
 
@@ -163,4 +181,7 @@
   .chk input { accent-color: var(--accent); width: 15px; height: 15px; }
   .slider { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
   .fogrow { margin-top: 8px; }
+  .times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
+  .times .b { height: 28px; padding: 0 4px; font-size: 11.5px; }
+  .times .b.on { box-shadow: 0 0 0 1px #000, 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
 </style>

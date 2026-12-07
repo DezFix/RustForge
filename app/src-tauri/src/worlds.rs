@@ -71,6 +71,16 @@ impl Worlds {
             .clone()
     }
 
+    pub async fn import_archive(&self, path: PathBuf) -> Result<WorldInfo, String> {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let dest = self.root.join(&id);
+        tauri::async_runtime::spawn_blocking(move || rustforge_storage::import_world(&path, &dest))
+            .await
+            .map_err(err)?
+            .map_err(|e| format!("Не удалось открыть архив: {e:#}"))?;
+        self.info(&id).map_err(err)
+    }
+
     fn current_id(&self) -> String {
         self.current
             .read()
@@ -266,18 +276,26 @@ pub fn world_delete(worlds: State<'_, Worlds>, id: String) -> Result<(), String>
 
 /// Сохранить открытый мир архивом.
 #[tauri::command]
-pub fn world_export(worlds: State<'_, Worlds>, path: String) -> Result<(), String> {
+pub async fn world_export(
+    worlds: State<'_, Worlds>,
+    path: String,
+    campaign_id: Option<String>,
+) -> Result<(), String> {
     let table = worlds.current();
-    table
-        .with_store(|s| rustforge_storage::export_world(s, Path::new(&path)))
-        .map_err(|e| format!("Не удалось сохранить архив: {e:#}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        table
+            .with_store(|s| match campaign_id {
+                Some(id) => rustforge_storage::export_campaign(s, &id, Path::new(&path)),
+                None => rustforge_storage::export_world(s, Path::new(&path)),
+            })
+            .map_err(|e| format!("Не удалось сохранить архив: {e:#}"))
+    })
+    .await
+    .map_err(err)?
 }
 
 /// Добавить мир из архива (не открывая его).
 #[tauri::command]
-pub fn world_import(worlds: State<'_, Worlds>, path: String) -> Result<WorldInfo, String> {
-    let id = uuid::Uuid::new_v4().simple().to_string();
-    rustforge_storage::import_world(Path::new(&path), &worlds.root.join(&id))
-        .map_err(|e| format!("Не удалось открыть архив: {e:#}"))?;
-    worlds.info(&id).map_err(err)
+pub async fn world_import(worlds: State<'_, Worlds>, path: String) -> Result<WorldInfo, String> {
+    worlds.import_archive(PathBuf::from(path)).await
 }

@@ -28,6 +28,7 @@ fn draft(name: &str, owner: Option<&str>, hidden: bool) -> TokenDraft {
         hp: None,
         conditions: Vec::new(),
         stat: None,
+        image: None,
         vision: None,
     }
 }
@@ -58,6 +59,1043 @@ fn seen(rx: &mut broadcast::Receiver<Arc<Outbound>>, viewer: &str) -> Vec<Server
 
 fn denied(msgs: &[ServerMsg]) -> bool {
     msgs.iter().any(|m| matches!(m, ServerMsg::Denied { .. }))
+}
+
+#[test]
+fn trap_stops_a_walk_once_and_stays_spent_after_reopening() {
+    use rustforge_protocol::NoteMechanism;
+    let (t, dir) = table();
+    let scene = active(&t);
+    let player = t.join("Игрок", "", "trap").unwrap().player.id;
+    create(&t, &scene, draft("Путник", Some(&player), false));
+    let id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
+    let action = ClientMsg::CreateNote {
+        scene_id: scene.clone(),
+        id: Some("trap".into()),
+        note: NoteDraft {
+            x: 175.0,
+            y: 105.0,
+            title: "Руна".into(),
+            text: String::new(),
+            mechanism: Some(NoteMechanism::Trap { armed: true }),
+        },
+    };
+    t.act(&player, action.clone());
+    assert!(t.snapshot(MASTER_ID, None).notes.is_empty());
+    t.act(MASTER_ID, action);
+    let walk = ClientMsg::MoveToken { id, col: 4, row: 1 };
+    let mover = t.snapshot(MASTER_ID, None).content.tokens[0].clone();
+    let mut path = vec![[1, 1], [2, 1], [3, 1], [4, 1]];
+    assert_eq!(t.lock().scenes[0].stop_at_trap(&mover, &mut path), vec![0]);
+    assert_eq!(path.last(), Some(&[2, 1]));
+    t.act(
+        &player,
+        ClientMsg::MoveToken {
+            id: mover.id.clone(),
+            col: 2,
+            row: 1,
+        },
+    );
+    assert!(t.snapshot(&player, None).notes.is_empty());
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    assert!(matches!(
+        t.snapshot(MASTER_ID, None).notes[0].mechanism,
+        Some(NoteMechanism::Trap { armed: false })
+    ));
+    t.act(&player, walk);
+    assert_eq!(t.snapshot(MASTER_ID, None).content.tokens[0].col, 4);
+}
+
+#[test]
+fn generated_dungeon_is_a_persisted_editable_scene_for_the_master() {
+    let (table, dir) = table();
+    let original = active(&table);
+    let campaign_id = table.snapshot(MASTER_ID, None).content.scene.campaign_id;
+    let player = table.join("Аня", "", "dungeon").unwrap().player.id;
+    let generate = |rooms| ClientMsg::GenerateDungeon {
+        campaign_id: campaign_id.clone(),
+        id: "dungeon".into(),
+        name: "Каменный склеп".into(),
+        rooms,
+        seed: Some(24),
+    };
+    let mut events = table.subscribe();
+    table.act(&player, generate(6));
+    assert!(denied(&seen(&mut events, &player)));
+    table.act(MASTER_ID, generate(0));
+    assert!(denied(&seen(&mut events, MASTER_ID)));
+    assert_eq!(
+        table.snapshot(MASTER_ID, Some("dungeon")).content.scene.id,
+        original
+    );
+
+    table.act(MASTER_ID, generate(6));
+    assert_eq!(active(&table), original);
+    assert_eq!(
+        table.snapshot(&player, Some("dungeon")).content.scene.id,
+        original
+    );
+    let content = table.snapshot(MASTER_ID, Some("dungeon")).content;
+    assert_eq!(content.scene.name, "Каменный склеп");
+    assert!(content.scene.lighting.vision);
+    let map = content.scene.map.unwrap();
+    let image = image::open(table.asset_path(&map.asset).unwrap()).unwrap();
+    assert_eq!(
+        image.width(),
+        content.scene.grid.cols * content.scene.grid.size
+    );
+    assert_eq!(
+        image.height(),
+        content.scene.grid.rows * content.scene.grid.size
+    );
+    assert!(
+        content
+            .walls
+            .iter()
+            .all(|wall| wall.blocks.movement && wall.blocks.sight)
+    );
+    let door = content
+        .walls
+        .iter()
+        .find(|wall| wall.door.is_some_and(|d| !d.open && !d.locked))
+        .unwrap();
+    let wall_count = content.walls.len();
+    table.act(
+        MASTER_ID,
+        ClientMsg::DeleteWall {
+            id: door.id.clone(),
+        },
+    );
+
+    drop(table);
+    let table = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    assert_eq!(active(&table), original);
+    let content = table.snapshot(MASTER_ID, Some("dungeon")).content;
+    assert_eq!(content.scene.map.unwrap(), map);
+    assert_eq!(content.walls.len(), wall_count - 1);
+    assert!(content.walls.iter().all(|wall| wall.id != door.id));
+}
+
+#[test]
+fn travel_resumes_a_saved_route_after_a_tactical_encounter_without_leaking_details() {
+    use rustforge_protocol::travel::*;
+
+    let (table, dir) = table();
+    let world = active(&table);
+    let campaign = table.snapshot(MASTER_ID, None).content.scene.campaign_id;
+    let player = table.join("Аня", "", "x").unwrap().player.id;
+    table.act(
+        MASTER_ID,
+        ClientMsg::CreateScene {
+            campaign_id: campaign,
+            id: Some("ambush".into()),
+            name: "Старая дорога".into(),
+        },
+    );
+    let send = |t: &Table, actor: &str, action| {
+        t.act(
+            actor,
+            ClientMsg::Travel {
+                action: Box::new(action),
+            },
+        )
+    };
+    send(
+        &table,
+        MASTER_ID,
+        TravelAction::SetMapKind {
+            scene: world.clone(),
+            map_kind: MapKind::World,
+        },
+    );
+    let point = |id: &str, x| TravelPoint {
+        id: id.into(),
+        name: id.into(),
+        x,
+        y: 0.5,
+        region: None,
+        tactical: Some("ambush".into()),
+    };
+    let config = WorldMapConfig {
+        points: vec![point("village", 0.22), point("ford", 0.75)],
+        routes: vec![TravelRoute {
+            id: "path".into(),
+            from: "village".into(),
+            to: "ford".into(),
+            minutes: 90,
+            region: Some("forest".into()),
+        }],
+        regions: vec![TravelRegion {
+            id: "forest".into(),
+            name: "Скрытая таблица".into(),
+            travel_every: 60,
+            rest_every: 0,
+            chance: 100,
+            encounters: vec![EncounterOption {
+                name: "Засада".into(),
+                tactical: Some("ambush".into()),
+            }],
+        }],
+        start: Some("village".into()),
+        party: Vec::new(),
+    };
+    send(
+        &table,
+        MASTER_ID,
+        TravelAction::SaveMap {
+            scene: world.clone(),
+            config,
+        },
+    );
+    let move_it = || TravelAction::Move {
+        scene: world.clone(),
+        route: "path".into(),
+        origin: "village".into(),
+    };
+    let mut events = table.subscribe();
+    send(&table, &player, move_it());
+    assert!(denied(&seen(&mut events, &player)));
+    send(&table, MASTER_ID, move_it());
+    let player_view = table.snapshot(&player, None).content;
+    assert_eq!(player_view.calendar.minute, 540);
+    let public = player_view.scene.world_map.unwrap();
+    assert!(public.encounter.is_none() && public.config.regions.is_empty());
+    assert!(public.config.points.iter().all(|p| p.tactical.is_none()));
+    assert_eq!(public.pending.unwrap().remaining, 30);
+    assert!(seen(&mut events, &player).iter().all(|msg| {
+        !serde_json::to_string(msg)
+            .unwrap()
+            .contains("Скрытая таблица")
+    }));
+    drop(table);
+    let table = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let master = table.snapshot(MASTER_ID, None).content;
+    assert_eq!(master.calendar.minute, 540);
+    assert_eq!(
+        master
+            .scene
+            .world_map
+            .unwrap()
+            .encounter
+            .unwrap()
+            .entry
+            .name,
+        "Засада"
+    );
+    send(
+        &table,
+        MASTER_ID,
+        TravelAction::ResolveEncounter {
+            scene: world.clone(),
+            open: true,
+        },
+    );
+    assert_eq!(table.snapshot(&player, None).content.scene.id, "ambush");
+    assert_eq!(table.snapshot(&player, None).content.calendar.minute, 540);
+    send(
+        &table,
+        MASTER_ID,
+        TravelAction::Return {
+            scene: "ambush".into(),
+        },
+    );
+    assert_eq!(table.snapshot(&player, None).content.scene.id, world);
+    send(
+        &table,
+        MASTER_ID,
+        TravelAction::Resume {
+            scene: world.clone(),
+        },
+    );
+    let arrived = table.snapshot(&player, None).content;
+    assert_eq!(arrived.calendar.minute, 570);
+    assert_eq!(
+        arrived.scene.world_map.unwrap().location.as_deref(),
+        Some("ford")
+    );
+    send(&table, MASTER_ID, move_it());
+    assert_eq!(table.snapshot(&player, None).content.calendar.minute, 570);
+    send(
+        &table,
+        MASTER_ID,
+        TravelAction::OpenLocation {
+            scene: world.clone(),
+        },
+    );
+    assert_eq!(active(&table), "ambush");
+    table.act(
+        MASTER_ID,
+        ClientMsg::DeleteScene {
+            scene_id: "ambush".into(),
+        },
+    );
+    assert_eq!(active(&table), world);
+    drop(table);
+    let table = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let world_map = table
+        .snapshot(MASTER_ID, None)
+        .content
+        .scene
+        .world_map
+        .unwrap();
+    assert!(
+        world_map
+            .config
+            .points
+            .iter()
+            .all(|point| point.tactical.is_none())
+    );
+    assert!(world_map.config.regions[0].encounters[0].tactical.is_none());
+    send(
+        &table,
+        MASTER_ID,
+        TravelAction::Move {
+            scene: world,
+            route: "path".into(),
+            origin: "ford".into(),
+        },
+    );
+    let returned = table.snapshot(MASTER_ID, None).content;
+    assert!(returned.calendar.minute > 570);
+    let encounter = returned.scene.world_map.unwrap().encounter.unwrap();
+    assert_eq!(encounter.entry.name, "Засада");
+    assert!(encounter.entry.tactical.is_none());
+}
+
+#[test]
+fn travel_interrupted_short_rest_changes_time_without_healing_and_completed_rest_is_atomic() {
+    use rustforge_protocol::{
+        progress::{RestKind, RestTarget},
+        travel::*,
+    };
+
+    let (table, dir) = table();
+    let world = active(&table);
+    let player = table.join("Аня", "", "x").unwrap().player.id;
+    new_hero(&table, &player, "hero", CharacterStart::Random);
+    table.act(&player, ClientMsg::FinishCharacter { id: "hero".into() });
+    let mut sheet = table.snapshot(&player, None).characters[0].sheet.clone();
+    sheet.hp.current = Some(1);
+    table.act(
+        MASTER_ID,
+        ClientMsg::UpdateCharacter {
+            id: "hero".into(),
+            sheet: Box::new(sheet),
+        },
+    );
+    let send = |t: &Table, action| {
+        t.act(
+            MASTER_ID,
+            ClientMsg::Travel {
+                action: Box::new(action),
+            },
+        )
+    };
+    send(
+        &table,
+        TravelAction::SetMapKind {
+            scene: world.clone(),
+            map_kind: MapKind::World,
+        },
+    );
+    let mut config = WorldMapConfig {
+        points: vec![TravelPoint {
+            id: "camp".into(),
+            name: "Привал".into(),
+            x: 0.5,
+            y: 0.5,
+            region: Some("wild".into()),
+            tactical: None,
+        }],
+        regions: vec![TravelRegion {
+            id: "wild".into(),
+            name: "Лес".into(),
+            travel_every: 0,
+            rest_every: 30,
+            chance: 100,
+            encounters: vec![EncounterOption {
+                name: "Волки".into(),
+                tactical: None,
+            }],
+        }],
+        party: vec!["hero".into()],
+        ..Default::default()
+    };
+    send(
+        &table,
+        TravelAction::SaveMap {
+            scene: world.clone(),
+            config: config.clone(),
+        },
+    );
+    let rest = |kind| TravelAction::Rest {
+        scene: world.clone(),
+        rest: kind,
+        heroes: vec![RestTarget {
+            hero: "hero".into(),
+            dice: 1,
+        }],
+    };
+    send(&table, rest(RestKind::Short));
+    let snap = table.snapshot(&player, None);
+    assert_eq!(snap.content.calendar.minute, 510);
+    assert_eq!(snap.characters[0].derived.hp, 1);
+    assert_eq!(snap.characters[0].sheet.hp.dice_used, 0);
+    assert!(snap.chat.iter().any(
+        |e| matches!(&e.body, ChatBody::Text { text } if text.contains("Короткий отдых прерван"))
+    ));
+    send(
+        &table,
+        TravelAction::ResolveEncounter {
+            scene: world.clone(),
+            open: false,
+        },
+    );
+    config.regions[0].chance = 0;
+    send(
+        &table,
+        TravelAction::SaveMap {
+            scene: world.clone(),
+            config,
+        },
+    );
+    send(&table, rest(RestKind::Short));
+    send(&table, rest(RestKind::Long));
+    send(&table, rest(RestKind::Long));
+    drop(table);
+    let table = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let snap = table.snapshot(&player, None);
+    assert_eq!(snap.content.calendar.minute, 1050);
+    assert_eq!(
+        snap.characters[0].derived.hp,
+        snap.characters[0].derived.hp_max
+    );
+    assert_eq!(snap.characters[0].sheet.hp.dice_used, 0);
+}
+
+#[test]
+fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
+    use rustforge_protocol::combat::{HpChange, TokenHp};
+    use rustforge_protocol::progress::{ProgressAction, XpAward};
+
+    let (t, dir) = table();
+    let player = t.join("Игрок", "", "x").unwrap().player.id;
+    let observer = t.join("Зритель", "", "x").unwrap().player.id;
+    new_hero(&t, &player, "hero", CharacterStart::Random);
+    t.act(&player, ClientMsg::FinishCharacter { id: "hero".into() });
+    let scene = active(&t);
+    let mut hero = draft("Герой", Some(&player), false);
+    hero.character = Some("hero".into());
+    let mut foe = draft("Гоблин", None, true);
+    foe.col = 3;
+    foe.stat = Some("goblin-warrior".into());
+    foe.hp = Some(TokenHp {
+        current: 5,
+        max: 5,
+        temp: 0,
+    });
+    let mut already_down = foe.clone();
+    already_down.hp.as_mut().unwrap().current = 0;
+    for (id, token) in [("hero-token", hero), ("foe", foe), ("corpse", already_down)] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token,
+            },
+        );
+    }
+    let mut sheet = t.snapshot(&player, None).characters[0].sheet.clone();
+    sheet.xp = 900;
+    t.act(
+        &player,
+        ClientMsg::UpdateCharacter {
+            id: "hero".into(),
+            sheet: Box::new(sheet),
+        },
+    );
+    assert_eq!(t.snapshot(&player, None).characters[0].sheet.xp, 0);
+    let level_up = || ClientMsg::LevelUp {
+        id: "hero".into(),
+        roll_hp: false,
+    };
+    let mut owner_events = t.subscribe();
+    t.act(&player, level_up());
+    assert!(denied(&seen(&mut owner_events, &player)));
+    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::ChangeHp {
+            id: "foe".into(),
+            change: HpChange::Damage(5),
+        },
+    );
+    t.act(MASTER_ID, ClientMsg::DeleteToken { id: "foe".into() });
+    let combat = t.snapshot(MASTER_ID, None).combat.unwrap().id;
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let mut master_events = t.subscribe();
+    let mut others = t.subscribe();
+    t.act(
+        MASTER_ID,
+        ClientMsg::Progress {
+            action: ProgressAction::PreviewReward,
+        },
+    );
+    assert!(seen(&mut master_events, MASTER_ID).iter().any(|msg| matches!(msg,
+        ServerMsg::CombatReward { reward } if reward.foes.len() == 1 && reward.awards[0].xp == 50
+    )));
+    assert!(
+        !seen(&mut others, &observer)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::CombatReward { .. }))
+    );
+    let finish = || ClientMsg::Progress {
+        action: ProgressAction::FinishCombat {
+            combat: combat.clone(),
+            awards: vec![XpAward {
+                hero: "hero".into(),
+                xp: 300,
+            }],
+        },
+    };
+    t.act(MASTER_ID, finish());
+    t.act(MASTER_ID, finish());
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let view = t.snapshot(&player, None);
+    assert_eq!(view.characters[0].sheet.xp, 300);
+    assert!(view.combat.is_none());
+    assert!(view.chat.iter().any(
+        |e| matches!(&e.body, ChatBody::Text { text } if text.contains("Вы получили новый уровень"))
+    ));
+    assert!(!t.snapshot(&observer, None).chat.iter().any(
+        |e| matches!(&e.body, ChatBody::Text { text } if text.contains("Вы получили новый уровень"))
+    ));
+    t.act(&player, level_up());
+    assert_eq!(t.snapshot(&player, None).characters[0].sheet.level, 2);
+}
+
+#[test]
+fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
+    use rustforge_protocol::{
+        Sheet,
+        progress::{ProgressAction, RestKind, RestTarget},
+    };
+
+    let (t, dir) = table();
+    let owner = t.join("Игрок", "", "x").unwrap().player.id;
+    let stranger = t.join("Чужой", "", "x").unwrap().player.id;
+    for (id, class) in [("fighter", "fighter"), ("warlock", "warlock")] {
+        new_hero(
+            &t,
+            &owner,
+            id,
+            CharacterStart::Import {
+                sheet: Box::new(Sheet {
+                    name: id.into(),
+                    class: class.into(),
+                    level: 2,
+                    base: [10; 6],
+                    ..Sheet::default()
+                }),
+            },
+        );
+        {
+            let mut inner = t.lock();
+            let c = inner.characters.iter_mut().find(|c| c.id == id).unwrap();
+            c.draft = false;
+            c.sheet.hp.current = Some(1);
+            c.sheet.slots_used[0] = 1;
+            c.derived = rustforge_core::hero::derive(&c.sheet);
+        }
+        let mut token = draft(id, Some(&owner), false);
+        token.character = Some(id.into());
+        token.conditions = vec!["exhaustion".into()];
+        create(&t, &active(&t), token);
+    }
+    let rest = |kind, heroes: &[&str], dice| ClientMsg::Progress {
+        action: ProgressAction::Rest {
+            kind_of_rest: kind,
+            heroes: heroes
+                .iter()
+                .map(|id| RestTarget {
+                    hero: (*id).into(),
+                    dice,
+                })
+                .collect(),
+        },
+    };
+    let mut events = t.subscribe();
+    t.act(&stranger, rest(RestKind::Long, &["fighter"], 0));
+    assert!(denied(&seen(&mut events, &stranger)));
+    for _ in 0..2 {
+        t.act(
+            &owner,
+            ClientMsg::Progress {
+                action: ProgressAction::SpendResource {
+                    hero: "fighter".into(),
+                    resource: "second-wind".into(),
+                },
+            },
+        );
+    }
+    t.act(&owner, rest(RestKind::Short, &["fighter"], 1));
+    t.act(&owner, rest(RestKind::Short, &["warlock"], 0));
+    let c = t.snapshot(&owner, None).characters;
+    let fighter = c.iter().find(|x| x.id == "fighter").unwrap();
+    assert_eq!(fighter.sheet.hp.dice_used, 1);
+    assert!(fighter.derived.hp > 1);
+    assert_eq!(
+        fighter
+            .derived
+            .resources
+            .iter()
+            .find(|pool| pool.id == "second-wind")
+            .unwrap()
+            .remaining,
+        1
+    );
+    assert_eq!(
+        c.iter()
+            .find(|x| x.id == "warlock")
+            .unwrap()
+            .sheet
+            .slots_used[0],
+        0
+    );
+    t.act(&owner, rest(RestKind::Short, &["fighter"], 2));
+    assert!(denied(&seen(&mut events, &owner)));
+    t.act(MASTER_ID, rest(RestKind::Long, &["fighter", "warlock"], 0));
+    drop(t);
+    let restored = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let view = restored.snapshot(&owner, None);
+    assert!(
+        view.characters
+            .iter()
+            .all(|c| c.derived.hp == c.derived.hp_max
+                && c.sheet.hp.dice_used == 0
+                && c.sheet.resources_spent.is_empty())
+    );
+    assert!(
+        view.content
+            .tokens
+            .iter()
+            .all(|token| token.hp.is_some_and(|hp| hp.current == hp.max)
+                && !token.conditions.contains(&"exhaustion".into()))
+    );
+}
+
+#[test]
+fn battle_strike_is_authoritative_and_damage_survives_restart_once() {
+    use rustforge_protocol::combat::{AttackChoice, BattleAction, TokenHp};
+
+    let (t, dir) = table();
+    let scene = active(&t);
+    let observer = t.join("Зритель", "", "x").unwrap().player.id;
+    let mut attacker = draft("Бандит", None, false);
+    attacker.stat = Some("bandit".into());
+    let mut target = draft("Цель", None, false);
+    target.col = 2;
+    target.hp = Some(TokenHp {
+        current: 40,
+        max: 40,
+        temp: 3,
+    });
+    for (id, token) in [("attacker", attacker), ("target", target)] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token,
+            },
+        );
+    }
+    let attack = || ClientMsg::Battle {
+        action: Box::new(BattleAction::Attack {
+            source: "attacker".into(),
+            target: "target".into(),
+            attack: AttackChoice::Monster("Скимитар".into()),
+        }),
+    };
+    let mut events = t.subscribe();
+    t.act(&observer, attack());
+    assert!(denied(&seen(&mut events, &observer)));
+    let (id, damage) = (0..32)
+        .find_map(|_| {
+            t.act(MASTER_ID, attack());
+            seen(&mut events, &observer)
+                .into_iter()
+                .find_map(|event| match event {
+                    ServerMsg::Chat { entry } => match entry.body {
+                        ChatBody::Strike { outcome } if outcome.hit => {
+                            assert!(outcome.applied);
+                            Some((entry.id, outcome.damage.unwrap()))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                })
+        })
+        .expect("хотя бы одно попадание");
+    let apply = || ClientMsg::Battle {
+        action: Box::new(BattleAction::ApplyHit { entry: id }),
+    };
+    t.act(&observer, apply());
+    assert!(denied(&seen(&mut events, &observer)));
+    t.act(MASTER_ID, apply());
+    t.act(MASTER_ID, apply());
+    assert!(denied(&seen(&mut events, MASTER_ID)));
+    drop(t);
+    let restored = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let snap = restored.snapshot(MASTER_ID, None);
+    let hp = snap
+        .content
+        .tokens
+        .iter()
+        .find(|t| t.id == "target")
+        .unwrap()
+        .hp
+        .as_ref()
+        .unwrap();
+    assert_eq!(hp.current, 40 - damage.saturating_sub(3));
+    assert_eq!(hp.temp, 3_u16.saturating_sub(damage));
+    assert!(
+        snap.chat
+            .iter()
+            .any(|e| e.id == id
+                && matches!(&e.body, ChatBody::Strike { outcome } if outcome.applied))
+    );
+}
+
+#[test]
+fn ranged_attack_rolls_for_each_target_up_to_a_closed_door() {
+    use rustforge_protocol::combat::{AttackChoice, BattleAction, TokenHp};
+    use rustforge_protocol::vision::{Door, WallBlocks, WallDraft};
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let observer = t.join("Зритель", "", "x").unwrap().player.id;
+    let mut attacker = draft("Бандит", Some(&observer), false);
+    attacker.stat = Some("bandit".into());
+    let mut ally = draft("Союзник", Some(&observer), false);
+    ally.col = 3;
+    ally.hp = Some(TokenHp {
+        current: 40,
+        max: 40,
+        temp: 0,
+    });
+    let mut target = ally.clone();
+    target.name = "Цель".into();
+    target.col = 5;
+    let mut second = ally.clone();
+    second.col = 4;
+    let mut aside = ally.clone();
+    aside.row += 1;
+    for (id, token) in [
+        ("archer", attacker),
+        ("ally", ally),
+        ("second", second),
+        ("aside", aside),
+        ("target", target),
+    ] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token,
+            },
+        );
+    }
+    let battle = |actor: &str, action| {
+        t.act(
+            actor,
+            ClientMsg::Battle {
+                action: Box::new(action),
+            },
+        )
+    };
+
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene,
+            id: Some("door".into()),
+            wall: WallDraft {
+                x1: 140.0,
+                y1: 70.0,
+                x2: 140.0,
+                y2: 140.0,
+                blocks: WallBlocks::default(),
+                door: Some(Door::default()),
+            },
+        },
+    );
+    let attack = || AttackChoice::Monster("Лёгкий арбалет".into());
+    let shot = || BattleAction::Attack {
+        source: "archer".into(),
+        target: "target".into(),
+        attack: attack(),
+    };
+    let mut master = t.subscribe();
+    let mut player = t.subscribe();
+    battle(&observer, shot());
+    assert!(denied(&seen(&mut player, &observer)));
+    assert!(seen(&mut master, MASTER_ID).iter().any(|msg| matches!(msg,
+        ServerMsg::BattleVisual { visual, .. } if visual.blocked && visual.to[0] == 140.0
+    )));
+    t.act(MASTER_ID, ClientMsg::ToggleDoor { id: "door".into() });
+    battle(&observer, shot());
+    let notices = seen(&mut player, &observer);
+    let targets: Vec<_> = notices
+        .iter()
+        .filter_map(|msg| match msg {
+            ServerMsg::Chat { entry } => match &entry.body {
+                ChatBody::Strike { outcome } => Some(outcome.target.as_str()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(targets, ["ally", "second", "target"]);
+}
+
+#[test]
+fn death_save_is_persistent_and_only_available_on_the_owners_turn() {
+    use rustforge_protocol::combat::HpChange;
+    let (t, dir) = table();
+    let scene = active(&t);
+    let owner = t.join("Герой", "", "x").unwrap().player.id;
+    let other = t.join("Зритель", "", "y").unwrap().player.id;
+    new_hero(&t, &owner, "hero", CharacterStart::Random);
+    let mut token = draft("Герой", None, false);
+    token.character = Some("hero".into());
+    create(&t, &scene, token);
+    let id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
+    let hp = t.lock().token(&id).unwrap().hp.unwrap();
+    t.resolve_hp(&id, HpChange::Damage(hp.current)).unwrap();
+    let save = || ClientMsg::SheetRoll {
+        id: "hero".into(),
+        roll: SheetRoll::DeathSave,
+        audience: Audience::Public,
+    };
+    let mut events = t.subscribe();
+    t.act(&owner, save());
+    assert!(denied(&seen(&mut events, &owner)));
+    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    assert!(
+        t.snapshot(&owner, None)
+            .combat
+            .unwrap()
+            .death_save_available
+    );
+    t.act(&other, save());
+    assert!(denied(&seen(&mut events, &other)));
+    t.act(&owner, save());
+    assert!(
+        !t.snapshot(&owner, None)
+            .combat
+            .unwrap()
+            .death_save_available
+    );
+    let recorded = t.lock().characters[0].sheet.hp;
+    assert!(recorded.current == Some(1) || recorded.death_successes + recorded.death_failures > 0);
+    drop(t);
+    let restored = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    assert_eq!(restored.lock().characters[0].sheet.hp, recorded);
+    let mut events = restored.subscribe();
+    restored.act(&owner, save());
+    assert!(denied(&seen(&mut events, &owner)));
+    for _ in 0..4 {
+        restored.resolve_hp(&id, HpChange::Damage(1)).unwrap();
+    }
+    assert_eq!(
+        restored.lock().token(&id).unwrap().health.as_deref(),
+        Some("Мёртв")
+    );
+    assert!(restored.resolve_hp(&id, HpChange::Heal(10)).is_err());
+}
+
+#[test]
+fn npc_death_is_visible_without_exposing_hit_points() {
+    use rustforge_protocol::combat::{HpChange, TokenHp};
+    let (t, _dir) = table();
+    let viewer = t.join("Игрок", "", "x").unwrap().player.id;
+    let mut npc = draft("Страж", None, false);
+    npc.hp = Some(TokenHp {
+        current: 5,
+        max: 5,
+        temp: 3,
+    });
+    create(&t, &active(&t), npc);
+    let id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
+    t.resolve_hp(&id, HpChange::Damage(8)).unwrap();
+    let token = t.snapshot(&viewer, None).content.tokens.remove(0);
+    assert_eq!(token.health.as_deref(), Some("Мёртв"));
+    assert!(token.hp.is_none());
+    assert!(t.resolve_hp(&id, HpChange::Heal(1)).is_err());
+}
+
+#[test]
+fn battle_area_resolves_immunity_concentration_and_timed_effects() {
+    use rustforge_protocol::character::SpellStats;
+    use rustforge_protocol::combat::{BattleAction, HpChange, PlacedArea, TokenHp};
+    use rustforge_protocol::{srd::Ability, wiki::AreaShape};
+
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let owner = t.join("Маг", "", "x").unwrap().player.id;
+    new_hero(&t, &owner, "wizard", CharacterStart::Random);
+    {
+        let mut inner = t.lock();
+        let hero = inner
+            .characters
+            .iter_mut()
+            .find(|h| h.id == "wizard")
+            .unwrap();
+        hero.sheet.spells.extend(["fireball".into(), "web".into()]);
+        hero.derived.spellcasting = Some(SpellStats {
+            ability: Ability::Int,
+            dc: 30,
+            attack: 6,
+            slots: [0; 9],
+            pact_level: 0,
+            cantrips_max: 0,
+            prepared_max: 2,
+            max_level: 3,
+        });
+    }
+    let mut caster = draft("Маг", Some(&owner), false);
+    caster.character = Some("wizard".into());
+    let mut target = draft("Мишень", None, false);
+    target.col = 10;
+    target.hp = Some(TokenHp {
+        current: 70,
+        max: 70,
+        temp: 0,
+    });
+    let mut dragon = target.clone();
+    dragon.name = "Дракон".into();
+    dragon.col += 1;
+    dragon.stat = Some("young-red-dragon".into());
+    let mut resistant = target.clone();
+    resistant.name = "Элементаль".into();
+    resistant.row += 1;
+    resistant.stat = Some("water-elemental".into());
+    resistant.hidden = true;
+    for (id, token) in [
+        ("caster", caster),
+        ("target", target),
+        ("dragon", dragon),
+        ("resistant", resistant),
+    ] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token,
+            },
+        );
+    }
+    let tokens = || t.snapshot(MASTER_ID, None).content.tokens;
+    let placement = || PlacedArea {
+        shape: AreaShape::Line,
+        feet: 1,
+        label: String::new(),
+        x: 735.0,
+        y: 105.0,
+        tx: 735.0,
+        ty: 105.0,
+    };
+    let cast = |spell: &str| {
+        t.act(
+            MASTER_ID,
+            ClientMsg::Battle {
+                action: Box::new(BattleAction::Area {
+                    source: "caster".into(),
+                    spell: spell.into(),
+                    placement: placement(),
+                }),
+            },
+        )
+    };
+    let mut events = t.subscribe();
+    t.act(
+        &owner,
+        ClientMsg::Battle {
+            action: Box::new(BattleAction::PreviewArea {
+                source: "caster".into(),
+                spell: "fireball".into(),
+                placement: placement(),
+                request: 7,
+            }),
+        },
+    );
+    assert!(seen(&mut events, &owner).iter().any(|msg| matches!(msg,
+        ServerMsg::BattleAreaPreview { request: 7, area, targets, .. }
+            if area.shape == AreaShape::Sphere && area.feet == 20
+                && targets.iter().any(|id| id == "target")
+                && !targets.iter().any(|id| id == "resistant")
+    )));
+    cast("fireball");
+    let hp = |id: &str| {
+        tokens()
+            .into_iter()
+            .find(|t| t.id == id)
+            .unwrap()
+            .hp
+            .unwrap()
+            .current
+    };
+    let normal_damage = 70 - hp("target");
+    assert!(normal_damage >= 8);
+    assert_eq!(hp("dragon"), 70);
+    assert_eq!(70 - hp("resistant"), normal_damage / 2);
+    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    cast("web");
+    assert!(
+        tokens()
+            .iter()
+            .any(|t| t.id == "caster" && t.concentration.is_some())
+    );
+    assert!(
+        tokens()
+            .iter()
+            .any(|t| t.id == "target" && t.effects.iter().any(|e| e.condition == "restrained"))
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::Battle {
+            action: Box::new(BattleAction::Effect {
+                token: "target".into(),
+                condition: "shield".into(),
+                rounds: 1,
+            }),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::ChangeHp {
+            id: "caster".into(),
+            change: HpChange::Damage(9999),
+        },
+    );
+    assert!(tokens().iter().all(
+        |t| t.concentration.is_none() && t.effects.iter().all(|e| e.condition != "restrained")
+    ));
+    assert!(
+        tokens()
+            .iter()
+            .any(|t| t.effects.iter().any(|e| e.condition == "shield"))
+    );
+    for _ in 0..4 {
+        t.act(MASTER_ID, ClientMsg::NextTurn);
+    }
+    assert!(tokens().iter().all(|t| t.effects.is_empty()));
 }
 
 #[test]
@@ -112,6 +1150,7 @@ fn hidden_tokens_and_notes_never_reach_players() {
             scene_id: scene.clone(),
             id: None,
             note: NoteDraft {
+                mechanism: None,
                 x: 10.0,
                 y: 10.0,
                 title: "Тайна".into(),
@@ -410,6 +1449,395 @@ fn new_hero(t: &Table, actor: &str, id: &str, start: CharacterStart) {
 }
 
 #[test]
+fn placing_a_library_hero_is_master_only_and_atomic() {
+    let (t, _dir) = table();
+    let player = t.join("Мира", "", "x").unwrap().player.id;
+    new_hero(&t, &player, "original", CharacterStart::Random);
+    let scene = active(&t);
+    let mut sheet = t.snapshot(MASTER_ID, None).characters[0].sheet.clone();
+    sheet.portrait = None;
+    let place = |scene: &str| ClientMsg::PlaceLibraryHero {
+        scene_id: scene.into(),
+        id: "placed".into(),
+        token: draft("Копия", None, true),
+        sheet: Box::new(sheet.clone()),
+    };
+    t.act(&player, place(&scene));
+    t.act(MASTER_ID, place("missing"));
+    assert_eq!(t.snapshot(MASTER_ID, None).characters.len(), 1);
+    t.act(MASTER_ID, place(&scene));
+    t.act(MASTER_ID, place(&scene));
+    let view = t.snapshot(MASTER_ID, None);
+    assert_eq!(view.characters.len(), 2);
+    assert_eq!(view.content.tokens.len(), 1);
+    let copy = view.characters.iter().find(|c| c.id != "original").unwrap();
+    assert_eq!(view.content.tokens[0].character.as_ref(), Some(&copy.id));
+    assert!(copy.owner.is_none() && !copy.draft);
+    assert_eq!(copy.sheet.base, sheet.base);
+    assert!(t.snapshot(&player, None).content.tokens.is_empty());
+}
+
+#[test]
+fn economy_trade_and_loot_are_authoritative_and_survive_export() {
+    use rustforge_protocol::character::Coins;
+    use rustforge_protocol::economy::EconomyAction::*;
+    use rustforge_protocol::inventory::InventoryAction;
+    use rustforge_storage::{export_world, import_world};
+
+    let (t, d) = table();
+    let owner = t.join("Аня", "", "test").unwrap().player.id;
+    let stranger = t.join("Дима", "", "test").unwrap().player.id;
+    new_hero(&t, &owner, "buyer", CharacterStart::Random);
+    t.act(&owner, ClientMsg::FinishCharacter { id: "buyer".into() });
+    let mut sheet = t.snapshot(&owner, None).characters[0].sheet.clone();
+    sheet.coins = Coins {
+        gp: 1,
+        sp: 1,
+        cp: 0,
+    };
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateCharacter {
+            id: "buyer".into(),
+            sheet: Box::new(sheet),
+        },
+    );
+
+    let scene = active(&t);
+    create(&t, &scene, draft("Торговец", None, false));
+    let token = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
+    let intent = |action| ClientMsg::Economy {
+        action: Box::new(action),
+    };
+    t.act(
+        MASTER_ID,
+        intent(SetShop {
+            token: token.clone(),
+            enabled: true,
+        }),
+    );
+    let article = "magic/wand-of-fireballs".to_owned();
+    let stock = |quantity, price| {
+        intent(SetOffer {
+            token: token.clone(),
+            article: article.clone(),
+            quantity,
+            price,
+            payout: Some(20),
+        })
+    };
+    t.act(MASTER_ID, stock(1, 120));
+    let buy = || {
+        intent(Buy {
+            token: token.clone(),
+            hero: "buyer".into(),
+            article: article.clone(),
+        })
+    };
+    let mut rx = t.subscribe();
+    t.act(&owner, buy());
+    assert!(denied(&seen(&mut rx, &owner)));
+    t.act(MASTER_ID, stock(1, 60));
+    t.act(&stranger, buy());
+    assert!(denied(&seen(&mut rx, &stranger)));
+    let mut sheet = t.snapshot(&owner, None).characters[0].sheet.clone();
+    sheet.coins.gp = 900;
+    t.act(
+        &owner,
+        ClientMsg::UpdateCharacter {
+            id: "buyer".into(),
+            sheet: Box::new(sheet),
+        },
+    );
+    t.act(
+        &owner,
+        ClientMsg::Inventory {
+            hero: "buyer".into(),
+            action: InventoryAction::Add {
+                article: article.clone(),
+                quantity: 1,
+            },
+        },
+    );
+    let before = &t.snapshot(&owner, None).characters[0].sheet;
+    assert_eq!(before.coins.gp, 1);
+    assert!(!before.inventory.iter().any(|item| item.item == article));
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| t.act(&owner, buy()));
+        scope.spawn(|| t.act(&owner, buy()));
+    });
+    let sheet = &t.snapshot(&owner, None).characters[0].sheet;
+    assert_eq!(
+        sheet.coins,
+        Coins {
+            gp: 0,
+            sp: 5,
+            cp: 0
+        }
+    );
+    let bought = sheet
+        .inventory
+        .iter()
+        .find(|item| item.item == article)
+        .unwrap();
+    t.act(
+        &owner,
+        ClientMsg::Inventory {
+            hero: "buyer".into(),
+            action: InventoryAction::Attune {
+                item: bought.id.clone(),
+                attuned: true,
+            },
+        },
+    );
+    t.act(
+        &owner,
+        ClientMsg::Inventory {
+            hero: "buyer".into(),
+            action: InventoryAction::Use {
+                item: bought.id.clone(),
+                spell: None,
+                charges: 2,
+            },
+        },
+    );
+    t.act(
+        &owner,
+        intent(Sell {
+            token: token.clone(),
+            hero: "buyer".into(),
+            item: bought.id.clone(),
+        }),
+    );
+    assert_eq!(t.snapshot(&owner, None).characters[0].sheet.coins.sp, 7);
+    assert_eq!(
+        t.snapshot(&owner, None).content.tokens[0]
+            .shop
+            .as_ref()
+            .unwrap()
+            .offers[0]
+            .stock
+            .quantity,
+        1
+    );
+    t.act(&owner, buy());
+    let sheet = &t.snapshot(&owner, None).characters[0].sheet;
+    assert_eq!(sheet.coins.sp, 1);
+    assert_eq!(
+        sheet
+            .inventory
+            .iter()
+            .find(|item| item.item == article)
+            .unwrap()
+            .instance
+            .as_ref()
+            .unwrap()
+            .charges,
+        5
+    );
+
+    let chest = "chest".to_owned();
+    t.act(
+        MASTER_ID,
+        intent(CreateChest {
+            id: Some(chest.clone()),
+            scene: scene.clone(),
+            x: 120.0,
+            y: 140.0,
+        }),
+    );
+    t.act(
+        MASTER_ID,
+        intent(SetLoot {
+            chest: chest.clone(),
+            article: "item/dagger".into(),
+            quantity: 1,
+        }),
+    );
+    assert!(t.snapshot(&owner, None).content.objects.is_empty());
+    let reveal = |locked| {
+        intent(SetChest {
+            chest: chest.clone(),
+            name: "Добыча".into(),
+            locked,
+            hidden: false,
+        })
+    };
+    let open = || {
+        intent(OpenChest {
+            chest: chest.clone(),
+        })
+    };
+    let loot = || {
+        intent(Loot {
+            chest: chest.clone(),
+            hero: "buyer".into(),
+            article: "item/dagger".into(),
+        })
+    };
+    t.act(&owner, open());
+    assert!(denied(&seen(&mut rx, &owner)));
+    t.act(MASTER_ID, reveal(true));
+    t.act(&owner, open());
+    assert!(denied(&seen(&mut rx, &owner)));
+    assert!(
+        t.snapshot(&owner, None).content.objects[0]
+            .chest
+            .as_ref()
+            .unwrap()
+            .loot
+            .is_empty()
+    );
+    t.act(MASTER_ID, reveal(false));
+    t.act(&owner, open());
+    assert_eq!(
+        t.snapshot(&owner, None).content.objects[0]
+            .chest
+            .as_ref()
+            .unwrap()
+            .loot
+            .len(),
+        1
+    );
+    t.act(&owner, loot());
+    seen(&mut rx, &owner);
+    t.act(&owner, loot());
+    assert!(denied(&seen(&mut rx, &owner)));
+
+    drop(t);
+    let store = Store::open(d.path()).unwrap();
+    let archive = d.path().join("economy.zip");
+    export_world(&store, &archive).unwrap();
+    let restored = d.path().join("restored");
+    import_world(&archive, &restored).unwrap();
+    let t = Table::open(Store::open(&restored).unwrap()).unwrap();
+    let restored = t.snapshot(MASTER_ID, None);
+    assert!(restored.economy_active);
+    assert_eq!(
+        restored.content.tokens[0].shop.as_ref().unwrap().offers[0].price,
+        60
+    );
+    let chest = restored.content.objects[0].chest.as_ref().unwrap();
+    assert!(chest.opened && chest.loot.is_empty());
+}
+
+#[test]
+fn economy_craft_checks_tool_and_consumes_materials_only_on_success() {
+    use rustforge_protocol::economy::{EconomyAction::*, Ingredient, RecipeDraft};
+    use rustforge_protocol::inventory::InventoryAction;
+    use rustforge_protocol::srd::Ability;
+
+    let (t, d) = table();
+    let owner = t.join("Аня", "", "test").unwrap().player.id;
+    new_hero(&t, &owner, "artisan", CharacterStart::Random);
+    t.act(
+        &owner,
+        ClientMsg::FinishCharacter {
+            id: "artisan".into(),
+        },
+    );
+    let view = || t.snapshot(&owner, None);
+    let ability = Ability::ALL
+        .into_iter()
+        .max_by_key(|a| view().characters[0].derived.mods[a.index()])
+        .unwrap();
+    let material = "magic/potions-of-healing";
+    let result = "magic/wand-of-fireballs";
+    let tool = "item/herbalism-kit";
+    let intent = |action| ClientMsg::Economy {
+        action: Box::new(action),
+    };
+    let recipe = |id, dc| {
+        intent(SaveRecipe {
+            id,
+            draft: RecipeDraft {
+                name: "Работа ремесленника".into(),
+                output: result.into(),
+                quantity: 1,
+                materials: vec![Ingredient {
+                    article: material.into(),
+                    quantity: 2,
+                }],
+                material_cost: 0,
+                tool: tool.into(),
+                minutes: 90,
+                ability,
+                dc: Some(dc),
+            },
+        })
+    };
+    t.act(MASTER_ID, recipe(None, 40));
+    let id = view()
+        .recipes
+        .iter()
+        .find(|r| r.draft.dc == Some(40))
+        .unwrap()
+        .id
+        .clone();
+    let craft = || {
+        intent(Craft {
+            hero: "artisan".into(),
+            recipe: id.clone(),
+        })
+    };
+    let count = |article: &str| {
+        view().characters[0]
+            .sheet
+            .inventory
+            .iter()
+            .filter(|it| it.item == article)
+            .map(|it| it.qty)
+            .sum::<u16>()
+    };
+    let give = |article: &str, quantity| ClientMsg::Inventory {
+        hero: "artisan".into(),
+        action: InventoryAction::Add {
+            article: article.into(),
+            quantity,
+        },
+    };
+    for item in &view().characters[0].sheet.inventory {
+        if item.item == "herbalism-kit" {
+            t.act(
+                MASTER_ID,
+                ClientMsg::Inventory {
+                    hero: "artisan".into(),
+                    action: InventoryAction::Drop {
+                        item: item.id.clone(),
+                        quantity: item.qty,
+                    },
+                },
+            );
+        }
+    }
+    t.act(MASTER_ID, give(material, 2));
+    let mut rx = t.subscribe();
+    t.act(&owner, craft());
+    assert!(denied(&seen(&mut rx, &owner)), "нужен инструмент");
+    t.act(MASTER_ID, give(tool, 1));
+    t.act(&owner, craft());
+    assert_eq!(count(material), 2);
+    assert_eq!(count(result), 0);
+    t.act(MASTER_ID, recipe(Some(id.clone()), 1));
+    t.act(&owner, craft());
+    assert_eq!(count(material), 0);
+    assert_eq!(count(result), 1);
+    assert!(view().chat.iter().any(|entry| matches!(&entry.body, ChatBody::Text { text } if text.contains("90 мин.") && text.contains("изготовлено"))));
+
+    drop(t);
+    let store = Store::open(d.path()).unwrap();
+    let campaign = store.campaigns().unwrap().remove(0);
+    let archive = d.path().join("recipes.zip");
+    rustforge_storage::export_campaign(&store, &campaign.id, &archive).unwrap();
+    let restored = d.path().join("restored");
+    rustforge_storage::import_world(&archive, &restored).unwrap();
+    let store = Store::open(&restored).unwrap();
+    assert_eq!(store.recipes().unwrap()[0].id, id);
+    assert_eq!(store.recipes().unwrap()[0].draft.dc, Some(1));
+}
+
+#[test]
 fn heroes_are_private_to_owner_and_master() {
     let (t, _d) = table();
     let anya = t.join("Аня", "", "x").unwrap().player.id;
@@ -574,6 +2002,15 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
 
     // Готового героя можно повысить; уровень и хиты переживают перезапуск.
     t.act(&anya, ClientMsg::FinishCharacter { id: "h".into() });
+    let mut sheet = t.snapshot(&anya, None).characters[0].sheet.clone();
+    sheet.xp = rustforge_core::hero::next_level_xp(sheet.level).unwrap();
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateCharacter {
+            id: "h".into(),
+            sheet: Box::new(sheet),
+        },
+    );
     t.act(
         &anya,
         ClientMsg::LevelUp {
@@ -593,6 +2030,132 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
     t.act(MASTER_ID, ClientMsg::DeleteCharacter { id: "h".into() });
     let tok = t.snapshot(MASTER_ID, None).content.tokens[0].clone();
     assert_eq!((tok.character, tok.owner), (None, None));
+}
+
+#[test]
+fn master_control_survives_resume_and_preserves_the_current_turn() {
+    use rustforge_protocol::combat::{AttackChoice, BattleAction};
+
+    let (t, dir) = table();
+    let player = t.join("Аня", "", "controller").unwrap();
+    let owner = &player.player.id;
+    new_hero(&t, owner, "hero", CharacterStart::Random);
+    t.act(owner, ClientMsg::FinishCharacter { id: "hero".into() });
+    let scene = active(&t);
+    let mut hero_token = draft("Герой", None, false);
+    hero_token.character = Some("hero".into());
+    create(&t, &scene, hero_token);
+    let id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene.clone(),
+        },
+    );
+    let mut target = draft("Цель", None, false);
+    target.col = 3;
+    create(&t, &scene, target);
+    let target = t
+        .snapshot(MASTER_ID, None)
+        .content
+        .tokens
+        .into_iter()
+        .find(|tok| tok.name == "Цель")
+        .unwrap()
+        .id;
+
+    let take = |master_controlled| ClientMsg::SetCharacterControl {
+        id: "hero".into(),
+        master_controlled,
+    };
+    let walk = |col, row| ClientMsg::MoveToken {
+        id: id.clone(),
+        col,
+        row,
+    };
+    let roll = || ClientMsg::SheetRoll {
+        id: "hero".into(),
+        roll: SheetRoll::Initiative,
+        audience: Audience::Public,
+    };
+    let attack = || ClientMsg::Battle {
+        action: Box::new(BattleAction::Attack {
+            source: id.clone(),
+            target: target.clone(),
+            attack: AttackChoice::Weapon(0),
+        }),
+    };
+
+    let mut events = t.subscribe();
+    t.act(owner, take(true));
+    assert!(denied(&seen(&mut events, owner)));
+    t.act(owner, walk(2, 1));
+    assert!(!denied(&seen(&mut events, owner)));
+    let before = t.snapshot(owner, None);
+    assert!(
+        before
+            .movement
+            .as_ref()
+            .is_some_and(|m| m.remaining < m.limit)
+    );
+    t.act(MASTER_ID, take(true));
+    let moved = t.snapshot(MASTER_ID, None).movement.unwrap();
+    assert_eq!(before.movement.as_ref(), Some(&moved));
+    assert!(seen(&mut events, owner).iter().any(|m| matches!(m,
+        ServerMsg::CharacterUpsert { character } if character.master_controlled
+    )));
+    assert!(t.snapshot(owner, None).movement.is_none());
+
+    t.leave(owner, player.conn);
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    assert_eq!(
+        &t.resume(&player.token, "controller").unwrap().player.id,
+        owner
+    );
+    let resumed = t.snapshot(owner, None);
+    let mut expected = before.characters[0].clone();
+    expected.master_controlled = true;
+    assert_eq!(resumed.characters, [expected]);
+    assert_eq!(resumed.combat, before.combat);
+    assert_eq!(t.snapshot(MASTER_ID, None).movement.as_ref(), Some(&moved));
+
+    let mut events = t.subscribe();
+    for command in [
+        walk(2, 2),
+        roll(),
+        attack(),
+        ClientMsg::NextTurn,
+        ClientMsg::ReleaseCharacter { id: "hero".into() },
+    ] {
+        t.act(owner, command);
+        assert!(denied(&seen(&mut events, owner)));
+    }
+
+    t.act(MASTER_ID, walk(2, 2));
+    t.act(MASTER_ID, roll());
+    t.act(MASTER_ID, attack());
+    assert!(!denied(&seen(&mut events, MASTER_ID)));
+    let current_movement = t.snapshot(MASTER_ID, None).movement.unwrap();
+    assert!(current_movement.remaining < moved.remaining);
+
+    t.act(MASTER_ID, take(false));
+    let returned = t.snapshot(owner, None);
+    assert_eq!(returned.characters, before.characters);
+    assert_eq!(returned.combat, before.combat);
+    assert_eq!(returned.movement, Some(current_movement));
+    for command in [roll(), walk(1, 2)] {
+        t.act(owner, command);
+        assert!(!denied(&seen(&mut events, owner)));
+    }
+
+    t.act(MASTER_ID, take(true));
+    t.act(MASTER_ID, ClientMsg::NextTurn);
+    assert!(!denied(&seen(&mut events, MASTER_ID)));
+    assert_eq!(
+        t.snapshot(owner, None).combat.unwrap().round,
+        before.combat.unwrap().round + 1
+    );
 }
 
 #[test]
@@ -639,6 +2202,7 @@ fn draft_article(title: &str, visible: bool) -> rustforge_protocol::wiki::WikiDr
         summary: String::new(),
         body: "Тайный склад контрабандистов под мельницей.".into(),
         visible,
+        item: None,
     }
 }
 
@@ -753,9 +2317,595 @@ fn hidden_world_articles_never_reach_players() {
     assert!(denied(&seen(&mut rx, &anya)));
 }
 
+#[test]
+fn wiki_artwork_is_master_only_and_persists() {
+    let (t, d) = table();
+    let player = t.join("Аня", "", "x").unwrap().player.id;
+    let asset = t.put_asset(b"test image", "png").unwrap();
+    let monster = "monster/goblin-warrior";
+    let set = |id: &str, asset: Option<&str>| ClientMsg::WikiArtwork {
+        id: id.to_owned(),
+        asset: asset.map(str::to_owned),
+    };
+
+    let mut rx = t.subscribe();
+    t.act(&player, set(monster, Some(&asset)));
+    assert!(denied(&seen(&mut rx, &player)));
+    t.act(MASTER_ID, set(monster, Some("missing.png")));
+    assert!(denied(&seen(&mut rx, MASTER_ID)));
+    assert!(t.snapshot(&player, None).monster_art.is_empty());
+
+    t.act(MASTER_ID, set(monster, Some(&asset)));
+    assert!(seen(&mut rx, &player).iter().any(|msg| {
+        matches!(msg, ServerMsg::WikiChanged { meta } if meta.id == monster
+            && meta.art.as_ref().is_some_and(|art| art.custom && art.asset == asset))
+    }));
+    assert_eq!(
+        t.snapshot(&player, None).monster_art["goblin-warrior"],
+        asset
+    );
+
+    let id = "world/hidden-art";
+    let save = |visible| ClientMsg::WikiSave {
+        id: Some(id.into()),
+        draft: draft_article("Мельница", visible),
+    };
+    t.act(MASTER_ID, save(false));
+    t.act(MASTER_ID, set(id, Some(&asset)));
+    assert!(seen(&mut rx, &player).is_empty());
+    t.act(MASTER_ID, save(true));
+    assert!(seen(&mut rx, &player).iter().any(|msg| {
+        matches!(msg, ServerMsg::WikiChanged { meta } if meta.id == id && meta.art.is_some())
+    }));
+
+    drop(t);
+    let t = Table::open(Store::open(d.path()).unwrap()).unwrap();
+    assert_eq!(
+        t.snapshot(&player, None).monster_art["goblin-warrior"],
+        asset
+    );
+    let mut rx = t.subscribe();
+    t.act(MASTER_ID, set(monster, None));
+    t.act(MASTER_ID, ClientMsg::WikiDelete { id: id.into() });
+    assert!(t.snapshot(&player, None).monster_art.is_empty());
+    assert!(seen(&mut rx, &player).iter().any(|msg| {
+        matches!(msg, ServerMsg::WikiChanged { meta } if meta.id == monster && meta.art.is_none())
+    }));
+    assert!(
+        Store::open(d.path())
+            .unwrap()
+            .wiki_art()
+            .unwrap()
+            .is_empty()
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Бой
 // ---------------------------------------------------------------------------
+
+#[test]
+fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
+    use rustforge_protocol::combat::{ApplyMode, HpChange, RollEffect};
+    use rustforge_protocol::inventory::InventoryAction::*;
+
+    let (t, dir) = table();
+    let scene = active(&t);
+    let alice = t.join("Аня", "", "x").unwrap().player.id;
+    let bob = t.join("Борис", "", "x").unwrap().player.id;
+    for (user, hero) in [(&alice, "owner"), (&bob, "receiver")] {
+        new_hero(&t, user, hero, CharacterStart::Random);
+        t.act(user, ClientMsg::FinishCharacter { id: hero.into() });
+    }
+    let owner = |t: &Table| t.snapshot(&alice, None).characters.remove(0);
+    let receiver = |t: &Table| t.snapshot(&bob, None).characters.remove(0);
+    let intent = |action| ClientMsg::Inventory {
+        hero: "owner".into(),
+        action,
+    };
+    let potion = "magic/potions-of-healing";
+    let add = || {
+        intent(Add {
+            article: potion.into(),
+            quantity: 2,
+        })
+    };
+    let find = |c: &rustforge_protocol::Character| {
+        c.sheet.inventory.iter().find(|i| i.item == potion).cloned()
+    };
+    let mut bob_events = t.subscribe();
+    t.act(&bob, add());
+    assert!(denied(&seen(&mut bob_events, &bob)));
+    assert!(find(&owner(&t)).is_none());
+    t.act(MASTER_ID, add());
+    let stack = find(&owner(&t)).unwrap();
+    assert_eq!(stack.qty, 2);
+    let old = owner(&t).sheet;
+    let image = t.put_asset(b"test-item-image", "png").unwrap();
+    t.act(
+        &alice,
+        intent(Image {
+            item: stack.id.clone(),
+            asset: Some(image.clone()),
+        }),
+    );
+    assert_eq!(
+        find(&owner(&t)).unwrap().image.as_deref(),
+        Some(image.as_str())
+    );
+
+    let mut token = draft("Герой Ани", None, false);
+    token.character = Some("owner".into());
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateToken {
+            scene_id: scene,
+            id: Some("healing-target".into()),
+            token,
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::ChangeHp {
+            id: "healing-target".into(),
+            change: HpChange::Damage(999),
+        },
+    );
+    assert_eq!(owner(&t).derived.hp, 0);
+    t.act(
+        &alice,
+        intent(Use {
+            item: stack.id.clone(),
+            spell: None,
+            charges: 1,
+        }),
+    );
+    let history = t.snapshot(&alice, None).chat;
+    let entry = history.last().unwrap();
+    assert!(matches!(
+        entry.body,
+        ChatBody::Roll {
+            effect: Some(RollEffect::Healing),
+            ..
+        }
+    ));
+    assert_eq!(find(&owner(&t)).unwrap().qty, 1);
+    t.act(
+        &alice,
+        ClientMsg::ApplyRoll {
+            entry: entry.id,
+            tokens: vec!["healing-target".into()],
+            mode: ApplyMode::Full,
+        },
+    );
+    assert!(owner(&t).derived.hp > 0);
+
+    let mut alice_events = t.subscribe();
+    t.act(
+        &alice,
+        intent(Transfer {
+            item: stack.id.clone(),
+            quantity: 2,
+            to: "receiver".into(),
+        }),
+    );
+    assert!(denied(&seen(&mut alice_events, &alice)));
+    assert!(find(&receiver(&t)).is_none());
+    t.act(
+        &alice,
+        intent(Transfer {
+            item: stack.id,
+            quantity: 1,
+            to: "receiver".into(),
+        }),
+    );
+    assert!(find(&owner(&t)).is_none());
+    assert_eq!(
+        find(&receiver(&t)).unwrap().image.as_deref(),
+        Some(image.as_str())
+    );
+    assert!(!seen(&mut alice_events, &alice).iter().any(|msg| matches!(
+        msg, ServerMsg::CharacterUpsert { character } if character.id == "receiver"
+    )));
+    t.act(
+        &alice,
+        ClientMsg::UpdateCharacter {
+            id: "owner".into(),
+            sheet: Box::new(old),
+        },
+    );
+    assert!(find(&owner(&t)).is_none());
+
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    assert!(find(&owner(&t)).is_none());
+    let item = find(&receiver(&t)).unwrap();
+    assert_eq!(item.qty, 1);
+    t.act(
+        MASTER_ID,
+        ClientMsg::Inventory {
+            hero: "receiver".into(),
+            action: Drop {
+                item: item.id,
+                quantity: 1,
+            },
+        },
+    );
+    assert!(find(&receiver(&t)).is_none());
+}
+
+#[test]
+fn magical_templates_require_authority_and_keep_instance_charges() {
+    use rustforge_protocol::inventory::{InventoryAction::*, ItemTemplate};
+    use rustforge_protocol::wiki::{WikiDraft, WikiSection};
+
+    let (t, _dir) = table();
+    let owner = t.join("Аня", "", "x").unwrap().player.id;
+    new_hero(&t, &owner, "hero", CharacterStart::Random);
+    t.act(&owner, ClientMsg::FinishCharacter { id: "hero".into() });
+    let template_id = "world/test-charm";
+    t.act(
+        MASTER_ID,
+        ClientMsg::WikiSave {
+            id: Some(template_id.into()),
+            draft: WikiDraft {
+                title: "Талисман углей".into(),
+                section: WikiSection::Homebrew,
+                summary: String::new(),
+                body: "Пускает россыпь искр.".into(),
+                visible: false,
+                item: Some(ItemTemplate {
+                    kind: "Талисман".into(),
+                    rarity: "редкий".into(),
+                    attunement: true,
+                    max_charges: 3,
+                    formula: Some("2d4".into()),
+                    ..Default::default()
+                }),
+            },
+        },
+    );
+    let intent = |action| ClientMsg::Inventory {
+        hero: "hero".into(),
+        action,
+    };
+    let instance = || {
+        t.snapshot(&owner, None).characters[0]
+            .sheet
+            .inventory
+            .iter()
+            .find(|i| i.item == template_id)
+            .cloned()
+    };
+    let add = || {
+        intent(Add {
+            article: template_id.into(),
+            quantity: 1,
+        })
+    };
+    t.act(&owner, add());
+    assert!(instance().is_none());
+    t.act(MASTER_ID, add());
+    let id = instance().unwrap().id;
+    let use_it = || {
+        intent(Use {
+            item: id.clone(),
+            spell: None,
+            charges: 2,
+        })
+    };
+    t.act(&owner, use_it());
+    assert_eq!(instance().unwrap().instance.unwrap().charges, 3);
+    t.act(
+        &owner,
+        intent(Attune {
+            item: id.clone(),
+            attuned: true,
+        }),
+    );
+    t.act(&owner, use_it());
+    assert_eq!(instance().unwrap().instance.unwrap().charges, 1);
+    t.act(&owner, use_it());
+    t.act(&owner, intent(Recharge { item: id.clone() }));
+    assert_eq!(instance().unwrap().instance.unwrap().charges, 1);
+    t.act(MASTER_ID, intent(Recharge { item: id }));
+    assert_eq!(instance().unwrap().instance.unwrap().charges, 3);
+
+    let wand = "magic/wand-of-fireballs";
+    t.act(
+        &owner,
+        intent(Add {
+            article: wand.into(),
+            quantity: 2,
+        }),
+    );
+    let view = t.snapshot(&owner, None);
+    let wands: Vec<_> = view.characters[0]
+        .sheet
+        .inventory
+        .iter()
+        .filter(|i| i.item == wand)
+        .collect();
+    assert_eq!(wands.len(), 2);
+    assert!(
+        wands
+            .iter()
+            .all(|i| i.qty == 1 && i.instance.as_ref().unwrap().charges == 7)
+    );
+    assert_ne!(wands[0].id, wands[1].id);
+}
+
+#[test]
+fn combat_movement_routes_around_walls_and_only_shares_budget_with_owner() {
+    use rustforge_protocol::vision::{Door, Lighting, WallBlocks, WallDraft};
+
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let owner = t.join("Аня", "", "x").unwrap().player.id;
+    let observer = t.join("Дима", "", "x").unwrap().player.id;
+    let hero = "walker".to_owned();
+    let mut other = draft("Занятая клетка", Some(&observer), false);
+    other.col = 0;
+    create(&t, &scene, other);
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateToken {
+            scene_id: scene.clone(),
+            id: Some(hero.clone()),
+            token: draft("Герой", Some(&owner), false),
+        },
+    );
+    let mut wall = WallDraft {
+        x1: 140.0,
+        y1: 0.0,
+        x2: 140.0,
+        y2: 210.0,
+        blocks: WallBlocks::default(),
+        door: Some(Door::default()),
+    };
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene.clone(),
+            id: Some("route-door".into()),
+            wall: wall.clone(),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene.clone(),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetInitiative {
+            token: hero.clone(),
+            value: 99,
+        },
+    );
+    if t.snapshot(MASTER_ID, None).combat.unwrap().turn.as_ref() != Some(&hero) {
+        t.act(MASTER_ID, ClientMsg::NextTurn);
+    }
+
+    let move_view = t.snapshot(&owner, None).movement.unwrap();
+    assert_eq!(move_view.origin, [1, 1]);
+    assert!(move_view.cells.contains(&[2, 1]));
+    assert!(!move_view.cells.contains(&[0, 1]));
+    assert!(t.snapshot(&observer, None).movement.is_none());
+
+    let mut master_events = t.subscribe();
+    let mut owner_events = t.subscribe();
+    let mut observer_events = t.subscribe();
+    t.act(
+        &owner,
+        ClientMsg::MoveToken {
+            id: hero.clone(),
+            col: 2,
+            row: 1,
+        },
+    );
+    let master = seen(&mut master_events, MASTER_ID);
+    assert!(master.iter().any(|msg| matches!(
+        msg, ServerMsg::TokenWalk { token, path, .. } if token.id == hero
+        && path.len() == 6 && path[0] == [1, 1] && path[5] == [2, 1]
+        && path.iter().any(|cell| cell[1] >= 3)
+    )));
+    assert!(seen(&mut owner_events, &owner).iter().any(|msg| matches!(
+        msg, ServerMsg::Movement { movement: Some(m) } if m.remaining == 5
+    )));
+    let observer_messages = seen(&mut observer_events, &observer);
+    assert!(observer_messages.iter().any(|msg| matches!(
+        msg, ServerMsg::TokenWalk { token, path, .. } if token.id == hero && path.len() == 6
+    )));
+    assert!(
+        !observer_messages
+            .iter()
+            .any(|msg| matches!(msg, ServerMsg::Movement { .. }))
+    );
+    t.act(
+        &observer,
+        ClientMsg::Dash {
+            token: hero.clone(),
+        },
+    );
+    assert!(denied(&seen(&mut observer_events, &observer)));
+    t.act(
+        &owner,
+        ClientMsg::MoveToken {
+            id: hero.clone(),
+            col: 5,
+            row: 5,
+        },
+    );
+    assert!(denied(&seen(&mut owner_events, &owner)));
+    assert_eq!(t.snapshot(&owner, None).movement.unwrap().origin, [2, 1]);
+    let return_move = ClientMsg::MoveToken {
+        id: hero,
+        col: 1,
+        row: 1,
+    };
+    t.act(&owner, return_move.clone());
+    assert!(denied(&seen(&mut owner_events, &owner)));
+    wall.door = Some(Door {
+        open: true,
+        locked: false,
+    });
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateWall {
+            id: "route-door".into(),
+            wall,
+        },
+    );
+    assert!(
+        t.snapshot(&owner, None)
+            .movement
+            .unwrap()
+            .cells
+            .contains(&[1, 1])
+    );
+    t.act(&owner, return_move);
+    let move_view = t.snapshot(&owner, None).movement.unwrap();
+    assert_eq!((move_view.origin, move_view.remaining), ([1, 1], 0));
+
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetLighting {
+            scene_id: scene.clone(),
+            lighting: Lighting {
+                fog: true,
+                ..Lighting::default()
+            },
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::Fog {
+            scene_id: scene,
+            cells: vec![[1, 1], [2, 1]],
+            reveal: true,
+        },
+    );
+    t.act(
+        &owner,
+        ClientMsg::Dash {
+            token: "walker".into(),
+        },
+    );
+    assert_eq!(t.snapshot(&owner, None).movement.unwrap().cells, [[2, 1]]);
+    assert!(
+        t.snapshot(MASTER_ID, None)
+            .movement
+            .unwrap()
+            .cells
+            .contains(&[3, 1])
+    );
+    let mut observer_events = t.subscribe();
+    t.act(
+        MASTER_ID,
+        ClientMsg::MoveToken {
+            id: "walker".into(),
+            col: 3,
+            row: 1,
+        },
+    );
+    assert!(seen(&mut observer_events, &observer).iter().any(|msg| matches!(
+        msg, ServerMsg::TokenWalk { token, path, .. } if token.id == "walker" && path.is_empty()
+    )));
+}
+
+#[test]
+fn combat_movement_counts_hex_steps_and_persists_hero_speed_budget() {
+    use rustforge_protocol::GridKind;
+
+    let (t, dir) = table();
+    let scene = active(&t);
+    let owner = t.join("Аня", "", "x").unwrap().player.id;
+    new_hero(&t, &owner, "wood-elf", CharacterStart::Random);
+    let mut sheet = t.snapshot(&owner, None).characters.remove(0).sheet;
+    sheet.species = "elf".into();
+    sheet.lineage = "wood".into();
+    sheet.class = "fighter".into();
+    t.act(
+        &owner,
+        ClientMsg::UpdateCharacter {
+            id: "wood-elf".into(),
+            sheet: Box::new(sheet),
+        },
+    );
+    t.act(
+        &owner,
+        ClientMsg::FinishCharacter {
+            id: "wood-elf".into(),
+        },
+    );
+    let mut token = draft("Эльф", Some(&owner), false);
+    token.character = Some("wood-elf".into());
+    let id = "walker".to_owned();
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateToken {
+            scene_id: scene.clone(),
+            id: Some(id.clone()),
+            token,
+        },
+    );
+    let mut grid = t.snapshot(MASTER_ID, None).content.scene.grid;
+    // Оба варианта смещения гексов. От (1, 1) до (2, 2) один шаг.
+    for kind in [GridKind::HexCols, GridKind::HexRows] {
+        grid.kind = kind;
+        t.act(
+            MASTER_ID,
+            ClientMsg::SetGrid {
+                scene_id: scene.clone(),
+                grid: grid.clone(),
+            },
+        );
+        t.act(
+            MASTER_ID,
+            ClientMsg::StartCombat {
+                scene_id: scene.clone(),
+            },
+        );
+        assert_eq!(t.snapshot(&owner, None).movement.unwrap().remaining, 35);
+        t.act(
+            &owner,
+            ClientMsg::MoveToken {
+                id: id.clone(),
+                col: 2,
+                row: 2,
+            },
+        );
+        assert_eq!(t.snapshot(&owner, None).movement.unwrap().remaining, 30);
+        t.act(
+            &owner,
+            ClientMsg::MoveToken {
+                id: id.clone(),
+                col: 1,
+                row: 1,
+            },
+        );
+        assert_eq!(t.snapshot(&owner, None).movement.unwrap().remaining, 25);
+    }
+    t.act(&owner, ClientMsg::Dash { token: id.clone() });
+    t.act(&owner, ClientMsg::Dash { token: id });
+    let movement = t.snapshot(&owner, None).movement.unwrap();
+    assert_eq!(
+        (movement.limit, movement.remaining, movement.dashed),
+        (70, 60, true)
+    );
+
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    assert_eq!(t.snapshot(&owner, None).movement.unwrap(), movement);
+    t.act(&owner, ClientMsg::NextTurn);
+    let movement = t.snapshot(&owner, None).movement.unwrap();
+    assert_eq!(
+        (movement.limit, movement.remaining, movement.dashed),
+        (35, 35, false)
+    );
+}
 
 #[test]
 fn combat_flow_hp_words_and_apply_damage() {

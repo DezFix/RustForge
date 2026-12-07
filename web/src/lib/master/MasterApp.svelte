@@ -41,7 +41,8 @@
 </div>
 
 <div class="app" class:hidden={view !== 'table'}>
-  <TableScreen table={master.table} link={master.link} {master} bind:editing>
+  <TableScreen table={master.table} link={master.link} {master} bind:editing
+    onHeroSheet={(id) => (desk = { screen: 'sheet', id })}>
     {#snippet actions()}
       <button class="b" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={16} />Герои</button>
       <button class="b gatepill" class:open={running} onclick={() => (view = 'home')} title="Библиотека и врата">

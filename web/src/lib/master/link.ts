@@ -22,6 +22,8 @@ export function openMasterTable(): MasterTable {
 
   const link: TableLink = {
     send: (msg) => void backend.invoke('table_send', { msg }).catch((e) => table.flash(String(e))),
+    readSound: (asset) => backend.invoke<ArrayBuffer>('read_sound', { name: asset }),
+    uploadSound: async (blob) => backend.invoke<string>('upload_sound', new Uint8Array(await blob.arrayBuffer())),
     async mediaUrl(asset) {
       const cached = media.get(asset)
       if (cached) return cached
@@ -52,6 +54,11 @@ export function openMasterTable(): MasterTable {
 
   const offTable = backend.listen<ServerMsg | { type: 'resync' }>('table://msg', (msg) => {
     if (msg.type === 'resync') return void resync()
+    if (msg.type === 'travelSwitch') {
+      viewing = msg.sceneId
+      void resync()
+      return
+    }
     table.apply(msg)
     // Сцену, которую смотрел мастер, удалили — переходим на активную.
     if (table.lostScene) {
@@ -64,6 +71,7 @@ export function openMasterTable(): MasterTable {
     viewing = null
     media.forEach((u) => URL.revokeObjectURL(u))
     media.clear()
+    table.resetWiki()
     void resync()
   })
   // Снимок берём после подписки, чтобы не потерять события между ними.

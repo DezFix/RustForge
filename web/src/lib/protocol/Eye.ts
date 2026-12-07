@@ -7,7 +7,7 @@ export type Eye = { x: number, y: number,
 /**
  * Тёмное зрение, пиксели сцены.
  */
-darkvision: number, 
+darkvision: number, truesight: number, 
 /**
  * Многоугольник видимости: x1, y1, x2, y2…
  */

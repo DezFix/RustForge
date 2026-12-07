@@ -28,6 +28,7 @@ fn draft(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
         hp: None,
         conditions: Vec::new(),
         stat: None,
+        image: None,
         vision: None,
     }
 }
@@ -110,6 +111,285 @@ fn wall(door: Option<Door>) -> WallDraft {
 }
 
 #[test]
+fn atmosphere_visible_doors_and_true_sight_respect_hidden_tokens() {
+    let (t, _d, scene, anya) = setup();
+    let install = |locked| {
+        wall(Some(Door {
+            open: false,
+            locked,
+        }))
+    };
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene.clone(),
+            id: Some("door".into()),
+            wall: install(false),
+        },
+    );
+    let toggle = || ClientMsg::ToggleDoor { id: "door".into() };
+    assert_eq!(t.snapshot(&anya, None).content.vision.doors.len(), 1);
+    t.act(&anya, toggle());
+    assert!(
+        t.snapshot(&anya, None).content.vision.doors[0]
+            .door
+            .unwrap()
+            .open
+    );
+    t.act(&anya, toggle());
+    assert!(
+        !t.snapshot(&anya, None).content.vision.doors[0]
+            .door
+            .unwrap()
+            .open
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateWall {
+            id: "door".into(),
+            wall: install(true),
+        },
+    );
+    let mut rx = t.subscribe();
+    t.act(&anya, toggle());
+    assert!(
+        seen(&mut rx, &anya)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::Denied { .. }))
+    );
+    lighting(&t, &scene, true, true, 0.8);
+    assert!(t.snapshot(&anya, None).content.vision.doors.is_empty());
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+
+    let mut hero = draft("Арвен", Some(&anya), 1, 1);
+    hero.vision = Some(TokenVision {
+        truesight: 40,
+        ..Default::default()
+    });
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateToken {
+            id: "hero".into(),
+            token: hero.clone(),
+        },
+    );
+    let view = t.snapshot(&anya, None).content;
+    assert!(view.vision.revealed.contains(&[8, 1]));
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+    assert_eq!(view.vision.doors.len(), 1);
+    assert!(view.walls.is_empty());
+    let mut hidden = draft("Засада", None, 8, 1);
+    hidden.hidden = true;
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateToken {
+            scene_id: scene,
+            id: Some("ambush".into()),
+            token: hidden,
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+    hero.vision = None;
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateToken {
+            id: "hero".into(),
+            token: hero,
+        },
+    );
+    assert!(
+        !t.snapshot(&anya, None)
+            .content
+            .vision
+            .revealed
+            .contains(&[8, 1])
+    );
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+}
+
+#[test]
+fn atmosphere_hidden_and_disabled_lights_never_reveal_tiles_to_players() {
+    let (t, _d, scene, anya) = setup();
+    lighting(&t, &scene, false, true, 0.8);
+    let light = |hidden, disabled| LightDraft {
+        x: 595.0,
+        y: 105.0,
+        bright: 10,
+        dim: 15,
+        color: "#ffcc66".into(),
+        flame: true,
+        hidden,
+        disabled,
+    };
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateLight {
+            scene_id: scene,
+            id: Some("secret".into()),
+            light: light(true, false),
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+    assert!(t.snapshot(&anya, None).content.vision.lights.is_empty());
+    assert_eq!(t.snapshot(MASTER_ID, None).content.vision.lights.len(), 1);
+    let change = |hidden, disabled| {
+        t.act(
+            MASTER_ID,
+            ClientMsg::UpdateLight {
+                id: "secret".into(),
+                light: light(hidden, disabled),
+            },
+        )
+    };
+    change(false, false);
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+    change(false, true);
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+    assert!(t.snapshot(MASTER_ID, None).content.vision.lights.is_empty());
+}
+
+#[test]
+fn atmosphere_sound_is_filtered_per_listener_and_saved_in_archives() {
+    use rustforge_protocol::atmosphere::{
+        Atmosphere, AudioAction, AudioTrack, SoundSource, Weather,
+    };
+
+    let (t, d, scene, anya) = setup();
+    let distant = t.join("Дима", "", "x").unwrap();
+    let owner = t
+        .lock()
+        .players
+        .iter()
+        .find(|p| p.stored.id == anya)
+        .unwrap()
+        .stored
+        .token
+        .clone();
+    let asset = t.put_sound(b"RIFF\0\0\0\0WAVE").unwrap();
+    assert!(rustforge_storage::is_sound_asset(&format!(
+        "{}.",
+        asset.to_ascii_uppercase()
+    )));
+    let sound = |action| ClientMsg::Audio {
+        scene_id: scene.clone(),
+        action: Box::new(action),
+    };
+    let track = AudioTrack {
+        id: "fire".into(),
+        name: "Костёр".into(),
+        asset: asset.clone(),
+        volume: 100,
+        looping: true,
+    };
+    let source = |hidden| SoundSource {
+        track: track.clone(),
+        x: 470.0,
+        y: 105.0,
+        radius: 45,
+        enabled: true,
+        hidden,
+    };
+    t.act(
+        MASTER_ID,
+        sound(AudioAction::SaveSource {
+            source: source(true),
+        }),
+    );
+    assert!(t.snapshot(&anya, None).sound_mix.is_empty());
+    assert!(t.sound_asset_for(&owner, &asset).is_none());
+    let mut rx = t.subscribe();
+    t.act(
+        MASTER_ID,
+        sound(AudioAction::SaveSource {
+            source: source(false),
+        }),
+    );
+    let clear = t.snapshot(&anya, None).sound_mix[0].gain;
+    assert!(clear > 0);
+    assert!(t.sound_asset_for(&owner, &asset).is_some());
+    assert!(t.sound_asset_for(&distant.token, &asset).is_none());
+    assert!(t.snapshot(&anya, None).content.scene.audio.is_none());
+    assert!(
+        !seen(&mut rx, &distant.player.id)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::SoundMix { tracks, .. } if !tracks.is_empty()))
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene.clone(),
+            id: None,
+            wall: wall(None),
+        },
+    );
+    assert!(t.snapshot(&anya, None).sound_mix[0].gain < clear);
+    lighting(&t, &scene, true, false, 0.0);
+    assert!(t.sound_asset_for(&owner, &asset).is_none());
+    let atmosphere = Atmosphere {
+        weather: Weather::Snow,
+        intensity: 65,
+        tint: "#8587cb".into(),
+    };
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetAtmosphere {
+            scene_id: scene.clone(),
+            atmosphere: atmosphere.clone(),
+            darkness: 0.58,
+        },
+    );
+    assert_eq!(t.snapshot(&anya, None).content.scene.atmosphere, atmosphere);
+    let mut music = track.clone();
+    music.id = "song".into();
+    t.act(MASTER_ID, sound(AudioAction::SaveTrack { track: music }));
+    t.act(MASTER_ID, sound(AudioAction::Play { id: "song".into() }));
+    assert!(t.sound_asset_for(&distant.token, &asset).is_some());
+    let mut remote = source(false).track;
+    remote.id = "stream".into();
+    let url = "https://radio.example/live?station=1";
+    remote.asset = url.into();
+    t.act(MASTER_ID, sound(AudioAction::SaveTrack { track: remote }));
+    t.act(
+        MASTER_ID,
+        sound(AudioAction::Play {
+            id: "stream".into(),
+        }),
+    );
+    let mix = t.snapshot(&distant.player.id, None).sound_mix;
+    assert_eq!(mix[0].asset, url);
+    let report = |started_at| ClientMsg::PlaybackReport {
+        scene_id: scene.clone(),
+        playback: rustforge_protocol::atmosphere::Playback {
+            track: "stream".into(),
+            started_at,
+        },
+        status: rustforge_protocol::atmosphere::PlaybackStatus::Playing,
+    };
+    let mut master = t.subscribe();
+    let mut player = t.subscribe();
+    t.act(&anya, report(0));
+    assert!(seen(&mut master, MASTER_ID).is_empty());
+    t.act(&anya, report(mix[0].started_at.unwrap()));
+    assert!(
+        matches!(&seen(&mut master, MASTER_ID)[..], [ServerMsg::PlaybackReport { player, .. }] if player == &anya)
+    );
+    assert!(seen(&mut player, &distant.player.id).is_empty());
+    drop(t);
+    let store = Store::open(d.path()).unwrap();
+    let campaign = store.scenes().unwrap()[0].campaign_id.clone();
+    let zip = d.path().join("sound.zip");
+    rustforge_storage::export_campaign(&store, &campaign, &zip).unwrap();
+    let copy = d.path().join("copy");
+    rustforge_storage::import_world(&zip, &copy).unwrap();
+    let store = Store::open(&copy).unwrap();
+    assert!(store.asset_path(&asset).is_some());
+    let scene = &store.scenes().unwrap()[0];
+    assert_eq!(scene.atmosphere, atmosphere);
+    assert_eq!(scene.audio.as_ref().unwrap().sources[0].track.asset, asset);
+    assert_eq!(scene.audio.as_ref().unwrap().playlist[1].asset, url);
+}
+
+#[test]
 fn fog_hides_tokens_until_revealed() {
     let (t, _d, scene, anya) = setup();
     assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
@@ -186,6 +466,9 @@ fn walls_and_lights_never_reach_players() {
                 bright: 10,
                 dim: 20,
                 color: "#ffcc66".into(),
+                flame: false,
+                hidden: false,
+                disabled: false,
             },
         },
     );
@@ -251,6 +534,50 @@ fn walls_block_sight_doors_open_it() {
 }
 
 #[test]
+fn open_door_cuts_wall_under_it() {
+    let (t, _d, scene, anya) = setup();
+    lighting(&t, &scene, false, true, 0.0);
+    // Сплошная стена поперёк сцены закрывает обзор.
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene.clone(),
+            id: Some("wall".into()),
+            wall: wall(None),
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+
+    // Дверь нарисована поверх стены и открыта: её участок стены больше не мешает.
+    let mut open = wall(Some(Door {
+        open: true,
+        locked: false,
+    }));
+    open.y2 = 210.0;
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene.clone(),
+            id: Some("door".into()),
+            wall: open,
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+
+    // Закрытая дверь снова задерживает взгляд.
+    let mut closed = wall(Some(Door::default()));
+    closed.y2 = 210.0;
+    t.act(
+        MASTER_ID,
+        ClientMsg::UpdateWall {
+            id: "door".into(),
+            wall: closed,
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+}
+
+#[test]
 fn darkness_needs_light_or_darkvision() {
     let (t, _d, scene, anya) = setup();
     lighting(&t, &scene, false, true, 1.0);
@@ -269,6 +596,9 @@ fn darkness_needs_light_or_darkvision() {
                 bright: 10,
                 dim: 15,
                 color: "#ff9933".into(),
+                flame: true,
+                hidden: false,
+                disabled: false,
             },
         },
     );
@@ -280,8 +610,10 @@ fn darkness_needs_light_or_darkvision() {
     let mut d = draft("Арвен", Some(&anya), 1, 1);
     d.vision = Some(TokenVision {
         darkvision: 60,
+        truesight: 0,
         bright: 0,
         dim: 0,
+        flame: false,
     });
     t.act(
         MASTER_ID,

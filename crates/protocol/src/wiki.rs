@@ -93,6 +93,22 @@ pub struct ArticleMeta {
     pub summary: String,
     /// Видна игрокам (статьи SRD — всегда).
     pub visible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub inventory_item: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub art: Option<WikiArt>,
+}
+
+/// Иллюстрация из медиатеки мира.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WikiArt {
+    pub asset: String,
+    /// Мастер заменил иллюстрацию статьи через вики.
+    pub custom: bool,
 }
 
 /// Строка «Время: 1 действие».
@@ -137,6 +153,9 @@ pub struct ArticleUse {
     pub area: Option<Area>,
     /// Монстр — можно поставить токеном.
     pub token: Option<MonsterToken>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub item: Option<crate::inventory::ItemTemplate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -199,6 +218,9 @@ pub struct WikiDraft {
     pub summary: String,
     pub body: String,
     pub visible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub item: Option<crate::inventory::ItemTemplate>,
 }
 
 /// Фильтры поиска (все необязательны).

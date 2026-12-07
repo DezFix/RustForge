@@ -11,8 +11,45 @@ fn wiki() -> Wiki {
             summary: String::new(),
             body: "Старая кузня, где огненный горн не гаснет сто лет.".into(),
             visible: false,
+            item: None,
         },
     )])
+}
+
+#[test]
+fn bundled_artwork_matches_srd_articles() {
+    let wiki = wiki();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/images");
+    let mut sections = Vec::new();
+    for entry in path.read_dir().unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("webp") {
+            continue;
+        }
+        let id = path
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .replace("__", "/");
+        sections.push(
+            wiki.get(&id)
+                .unwrap_or_else(|| panic!("no article for {id}"))
+                .meta
+                .section,
+        );
+    }
+    for section in [
+        WikiSection::Spells,
+        WikiSection::Equipment,
+        WikiSection::MagicItems,
+        WikiSection::Monsters,
+        WikiSection::Conditions,
+        WikiSection::Species,
+        WikiSection::Classes,
+    ] {
+        assert!(sections.contains(&section), "{section:?}");
+    }
 }
 
 #[test]
@@ -74,17 +111,19 @@ fn world_articles_update_index() {
         section: WikiSection::People,
         title: "Смотритель Орвин".into(),
         summary: String::new(),
-        body: "Хранит ключи от склепа.".into(),
+        body: "Хранит орвиновы ключи от склепа.".into(),
         visible: true,
+        item: None,
     };
     w.put_world(world_article("world/orvin", &draft));
     assert_eq!(
-        titles(&w.search("ключами", &WikiFilter::default(), true).hits),
+        // Другая форма слова тоже находит статью: поиск понимает русские окончания.
+        titles(&w.search("орвиновых", &WikiFilter::default(), true).hits),
         ["Смотритель Орвин"]
     );
     w.remove_world("world/orvin");
     assert!(
-        w.search("ключами", &WikiFilter::default(), true)
+        w.search("орвиновых", &WikiFilter::default(), true)
             .hits
             .is_empty()
     );
@@ -149,6 +188,32 @@ fn srd_links_resolve() {
 }
 
 #[test]
+fn srd_content_is_complete() {
+    let w = wiki();
+    let catalog = w.catalog(false);
+    let count = |section: WikiSection| catalog.iter().filter(|m| m.section == section).count();
+    assert_eq!(count(WikiSection::Spells), 339, "заклинания SRD 5.2.1");
+    assert_eq!(count(WikiSection::Monsters), 330, "существа SRD 5.2.1");
+    assert_eq!(
+        count(WikiSection::MagicItems),
+        258,
+        "чудесные предметы SRD 5.2.1"
+    );
+    assert!(
+        rustforge_core::rules::srd()
+            .spells
+            .iter()
+            .all(|s| !s.text.is_empty())
+    );
+    assert!(
+        catalog
+            .iter()
+            .filter(|m| !m.id.starts_with(WORLD_PREFIX))
+            .all(|m| !w.get(&m.id).unwrap().body.trim().is_empty())
+    );
+}
+
+#[test]
 fn monster_tokens_have_attacks() {
     let w = wiki();
     let troll = w.get("monster/troll").unwrap().usage.token.clone().unwrap();
@@ -156,7 +221,11 @@ fn monster_tokens_have_attacks() {
         (troll.hp, troll.ac, troll.size, troll.initiative),
         (94, 15, 2, 1)
     );
-    let claws = troll.attacks.iter().find(|a| a.name == "Когти").unwrap();
+    let claws = troll
+        .attacks
+        .iter()
+        .find(|a| a.name == "Разрывание")
+        .unwrap();
     assert_eq!(
         (claws.bonus, claws.damage.as_deref()),
         (Some(7), Some("2d6+4"))

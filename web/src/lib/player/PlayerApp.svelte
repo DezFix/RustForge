@@ -25,7 +25,8 @@
   /** Сейчас ход моего токена. */
   const myTurn = $derived.by(() => {
     const id = conn.table.turnToken
-    return !!id && conn.table.tokens.find((t) => t.id === id)?.owner === conn.table.me?.id
+    const token = conn.table.tokens.find((t) => t.id === id)
+    return !!token && conn.table.canMove(token)
   })
 
   function choose(id: string | null) {
@@ -76,7 +77,9 @@
           <div class="draft-bar">Герой «{hero.sheet.name || 'без имени'}» ещё в конструкторе.
             <button class="b gold" onclick={() => (desk = { screen: 'builder', id: hero.id })}>Продолжить</button></div>
         {:else}
-          <HeroHud c={hero} link={conn.link} actions={heroActions} {myTurn} onSheet={() => (desk = { screen: 'sheet', id: hero.id })} />
+          <HeroHud c={hero} link={conn.link} actions={heroActions} {myTurn}
+            onSheet={() => (desk = { screen: 'sheet', id: hero.id })}
+            onLevelUp={() => (desk = { screen: 'sheet', id: hero.id, levelUp: true })} />
         {/if}
       {/if}
     {/snippet}

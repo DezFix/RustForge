@@ -6,3 +6,5 @@ node_modules/
 .claude/settings.local.json
 *.sqlite
 *.sqlite-*
+
+__pycache__/

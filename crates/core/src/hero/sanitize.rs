@@ -12,7 +12,7 @@ use crate::rules;
 
 const MAX_NAME: usize = 40;
 const MAX_TEXT: usize = 2000;
-const MAX_ITEMS: usize = 100;
+pub const MAX_INVENTORY_ITEMS: usize = 100;
 
 fn cut(s: &str, max: usize) -> String {
     s.trim().chars().take(max).collect()
@@ -109,14 +109,23 @@ pub fn apply_kits(sheet: &mut Sheet) {
                 _ => false,
             };
             items.push(InventoryItem {
+                id: String::new(),
                 item: item.id.clone(),
                 name: item.name.clone(),
                 qty: ki.qty,
                 equipped,
+                weight: None,
+                kind: None,
+                damage: None,
+                armor: None,
+                cost: None,
+                image: None,
+                instance: None,
             });
         }
     }
     sheet.inventory = items;
+    assign_item_ids(&mut sheet.inventory);
     sheet.coins = rustforge_protocol::character::Coins {
         gp: gold,
         sp: 0,
@@ -125,6 +134,35 @@ pub fn apply_kits(sheet: &mut Sheet) {
 }
 
 /// Проверить лист `new` относительно прежнего `prev`.
+/// У каждого предмета свой id: новым и повторившимся выдаём следующий свободный «i<n>».
+pub fn assign_item_ids(items: &mut [InventoryItem]) {
+    let valid = |id: &str| {
+        id.strip_prefix('i')
+            .is_some_and(|n| n.parse::<u32>().is_ok())
+            || (id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    let mut occupied: std::collections::HashSet<_> = items
+        .iter()
+        .filter(|it| valid(&it.id))
+        .map(|it| it.id.clone())
+        .collect();
+    let mut next = 1;
+    let mut seen = std::collections::HashSet::new();
+    for it in items.iter_mut() {
+        if !valid(&it.id) || !seen.insert(it.id.clone()) {
+            loop {
+                let id = format!("i{next}");
+                next += 1;
+                if occupied.insert(id.clone()) {
+                    it.id = id;
+                    break;
+                }
+            }
+            seen.insert(it.id.clone());
+        }
+    }
+}
+
 pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     // Только сервер.
     new.level = prev.level.clamp(1, super::MAX_LEVEL);
@@ -351,14 +389,21 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     {
         apply_kits(&mut new);
     }
-    new.inventory.truncate(MAX_ITEMS);
+    new.inventory.truncate(MAX_INVENTORY_ITEMS);
     for it in &mut new.inventory {
-        if rules::item(&it.item).is_none() {
+        if rules::item(&it.item).is_none() && it.instance.is_none() {
             it.item.clear();
         }
         it.name = cut(&it.name, 60);
         it.qty = it.qty.clamp(1, 9999);
+        it.weight = it.weight.map(|w| w.clamp(0.0, 1000.0));
+        it.kind = it.kind.as_deref().map(|s| cut(s, 30));
+        it.damage = it.damage.as_deref().map(|s| cut(s, 30));
+        it.cost = it.cost.as_deref().map(|s| cut(s, 30));
+        it.image = it.image.as_deref().map(|s| cut(s, 120));
+        it.armor = it.armor.map(|a| a.min(30));
     }
+    assign_item_ids(&mut new.inventory);
     new.inventory.retain(|i| !i.name.is_empty());
     new.coins.gp = new.coins.gp.min(9_999_999);
     new.coins.sp = new.coins.sp.min(9_999_999);

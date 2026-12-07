@@ -56,7 +56,15 @@ fn file(path: &str) -> Option<Response> {
 pub async fn media(
     axum::extract::State(state): axum::extract::State<crate::AppState>,
     axum::extract::Path(name): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
 ) -> Response {
+    if rustforge_storage::is_sound_asset(&name) {
+        let session = headers
+            .get("x-session")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        return sound_response(state.table.sound_asset_for(session, &name)).await;
+    }
     // Карта под туманом: закрытое игрокам не уходит даже картинкой.
     if name.starts_with(crate::table::FOG_MAP_PREFIX) {
         let table = state.table.clone();
@@ -98,6 +106,28 @@ pub async fn media(
             )
                 .into_response()
         }
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+pub(crate) async fn sound_response(path: Option<std::path::PathBuf>) -> Response {
+    let Some(path) = path else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => (
+            [
+                (
+                    header::CONTENT_TYPE,
+                    mime_guess::from_path(&path)
+                        .first_or_octet_stream()
+                        .to_string(),
+                ),
+                (header::CACHE_CONTROL, "private, no-store".to_owned()),
+            ],
+            bytes,
+        )
+            .into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }

@@ -1,16 +1,18 @@
 <!-- Свойства объекта или заметки мастера. -->
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
+  import type { Wall } from '../protocol/Wall'
   import type { Note } from '../protocol/Note'
   import type { SceneObject } from '../protocol/SceneObject'
   import type { MasterActions } from './actions'
 
   let {
+    walls = [],
     object,
     note,
     actions,
     onClose,
-  }: { object?: SceneObject; note?: Note; actions: MasterActions; onClose?: () => void } = $props()
+  }: { walls?: Wall[]; object?: SceneObject; note?: Note; actions: MasterActions; onClose?: () => void } = $props()
 
   let title = $state('')
   let text = $state('')
@@ -18,6 +20,9 @@
     title = note?.title ?? ''
     text = note?.text ?? ''
   })
+
+  const doors = $derived(walls.filter((wall) => wall.door))
+  const targetDoor = $derived(doors.find((wall) => note?.mechanism?.kind === 'lever' && wall.id === note.mechanism.door))
 
   function num(e: Event) {
     return Math.round(Number((e.currentTarget as HTMLInputElement).value))
@@ -46,6 +51,31 @@
   <div class="head"><span class="pin"></span><span class="serif">Заметка мастера</span><span class="sp"></span>
     {#if onClose}<button class="b ghost sq" onclick={onClose}><Icon name="close" size={16} /></button>{/if}</div>
   <p class="muted small">Игроки её не видят.</p>
+  <label class="fld"><span class="lab">Механизм</span>
+    <select class="f" value={note.mechanism?.kind ?? ''} onchange={(e) => {
+      if (note) actions.updateNote(note, { mechanism: e.currentTarget.value === 'lever'
+        ? { kind: 'lever', door: doors[0]?.id ?? '' }
+        : e.currentTarget.value === 'trap' ? { kind: 'trap', armed: true } : undefined })
+    }}>
+      <option value="">Обычная заметка</option><option value="lever">Рычаг двери</option><option value="trap">Скрытая ловушка</option>
+    </select>
+  </label>
+  {#if note.mechanism?.kind === 'lever'}
+    <label class="fld"><span class="lab">Связанная дверь</span>
+      <select class="f" value={targetDoor?.id ?? ''} onchange={(e) => note && actions.updateNote(note, { mechanism: { kind: 'lever', door: e.currentTarget.value } })}>
+        <option value="">Выберите дверь</option>
+        {#each doors as wall, i (wall.id)}<option value={wall.id}>Дверь {i + 1} · {Math.round(wall.x1)}, {Math.round(wall.y1)}</option>{/each}
+      </select>
+    </label>
+    <button class="b wide" disabled={!targetDoor?.door} onclick={() => {
+      if (targetDoor?.door) actions.updateWall(targetDoor, { door: { ...targetDoor.door, open: !targetDoor.door.open } }, 'Потянуть рычаг')
+    }}>{targetDoor?.door?.open ? 'Закрыть дверь рычагом' : 'Открыть дверь рычагом'}</button>
+  {:else if note.mechanism?.kind === 'trap'}
+    <p>{note.mechanism.armed ? 'Ловушка взведена' : 'Ловушка разоружена'}</p>
+    <button class="b wide" onclick={() => {
+      if (note?.mechanism?.kind === 'trap') actions.updateNote(note, { mechanism: { kind: 'trap', armed: !note.mechanism.armed } })
+    }}>{note.mechanism.armed ? 'Разоружить' : 'Взвести'}</button>
+  {/if}
   <label class="fld"><span class="lab">Заголовок</span>
     <input class="f" bind:value={title} maxlength="60" onblur={() => title !== note.title && actions.updateNote(note, { title })} /></label>
   <label class="fld"><span class="lab">Текст</span>

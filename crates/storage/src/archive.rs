@@ -1,11 +1,14 @@
 //! Экспорт и импорт мира одним архивом `.zip`:
 //! `world.sqlite` (целостная копия) + `assets/<файлы>`.
 
-use std::fs::File;
+use std::collections::HashSet;
+use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use rusqlite::Connection;
+use rustforge_protocol::Portrait;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -13,34 +16,198 @@ use crate::{ASSETS_DIR, DB_FILE, Store, is_safe_asset_name};
 
 /// Предел распакованного размера архива (защита от «zip-бомб»).
 const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
+pub const MAX_ARCHIVE_SIZE: u64 = MAX_UNPACKED + 64 * 1024 * 1024;
+const CAMPAIGN_ARCHIVE: &str = "campaign_archive";
 
 /// Сохранить мир в архив `dest`.
 pub fn export_world(store: &Store, dest: &Path) -> Result<()> {
-    let tmp = tempfile_in(dest)?;
-    store.backup_to(&tmp)?;
-    let result = (|| -> Result<()> {
-        let mut zip = ZipWriter::new(File::create(dest)?);
+    export_snapshot(store, dest, false)
+}
+
+/// Копия для коллеги сохраняет игроков и героев, но выдаёт новые ключи входа.
+pub fn export_shared_world(store: &Store, dest: &Path) -> Result<()> {
+    export_snapshot(store, dest, true)
+}
+
+fn export_snapshot(store: &Store, dest: &Path, rotate_keys: bool) -> Result<()> {
+    let tmp = tempfile::tempdir_in(parent(dest))?;
+    let db = tmp.path().join(DB_FILE);
+    store.backup_to(&db)?;
+    if rotate_keys {
+        let mut conn = Connection::open(&db)?;
+        let tx = conn.transaction()?;
+        for player in store.players()? {
+            tx.execute(
+                "UPDATE players SET token = ?1 WHERE id = ?2",
+                (new_id(), player.id),
+            )?;
+        }
+        tx.commit()?;
+    }
+    write_zip(&db, &store.dir().join(ASSETS_DIR), dest)
+}
+
+/// Кампания переносится как отдельный мир, с общим справочником исходного мира.
+pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
+    let campaign = store
+        .campaigns()?
+        .into_iter()
+        .find(|campaign| campaign.id == id)
+        .context("такой кампании нет")?;
+    let tmp = tempfile::tempdir_in(parent(dest))?;
+    let copy = Store::open(tmp.path())?;
+    let tx = copy.conn.unchecked_transaction()?;
+    copy.set_meta("name", &campaign.name)?;
+    copy.set_meta(CAMPAIGN_ARCHIVE, id)?;
+    copy.save_campaign(&campaign)?;
+
+    let active = store.meta("active_scene")?;
+    let mut chosen = None;
+    let mut assets = HashSet::new();
+    let characters = store.characters()?;
+    let mut referenced_heroes = HashSet::new();
+    for scene in store.scenes()?.into_iter().filter(|s| s.campaign_id == id) {
+        if chosen.is_none() || active.as_ref() == Some(&scene.id) {
+            chosen = Some(scene.id.clone());
+        }
+        if let Some(map) = &scene.map {
+            assets.insert(map.asset.clone());
+        }
+        if let Some(audio) = &scene.audio {
+            assets.extend(
+                audio
+                    .playlist
+                    .iter()
+                    .filter(|t| !t.asset.starts_with("https://"))
+                    .map(|track| track.asset.clone()),
+            );
+            assets.extend(
+                audio
+                    .sources
+                    .iter()
+                    .map(|source| source.track.asset.clone()),
+            );
+        }
+        copy.save_scene(&scene)?;
+        for mut token in store.tokens(&scene.id)? {
+            assets.extend(token.image.clone());
+            token.owner = None;
+            if let Some(hero) = &token.character {
+                referenced_heroes.insert(hero.clone());
+            }
+            if let Some(shop) = &token.shop {
+                let used = shop.offers.iter().flat_map(|offer| &offer.used);
+                for item in used {
+                    assets.extend(item.image.clone());
+                    assets.extend(
+                        item.instance
+                            .as_ref()
+                            .and_then(|it| it.template.image.clone()),
+                    );
+                }
+            }
+            copy.save_token(&scene.id, &token)?;
+        }
+        for object in store.objects(&scene.id)? {
+            assets.insert(object.asset.clone());
+            copy.save_object(&scene.id, &object)?;
+        }
+        for note in store.notes(&scene.id)? {
+            copy.save_note(&scene.id, &note)?;
+        }
+        for wall in store.walls(&scene.id)? {
+            copy.save_wall(&scene.id, &wall)?;
+        }
+        for light in store.lights(&scene.id)? {
+            copy.save_light(&scene.id, &light)?;
+        }
+        copy.save_fog(&scene.id, &store.fog(&scene.id)?)?;
+    }
+    if let Some(scene) = chosen {
+        copy.set_meta("active_scene", &scene)?;
+    }
+    for mut hero in characters
+        .into_iter()
+        .filter(|c| referenced_heroes.contains(&c.id))
+    {
+        hero.owner = None;
+        if let Some(Portrait::Upload { asset }) = &hero.sheet.portrait {
+            assets.insert(asset.clone());
+        }
+        assets.extend(hero.sheet.inventory.iter().filter_map(|i| i.image.clone()));
+        assets.extend(
+            hero.sheet
+                .inventory
+                .iter()
+                .filter_map(|i| i.instance.as_ref()?.template.image.clone()),
+        );
+        copy.save_character(&hero)?;
+    }
+    for article in store.articles()? {
+        if let Some(image) = article
+            .draft
+            .item
+            .as_ref()
+            .and_then(|item| item.image.as_ref())
+        {
+            assets.insert(image.clone());
+        }
+        copy.save_article(&article)?;
+    }
+    for (id, asset) in store.wiki_art()? {
+        copy.save_wiki_art(&id, Some(&asset))?;
+        assets.insert(asset);
+    }
+    for template in store.templates()? {
+        copy.save_template(&template)?;
+    }
+    for recipe in store.recipes()? {
+        copy.save_recipe(&recipe)?;
+    }
+    if let Some(active) = store.meta("economy_active")? {
+        copy.set_meta("economy_active", &active)?;
+    }
+    tx.commit()?;
+
+    for asset in assets {
+        if let Some(path) = store.asset_path(&asset) {
+            std::fs::copy(path, copy.assets.join(asset))?;
+        }
+    }
+    export_world(&copy, dest)
+}
+
+fn write_zip(db: &Path, assets: &Path, dest: &Path) -> Result<()> {
+    let mut output = tempfile::NamedTempFile::new_in(parent(dest))?;
+    {
+        let mut zip = ZipWriter::new(output.as_file_mut());
         let packed = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         // Картинки уже сжаты — не тратим время.
         let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         zip.start_file(DB_FILE, packed)?;
-        std::io::copy(&mut File::open(&tmp)?, &mut zip)?;
-        let assets = store.dir().join(ASSETS_DIR);
+        let mut total = std::io::copy(&mut File::open(db)?, &mut zip)?;
         if assets.is_dir() {
-            for entry in std::fs::read_dir(&assets)? {
+            for entry in std::fs::read_dir(assets)? {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if entry.file_type()?.is_file() && is_safe_asset_name(&name) {
                     zip.start_file(format!("{ASSETS_DIR}/{name}"), stored)?;
-                    std::io::copy(&mut File::open(entry.path())?, &mut zip)?;
+                    total += std::io::copy(&mut File::open(entry.path())?, &mut zip)?;
+                    if total > MAX_UNPACKED {
+                        bail!("архив слишком большой");
+                    }
                 }
             }
         }
         zip.finish()?.flush()?;
-        Ok(())
-    })();
-    let _ = std::fs::remove_file(&tmp);
-    result
+    }
+    if output.as_file().metadata()?.len() > MAX_ARCHIVE_SIZE
+        || std::fs::metadata(db)?.len() > MAX_UNPACKED
+    {
+        bail!("архив слишком большой");
+    }
+    output.persist(dest)?;
+    Ok(())
 }
 
 /// Распаковать архив мира в новую папку `dest` (её не должно существовать).
@@ -51,66 +218,98 @@ pub fn import_world(archive: &Path, dest: &Path) -> Result<()> {
     }
     let mut zip = ZipArchive::new(File::open(archive).context("не удалось открыть архив")?)
         .context("файл не похож на архив мира")?;
-    let mut has_db = false;
-    let mut total = 0u64;
-    std::fs::create_dir_all(dest.join(ASSETS_DIR))?;
-    let result = (|| -> Result<()> {
+    let staging = tempfile::Builder::new()
+        .prefix(".import-")
+        .tempdir_in(parent(dest))?;
+    let dir = staging.path().join("world");
+    std::fs::create_dir_all(dir.join(ASSETS_DIR))?;
+    let mut left = MAX_UNPACKED;
+    {
         for i in 0..zip.len() {
-            let mut file = zip.by_index(i)?;
+            let file = zip.by_index(i)?;
             if file.is_dir() {
                 continue;
             }
             let name = file.name()?.replace('\\', "/");
             let target = if name == DB_FILE {
-                has_db = true;
-                dest.join(DB_FILE)
+                dir.join(DB_FILE)
             } else if let Some(asset) = name.strip_prefix(&format!("{ASSETS_DIR}/"))
-                && is_safe_asset_name(asset)
+                && archive_asset_name(asset)
             {
-                dest.join(ASSETS_DIR).join(asset)
+                dir.join(ASSETS_DIR).join(asset)
             } else {
                 continue; // Чужие файлы молча пропускаем.
             };
-            total += file.size();
-            if total > MAX_UNPACKED {
+            if file.size() > left {
                 bail!("архив слишком большой");
             }
-            let mut out = File::create(&target)?;
-            let mut buf = [0u8; 64 * 1024];
-            loop {
-                let n = file.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                out.write_all(&buf[..n])?;
+            let mut out = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(target)?;
+            let written = std::io::copy(&mut file.take(left + 1), &mut out)?;
+            if written > left {
+                bail!("архив слишком большой");
             }
+            left -= written;
         }
-        if !has_db {
+        if !dir.join(DB_FILE).is_file() {
             bail!("в архиве нет {DB_FILE} — это не архив мира");
         }
-        // Проверяем, что база открывается и схема понятна.
-        Store::open(dest).context("база мира в архиве повреждена")?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_dir_all(dest);
     }
-    result
+    {
+        let store = Store::open(&dir).context("база мира в архиве повреждена")?;
+        if let Some(id) = store.meta(CAMPAIGN_ARCHIVE)? {
+            let mut campaign = store
+                .campaigns()?
+                .into_iter()
+                .find(|c| c.id == id)
+                .context("в архиве нет кампании")?;
+            campaign.id = new_id();
+            store.save_campaign(&campaign)?;
+            for mut scene in store.scenes()?.into_iter().filter(|s| s.campaign_id == id) {
+                scene.campaign_id = campaign.id.clone();
+                store.save_scene(&scene)?;
+            }
+            store.delete_campaign(&id)?;
+            store.set_meta(CAMPAIGN_ARCHIVE, &campaign.id)?;
+        }
+    }
+    std::fs::rename(dir, dest)?;
+    Ok(())
 }
 
-fn tempfile_in(near: &Path) -> Result<std::path::PathBuf> {
-    let dir = near.parent().unwrap_or(Path::new("."));
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    Ok(dir.join(format!(".rustforge-export-{stamp}.sqlite")))
+fn archive_asset_name(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    is_safe_asset_name(name)
+        && !name.ends_with('.')
+        && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        && !(stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit())
+}
+
+fn parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+fn new_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tests::{scene, token};
+    use crate::{StoredPlayer, WorldArticle};
+    use rustforge_protocol::wiki::{WikiDraft, WikiSection};
+    use rustforge_protocol::{Campaign, MapImage, Note};
 
     #[test]
     fn export_then_import_roundtrip() {
@@ -133,6 +332,130 @@ mod tests {
         assert!(s.asset_path(&asset).is_some());
         // Повторный импорт в ту же папку запрещён.
         assert!(import_world(&zip_path, &dest).is_err());
+    }
+
+    #[test]
+    fn campaign_carries_only_its_scenes_and_imports_as_distinct_copies() {
+        let src = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let store = Store::open(src.path()).unwrap();
+        store
+            .save_campaign(&Campaign {
+                id: "a".into(),
+                name: "Берег".into(),
+                calendar: Default::default(),
+                detour: None,
+                long_rests: Default::default(),
+            })
+            .unwrap();
+        store
+            .save_campaign(&Campaign {
+                id: "b".into(),
+                name: "Горы".into(),
+                calendar: Default::default(),
+                detour: None,
+                long_rests: Default::default(),
+            })
+            .unwrap();
+        let image = store.put_asset(b"map", "png").unwrap();
+        let unrelated = store.put_asset(b"other map", "png").unwrap();
+        let mut shore = scene("s1");
+        shore.campaign_id = "a".into();
+        shore.map = Some(MapImage {
+            asset: image.clone(),
+            width: 50,
+            height: 50,
+        });
+        let mut mountains = scene("s2");
+        mountains.campaign_id = "b".into();
+        mountains.map = Some(MapImage {
+            asset: unrelated.clone(),
+            width: 60,
+            height: 60,
+        });
+        store.save_scene(&shore).unwrap();
+        store.save_scene(&mountains).unwrap();
+        store.set_meta("active_scene", "s2").unwrap();
+        store.save_fog("s1", &[[1, 2]]).unwrap();
+        let mut owned = token("t1", 3);
+        owned.owner = Some("p1".into());
+        store.save_token("s1", &owned).unwrap();
+        let note = Note {
+            mechanism: None,
+            id: "n1".into(),
+            x: 10.0,
+            y: 20.0,
+            title: "Ключ".into(),
+            text: "Под камнем".into(),
+        };
+        store.save_note("s1", &note).unwrap();
+        let article = WorldArticle {
+            id: "lore".into(),
+            draft: WikiDraft {
+                section: WikiSection::Plot,
+                title: "Легенда".into(),
+                summary: String::new(),
+                body: "Первая глава".into(),
+                visible: false,
+                item: None,
+            },
+        };
+        store.save_article(&article).unwrap();
+        let artwork = store.put_asset(b"illustration", "webp").unwrap();
+        store.save_wiki_art(&article.id, Some(&artwork)).unwrap();
+
+        let zip = out.path().join("campaign.zip");
+        assert!(export_campaign(&store, "missing", &zip).is_err());
+        export_campaign(&store, "a", &zip).unwrap();
+        let first = out.path().join("first");
+        let second = out.path().join("second");
+        import_world(&zip, &first).unwrap();
+        import_world(&zip, &second).unwrap();
+        let first = Store::open(&first).unwrap();
+        let second = Store::open(&second).unwrap();
+        let campaigns = first.campaigns().unwrap();
+        assert_eq!(campaigns.len(), 1);
+        assert_ne!(campaigns[0].id, "a");
+        assert_ne!(campaigns, second.campaigns().unwrap());
+        let scenes = first.scenes().unwrap();
+        assert_eq!(scenes.len(), 1);
+        assert_eq!(scenes[0].campaign_id, campaigns[0].id);
+        assert_eq!(first.meta("active_scene").unwrap().as_deref(), Some("s1"));
+        assert_eq!(first.fog("s1").unwrap(), [[1, 2]]);
+        assert_eq!(first.notes("s1").unwrap(), [note]);
+        assert_eq!(first.articles().unwrap(), [article]);
+        assert_eq!(
+            first.wiki_art().unwrap(),
+            [("lore".into(), artwork.clone())]
+        );
+        assert!(first.asset_path(&artwork).is_some());
+        assert_eq!(first.tokens("s1").unwrap()[0].owner, None);
+        assert_eq!(store.tokens("s1").unwrap()[0].owner.as_deref(), Some("p1"));
+        assert!(first.asset_path(&image).is_some());
+        assert!(first.asset_path(&unrelated).is_none());
+    }
+
+    #[test]
+    fn shared_copy_rotates_login_keys() {
+        let src = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let store = Store::open(src.path()).unwrap();
+        let player = StoredPlayer {
+            id: "p1".into(),
+            name: "Игрок".into(),
+            token: "original".into(),
+            color: "#fff".into(),
+        };
+        store.add_player(&player, 0).unwrap();
+        let zip = out.path().join("shared.zip");
+        export_shared_world(&store, &zip).unwrap();
+        let dest = out.path().join("copy");
+        import_world(&zip, &dest).unwrap();
+        let mut imported = Store::open(&dest).unwrap().players().unwrap().remove(0);
+        assert_ne!(imported.token, player.token);
+        imported.token = player.token.clone();
+        assert_eq!(imported, player);
+        assert_eq!(store.players().unwrap(), [player]);
     }
 
     #[test]

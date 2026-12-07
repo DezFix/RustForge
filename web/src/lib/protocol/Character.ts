@@ -11,6 +11,10 @@ export type Character = { id: string,
  */
 owner: string | null, 
 /**
+ * Мастер временно управляет героем игрока.
+ */
+masterControlled: boolean, 
+/**
  * Конструктор ещё не завершён.
  */
 draft: boolean, sheet: Sheet, derived: Derived, };

@@ -10,10 +10,13 @@ mod markdown;
 mod search;
 mod srd;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use rustforge_protocol::wiki::{Article, ArticleMeta, ArticleUse, WikiDraft, WikiFilter, WikiHit};
+use rustforge_protocol::wiki::{
+    Article, ArticleMeta, ArticleUse, WikiArt, WikiDraft, WikiFilter, WikiHit,
+};
 
+pub use content::{Monster, monsters};
 pub use markdown::plain_text;
 pub use search::SearchResult;
 
@@ -23,7 +26,7 @@ pub fn condition_ids() -> impl Iterator<Item = &'static str> {
 }
 
 /// Указание источника на статьях SRD (CC‑BY‑4.0).
-pub const SRD_SOURCE: &str = "System Reference Document 5.2 © Wizards of the Coast LLC, лицензия CC‑BY‑4.0 (creativecommons.org/licenses/by/4.0). Перевод и сокращения — RustForge.";
+pub const SRD_SOURCE: &str = "System Reference Document 5.2.1 © Wizards of the Coast LLC, лицензия CC‑BY‑4.0 (creativecommons.org/licenses/by/4.0). Русский перевод — OmnisGM (rules.omnisgm.com), CC‑BY‑4.0.";
 
 /// Префикс id статей мира.
 pub const WORLD_PREFIX: &str = "world/";
@@ -50,6 +53,28 @@ impl Wiki {
         self.articles.get(id)
     }
 
+    pub fn set_art(&mut self, id: &str, asset: Option<String>) -> Option<ArticleMeta> {
+        let article = self.articles.get_mut(id)?;
+        article.meta.art = asset
+            .map(|asset| WikiArt {
+                asset,
+                custom: true,
+            })
+            .or_else(|| item_art(&article.usage));
+        Some(article.meta.clone())
+    }
+
+    pub fn monster_art(&self) -> BTreeMap<String, String> {
+        self.articles
+            .values()
+            .filter(|article| article.meta.visible)
+            .filter_map(|article| {
+                let id = article.meta.id.strip_prefix("monster/")?;
+                Some((id.to_owned(), article.meta.art.as_ref()?.asset.clone()))
+            })
+            .collect()
+    }
+
     /// Оглавление: статьи, которые видит участник (`player` — без скрытых статей мира).
     pub fn catalog(&self, player: bool) -> Vec<ArticleMeta> {
         let mut out: Vec<ArticleMeta> = self
@@ -67,7 +92,14 @@ impl Wiki {
     }
 
     /// Создать или заменить статью мира.
-    pub fn put_world(&mut self, article: Article) {
+    pub fn put_world(&mut self, mut article: Article) {
+        if let Some(art) = self
+            .get(&article.meta.id)
+            .and_then(|a| a.meta.art.as_ref())
+            .filter(|art| art.custom)
+        {
+            article.meta.art = Some(art.clone());
+        }
         self.index.upsert(&article);
         self.articles.insert(article.meta.id.clone(), article);
     }
@@ -79,6 +111,13 @@ impl Wiki {
         self.index.remove(id);
         self.articles.remove(id)
     }
+}
+
+fn item_art(usage: &ArticleUse) -> Option<WikiArt> {
+    Some(WikiArt {
+        asset: usage.item.as_ref()?.image.clone()?,
+        custom: false,
+    })
 }
 
 /// Статья мира из того, что прислал мастер.
@@ -94,6 +133,41 @@ pub fn world_article(id: &str, d: &WikiDraft) -> Article {
     } else {
         d.summary.trim().to_owned()
     };
+    let usage = ArticleUse {
+        item: d.item.clone(),
+        roll: d.item.as_ref().and_then(|item| item.formula.clone()),
+        ..ArticleUse::default()
+    };
+    let mut facts = Vec::new();
+    if let Some(item) = &d.item {
+        for (label, value) in [
+            ("Вид", item.kind.clone()),
+            ("Редкость", item.rarity.clone()),
+            (
+                "Настройка",
+                if item.attunement {
+                    "требуется".into()
+                } else {
+                    String::new()
+                },
+            ),
+            (
+                "Заряды",
+                if item.max_charges > 0 {
+                    item.max_charges.to_string()
+                } else {
+                    String::new()
+                },
+            ),
+        ] {
+            if !value.is_empty() {
+                facts.push(rustforge_protocol::wiki::Fact {
+                    label: label.into(),
+                    value,
+                });
+            }
+        }
+    }
     Article {
         meta: ArticleMeta {
             id: id.to_owned(),
@@ -102,12 +176,14 @@ pub fn world_article(id: &str, d: &WikiDraft) -> Article {
             subtitle: subtitle_world(d),
             summary,
             visible: d.visible,
+            inventory_item: d.item.is_some().then_some(true),
+            art: item_art(&usage),
         },
         body: d.body.clone(),
-        facts: Vec::new(),
+        facts,
         source: None,
         editable: true,
-        usage: ArticleUse::default(),
+        usage,
     }
 }
 

@@ -17,7 +17,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { onDestroy, type Snippet } from 'svelte'
   import Icon, { type IconName } from '../ui/Icon.svelte'
   import { APP_LOGO_TEXT } from '../brand'
   import Board, { type Cell, type FogBrush, type Selection, type Tool } from './Board.svelte'
@@ -29,16 +29,30 @@
   import ItemProps from './ItemProps.svelte'
   import LayersPanel from './LayersPanel.svelte'
   import LibraryPanel from './LibraryPanel.svelte'
+  import AssetLibrary from '../master/AssetLibrary.svelte'
   import ScenePanel from './ScenePanel.svelte'
+  import AtmospherePanel from './AtmospherePanel.svelte'
+  import { SceneSound } from './sound'
+  import type { PlaybackStatus } from '../protocol/PlaybackStatus'
+  import type { AudioTrack } from '../protocol/AudioTrack'
+  import type { AudioAction } from '../protocol/AudioAction'
+  import type { AudibleTrack } from '../protocol/AudibleTrack'
   import TokenProps from './TokenProps.svelte'
   import TokenCombat from './TokenCombat.svelte'
+  import EconomyPanel from '../economy/EconomyPanel.svelte'
   import InitStrip from './InitStrip.svelte'
+  import RewardDialog from './RewardDialog.svelte'
+  import WorldBoard from './WorldBoard.svelte'
+  import { calendarLabel } from './travel'
+  import RestDialog from '../hero/RestDialog.svelte'
+  import HotkeyHelp from './HotkeyHelp.svelte'
   import Wiki from '../wiki/Wiki.svelte'
   import ArticlePage from '../wiki/ArticlePage.svelte'
   import type { MonsterToken } from '../protocol/MonsterToken'
   import type { AudienceChoice } from './audience'
   import { fitCells, type Pt } from './grid'
-  import type { TableLink, TableState } from './state.svelte'
+  import { newId, type TableLink, type TableState } from './state.svelte'
+  import { knownSpells, automatedAreas } from './battle'
 
   let {
     table,
@@ -47,6 +61,7 @@
     actions: topActions,
     banner,
     overlay,
+    onHeroSheet,
     hud,
     editing = $bindable(false),
   }: {
@@ -59,6 +74,7 @@
     banner?: Snippet
     /** Экран поверх стола (герои). */
     overlay?: Snippet
+    onHeroSheet?: (id: string) => void
     /** Панель под доской (панель героя игрока). */
     hud?: Snippet
     /** Режим «Редактирование» (только мастер). */
@@ -67,23 +83,135 @@
 
   let tool = $state<Tool>('select')
   let wikiOpen = $state(false)
+  $effect(() => {
+    if (table.wikiTarget) wikiOpen = true
+  })
   let selected = $state<Selection>(null)
   let tab = $state<'scene' | 'item'>('scene')
   let audience = $state<AudienceChoice>({ mode: 'public', to: '' })
   let board = $state<Board>()
   let filePick: HTMLInputElement
   let pendingObjectAt: Pt | null = null
+  let atmoOpen = $state(false)
+  let assetsOpen = $state(false)
+  let atmoTab = $state<'weather' | 'sound' | 'light'>('weather')
+  let selectedSource = $state('')
+  let pendingSound = $state<AudioTrack>()
+  let preview = $state<AudioTrack>()
+  let soundReady = $state(false)
+  let muted = $state(false)
+  let mediaReport = $state<{ id: string; startedAt: number | null; status: PlaybackStatus }>()
+  const sharedMusic = $derived(table.soundMix.find(t => t.startedAt != null && t.asset.startsWith('https://')))
+  $effect(() => {
+    const t = sharedMusic
+    if (isMaster || !table.scene || !t || t.startedAt == null) return
+    const status = !soundReady || muted ? 'muted' : mediaReport?.id === t.id && mediaReport.startedAt === t.startedAt ? mediaReport.status : 'loading'
+    const sceneId = table.scene.id
+    const playback = { track: t.id, startedAt: t.startedAt }
+    const send = () => link.send({ type: 'playbackReport', sceneId, playback, status })
+    send()
+    // Мастер может открыть пульт уже после начала воспроизведения.
+    const timer = setInterval(send, 10000)
+    return () => clearInterval(timer)
+  })
+  const engine = new SceneSound((asset) => link.readSound(asset))
+  onDestroy(() => engine.dispose())
   let fogBrush = $state<FogBrush>({ reveal: true, size: 1 })
   let wallBlocks = $state<WallBlocks>({ movement: true, sight: true, light: true, sound: true })
 
   const isMaster = $derived(!!master && (table.me?.isMaster ?? false))
+  let caster = $state('')
+  const areaSpell = $derived(table.areaTemplate?.spell)
+  const castable = $derived(areaSpell && automatedAreas.has(areaSpell))
+  const casters = $derived(castable ? table.tokens.filter((t) => {
+    const hero = table.character(t.character)
+    return table.canMove(t) && hero?.derived.spellcasting && knownSpells(hero).has(areaSpell!)
+  }) : [])
+  const areaCaster = $derived(casters.find((t) => t.id === caster) ?? casters[0])
+  const impacted = $derived(table.areaPreview?.targets.flatMap((id) => table.tokens.find((token) => token.id === id)?.name ?? []) ?? [])
+
+  let previewRequest = 0
+  $effect(() => {
+    const placement = table.placedArea
+    table.areaPreview = null
+    if (areaSpell && placement && areaCaster) {
+      const request = ++previewRequest
+      table.areaPreviewRequest = request
+      link.send({ type: 'battle', action: { kind: 'previewArea', source: areaCaster.id, spell: areaSpell, placement, request } })
+    }
+  })
+
+  function castArea() {
+    if (!areaSpell || !table.placedArea || !areaCaster || !table.areaPreview) return
+    link.send({ type: 'battle', action: { kind: 'area', source: areaCaster.id, spell: areaSpell, placement: table.placedArea } })
+    table.areaTemplate = null
+    table.placedArea = null
+    table.areaPreview = null
+  }
+
+
+  let heard = 0
+  $effect(() => {
+    const effect = table.battleVisuals.at(-1)
+    if (!effect || effect.id <= heard) return
+    heard = effect.id
+    if (soundReady && !muted) engine.effect(!!effect.visual.area, effect.visual.marks.some((m) => m.hit), effect.visual.blocked)
+  })
   const selToken = $derived(selected?.kind === 'token' ? table.tokens.find((t) => t.id === selected!.id) : undefined)
+  type MapMenu = ({ kind: 'hero'; id: string } | { kind: 'cell'; id: string; to: Cell }) & Pt
+  let mapMenu = $state<MapMenu | null>(null)
+  let menuButton = $state<HTMLButtonElement>()
+  const menuHero = $derived(mapMenu?.kind === 'hero' ? table.character(mapMenu.id) : undefined)
+  $effect(() => {
+    if (mapMenu && menuButton) menuButton.focus()
+  })
+  $effect(() => {
+    const pick = table.attackPick
+    if (pick && !table.tokens.some((t) => t.id === pick.source && table.canMove(t))) table.attackPick = null
+  })
+
+  function openTokenMenu(tokenId: string, x: number, y: number) {
+    const hero = table.character(table.tokens.find((t) => t.id === tokenId)?.character)
+    if (!isMaster || editing || !hero?.owner || hero.draft) return
+    selected = { kind: 'token', id: tokenId }
+    mapMenu = { kind: 'hero', id: hero.id, ...menuPosition(x, y) }
+  }
+
+  function openCellMenu(to: Cell, x: number, y: number) {
+    if (!selToken || editing || table.attackPick || !table.canWalk(selToken)) return
+    if (selToken.col === to.col && selToken.row === to.row) return
+    mapMenu = { kind: 'cell', id: selToken.id, to, ...menuPosition(x, y) }
+  }
+
+  function menuPosition(x: number, y: number): Pt {
+    return {
+      x: Math.max(4, Math.min(x, window.innerWidth - 232)),
+      y: Math.max(4, Math.min(y, window.innerHeight - 96)),
+    }
+  }
+
+  function dismissMapMenu(e: PointerEvent) {
+    if (mapMenu && !(e.target instanceof Element && e.target.closest('.map-menu'))) mapMenu = null
+  }
+
+  let groupRest = $state(false)
+  const group = $derived(table.characters.filter((hero) => table.tokens.some((token) => token.character === hero.id)))
   const selObject = $derived(selected?.kind === 'object' ? table.objects.find((o) => o.id === selected!.id) : undefined)
   const selNote = $derived(selected?.kind === 'note' ? table.notes.find((n) => n.id === selected!.id) : undefined)
   const selWall = $derived(selected?.kind === 'wall' ? table.walls.find((w) => w.id === selected!.id) : undefined)
   const selLight = $derived(selected?.kind === 'light' ? table.lights.find((l) => l.id === selected!.id) : undefined)
   const lib = $derived(table.library)
   const isActive = $derived(table.isActiveScene)
+  const isWorld = $derived(table.scene?.mapKind === 'world')
+  const canReturn = $derived(isMaster && table.library?.campaigns.some((c) => c.detour?.tactical === table.scene?.id))
+  $effect(() => {
+    if (tool !== 'sound') pendingSound = undefined
+  })
+
+  function toggleAtmosphere() {
+    atmoOpen = !atmoOpen
+    if (!atmoOpen) preview = undefined
+  }
 
   // Выделение пропало (удалили) — сбросить. Только что созданное ещё не пришло
   // от сервера, поэтому сбрасываем лишь то, что уже было на экране.
@@ -110,8 +238,57 @@
       lastScene = id
       master?.history.clear()
       selected = null
+      mapMenu = null
+      selectedSource = ''
+      preview = undefined
+      pendingSound = undefined
+      if (tool === 'sound') tool = 'select'
     }
   })
+
+  async function enableSound() {
+    try {
+      await engine.enable()
+      soundReady = true
+      muted = false
+    } catch {
+      table.flash('Браузер не смог включить звук.')
+    }
+  }
+
+  $effect(() => {
+    const scene = table.scene
+    if (!scene || !soundReady) return
+    let tracks: AudibleTrack[] = table.soundMix
+    if (isMaster) {
+      tracks = []
+      const playback = scene.audio?.playback
+      const current = scene.audio?.playlist.find((t) => t.id === playback?.track)
+      if (current && playback) tracks.push({ id: current.id, asset: current.asset, gain: current.volume, pan: 0, looping: current.looping, startedAt: playback.startedAt })
+      if (preview) tracks.push({ id: `preview:${preview.id}`, asset: preview.asset, gain: preview.volume, pan: 0, looping: preview.looping, startedAt: null })
+    }
+    engine.mix(scene.id, tracks, muted, (track) => {
+      if (!isMaster) return
+      if (track.id.startsWith('preview:')) preview = undefined
+      else if (track.startedAt != null) link.send({ type: 'audio', sceneId: scene.id, action: { kind: 'advance', startedAt: track.startedAt } })
+    }, (track) => {
+      if (track.id.startsWith('preview:')) preview = undefined
+      table.flash(track.asset.startsWith('https://')
+        ? 'Не удалось открыть аудио. Проверьте доступ к ссылке и формат. Нужен прямой аудиофайл или совместимый поток.'
+        : 'Не удалось воспроизвести звук.')
+    }, (t, status) => {
+      if (!isMaster) mediaReport = { id: t.id, startedAt: t.startedAt, status }
+    })
+  })
+
+  function audioAction(action: AudioAction) {
+    if (!table.scene) return
+    if (action.kind === 'play') {
+      preview = undefined
+      void enableSound()
+    }
+    link.send({ type: 'audio', sceneId: table.scene.id, action })
+  }
 
   type ToolDef = { id: Tool; icon: IconName; title: string; key: string }
   const playTools: ToolDef[] = [
@@ -121,8 +298,10 @@
   ]
   const editTools: ToolDef[] = [
     { id: 'select', icon: 'select', title: 'Выбор и перемещение', key: 'V' },
+    { id: 'erase', icon: 'trash', title: 'Ластик: клик — удалить', key: 'E' },
     { id: 'token', icon: 'token', title: 'Поставить токен', key: 'T' },
     { id: 'object', icon: 'image', title: 'Объект-картинка', key: 'B' },
+    { id: 'chest', icon: 'chest', title: 'Поставить сундук', key: 'C' },
     { id: 'wall', icon: 'wall', title: 'Стены', key: 'W' },
     { id: 'door', icon: 'door', title: 'Двери', key: 'D' },
     { id: 'light', icon: 'light', title: 'Источник света', key: 'L' },
@@ -135,21 +314,21 @@
     { id: 'token', icon: 'token', title: 'Поставить токен', key: 'T' },
     { id: 'fog', icon: 'fog', title: 'Туман войны', key: 'F' },
   ]
-  const tools = $derived(editing ? editTools : isMaster ? [...playTools, ...masterPlay] : playTools)
+  const tools = $derived(isWorld ? [] : editing ? editTools : isMaster ? [...playTools, ...masterPlay] : playTools)
 
   function setMode(edit: boolean) {
+    mapMenu = null
     editing = edit
     tool = 'select'
   }
 
   // ---------- действия на доске ----------
   function moveToken(t: (typeof table.tokens)[number], to: Cell) {
-    if (master) master.actions.moveToken(t, to.col, to.row)
-    else {
-      t.col = to.col
-      t.row = to.row
-      link.send({ type: 'moveToken', id: t.id, col: to.col, row: to.row })
-    }
+    if (master && editing) master.actions.updateToken(t, to)
+    else if (table.inCombat) {
+      if (table.turnMovement?.token === t.id) link.send({ type: 'moveToken', id: t.id, ...to })
+    } else if (master) master.actions.moveToken(t, to.col, to.row)
+    else link.send({ type: 'moveToken', id: t.id, ...to })
   }
 
   let created = 0
@@ -160,6 +339,17 @@
       const id = master.actions.createToken({ name: `Токен ${created}`, col: cell.col, row: cell.row, size: 1, color: '#7a2a1f', owner: null, hidden: false, character: null, hp: null, conditions: [], stat: null })
       selected = { kind: 'token', id }
       if (!editing) tool = 'select'
+    } else if (t === 'chest' && table.scene) {
+      const id = newId()
+      link.send({ type: 'economy', action: { kind: 'createChest', id, scene: table.scene.id, x: at.x, y: at.y } })
+      selected = { kind: 'object', id }
+      tool = 'select'
+    } else if (t === 'sound' && pendingSound) {
+      const track = pendingSound
+      audioAction({ kind: 'saveSource', source: { track, x: at.x, y: at.y, radius: 40, enabled: true, hidden: true } })
+      selectedSource = track.id
+      pendingSound = undefined
+      tool = 'select'
     } else if (t === 'note') {
       const id = master.actions.createNote({ x: Math.round(at.x), y: Math.round(at.y), title: 'Заметка', text: '' })
       selected = { kind: 'note', id }
@@ -168,15 +358,13 @@
       pendingObjectAt = at
       filePick.click()
     } else if (t === 'light') {
-      const id = master.actions.createLight({ x: Math.round(at.x), y: Math.round(at.y), bright: 20, dim: 40, color: '#ffb35c' })
+      const id = master.actions.createLight({ x: Math.round(at.x), y: Math.round(at.y), bright: 20, dim: 40, color: '#ffb35c', flame: true, disabled: false, hidden: false })
       selected = { kind: 'light', id }
     }
   }
 
   function toggleDoor(w: Wall) {
-    if (!master || !w.door) return
-    const open = !w.door.open
-    master.actions.updateWall(w, { door: { ...w.door, open } }, open ? 'Дверь открыта' : 'Дверь закрыта')
+    if (w.door) link.send({ type: 'toggleDoor', id: w.id })
   }
 
   async function pickObject(e: Event) {
@@ -233,19 +421,58 @@
     if (master && table.scene) await master.upload(file, table.scene.id)
   }
 
-  function deleteSelected() {
+  function deleteSelection(sel: NonNullable<Selection>) {
     if (!master) return
-    if (selToken) master.actions.deleteToken(selToken)
-    else if (selObject) master.actions.deleteObject(selObject)
-    else if (selNote) master.actions.deleteNote(selNote)
-    else if (selWall) master.actions.deleteWall(selWall)
-    else if (selLight) master.actions.deleteLight(selLight)
+    if (sel.kind === 'token') {
+      const t = table.tokens.find((x) => x.id === sel.id)
+      if (t) master.actions.deleteToken(t)
+    } else if (sel.kind === 'object') {
+      const o = table.objects.find((x) => x.id === sel.id)
+      if (o) master.actions.deleteObject(o)
+    } else if (sel.kind === 'note') {
+      const n = table.notes.find((x) => x.id === sel.id)
+      if (n) master.actions.deleteNote(n)
+    } else if (sel.kind === 'wall') {
+      const w = table.walls.find((x) => x.id === sel.id)
+      if (w) master.actions.deleteWall(w)
+    } else if (sel.kind === 'light') {
+      const l = table.lights.find((x) => x.id === sel.id)
+      if (l) master.actions.deleteLight(l)
+    }
     selected = null
   }
 
+  function deleteSelected() {
+    if (selected) deleteSelection(selected)
+  }
+
+  let helpOpen = $state(false)
+  const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement
-    if (el.closest('input, textarea, select')) return
+    if (el.closest('input, textarea, select, [contenteditable]')) return
+    // Поверх стола открыто окно: работает только Esc.
+    if (helpOpen || wikiOpen) {
+      if (e.key === 'Escape') {
+        helpOpen = false
+        wikiOpen = false
+      }
+      return
+    }
+    if (e.key === 'Escape' && tool === 'sound') {
+      tool = 'select'
+      return
+    }
+    if (e.key === 'Escape' && atmoOpen) {
+      toggleAtmosphere()
+      return
+    }
+    if (e.key === 'F1' || (e.key === '?' && !e.ctrlKey)) {
+      e.preventDefault()
+      helpOpen = true
+      return
+    }
     if (master && (e.ctrlKey || e.metaKey)) {
       const k = e.key.toLowerCase()
       if ((k === 'z' && !e.shiftKey) || k === 'я') {
@@ -260,16 +487,45 @@
         if (label) table.flash(`Повторено: ${label}`)
         return
       }
+      if (e.code === 'KeyE' && isMaster) {
+        e.preventDefault()
+        setMode(!editing)
+        table.flash(editing ? 'Режим: Редактирование' : 'Режим: Игра')
+      }
+      return
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    const arrow = ARROWS[e.key]
+    if (arrow && selToken && table.canMove(selToken)) {
+      e.preventDefault()
+      moveToken(selToken, { col: selToken.col + arrow[0], row: selToken.row + arrow[1] })
       return
     }
     const t = tools.find((x) => e.code === `Key${x.key}`)
-    if (t) tool = t.id
+    if (t) {
+      tool = t.id
+      return
+    }
+    if (e.code === 'KeyK') wikiOpen = true
+    if (e.code === 'KeyH' && isMaster && master && selToken) {
+      const hidden = !selToken.hidden
+      master.actions.updateToken(selToken, { hidden })
+      table.flash(hidden ? `«${selToken.name}» скрыт от игроков` : `«${selToken.name}» виден игрокам`)
+    }
+    if (e.key === 'Home') board?.fitScene()
+    if (e.key === '+' || e.key === '=') board?.zoomBy(1.25)
+    if (e.key === '-' || e.key === '_') board?.zoomBy(0.8)
     if (e.key === 'Enter') board?.finishWalls()
     if (e.key === 'Escape') {
       board?.cancelWalls()
+      board?.cancelTokenDrag()
       selected = null
       tool = 'select'
       table.areaTemplate = null
+      table.placedArea = null
+      table.attackPick = null
+      table.combatReward = null
+      groupRest = false
     }
     if (e.key === 'Delete' && isMaster && selected) deleteSelected()
   }
@@ -277,10 +533,20 @@
   const time = (ms: number | null) => (ms ? new Date(ms).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' }) : '')
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={(e) => {
+  if (assetsOpen) return
+  if (e.key === 'Escape' && mapMenu) {
+    mapMenu = null
+    return
+  }
+  onKey(e)
+}} onpointerdown={dismissMapMenu} />
 <input class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" bind:this={filePick} onchange={pickObject} />
 
 <div class="screen" class:edit={editing}>
+  {#if assetsOpen && master && isMaster}
+    <AssetLibrary {table} {link} {master} center={() => board?.center()} close={() => assetsOpen = false} />
+  {/if}
   <header class="top">
     <div class="logo"><Icon name="d20" size={28} /><span>{APP_LOGO_TEXT}</span></div>
     {#if isMaster && lib && master}
@@ -304,7 +570,18 @@
       <div class="crumb"><b>{table.scene?.name ?? '…'}</b></div>
     {/if}
     <span class="sp"></span>
-    <button class="b" onclick={() => (wikiOpen = true)} title="Правила, заклинания, бестиарий, мой мир"><Icon name="book" size={16} />Вики</button>
+    {#if isMaster}
+      <button class="b" onclick={() => assetsOpen = true}>Библиотека мастера</button>
+      <button class="b" class:on={atmoOpen} onclick={toggleAtmosphere}><Icon name="light" size={16} />Атмосфера</button>
+    {/if}
+    <button class="b sq" aria-label={soundReady && !muted ? 'Выключить звук' : 'Включить звук'}
+      title={soundReady && !muted ? 'Выключить звук' : 'Включить звук'} class:on={soundReady && !muted}
+      onclick={() => soundReady ? (muted = !muted) : void enableSound()}><Icon name="sound" size={17} /></button>
+    <button class="b" onclick={() => (wikiOpen = true)} title="Правила, заклинания, бестиарий, мой мир (K)"><Icon name="book" size={16} />Вики</button>
+    {#if canReturn && table.scene}
+      <button class="b" disabled={table.inCombat || !isActive}
+        onclick={() => table.scene && link.send({ type: 'travel', action: { kind: 'return', scene: table.scene.id } })}><Icon name="map" size={16} />На карту мира</button>
+    {/if}
     {#if isMaster && master}
       {#if editing}
         <span class="dim small">{master.history.savedAt ? `сохранено · ${time(master.history.savedAt)}` : 'сохраняется само'}</span>
@@ -331,10 +608,12 @@
         </button>
       {/each}
       <hr />
-      <button class="tool" onclick={() => board?.fitScene()} title="Показать всю сцену"><Icon name="fit" size={20} /></button>
+      {#if !isWorld}<button class="tool" onclick={() => board?.fitScene()} title="Показать всю сцену (Home)"><Icon name="fit" size={20} /></button>{/if}
+      <span class="sp"></span>
+      <button class="tool help" onclick={() => (helpOpen = true)} title="Горячие клавиши (? или F1)">?</button>
     </nav>
 
-    {#if editing && master}
+    {#if editing && master && !isWorld}
       <aside class="pnl l side-l">
         <LayersPanel {table} {link} onChange={() => master.history.touch()} />
         <LibraryPanel {table} {link} onPlace={(id) => board && dropTemplate(id, board.center().cell)} />
@@ -343,6 +622,13 @@
 
     <div class="center">
     <main class="stage">
+      {#if isWorld && table.scene}
+        {#key table.scene.id}
+          <WorldBoard scene={table.scene} {table} {link} {editing} {isMaster} onEdit={() => setMode(true)} />
+        {/key}
+        {@render banner?.()}
+        {#if table.notice}<div class="notice travel-notice" role="status">{table.notice}</div>{/if}
+      {:else}
       {#if table.scene}
         <Board
           bind:this={board}
@@ -352,6 +638,8 @@
           {editing}
           bind:selected
           onMoveToken={moveToken}
+          onTokenMenu={isMaster && !editing ? openTokenMenu : undefined}
+          onCellMenu={!editing && selToken && table.canWalk(selToken) ? openCellMenu : undefined}
           onMoveObject={(o, x, y) => master?.actions.updateObject(o, { x, y })}
           onMoveNote={(n, x, y) => master?.actions.updateNote(n, { x, y })}
           onPlace={place}
@@ -361,14 +649,71 @@
           {wallBlocks}
           onWalls={(walls) => master?.actions.createWalls(walls)}
           onToggleDoor={toggleDoor}
+          onToggleLight={(l) => master?.actions.updateLight(l, { disabled: !l.disabled })}
+          onSelectSound={(id) => { selectedSource = id; atmoTab = 'sound'; atmoOpen = true }}
           onMoveLight={(l, x, y) => master?.actions.updateLight(l, { x, y })}
           onFog={(cells, reveal) => master?.actions.fog(cells, reveal)}
+          onDelete={deleteSelection}
         />
+      {/if}
+      {#if mapMenu?.kind === 'hero' && menuHero?.owner}
+        <div class="map-menu glass" role="group" aria-label="Управление героем"
+          style:left="{mapMenu.x}px" style:top="{mapMenu.y}px">
+          <button class="b" bind:this={menuButton} onclick={() => {
+            link.send({ type: 'setCharacterControl', id: menuHero.id, masterControlled: !menuHero.masterControlled })
+            mapMenu = null
+          }}>{menuHero.masterControlled ? 'Вернуть игроку' : 'Взять управление'}</button>
+          {#if onHeroSheet}
+            <button class="b ghost" onclick={() => { mapMenu = null; onHeroSheet?.(menuHero.id) }}>Лист героя</button>
+          {/if}
+        </div>
+      {:else if mapMenu?.kind === 'cell' && selToken?.id === mapMenu.id && table.canWalk(selToken)}
+        {@const to = mapMenu.to}
+        <div class="map-menu glass" role="group" aria-label="Действия клетки"
+          style:left="{mapMenu.x}px" style:top="{mapMenu.y}px">
+          <button class="b" bind:this={menuButton} onclick={() => {
+            if (selToken && table.canWalk(selToken)) moveToken(selToken, to)
+            mapMenu = null
+          }}>Идти сюда</button>
+        </div>
       {/if}
       {@render banner?.()}
       {#if table.notice}<div class="notice" role="status">{table.notice}</div>{/if}
       {#if table.areaTemplate}
-        <div class="tip glass tpl">Шаблон «{table.areaTemplate.label}»: {table.areaTemplate.area.shape === 'cone' || table.areaTemplate.area.shape === 'line' ? 'клик — начало, второй клик — направление' : 'клик — поставить'}. Esc или правый клик — убрать.</div>
+        <div class="tip glass tpl">
+          {#if table.placedArea}
+            <span>Шаблон «{table.areaTemplate.label}»</span>
+            {#if castable && areaCaster}
+              {#if casters.length > 1}
+                <select class="f" aria-label="Заклинатель" value={areaCaster.id} onchange={(e) => (caster = e.currentTarget.value)}>
+                  {#each casters as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+                </select>
+              {/if}
+              {#if table.areaPreview}
+                <span>Под угрозой {impacted.length ? impacted.join(', ') : 'нет видимых целей'}</span>
+              {/if}
+              <button class="b" disabled={!table.areaPreview} onclick={castArea}>Применить область</button>
+            {:else if castable}
+              <span>На сцене нет доступного героя с этим заклинанием.</span>
+            {/if}
+            <button class="b ghost" onclick={() => { table.areaTemplate = null; table.placedArea = null }}>Убрать</button>
+          {:else}
+            Шаблон «{table.areaTemplate.label}» · {table.areaTemplate.area.shape === 'cone' || table.areaTemplate.area.shape === 'line' ? 'клик — начало, второй клик — направление' : 'клик — поставить'}. Esc или правый клик — убрать.
+          {/if}
+        </div>
+      {:else if table.attackPick}
+        <div class="tip glass tpl" role="status">Выберите цель атаки. <button class="b ghost" onclick={() => (table.attackPick = null)}>Отмена</button></div>
+      {/if}
+      {#if pendingSound}<div class="tip glass placement">Кликните, куда поставить «{pendingSound.name}». <button class="b" onclick={() => { pendingSound = undefined; tool = 'select' }}>Отмена</button></div>{/if}
+      {#if atmoOpen && master && table.scene}
+        <div class="atmo-slot">
+          <AtmospherePanel scene={table.scene} lights={table.lights} walls={table.walls} {link} bind:tab={atmoTab} bind:selectedSource
+            roster={table.roster} reports={table.playbackReports}
+            onClose={toggleAtmosphere} onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
+            onLight={(light, patch) => master.actions.updateLight(light, patch)} onWall={(wall, patch) => master.actions.updateWall(wall, patch)}
+            onAudio={audioAction} onPlace={(track) => { pendingSound = track; tool = 'sound' }}
+            onPreview={(track) => { if (track) void enableSound(); preview = track }} previewId={preview?.id} />
+        </div>
       {/if}
       {#if isMaster && master && tool === 'fog'}
         <div class="tip glass fogtip">
@@ -390,18 +735,26 @@
         {#if tool === 'wall'}<div class="tip glass"><b>Стены</b> · клик — точка · двойной клик или Enter — конец · Shift — без сетки · Alt — дверь</div>
         {:else if tool === 'door'}<div class="tip glass"><b>Дверь</b> · клик — начало, второй клик — конец</div>
         {:else if tool === 'light'}<div class="tip glass"><b>Свет</b> · клик — поставить источник; радиусы — справа</div>
+        {:else if tool === 'erase'}<div class="tip glass"><b>Ластик</b> · клик по токену, объекту, заметке, стене или свету — удалить · Ctrl+Z — вернуть</div>
         {:else if tool === 'calibrate'}<div class="tip glass">Растяните рамку по <b>одной клетке</b> карты.</div>
         {:else if tool === 'object'}<div class="tip glass">Кликните, куда поставить картинку, — откроется выбор файла.</div>
+        {:else if tool === 'chest'}<div class="tip glass">Кликните, куда поставить сундук.</div>
         {:else if tool === 'note'}<div class="tip glass">Кликните, где оставить заметку. Игроки её не увидят.</div>{/if}
       {:else}
-        {#if isMaster && master && (selToken || selNote)}
+        {#if selToken?.shop || selObject?.chest}
+          <div class="card glass commerce">
+            {#key selToken?.id ?? selObject?.id}
+              <EconomyPanel token={selToken} object={selObject} {table} {link} onClose={() => (selected = null)} />
+            {/key}
+          </div>
+        {:else if isMaster && master && (selToken || selNote)}
           <div class="card glass">
             {#if selToken}
               <TokenProps token={selToken} {table} {link} actions={master.actions} onClose={() => (selected = null)} />
               <TokenCombat token={selToken} {table} {link} isMaster />
-            {:else if selNote}<ItemProps note={selNote} actions={master.actions} onClose={() => (selected = null)} />{/if}
+            {:else if selNote}<ItemProps walls={table.walls} note={selNote} actions={master.actions} onClose={() => (selected = null)} />{/if}
           </div>
-        {:else if !isMaster && selToken && selToken.owner === table.me?.id}
+        {:else if !isMaster && selToken && table.canMove(selToken)}
           <div class="card glass">
             <div class="own"><b>{selToken.name}</b><button class="b ghost sq" onclick={() => (selected = null)} title="Снять выделение"><Icon name="close" size={16} /></button></div>
             <TokenCombat token={selToken} {table} {link} isMaster={false} />
@@ -414,30 +767,43 @@
             <Icon name="swords" size={18} />Начать бой
           </button>
         {/if}
+        {#if isMaster && table.scene && !table.inCombat}
+          <div class="battle-mode">
+            <button class="b" disabled={!group.length} onclick={() => (groupRest = true)}>Отдых группы</button>
+          </div>
+        {/if}
         <DiceTray {link} {audience} />
       {/if}
       <div class="zoom glass">
         <button class="b ghost sq" onclick={() => board?.zoomBy(1.25)} title="Приблизить"><Icon name="plus" size={16} /></button>
         <button class="b ghost sq" onclick={() => board?.zoomBy(0.8)} title="Отдалить"><Icon name="minus" size={16} /></button>
       </div>
+      {#if table.calendar && canReturn}
+        <div class="at-campaign-time glass">{calendarLabel(table.calendar)}</div>
+      {/if}
+      {/if}
     </main>
-    {#if !editing}{@render hud?.()}{/if}
+    {#if !editing && !isWorld}{@render hud?.()}{/if}
     </div>
 
     {#if editing && master}
       <aside class="pnl r side-r">
         <div class="tabs">
           <button class:on={tab === 'scene'} onclick={() => (tab = 'scene')}>Сцена</button>
-          <button class:on={tab === 'item'} onclick={() => (tab = 'item')}>Объект</button>
+          {#if !isWorld}<button class:on={tab === 'item'} onclick={() => (tab = 'item')}>Объект</button>{/if}
         </div>
         <div class="scroll">
-          {#if tab === 'scene'}
+          {#if tab === 'scene' || isWorld}
             <ScenePanel {table} {link} actions={master.actions} upload={uploadMap} calibrating={tool === 'calibrate'} onCalibrate={() => (tool = tool === 'calibrate' ? 'select' : 'calibrate')} bind:wallBlocks />
           {:else}
             <div class="item">
-              {#if selToken}<TokenProps token={selToken} {table} {link} actions={master.actions} />
+              {#if selToken}
+                <TokenProps token={selToken} {table} {link} actions={master.actions} />
+                {#key selToken.id}<div class="commerce-edit"><EconomyPanel token={selToken} {table} {link} manage /></div>{/key}
+              {:else if selObject?.chest}
+                {#key selObject.id}<EconomyPanel object={selObject} {table} {link} manage />{/key}
               {:else if selObject}<ItemProps object={selObject} actions={master.actions} />
-              {:else if selNote}<ItemProps note={selNote} actions={master.actions} />
+              {:else if selNote}<ItemProps walls={table.walls} note={selNote} actions={master.actions} />
               {:else if selWall || selLight}<WallProps wall={selWall} light={selLight} actions={master.actions} />
               {:else}<p class="empty">Выберите токен, объект, стену, свет или заметку на карте.</p>{/if}
             </div>
@@ -451,22 +817,36 @@
     {/if}
   </div>
   {@render overlay?.()}
+  {#if isMaster && table.combatReward && table.combatReward.combat === table.combat?.id}
+    <RewardDialog reward={table.combatReward} {table} {link} />
+  {/if}
+  {#if isMaster && groupRest}
+    <RestDialog heroes={group} {link} onClose={() => (groupRest = false)} />
+  {/if}
   {#if wikiOpen}
-    <Wiki {table} {link} {isMaster} onClose={() => (wikiOpen = false)} onTemplate={(area, label) => (table.areaTemplate = { area, label })}
+    <Wiki {table} {link} {isMaster} onClose={() => (wikiOpen = false)} onTemplate={(area, label, spell) => {
+      table.attackPick = null
+      table.placedArea = null
+      table.areaTemplate = { area, label, spell }
+    }}
       onToken={isMaster ? placeMonster : undefined} />
+  {/if}
+  {#if helpOpen}
+    <HotkeyHelp {tools} {isMaster} {editing} onClose={() => (helpOpen = false)} />
   {/if}
   {#if table.wikiShown && !isMaster}
     <div class="shown" role="dialog" aria-modal="true">
       <div class="shown-box">
         <button class="b ghost sq close" onclick={() => (table.wikiShown = null)} title="Закрыть"><Icon name="close" size={18} /></button>
         <div class="shown-tag">Мастер показывает</div>
-        <ArticlePage article={table.wikiShown} {table} {link} isMaster={false} onOpen={(id) => ((table.wikiShown = null), (wikiOpen = true), link.send({ type: 'wikiOpen', id }))} />
+        <ArticlePage article={table.wikiShown} {table} {link} isMaster={false} onOpen={(id) => { table.wikiShown = null; table.wikiTarget = id }} />
       </div>
     </div>
   {/if}
 </div>
 
 <style>
+  .map-menu { position: fixed; z-index: 10; width: 224px; padding: 5px; display: grid; gap: 4px; }
   .hidden { display: none; }
   .screen { height: 100%; display: flex; flex-direction: column; position: relative; }
   .center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -500,6 +880,7 @@
   .tool:hover { color: var(--text); }
   .tool.on { color: var(--accent); background: radial-gradient(circle, rgba(255, 255, 255, .06), transparent 70%); box-shadow: inset 0 0 0 1px var(--accent-lo), 0 0 12px color-mix(in srgb, var(--accent) 25%, transparent); }
   .tool .k { position: absolute; right: 2px; bottom: 1px; font-size: 8.5px; color: var(--dim); }
+  .tool.help { font: 17px var(--serif); }
   .rail hr { width: 26px; border: 0; height: 1px; background: var(--seam); margin: 5px 0; }
 
   .side-l { width: 250px; flex: none; box-shadow: 1px 0 0 #000, 2px 0 0 var(--seam), 6px 0 14px rgba(0, 0, 0, .5); }
@@ -512,6 +893,8 @@
   .empty { font: italic 14px var(--serif); color: var(--muted); text-align: center; margin-top: 30px; }
 
   .stage { flex: 1; position: relative; min-width: 0; overflow: hidden; background: #050403; }
+  .travel-notice { z-index: 8; }
+  .at-campaign-time { position: absolute; bottom: 18px; right: 70px; z-index: 3; padding: 5px 9px; }
   .stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 100px rgba(0, 0, 0, .8); z-index: 1; }
   .notice {
     position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 6; padding: 8px 16px; border-radius: 4px;
@@ -524,15 +907,20 @@
   .fogtip .b { height: 28px; padding: 0 10px; font-size: 12.5px; }
   .fogtip .b.sq { width: 28px; padding: 0; }
   .fogtip .b.on { box-shadow: 0 0 0 1px #000, 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
-  .card { position: absolute; left: 16px; top: 16px; max-height: calc(100% - 32px); overflow-y: auto; z-index: 3; width: 270px; padding: 12px 14px 14px; }
+  .card { position: absolute; left: 16px; top: 16px; max-height: calc(100% - 100px); overflow-y: auto; z-index: 3; width: 270px; padding: 12px 14px 14px; }
+  .commerce { width: min(320px, calc(100% - 32px)); }
+  .atmo-slot { position: absolute; z-index: 7; top: 12px; right: 14px; width: min(365px, calc(100% - 28px)); }
+  .placement { z-index: 7; }
+  .commerce-edit { border-top: 1px solid var(--seam); margin-top: 10px; padding-top: 10px; }
   .startfight { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 4; height: 40px; padding: 0 22px; font-size: 17px; box-shadow: 0 0 0 1px #000, 0 6px 18px rgba(0, 0, 0, .6), 0 0 20px rgba(224, 112, 58, .35); }
+  .battle-mode { position: absolute; right: 16px; bottom: 100px; z-index: 4; display: flex; gap: 5px; }
   @media (max-width: 1250px) {
     .top { gap: 8px; }
     .logo span { display: none; }
   }
   .own { display: flex; align-items: center; justify-content: space-between; font: 18px var(--serif); }
   .own b { font-weight: normal; }
-  .tpl { top: auto; bottom: 120px; left: 50%; transform: translateX(-50%); color: #ffd9a8; }
+  .tip.tpl { top: auto; bottom: 120px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #ffd9a8; }
   .shown { position: absolute; inset: 0; z-index: 20; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 30px; }
   .shown-box { position: relative; width: min(860px, 100%); max-height: 100%; overflow-y: auto; border-radius: 4px; }
   .shown-box .close { position: absolute; right: 8px; top: 8px; z-index: 3; color: #4a2e16; }

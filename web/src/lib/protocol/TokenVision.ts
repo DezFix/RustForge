@@ -3,8 +3,12 @@
 /**
  * Зрение и свет токена (футы). У токена героя тёмное зрение берётся и из листа.
  */
-export type TokenVision = { darkvision: number, 
+export type TokenVision = { darkvision: number, truesight: number, 
 /**
  * Свет, который токен несёт с собой (факел: 20 / 40).
  */
-bright: number, dim: number, };
+bright: number, dim: number, 
+/**
+ * Несомый свет — живой огонь (свеча, факел): мерцает.
+ */
+flame: boolean, };

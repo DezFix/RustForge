@@ -5,6 +5,7 @@
 //! «откуда цифры». [`sanitize`] проверяет присланный лист и отбрасывает
 //! недопустимое; [`random`] собирает готового героя; [`level_up`] повышает уровень.
 
+mod progress;
 mod random;
 mod roll;
 mod sanitize;
@@ -22,9 +23,10 @@ use rustforge_protocol::srd::{
 
 use crate::rules;
 
+pub use progress::next_level_xp;
 pub use random::{random_sheet, roll_abilities};
 pub use roll::sheet_formula;
-pub use sanitize::{apply_kits, sanitize};
+pub use sanitize::{MAX_INVENTORY_ITEMS, apply_kits, assign_item_ids, sanitize};
 
 /// Стандартный набор значений характеристик.
 pub const STANDARD: [u8; 6] = [15, 14, 13, 12, 10, 8];
@@ -273,6 +275,19 @@ fn with_mod(dice: &str, m: i32) -> String {
 }
 
 /// Посчитать лист героя.
+/// Вес всего инвентаря, фнт: у предметов SRD — из справочника, у своих — указанный.
+pub fn carried_weight(sheet: &Sheet) -> f32 {
+    let total: f32 = sheet
+        .inventory
+        .iter()
+        .map(|it| {
+            let one = rules::item(&it.item).map_or(it.weight.unwrap_or(0.0), |i| i.weight);
+            one * f32::from(it.qty)
+        })
+        .sum();
+    (total * 10.0).round() / 10.0
+}
+
 pub fn derive(sheet: &Sheet) -> Derived {
     let ctx = Ctx::new(sheet);
     let level = ctx.level;
@@ -544,6 +559,7 @@ pub fn derive(sheet: &Sheet) -> Derived {
 
     let current = sheet.hp.current.map_or(hp_max, |c| c.min(hp_max));
     let mut d = Derived {
+        resources: progress::resources(sheet, mods[Ability::Cha.index()]),
         line: line(&ctx),
         scores,
         mods,
@@ -556,6 +572,8 @@ pub fn derive(sheet: &Sheet) -> Derived {
         speed,
         darkvision,
         passive_perception: (10 + perception).max(0) as u8,
+        carried: carried_weight(sheet),
+        capacity: u16::from(scores[Ability::Str.index()]) * 15,
         saves,
         skills,
         attacks,
@@ -650,6 +668,9 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
         let mut notes = Vec::new();
         if let Some(r) = &w.range {
             notes.push(format!("дист. {r}"));
+        }
+        if w.properties.contains(&WeaponProperty::Reach) {
+            notes.push("досягаемость 10 фт".into());
         }
         if let Some(v) = &w.versatile {
             notes.push(format!("двумя руками {}", with_mod(v, ability)));

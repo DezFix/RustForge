@@ -20,16 +20,37 @@ pub(super) const META_COMBAT: &str = "combat";
 /// Бой, как он хранится на сервере.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct CombatState {
+    #[serde(default = "super::new_id")]
+    pub id: String,
     pub scene_id: String,
     pub round: u32,
     /// Индекс в `order`, чей сейчас ход.
     pub turn: usize,
     pub order: Vec<Combatant>,
+    #[serde(default)]
+    pub movement: super::movement::TurnMovement,
+    #[serde(default)]
+    pub starting_defeated: Vec<String>,
+    #[serde(default)]
+    pub death_saves: std::collections::HashSet<String>,
+    #[serde(default)]
+    pub archived_foes:
+        std::collections::BTreeMap<String, rustforge_protocol::progress::DefeatedFoe>,
 }
 
 /// Токен глазами игрока: точные хиты — только у героев и токенов игроков,
 /// у остальных — словом.
 pub(super) fn mask_token(mut t: Token) -> Token {
+    if let Some(shop) = &mut t.shop {
+        for offer in &mut shop.offers {
+            offer.stock.quantity = offer
+                .used
+                .drain(..)
+                .fold(offer.stock.quantity, |stock, item| {
+                    stock.saturating_add(item.qty)
+                });
+        }
+    }
     if t.owner.is_none()
         && t.character.is_none()
         && let Some(hp) = t.hp.take()
@@ -40,7 +61,7 @@ pub(super) fn mask_token(mut t: Token) -> Token {
 }
 
 /// Применить изменение к хитам.
-fn change(hp: &mut TokenHp, c: HpChange) {
+pub(super) fn change(hp: &mut TokenHp, c: HpChange) {
     match c {
         HpChange::Damage(n) => {
             let from_temp = n.min(hp.temp);
@@ -50,6 +71,9 @@ fn change(hp: &mut TokenHp, c: HpChange) {
         HpChange::Heal(n) => hp.current = hp.current.saturating_add(n).min(hp.max),
         HpChange::SetTemp(n) => hp.temp = n,
         HpChange::SetMax(n) => {
+            if hp.max == 0 {
+                hp.current = n.max(1);
+            }
             hp.max = n.max(1);
             hp.current = hp.current.min(hp.max);
         }
@@ -61,6 +85,7 @@ impl Table {
         let is_master = actor == MASTER_ID;
         match msg {
             ClientMsg::NextTurn => self.next_turn(actor),
+            ClientMsg::Dash { token } => self.dash(actor, &token),
             ClientMsg::ChangeHp { id, change } => self.change_hp(actor, &id, change),
             ClientMsg::SetCondition { id, condition, on } => {
                 self.set_condition(actor, &id, &condition, on)
@@ -86,14 +111,7 @@ impl Table {
             _ if !is_master => Err("Это может только мастер.".into()),
             ClientMsg::StartCombat { scene_id } => self.start_combat(&scene_id),
             ClientMsg::RollInitiative => self.roll_all_initiative(),
-            ClientMsg::EndCombat => {
-                let mut inner = self.lock();
-                inner.combat = None;
-                inner.persist(|s| s.set_meta(META_COMBAT, ""));
-                drop(inner);
-                self.send_combat();
-                Ok(())
-            }
+            ClientMsg::EndCombat => self.finish_combat(None),
             ClientMsg::SetInitiative { token, value } => self.edit_combat(|c| {
                 let x = c
                     .order
@@ -132,10 +150,20 @@ impl Table {
     fn start_combat(&self, scene_id: &str) -> R {
         let mut inner = self.lock();
         let sd = inner.scene(scene_id).ok_or("Такой сцены нет.")?;
+        if sd.scene.map_kind == rustforge_protocol::travel::MapKind::World {
+            return Err("Для боя откройте тактическую карту.".into());
+        }
+        let starting_defeated = sd
+            .tokens
+            .iter()
+            .filter(|t| t.hp.is_some_and(|hp| hp.current == 0))
+            .map(|t| t.id.clone())
+            .collect();
         let ids: Vec<String> = sd.tokens.iter().map(|t| t.id.clone()).collect();
         if ids.is_empty() {
             return Err("На сцене нет токенов для боя.".into());
         }
+        self.finish_combat_locked(&mut inner, None)?;
         let order = ids
             .into_iter()
             .map(|id| {
@@ -148,13 +176,22 @@ impl Table {
             })
             .collect();
         let mut c = CombatState {
+            id: super::new_id(),
             scene_id: scene_id.to_owned(),
             round: 1,
             turn: 0,
             order,
+            movement: Default::default(),
+            starting_defeated,
+            death_saves: Default::default(),
+            archived_foes: Default::default(),
         };
         sort(&mut c, &inner);
-        c.turn = 0;
+        c.turn = c
+            .order
+            .iter()
+            .position(|x| inner.token(&x.token).is_some_and(can_take_turn))
+            .unwrap_or(0);
         inner.combat = Some(c);
         inner.save_combat();
         drop(inner);
@@ -172,7 +209,12 @@ impl Table {
             x.initiative = inner.rng.i32(1..=20) + bonus;
         }
         sort(&mut c, &inner);
-        c.turn = 0;
+        c.turn = c
+            .order
+            .iter()
+            .position(|x| inner.token(&x.token).is_some_and(can_take_turn))
+            .unwrap_or(0);
+        c.movement = Default::default();
         inner.combat = Some(c);
         inner.save_combat();
         drop(inner);
@@ -228,10 +270,13 @@ impl Table {
         let result = f(&mut c);
         sort(&mut c, &inner);
         // Ход остаётся у того же токена.
-        c.turn = current
-            .and_then(|id| c.order.iter().position(|x| x.token == id))
-            .unwrap_or(0)
-            .min(c.order.len().saturating_sub(1));
+        let next = current
+            .as_ref()
+            .and_then(|id| c.order.iter().position(|x| &x.token == id));
+        c.turn = next.unwrap_or(0);
+        if next.is_none() {
+            c.movement = Default::default();
+        }
         inner.combat = Some(c);
         inner.save_combat();
         drop(inner);
@@ -246,7 +291,7 @@ impl Table {
         };
         if actor != MASTER_ID {
             let current = c.order.get(c.turn).and_then(|x| inner.token(&x.token));
-            if current.and_then(|t| t.owner.as_deref()) != Some(actor) {
+            if current.is_none_or(|t| !inner.controls_token(actor, t)) {
                 return Err("Сейчас не ваш ход.".into());
             }
         }
@@ -256,20 +301,30 @@ impl Table {
         for _ in 0..c.order.len().max(1) {
             c.turn += 1;
             if c.turn >= c.order.len() {
-                c.turn = 0;
+                c.turn = c
+                    .order
+                    .iter()
+                    .position(|x| inner.token(&x.token).is_some_and(can_take_turn))
+                    .unwrap_or(0);
                 c.round += 1;
+                c.death_saves.clear();
                 new_round = true;
             }
             if c.order
                 .get(c.turn)
-                .is_some_and(|x| inner.token(&x.token).is_some())
+                .is_some_and(|x| inner.token(&x.token).is_some_and(can_take_turn))
             {
                 break;
             }
         }
         let round = c.round;
+        let scene = c.scene_id.clone();
+        c.movement = Default::default();
         inner.combat = Some(c);
         inner.save_combat();
+        if new_round {
+            self.expire_battle_effects(&mut inner, &scene, Some(round))?;
+        }
         drop(inner);
         self.send_combat();
         if new_round {
@@ -298,58 +353,24 @@ impl Table {
     // Хиты и состояния
     // ------------------------------------------------------------------
 
-    /// Может ли участник менять хиты и состояния токена.
-    fn token_editable(&self, actor: &str, id: &str) -> Result<Token, String> {
-        let inner = self.lock();
+    fn change_hp(&self, actor: &str, id: &str, c: HpChange) -> R {
+        let mut inner = self.lock();
         let t = inner.token(id).ok_or("Такого токена нет.")?;
-        if actor != MASTER_ID && t.owner.as_deref() != Some(actor) {
+        if !inner.controls_token(actor, t) {
             return Err("Это не ваш токен.".into());
         }
-        Ok(t.clone())
-    }
-
-    fn change_hp(&self, actor: &str, id: &str, c: HpChange) -> R {
-        let t = self.token_editable(actor, id)?;
-        self.apply_hp(&t, c)
-    }
-
-    /// Изменить хиты токена; у токена героя — хиты в листе героя.
-    fn apply_hp(&self, t: &Token, c: HpChange) -> R {
-        if let Some(hero) = &t.character {
-            if matches!(c, HpChange::SetMax(_)) {
-                return Err("Максимум хитов героя считается по его листу.".into());
-            }
-            return self.change_hero_hp(hero, c);
-        }
-        let mut inner = self.lock();
-        let (si, ti) = inner.find_token(&t.id).ok_or("Такого токена нет.")?;
-        let tok = &mut inner.scenes[si].tokens[ti];
-        let mut hp = tok.hp.unwrap_or(TokenHp {
-            current: 0,
-            max: 0,
-            temp: 0,
-        });
-        if hp.max == 0 && !matches!(c, HpChange::SetMax(_)) {
-            return Err("Сначала задайте токену максимум хитов.".into());
-        }
-        change(&mut hp, c);
-        tok.hp = Some(hp);
-        let token = tok.clone();
-        let scene_id = inner.scenes[si].scene.id.clone();
-        inner.save_token(&scene_id, &token);
-        let to = Visibility::Master;
-        drop(inner);
-        self.send(Outbound::to(to, ServerMsg::TokenUpsert { scene_id, token }));
-        Ok(())
+        self.resolve_hp_locked(&mut inner, id, c)
     }
 
     fn set_condition(&self, actor: &str, id: &str, condition: &str, on: bool) -> R {
         if !rustforge_wiki::condition_ids().any(|c| c == condition) {
             return Err("Нет такого состояния.".into());
         }
-        self.token_editable(actor, id)?;
         let mut inner = self.lock();
         let (si, ti) = inner.find_token(id).ok_or("Такого токена нет.")?;
+        if !inner.controls_token(actor, &inner.scenes[si].tokens[ti]) {
+            return Err("Это не ваш токен.".into());
+        }
         let tok = &mut inner.scenes[si].tokens[ti];
         tok.conditions.retain(|c| c != condition);
         if on {
@@ -415,7 +436,7 @@ impl Table {
                 RollEffect::Damage => HpChange::Damage(amount),
                 RollEffect::Healing => HpChange::Heal(amount),
             };
-            self.apply_hp(t, c)?;
+            self.resolve_hp(&t.id, c)?;
             let verb = match effect {
                 RollEffect::Damage => format!("−{amount} хитов"),
                 RollEffect::Healing => format!("+{amount} хитов"),
@@ -480,8 +501,20 @@ impl Inner {
         let visible = |id: &str| master || self.player_sees(id);
         let current = c.order.get(c.turn).map(|x| x.token.clone());
         Some(CombatView {
+            id: c.id.clone(),
             scene_id: c.scene_id.clone(),
             round: c.round,
+            death_save_available: current
+                .as_ref()
+                .filter(|id| visible(id))
+                .and_then(|id| self.token(id))
+                .and_then(|t| t.character.as_ref())
+                .is_some_and(|id| {
+                    !c.death_saves.contains(id)
+                        && self.characters.iter().any(|h| {
+                            h.id == *id && h.sheet.hp.life_status() == Some("Без сознания")
+                        })
+                }),
             turn: current.filter(|id| visible(id)),
             order: c
                 .order
@@ -500,6 +533,12 @@ impl Inner {
             .unwrap_or_default();
         self.persist(|s| s.set_meta(META_COMBAT, &json));
     }
+}
+
+fn can_take_turn(token: &Token) -> bool {
+    token.hp.is_none_or(|hp| hp.max == 0 || hp.current > 0)
+        || (token.character.is_some()
+            && !matches!(token.health.as_deref(), Some("Мёртв" | "Стабилен")))
 }
 
 /// По убыванию инициативы; при равенстве — по имени.

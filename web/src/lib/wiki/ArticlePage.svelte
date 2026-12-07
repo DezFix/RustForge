@@ -8,8 +8,11 @@
   import type { MonsterToken } from '../protocol/MonsterToken'
   import type { TableLink, TableState } from '../table/state.svelte'
   import { HeroActions } from '../hero/heroes'
+  import { uploadItemImage } from '../hero/items'
+  import WikiArtwork from './WikiArtwork.svelte'
   import { findSpell } from '../hero/srd'
   import { renderMarkdown } from './markdown'
+  import { SECTIONS, WORLD_SECTIONS } from './sections'
 
   let {
     article,
@@ -27,15 +30,18 @@
     isMaster: boolean
     onOpen: (id: string) => void
     onEdit?: () => void
-    onTemplate?: (area: Area, label: string) => void
+    onTemplate?: (area: Area, label: string, spell?: string) => void
     onToken?: (t: MonsterToken) => void
   } = $props()
 
   const html = $derived(renderMarkdown(article.body))
+  const emblem = $derived([...SECTIONS, ...WORLD_SECTIONS].find((s) => s.id === article.meta.section)?.icon ?? 'book')
   const u = $derived(article.use)
-  const heroes = $derived(table.characters.filter((c) => !c.draft))
+  const heroes = $derived(table.characters.filter((c) => article.meta.inventoryItem || !c.draft))
   let heroPick = $state(false)
-  let note = $state<{ meta: ArticleMeta; x: number; y: number } | null>(null)
+  let uploading = $state(false)
+  let note = $state<{ id: string; x: number; y: number } | null>(null)
+  const preview = $derived(table.wikiCatalog?.find((m) => m.id === note?.id))
   let page: HTMLElement
 
   // Подсказкам у ссылок нужно оглавление.
@@ -44,23 +50,25 @@
   })
 
   function byTitle(title: string): ArticleMeta | undefined {
-    const t = title.trim().toLowerCase()
-    return table.wikiCatalog?.find((m) => m.title.toLowerCase() === t)
+    const norm = (s: string) => s.trim().toLowerCase().replaceAll('ё', 'е')
+    const t = norm(title)
+    return table.wikiCatalog?.find((m) => norm(m.title) === t)
   }
 
-  function over(e: MouseEvent) {
+  function over(e: MouseEvent | FocusEvent) {
     const a = (e.target as HTMLElement).closest('a.wl') as HTMLElement | null
-    if (!a) return
+    if (!a) { note = null; return }
     const meta = byTitle(a.dataset.wiki ?? '')
     if (!meta) return
     const r = a.getBoundingClientRect()
     const box = page.getBoundingClientRect()
-    note = { meta, x: r.left - box.left, y: r.bottom - box.top + page.scrollTop + 10 }
+    note = { id: meta.id, x: Math.max(8, Math.min(r.left - box.left, box.width - 320)), y: r.bottom - box.top + 10 }
   }
   function click(e: MouseEvent) {
     const a = (e.target as HTMLElement).closest('a.wl') as HTMLElement | null
     if (!a) return
     e.preventDefault()
+    note = null
     const meta = byTitle(a.dataset.wiki ?? '')
     if (meta) onOpen(meta.id)
     else table.flash(`Статьи «${a.dataset.wiki}» пока нет.`)
@@ -68,6 +76,10 @@
 
   function toHero(id: string) {
     heroPick = false
+    if (article.meta.inventoryItem) {
+      link.send({ type: 'inventory', hero: id, action: { kind: 'add', article: article.meta.id, quantity: 1 } })
+      return
+    }
     const c = table.character(id)
     const sp = u.spell ? findSpell(u.spell) : undefined
     if (!c || !sp) return
@@ -84,28 +96,56 @@
   function roll() {
     if (u.roll) link.send({ type: 'roll', formula: u.roll, label: article.meta.title, audience: { kind: 'public' } })
   }
+
+  async function uploadArt(e: Event) {
+    const input = e.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+    const id = article.meta.id
+    uploading = true
+    try {
+      const asset = await uploadItemImage(file, link, table)
+      if (asset) link.send({ type: 'wikiArtwork', id, asset })
+    } finally {
+      uploading = false
+    }
+  }
 </script>
 
-<article class="page parch" bind:this={page} onmouseover={over} onmouseleave={() => (note = null)} onfocus={() => {}} onclick={click} onkeydown={() => {}} role="presentation">
+<article class="page parch" bind:this={page} onmouseover={over} onmouseleave={() => (note = null)} onfocusin={over} onfocusout={() => (note = null)} onclick={click} onkeydown={() => {}} role="presentation">
   <div class="pagebar">
-    {#if u.spell && heroes.length}
+    {#if (u.spell || (article.meta.inventoryItem && (isMaster || !table.economyActive))) && heroes.length}
       <span class="hp">
         <button class="pb2" onclick={() => (heroPick = !heroPick)}><Icon name="token" size={15} />Герою</button>
         {#if heroPick}
           <span class="menu">
-            {#each heroes as h (h.id)}<button onclick={() => toHero(h.id)}>{h.sheet.name}</button>{/each}
+            {#each heroes as h (h.id)}<button onclick={() => toHero(h.id)}>{h.sheet.name || 'Безымянный герой'}</button>{/each}
           </span>
         {/if}
       </span>
     {/if}
     {#if u.roll}<button class="pb2" onclick={roll}><Icon name="dice" size={15} />Бросить {u.roll}</button>{/if}
-    {#if u.area && onTemplate}<button class="pb2" onclick={() => onTemplate(u.area!, article.meta.title)}><Icon name="ping" size={15} />Шаблон на карту</button>{/if}
+    {#if u.area && onTemplate}<button class="pb2" onclick={() => onTemplate(u.area!, article.meta.title, u.spell ?? undefined)}><Icon name="ping" size={15} />Шаблон на карту</button>{/if}
     {#if u.token && isMaster && onToken}<button class="pb2" onclick={() => onToken(u.token!)}><Icon name="token" size={15} />Токен на карту</button>{/if}
     {#if isMaster}<button class="pb2" onclick={() => link.send({ type: 'wikiShow', id: article.meta.id })}><Icon name="broadcast" size={15} />Показать игрокам</button>{/if}
     {#if isMaster && article.editable && onEdit}<button class="pb2" onclick={onEdit}><Icon name="quill" size={15} />Править</button>{/if}
+    {#if isMaster}
+      <label class="pb2 upload">
+        <Icon name="quill" size={15} />{uploading ? 'Загрузка…' : 'Заменить иллюстрацию'}
+        <input type="file" aria-label="Заменить иллюстрацию" accept="image/png,image/jpeg,image/webp" onchange={uploadArt} disabled={uploading} />
+      </label>
+      {#if article.meta.art?.custom}<button class="pb2" onclick={() => link.send({ type: 'wikiArtwork', id: article.meta.id, asset: null })} disabled={uploading}>Вернуть исходную</button>{/if}
+    {/if}
   </div>
-  <h1>{article.meta.title}</h1>
-  <div class="sub">{article.meta.subtitle}{#if article.editable && !article.meta.visible}<span class="hidden-tag"> · скрыта от игроков</span>{/if}</div>
+  <span class="emblem" aria-hidden="true"><Icon name={emblem} size={34} /></span>
+  <div class="heading">
+    <WikiArtwork {link} meta={article.meta} size={128} />
+    <div>
+      <h1>{article.meta.title}</h1>
+      <div class="sub">{article.meta.subtitle}{#if article.editable && !article.meta.visible}<span class="hidden-tag"> · скрыта от игроков</span>{/if}</div>
+    </div>
+  </div>
   {#if article.facts.length}
     <div class="stats">
       {#each article.facts as f (f.label)}<div><small>{f.label}</small>{f.value}</div>{/each}
@@ -115,11 +155,13 @@
   <div class="text">{@html html}</div>
   {#if article.source}<div class="attr">Источник: {article.source}</div>{/if}
 
-  {#if note}
-    <div class="note parch" style="left:{Math.min(note.x, 9999)}px;top:{note.y}px">
-      <h4>{note.meta.title}</h4>
-      <div class="src">{note.meta.subtitle}</div>
-      {note.meta.summary}
+  {#if note && preview}
+    <div class="note parch" style="left:{note.x}px;top:{note.y}px">
+      <div class="preview">
+        <WikiArtwork {link} meta={preview} size={52} />
+        <div><h4>{preview.title}</h4><div class="src">{preview.subtitle}</div></div>
+      </div>
+      {preview.summary}
       <div class="open">Открыть статью →</div>
     </div>
   {/if}
@@ -131,11 +173,17 @@
   .pb2 { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid #8a6a48; border-radius: 3px; font: 14px var(--serif); font-variant: small-caps; letter-spacing: .06em; color: #4a2e16; background: rgba(255, 250, 235, .35); cursor: pointer; }
   .pb2 :global(svg) { color: var(--rubric); }
   .pb2:hover { background: rgba(255, 250, 235, .6); }
+  .upload { position: relative; }
+  .upload:focus-within { outline: 2px solid #2a4a8a; }
+  .upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
   .hp { position: relative; }
+  .heading { display: flex; align-items: center; gap: 14px; }
   .menu { position: absolute; top: 34px; left: 0; z-index: 6; display: flex; flex-direction: column; min-width: 160px; background: #f1e6cc; border: 1px solid #8a6a48; border-radius: 3px; box-shadow: 0 6px 16px rgba(0, 0, 0, .4); }
   .menu button { text-align: left; padding: 6px 12px; background: none; border: 0; font: 15px var(--serif); color: #2a1a0e; cursor: pointer; }
   .menu button:hover { background: rgba(142, 31, 23, .1); }
   h1 { font-size: 44px; color: var(--rubric); font-variant: small-caps; letter-spacing: .04em; line-height: 1; }
+  .emblem { position: absolute; right: 40px; bottom: 34px; color: var(--rubric); opacity: .14; pointer-events: none; }
+  .emblem :global(svg) { width: 90px; height: 90px; }
   .sub { font: italic 16px var(--serif); color: #5a4128; margin: 6px 0 4px; }
   .hidden-tag { color: var(--rubric); }
   .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 24px; font: 15px var(--serif); margin: 10px 0; color: #2a1a0e; }
@@ -155,6 +203,13 @@
   .attr { margin-top: 26px; font: italic 11.5px var(--serif); color: #7a6448; border-top: 1px solid rgba(106, 74, 40, .4); padding-top: 8px; }
   .note { position: absolute; z-index: 5; width: 310px; padding: 14px 16px; border-radius: 2px; transform: rotate(.8deg); font: 14px/1.5 var(--serif); color: #2a1a0e; pointer-events: none; }
   .note h4 { font-size: 18px; color: #2a4a8a; font-variant: small-caps; letter-spacing: .05em; }
+  .preview { display: flex; align-items: center; gap: 9px; margin-bottom: 6px; }
   .note .src { font: 11px var(--sans); color: #7a6448; margin-bottom: 6px; }
   .note .open { margin-top: 6px; font-size: 12px; color: #2a4a8a; }
+  @media (max-width: 1050px) {
+    .page { padding-inline: 20px; }
+    .heading { flex-wrap: wrap; }
+    h1 { font-size: 32px; overflow-wrap: anywhere; }
+    .note { max-width: calc(100% - 16px); }
+  }
 </style>

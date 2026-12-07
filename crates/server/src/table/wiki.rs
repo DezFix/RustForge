@@ -53,6 +53,7 @@ impl Table {
             }
             _ if !is_master => Err("Это может только мастер.".into()),
             ClientMsg::WikiSave { id, draft } => self.wiki_save(id, draft),
+            ClientMsg::WikiArtwork { id, asset } => self.wiki_artwork(&id, asset),
             ClientMsg::WikiDelete { id } => self.wiki_delete(&id),
             ClientMsg::WikiShow { id } => {
                 let article = self.visible_article(&id, true)?;
@@ -90,6 +91,13 @@ impl Table {
             return Err(format!("Текст длиннее {MAX_BODY} символов."));
         }
         let mut inner = self.lock();
+        if let Some(item) = &mut draft.item {
+            draft.section = rustforge_protocol::wiki::WikiSection::Homebrew;
+            if item.kind.trim().is_empty() {
+                return Err("Укажите вид предмета.".into());
+            }
+            inner.clean_template(item)?;
+        }
         let id = match id {
             Some(id) if id.starts_with(WORLD_PREFIX) && inner.wiki.get(&id).is_some() => id,
             Some(id) => {
@@ -103,13 +111,18 @@ impl Table {
         };
         let was_visible = inner.wiki.get(&id).is_some_and(|a| a.meta.visible);
         let article = world_article(&id, &draft);
-        inner.persist(|s| {
-            s.save_article(&WorldArticle {
+        inner
+            .store
+            .save_article(&WorldArticle {
                 id: id.clone(),
-                draft: draft.clone(),
+                draft,
             })
-        });
-        inner.wiki.put_world(article.clone());
+            .map_err(|e| {
+                tracing::error!("не удалось сохранить статью: {e:#}");
+                "Не удалось сохранить статью.".to_owned()
+            })?;
+        inner.wiki.put_world(article);
+        let article = inner.wiki.get(&id).expect("just inserted").clone();
         drop(inner);
         let meta = article.meta.clone();
         self.send(Outbound::to(
@@ -138,15 +151,55 @@ impl Table {
         Ok(())
     }
 
+    fn wiki_artwork(&self, id: &str, asset: Option<String>) -> R {
+        let mut inner = self.lock();
+        if inner.wiki.get(id).is_none() {
+            return Err("Такой статьи нет.".into());
+        }
+        if asset
+            .as_deref()
+            .is_some_and(|name| inner.store.asset_path(name).is_none())
+        {
+            return Err("Иллюстрации нет в медиатеке мира.".into());
+        }
+        inner
+            .store
+            .save_wiki_art(id, asset.as_deref())
+            .map_err(|e| {
+                tracing::error!("не удалось сохранить иллюстрацию: {e:#}");
+                "Не удалось сохранить иллюстрацию.".to_owned()
+            })?;
+        let meta = inner
+            .wiki
+            .set_art(id, asset)
+            .expect("article checked under lock");
+        let to = if meta.visible {
+            Visibility::All
+        } else {
+            Visibility::Master
+        };
+        self.send(Outbound::to(to, ServerMsg::WikiChanged { meta }));
+        Ok(())
+    }
+
     fn wiki_delete(&self, id: &str) -> R {
         let mut inner = self.lock();
-        let removed = inner
+        if inner.article_in_economy(id) {
+            return Err("Сначала уберите предмет из магазинов, сундуков и рецептов.".into());
+        }
+        let article = inner
             .wiki
-            .remove_world(id)
+            .get(id)
+            .filter(|a| a.editable)
             .ok_or("Такой статьи мира нет.")?;
-        inner.persist(|s| s.delete_article(id));
+        let visible = article.meta.visible;
+        inner.store.delete_article(id).map_err(|e| {
+            tracing::error!("не удалось удалить статью: {e:#}");
+            "Не удалось удалить статью.".to_owned()
+        })?;
+        inner.wiki.remove_world(id);
         drop(inner);
-        let to = if removed.meta.visible {
+        let to = if visible {
             Visibility::All
         } else {
             Visibility::Master

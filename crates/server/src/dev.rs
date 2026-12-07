@@ -28,7 +28,7 @@ enum DevCmd {
         scene_id: Option<String>,
     },
     Send {
-        msg: ClientMsg,
+        msg: Box<ClientMsg>,
     },
 }
 
@@ -69,7 +69,7 @@ async fn run(socket: WebSocket, table: Arc<Table>) {
                         let view = table.snapshot(MASTER_ID, scene_id.as_deref());
                         let _ = tx.send(text(json!({ "id": id, "result": view }))).await;
                     }
-                    Ok(DevCmd::Send { msg }) => table.act(MASTER_ID, msg),
+                    Ok(DevCmd::Send { msg }) => table.act(MASTER_ID, *msg),
                     Err(e) => tracing::warn!("dev-master: непонятная команда: {e}"),
                 },
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
@@ -115,4 +115,21 @@ pub async fn upload(
         Ok(img) => axum::Json(img).into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
     }
+}
+
+pub async fn upload_sound(State(state): State<AppState>, body: Bytes) -> Response {
+    match state.table.put_sound(&body) {
+        Ok(asset) => axum::Json(asset).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn sound(
+    State(state): State<AppState>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> Response {
+    let path = rustforge_storage::is_sound_asset(&name)
+        .then(|| state.table.asset_path(&name))
+        .flatten();
+    crate::web::sound_response(path).await
 }

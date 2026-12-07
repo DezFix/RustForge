@@ -37,6 +37,9 @@ fn article(
             subtitle,
             summary: summary.to_owned(),
             visible: true,
+            art: None,
+            inventory_item: matches!(section, WikiSection::Equipment | WikiSection::MagicItems)
+                .then_some(true),
         },
         body,
         facts,
@@ -62,6 +65,16 @@ fn class_name(id: &str) -> String {
 
 /// Область заклинания по дистанции или описанию: «Конус 15 фт», «Сфера 20 фт».
 pub fn spell_area(sp: &Spell) -> Option<Area> {
+    let known = match sp.id.as_str() {
+        "burning-hands" => Some((AreaShape::Cone, 15)),
+        "cone-of-cold" => Some((AreaShape::Cone, 60)),
+        "lightning-bolt" => Some((AreaShape::Line, 100)),
+        "web" => Some((AreaShape::Cube, 20)),
+        _ => None,
+    };
+    if let Some((shape, feet)) = known {
+        return Some(Area { shape, feet });
+    }
     let shapes = [
         ("Сфера", AreaShape::Sphere),
         ("Конус", AreaShape::Cone),
@@ -410,6 +423,7 @@ pub fn articles() -> Vec<Article> {
                 roll: sp.damage.clone(),
                 area: spell_area(sp),
                 token: None,
+                item: None,
             },
         ));
     }
@@ -432,6 +446,7 @@ pub fn articles() -> Vec<Article> {
             facts,
             ArticleUse {
                 roll: m.roll.clone(),
+                item: Some(magic_template(m)),
                 ..ArticleUse::default()
             },
         ));
@@ -441,6 +456,52 @@ pub fn articles() -> Vec<Article> {
         out.push(monster_article(m));
     }
     out
+}
+
+fn magic_template(m: &content::MagicItem) -> rustforge_protocol::inventory::ItemTemplate {
+    use rustforge_protocol::combat::RollEffect;
+    let kind = m.kind.to_lowercase();
+    let charge_words: Vec<_> = m.text.split_whitespace().collect();
+    let max_charges = charge_words
+        .windows(3)
+        .find_map(|words| {
+            if matches!(words[0], "имеет" | "имеют" | "содержит" | "содержат")
+                && words[2].starts_with("заряд")
+            {
+                words[1].parse::<u16>().ok()
+            } else {
+                None
+            }
+        })
+        .unwrap_or(match m.id.as_str() {
+            "ring-of-three-wishes" | "luck-blade" => 3,
+            "nine-lives-stealer" => 9,
+            "cube-of-force" => 10,
+            _ => 0,
+        });
+    let (formula, effect) = match m.id.as_str() {
+        "potions-of-healing" => (Some("2d4+2".into()), Some(RollEffect::Healing)),
+        "potion-of-poison" => (Some("4d6".into()), Some(RollEffect::Damage)),
+        _ => (m.roll.clone(), None),
+    };
+    rustforge_protocol::inventory::ItemTemplate {
+        kind: m.kind.clone(),
+        rarity: m.rarity.clone(),
+        attunement: m.attunement,
+        max_charges,
+        initial_charges: match m.id.as_str() {
+            "nine-lives-stealer" => Some("1d8+1".into()),
+            "luck-blade" => Some("1d3".into()),
+            _ => None,
+        },
+        consumable: kind.starts_with("зель")
+            || kind.starts_with("свит")
+            || kind.starts_with("масло")
+            || m.name.starts_with("Эликсир"),
+        formula,
+        effect,
+        ..Default::default()
+    }
 }
 
 fn monster_article(m: &Monster) -> Article {
@@ -526,6 +587,7 @@ fn monster_article(m: &Monster) -> Article {
                 initiative: (i16::from(m.abilities[1]) - 10).div_euclid(2) as i8,
                 attacks: m.actions.iter().filter_map(attack_of).collect(),
             }),
+            item: None,
         },
     )
 }
@@ -566,34 +628,45 @@ pub fn filters(a: &Article) -> Filters {
 /// или «спасбросок Ловкости Сл 12, 17 (5d6) урона».
 fn attack_of(n: &content::Named) -> Option<MonsterAttack> {
     let t = &n.text;
-    let bonus = t.find(": +").and_then(|i| {
-        let digits: String = t[i + 3..]
+    // «Рукопашная атака: +7», «Дальнобойная атака:* +4».
+    let bonus = t.find("атака").and_then(|i| {
+        let rest = &t[i..];
+        let j = rest.find('+')?;
+        let digits: String = rest[j + 1..]
             .chars()
             .take_while(char::is_ascii_digit)
             .collect();
         digits.parse::<i8>().ok()
     });
+    // Урон в скобках: «11 (2d6 + 4)» — пробелы внутри формулы убираем.
     let damage = t.match_indices('(').find_map(|(i, _)| {
         let rest = &t[i + 1..];
         let inner = &rest[..rest.find(')')?];
-        (inner.contains('d')
-            && inner
+        let compact: String = inner.chars().filter(|c| !c.is_whitespace()).collect();
+        (compact.contains('d')
+            && compact
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-'))
-        .then(|| inner.to_owned())
+        .then_some(compact)
     });
-    let save = t.find("спасбросок ").and_then(|i| {
-        let rest = &t[i + "спасбросок ".len()..];
-        let ability = match rest.chars().take(3).collect::<String>().as_str() {
-            "Лов" => "Лвк".to_owned(),
-            "Муд" => "Мдр".to_owned(),
-            other => other.to_owned(),
+    let save = t.find("Спасбросок ").and_then(|i| {
+        let rest = &t[i + "Спасбросок ".len()..];
+        let word: String = rest.chars().take_while(|c| c.is_alphabetic()).collect();
+        let ability = match word.as_str() {
+            "Ловкости" | "Лов" => "Лвк",
+            "Мудрости" | "Муд" => "Мдр",
+            "Телосложения" | "Тел" => "Тел",
+            "Силы" | "Сил" => "Сил",
+            "Интеллекта" | "Инт" => "Инт",
+            "Харизмы" | "Хар" => "Хар",
+            _ => return None,
         };
-        let dc = rest.find("Сл ").map(|j| {
-            rest[j + "Сл ".len()..]
+        let dc = rest.find("СЛ ").and_then(|j| {
+            let digits: String = rest[j + "СЛ ".len()..]
                 .chars()
                 .take_while(char::is_ascii_digit)
-                .collect::<String>()
+                .collect();
+            (!digits.is_empty()).then_some(digits)
         })?;
         Some(format!("{ability} Сл {dc}"))
     });

@@ -17,9 +17,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-pub use archive::{export_world, import_world};
+pub use archive::{
+    MAX_ARCHIVE_SIZE, export_campaign, export_shared_world, export_world, import_world,
+};
 
-const SCHEMA_VERSION: i32 = 5;
+const SCHEMA_VERSION: i32 = 7;
 pub const DB_FILE: &str = "world.sqlite";
 pub const ASSETS_DIR: &str = "assets";
 
@@ -53,6 +55,7 @@ enum Kind {
     Walls,
     Lights,
     Fog,
+    Recipes,
 }
 
 impl Kind {
@@ -69,6 +72,7 @@ impl Kind {
             Self::Walls => "walls",
             Self::Lights => "lights",
             Self::Fog => "fog",
+            Self::Recipes => "recipes",
         }
     }
 }
@@ -79,6 +83,13 @@ pub struct Store {
     assets: PathBuf,
 }
 
+impl Drop for Store {
+    /// Копия на выходе: сохраняем состояние сессии, даже если приложение закрыли.
+    fn drop(&mut self) {
+        let _ = self.backup_rotate(5);
+    }
+}
+
 impl Store {
     /// Открыть (или создать) мир в папке `dir`.
     pub fn open(dir: &Path) -> Result<Self> {
@@ -86,7 +97,38 @@ impl Store {
         std::fs::create_dir_all(&assets)
             .with_context(|| format!("не удалось создать {}", assets.display()))?;
         let conn = Connection::open(dir.join(DB_FILE))?;
-        Self::init(conn, dir.to_owned(), assets)
+        let store = Self::init(conn, dir.to_owned(), assets)?;
+        // Копия на входе: даже если следующий запуск что-то испортит, есть куда вернуться.
+        let _ = store.backup_rotate(5);
+        Ok(store)
+    }
+
+    /// Целостные копии базы в `backups/`; храним последние `keep` штук.
+    pub fn backup_rotate(&self, keep: usize) -> Result<()> {
+        let dir = self.dir.join("backups");
+        std::fs::create_dir_all(&dir)?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        self.backup_to(&dir.join(format!("world-{stamp}.sqlite")))?;
+        let mut files: Vec<_> = std::fs::read_dir(&dir)?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "sqlite"))
+            .collect();
+        files.sort_by_key(|p| {
+            p.file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_prefix("world-"))
+                .and_then(|s| s.parse::<u128>().ok())
+                .unwrap_or(0)
+        });
+        while files.len() > keep {
+            let old = files.remove(0);
+            let _ = std::fs::remove_file(old);
+        }
+        Ok(())
     }
 
     /// Папка мира.
@@ -150,6 +192,18 @@ impl Store {
                  CREATE INDEX lights_scene ON lights(scene_id);
                  CREATE TABLE fog (id TEXT PRIMARY KEY, data TEXT NOT NULL);
                  PRAGMA user_version = 5;",
+            )?;
+        }
+        if version < 6 {
+            conn.execute_batch(
+                "CREATE TABLE wiki_art (id TEXT PRIMARY KEY, asset TEXT NOT NULL);
+                 PRAGMA user_version = 6;",
+            )?;
+        }
+        if version < 7 {
+            conn.execute_batch(
+                "CREATE TABLE recipes (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 PRAGMA user_version = 7;",
             )?;
         }
         Ok(Self { conn, dir, assets })
@@ -219,14 +273,26 @@ impl Store {
 
     /// Удалить сцену вместе с токенами, объектами и заметками.
     pub fn delete_scene(&self, id: &str) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        for t in ["tokens", "objects", "notes", "walls", "lights"] {
-            tx.execute(&format!("DELETE FROM {t} WHERE scene_id = ?1"), [id])?;
-        }
-        tx.execute("DELETE FROM fog WHERE id = ?1", [id])?;
-        tx.execute("DELETE FROM scenes WHERE id = ?1", [id])?;
-        tx.commit()?;
-        Ok(())
+        self.delete_scene_and_update(id, |_| Ok(()))
+    }
+
+    pub fn delete_scene_and_update(
+        &self,
+        id: &str,
+        update: impl FnOnce(&Self) -> Result<()>,
+    ) -> Result<()> {
+        self.transaction(|store| {
+            for t in ["tokens", "objects", "notes", "walls", "lights"] {
+                store
+                    .conn
+                    .execute(&format!("DELETE FROM {t} WHERE scene_id = ?1"), [id])?;
+            }
+            store.conn.execute("DELETE FROM fog WHERE id = ?1", [id])?;
+            store
+                .conn
+                .execute("DELETE FROM scenes WHERE id = ?1", [id])?;
+            update(store)
+        })
     }
 
     pub fn templates(&self) -> Result<Vec<TokenTemplate>> {
@@ -247,8 +313,44 @@ impl Store {
     pub fn save_character(&self, c: &Character) -> Result<()> {
         self.put(Kind::Characters, &c.id, None, c)
     }
+
+    /// Передача и расход предмета публикуются только после общей записи.
+    pub fn save_inventory_changes(
+        &self,
+        characters: &[Character],
+        chat: Option<&ChatEntry>,
+    ) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for character in characters {
+            self.save_character(character)?;
+        }
+        if let Some(entry) = chat {
+            self.append_chat(entry)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn delete_character(&self, id: &str) -> Result<()> {
         self.remove(Kind::Characters, id)
+    }
+
+    pub fn recipes(&self) -> Result<Vec<rustforge_protocol::economy::Recipe>> {
+        self.all(Kind::Recipes)
+    }
+
+    pub fn save_recipe(&self, recipe: &rustforge_protocol::economy::Recipe) -> Result<()> {
+        self.put(Kind::Recipes, &recipe.id, None, recipe)
+    }
+
+    pub fn delete_recipe(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Recipes, id)
+    }
+
+    pub fn transaction(&self, save: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        save(self)?;
+        tx.commit()?;
+        Ok(())
     }
 
     // --- статьи вики «Мой мир» ---
@@ -260,7 +362,34 @@ impl Store {
         self.put(Kind::Articles, &a.id, None, a)
     }
     pub fn delete_article(&self, id: &str) -> Result<()> {
-        self.remove(Kind::Articles, id)
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM articles WHERE id = ?1", [id])?;
+        tx.execute("DELETE FROM wiki_art WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn wiki_art(&self) -> Result<Vec<(String, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, asset FROM wiki_art ORDER BY id")?;
+        Ok(stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn save_wiki_art(&self, id: &str, asset: Option<&str>) -> Result<()> {
+        if let Some(asset) = asset {
+            self.conn.execute(
+                "INSERT INTO wiki_art (id, asset) VALUES (?1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET asset = excluded.asset",
+                [id, asset],
+            )?;
+        } else {
+            self.conn
+                .execute("DELETE FROM wiki_art WHERE id = ?1", [id])?;
+        }
+        Ok(())
     }
 
     // --- содержимое сцен ---
@@ -270,6 +399,21 @@ impl Store {
     }
     pub fn save_token(&self, scene_id: &str, token: &Token) -> Result<()> {
         self.put(Kind::Tokens, &token.id, Some(scene_id), token)
+    }
+
+    /// Положение токена и состояние боевого хода сохраняются вместе.
+    pub fn save_token_with_meta(
+        &self,
+        scene_id: &str,
+        token: &Token,
+        key: &str,
+        value: &str,
+    ) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.save_token(scene_id, token)?;
+        self.set_meta(key, value)?;
+        tx.commit()?;
+        Ok(())
     }
     pub fn delete_token(&self, id: &str) -> Result<()> {
         self.remove(Kind::Tokens, id)
@@ -352,6 +496,14 @@ impl Store {
         Ok(())
     }
 
+    pub fn update_chat(&self, entry: &ChatEntry) -> Result<()> {
+        self.conn.execute(
+            "UPDATE chat SET data = ?2 WHERE id = ?1",
+            params![entry.id, serde_json::to_string(entry)?],
+        )?;
+        Ok(())
+    }
+
     // --- ассеты ---
 
     /// Сохранить файл; имя — хэш содержимого + расширение (одинаковые файлы не дублируются).
@@ -360,6 +512,30 @@ impl Store {
         if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
             bail!("неподдерживаемый формат картинки: {ext}");
         }
+        self.write_asset(bytes, &ext)
+    }
+
+    pub fn put_sound(&self, bytes: &[u8]) -> Result<String> {
+        if bytes.len() > 12 * 1024 * 1024 {
+            bail!("звук больше 12 МБ");
+        }
+        let ext = if bytes.starts_with(b"OggS") {
+            "ogg"
+        } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+            "wav"
+        } else if bytes.starts_with(b"ID3")
+            || bytes
+                .get(..2)
+                .is_some_and(|h| h[0] == 0xff && h[1] & 0xe0 == 0xe0)
+        {
+            "mp3"
+        } else {
+            bail!("поддерживаются WAV, MP3 и Ogg");
+        };
+        self.write_asset(bytes, ext)
+    }
+
+    fn write_asset(&self, bytes: &[u8], ext: &str) -> Result<String> {
         let hash = Sha256::digest(bytes);
         let hex: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
         let name = format!("{hex}.{ext}");
@@ -454,6 +630,18 @@ pub fn is_safe_asset_name(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
 }
 
+pub fn is_sound_asset(name: &str) -> bool {
+    is_safe_asset_name(name)
+        && name
+            .trim_end_matches('.')
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| {
+                ["wav", "mp3", "ogg"]
+                    .iter()
+                    .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+            })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,6 +662,10 @@ mod tests {
             conditions: Vec::new(),
             stat: None,
             health: None,
+            shop: None,
+            effects: Vec::new(),
+            concentration: None,
+            image: None,
             vision: None,
         }
     }
@@ -487,6 +679,10 @@ mod tests {
             grid: Grid::default(),
             layers: Layers::default(),
             lighting: Default::default(),
+            atmosphere: Default::default(),
+            audio: None,
+            map_kind: Default::default(),
+            world_map: None,
         }
     }
 
@@ -541,6 +737,23 @@ mod tests {
     }
 
     #[test]
+    fn backups_rotate_on_open_and_close() {
+        let dir = tempfile::tempdir().unwrap();
+        for _ in 0..8 {
+            let s = Store::open(dir.path()).unwrap();
+            s.set_meta("name", "Тени").unwrap();
+        }
+        let backups = dir.path().join("backups");
+        let files: Vec<_> = std::fs::read_dir(&backups)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().extension().is_some_and(|x| x == "sqlite"))
+            .collect();
+        assert!(!files.is_empty(), "копии должны создаваться");
+        assert!(files.len() <= 5, "храним не больше пяти копий");
+    }
+
+    #[test]
     fn delete_scene_cascades() {
         let dir = tempfile::tempdir().unwrap();
         let s = Store::open(dir.path()).unwrap();
@@ -551,6 +764,7 @@ mod tests {
         s.save_note(
             "s1",
             &Note {
+                mechanism: None,
                 id: "n".into(),
                 x: 0.0,
                 y: 0.0,

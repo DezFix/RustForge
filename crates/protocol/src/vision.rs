@@ -36,7 +36,7 @@ impl Default for WallBlocks {
 #[ts(export)]
 pub struct Door {
     pub open: bool,
-    /// Запертую дверь игрок не откроет (пока открывает только мастер).
+    /// Запертую дверь может открыть мастер.
     pub locked: bool,
 }
 
@@ -90,6 +90,13 @@ pub struct Light {
     pub dim: u16,
     /// Цвет, `#rrggbb`.
     pub color: String,
+    /// Живой огонь (факел, свеча, костёр): свет мерцает.
+    #[serde(default)]
+    pub flame: bool,
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -101,6 +108,12 @@ pub struct LightDraft {
     pub bright: u16,
     pub dim: u16,
     pub color: String,
+    #[serde(default)]
+    pub flame: bool,
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 /// Зрение и свет токена (футы). У токена героя тёмное зрение берётся и из листа.
@@ -109,9 +122,14 @@ pub struct LightDraft {
 #[ts(export)]
 pub struct TokenVision {
     pub darkvision: u16,
+    #[serde(default)]
+    pub truesight: u16,
     /// Свет, который токен несёт с собой (факел: 20 / 40).
     pub bright: u16,
     pub dim: u16,
+    /// Несомый свет — живой огонь (свеча, факел): мерцает.
+    #[serde(default)]
+    pub flame: bool,
 }
 
 /// Освещение и туман сцены.
@@ -145,6 +163,9 @@ pub struct VisionView {
     pub eyes: Vec<Eye>,
     /// Освещённые области (игрокам — только там, где не туман).
     pub lights: Vec<LitArea>,
+    /// Только интерактивные двери, которые игроки могут видеть.
+    #[serde(default)]
+    pub doors: Vec<Wall>,
 }
 
 /// Откуда смотрит токен игрока и докуда ему не мешают стены.
@@ -156,6 +177,8 @@ pub struct Eye {
     pub y: f32,
     /// Тёмное зрение, пиксели сцены.
     pub darkvision: f32,
+    #[serde(default)]
+    pub truesight: f32,
     /// Многоугольник видимости: x1, y1, x2, y2…
     pub poly: Vec<f32>,
 }
@@ -170,5 +193,7 @@ pub struct LitArea {
     pub bright: f32,
     pub dim: f32,
     pub color: String,
+    /// Мерцает ли свет (живой огонь).
+    pub flame: bool,
     pub poly: Vec<f32>,
 }

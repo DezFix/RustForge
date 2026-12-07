@@ -68,6 +68,16 @@ pub fn blocked(p: Pt, q: Pt, walls: &[Seg]) -> bool {
     walls.iter().any(|w| crosses(p, q, w))
 }
 
+/// Положение первого пересечения на отрезке от 0 (начало) до 1 (конец).
+pub fn first_obstruction(p: Pt, q: Pt, walls: &[Seg]) -> Option<f32> {
+    let delta = sub(q, p);
+    walls
+        .iter()
+        .filter_map(|wall| ray_hit(p, delta, wall))
+        .filter(|t| *t > EPS && *t < 1.0 - EPS)
+        .min_by(f32::total_cmp)
+}
+
 /// Расстояние вдоль луча `o + t·d` до стены (`d` — единичный), если луч в неё упирается.
 fn ray_hit(o: Pt, d: Pt, w: &Seg) -> Option<f32> {
     let s = sub(w.b, w.a);

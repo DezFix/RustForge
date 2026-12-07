@@ -10,7 +10,7 @@ use rustforge_core::hero::{
 };
 use rustforge_core::rules;
 use rustforge_protocol::character::AbilityMethod;
-use rustforge_protocol::combat::{HpChange, RollEffect, TokenHp};
+use rustforge_protocol::combat::{RollEffect, TokenHp};
 use rustforge_protocol::{
     Audience, Character, CharacterStart, ChatBody, ClientMsg, HeroSummary, MASTER_ID, Portrait,
     ServerMsg, Sheet, SheetRoll,
@@ -24,6 +24,74 @@ type R = Result<(), String>;
 const MAX_HEROES_PER_PLAYER: usize = 10;
 
 impl Table {
+    pub(super) fn place_library_hero(
+        &self,
+        scene_id: &str,
+        id: String,
+        sheet: Sheet,
+        mut draft: rustforge_protocol::TokenDraft,
+    ) -> R {
+        let mut inner = self.lock();
+        let id = inner.fresh_id(Some(id))?;
+        let hero_id = inner.fresh_id(None)?;
+        let scene = inner.scene(scene_id).ok_or("Такой сцены нет.")?;
+        let base = import_base(&sheet);
+        let mut sheet = sanitize(sheet, &base);
+        sheet.portrait = inner.check_portrait(None, sheet.portrait.take())?;
+        inner.clean_imported_items(&mut sheet.inventory);
+        for item in &mut sheet.inventory {
+            item.id = super::new_id();
+        }
+        let derived = derive(&sheet);
+        if !derived.issues.is_empty() {
+            return Err("Сохранить на сцене можно только готового героя.".into());
+        }
+        let hero = Character {
+            id: hero_id.clone(),
+            owner: None,
+            master_controlled: false,
+            draft: false,
+            sheet,
+            derived,
+        };
+        draft.character = None;
+        draft.owner = None;
+        draft.name = hero.sheet.name.clone();
+        draft.color = hero.sheet.color.clone();
+        draft.hp = Some(TokenHp {
+            current: hero.derived.hp,
+            max: hero.derived.hp_max,
+            temp: hero.sheet.hp.temp,
+        });
+        let mut token = inner.make_token(id, draft, &scene.scene.grid)?;
+        token.character = Some(hero_id);
+        token.health = hero.sheet.hp.life_status().map(str::to_owned);
+        inner
+            .store
+            .transaction(|s| {
+                s.save_character(&hero)?;
+                s.save_token(scene_id, &token)
+            })
+            .map_err(|e| e.to_string())?;
+        inner.characters.push(hero.clone());
+        inner
+            .scene_mut(scene_id)
+            .unwrap()
+            .tokens
+            .push(token.clone());
+        drop(inner);
+        self.character_changed(&hero);
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::TokenUpsert {
+                scene_id: scene_id.into(),
+                token,
+            },
+        ));
+        self.send_library();
+        Ok(())
+    }
+
     pub(super) fn hero_act(&self, actor: &str, msg: ClientMsg) -> R {
         match msg {
             ClientMsg::CreateCharacter { id, start } => self.create_character(actor, id, start),
@@ -40,6 +108,10 @@ impl Table {
                 }
                 self.set_owner(actor, &id, owner)
             }
+            ClientMsg::SetCharacterControl {
+                id,
+                master_controlled,
+            } => self.set_character_control(actor, &id, master_controlled),
             ClientMsg::LevelUp { id, roll_hp } => self.level_up_character(actor, &id, roll_hp),
             ClientMsg::SheetRoll { id, roll, audience } => {
                 self.sheet_roll(actor, &id, roll, audience)
@@ -52,6 +124,9 @@ impl Table {
         let mut inner = self.lock();
         let id = inner.fresh_id(id)?;
         let is_master = actor == MASTER_ID;
+        if !is_master && inner.economy_active && matches!(&start, CharacterStart::Import { .. }) {
+            return Err("В мире с экономикой героев из файла импортирует мастер.".into());
+        }
         if !is_master
             && inner
                 .characters
@@ -83,6 +158,7 @@ impl Table {
                 let base = import_base(&sheet);
                 let mut s = sanitize(*sheet, &base);
                 s.portrait = inner.check_portrait(None, s.portrait.take()).ok().flatten();
+                inner.clean_imported_items(&mut s.inventory);
                 let draft = !derive(&s).issues.is_empty();
                 (s, draft)
             }
@@ -90,6 +166,7 @@ impl Table {
         let mut c = Character {
             id,
             owner: (!is_master).then(|| actor.to_owned()),
+            master_controlled: false,
             draft,
             derived: derive(&sheet),
             sheet,
@@ -106,11 +183,54 @@ impl Table {
         Ok(())
     }
 
-    fn update_character(&self, actor: &str, id: &str, sheet: Sheet) -> R {
+    fn update_character(&self, actor: &str, id: &str, mut sheet: Sheet) -> R {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
         let old = inner.characters[i].sheet.clone();
+        // Изменения листа не должны возвращать уже переданные или израсходованные предметы.
+        sheet.inventory.clone_from(&old.inventory);
         let mut new = sanitize(sheet, &old);
+        new.hp.death_successes = old.hp.death_successes;
+        new.hp.death_failures = old.hp.death_failures;
+        if old.hp.life_status() == Some("Мёртв") && actor != MASTER_ID {
+            new.hp.current = Some(0);
+        }
+        if new.hp.current != Some(0) {
+            new.hp.death_successes = 0;
+            new.hp.death_failures = 0;
+        }
+        new.resources_spent = old.resources_spent;
+        if actor != MASTER_ID {
+            new.xp = old.xp;
+        }
+        if inner.economy_active
+            && actor != MASTER_ID
+            && (!inner.characters[i].draft
+                || (new.class_kit == old.class_kit
+                    && new.background_kit == old.background_kit
+                    && new.class == old.class
+                    && new.background == old.background))
+        {
+            new.coins = old.coins;
+        }
+        if !inner.characters[i].draft {
+            new.inventory.clone_from(&old.inventory);
+        } else if new.class_kit != old.class_kit
+            || new.background_kit != old.background_kit
+            || new.class != old.class
+            || new.background != old.background
+        {
+            // Предметы с UUID выданы отдельно и переживают смену стартового набора.
+            let mut acquired: Vec<_> = old
+                .inventory
+                .iter()
+                .filter(|it| !it.id.starts_with('i'))
+                .cloned()
+                .collect();
+            new.inventory
+                .truncate(hero::MAX_INVENTORY_ITEMS.saturating_sub(acquired.len()));
+            new.inventory.append(&mut acquired);
+        }
         let mut denied = None;
         match inner.check_portrait(Some(id), new.portrait.take()) {
             Ok(p) => new.portrait = p,
@@ -222,6 +342,9 @@ impl Table {
             .ok_or("Такого героя нет.")?;
         let current = inner.characters[i].owner.clone();
         if actor != MASTER_ID {
+            if inner.characters[i].master_controlled {
+                return Err("Героем управляет мастер.".into());
+            }
             if owner.is_some() && current.is_some() && current.as_deref() != Some(actor) {
                 return Err("Этим героем уже играет другой игрок.".into());
             }
@@ -239,6 +362,7 @@ impl Table {
         }
         let old = inner.characters[i].clone();
         inner.characters[i].owner = owner.clone();
+        inner.characters[i].master_controlled = false;
         let c = inner.characters[i].clone();
         inner.persist(|s| s.save_character(&c));
         let tokens = inner.rebind_tokens(id, owner, false);
@@ -255,11 +379,44 @@ impl Table {
         Ok(())
     }
 
+    fn set_character_control(&self, actor: &str, id: &str, master_controlled: bool) -> R {
+        if actor != MASTER_ID {
+            return Err("Это может только мастер.".into());
+        }
+        let mut inner = self.lock();
+        let i = inner.editable(actor, id)?;
+        let mut c = inner.characters[i].clone();
+        if c.owner.is_none() || c.draft {
+            return Err("Передать управление можно только готовому герою игрока.".into());
+        }
+        if c.master_controlled == master_controlled {
+            return Ok(());
+        }
+        c.master_controlled = master_controlled;
+        inner.store.save_character(&c).map_err(|e| {
+            tracing::error!("не удалось передать управление героем: {e:#}");
+            "Не удалось сохранить управление героем.".to_owned()
+        })?;
+        let to = character_vis(&c);
+        inner.characters[i] = c.clone();
+        self.send(Outbound::to(
+            to,
+            ServerMsg::CharacterUpsert {
+                character: Box::new(c),
+            },
+        ));
+        Ok(())
+    }
+
     fn level_up_character(&self, actor: &str, id: &str, roll_hp: bool) -> R {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
         if inner.characters[i].draft {
             return Err("Сначала завершите создание героя.".into());
+        }
+        let sheet = &inner.characters[i].sheet;
+        if actor != MASTER_ID && hero::next_level_xp(sheet.level).is_none_or(|xp| sheet.xp < xp) {
+            return Err("У героя пока недостаточно опыта для повышения уровня.".into());
         }
         let die = inner.characters[i].derived.hit_die;
         let roll = roll_hp.then(|| {
@@ -301,10 +458,31 @@ impl Table {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
         let c = &inner.characters[i];
-        if roll == SheetRoll::HitDie && c.sheet.hp.dice_used >= c.sheet.level {
-            return Err("Кости хитов закончились — нужен долгий отдых.".into());
+        if roll == SheetRoll::DeathSave {
+            return self.death_save(&mut inner, actor, i, audience);
         }
-        let (formula, label) = hero::sheet_formula(&c.sheet, &c.derived, &roll)?;
+        if c.derived.hp == 0 {
+            return Err("Герой не может действовать при нуле хитов.".into());
+        }
+        if roll == SheetRoll::HitDie {
+            if c.sheet.hp.dice_used >= c.sheet.level {
+                return Err("Кости хитов закончились — нужен долгий отдых.".into());
+            }
+            if c.derived.hp == 0 || inner.hero_in_combat(id) {
+                return Err("Тратить кости хитов можно вне боя при наличии хитов.".into());
+            }
+        }
+        let (mut formula, mut label) = hero::sheet_formula(&c.sheet, &c.derived, &roll)?;
+        let scene = inner.active_scene();
+        if let Some(token) = scene
+            .tokens
+            .iter()
+            .find(|t| t.character.as_deref() == Some(id))
+            && let Some((adjusted, reason)) = super::battle::sheet_modifier(token, &roll, &formula)
+        {
+            formula = adjusted;
+            label.push_str(&format!(" · {reason}"));
+        }
         // Урон и лечение можно «Применить» к токенам прямо из летописи.
         let effect = match &roll {
             SheetRoll::Damage { .. } => Some(RollEffect::Damage),
@@ -325,7 +503,7 @@ impl Table {
             c.sheet.hp.dice_used += 1;
             let max = i32::from(c.derived.hp_max);
             let now = i32::from(c.derived.hp);
-            c.sheet.hp.current = Some((now + result.total.max(0)).min(max) as u16);
+            c.sheet.hp.current = Some((now + result.total.max(1)).min(max) as u16);
             c.derived = derive(&c.sheet);
             let c = c.clone();
             inner.persist(|s| s.save_character(&c));
@@ -351,45 +529,17 @@ impl Table {
     // ------------------------------------------------------------------
 
     /// Разослать изменения героя: лист — владельцу и мастеру, сводку — всем.
-    /// Хиты героя изменились за столом (урон, лечение, временные).
-    pub(super) fn change_hero_hp(&self, hero: &str, change: HpChange) -> R {
-        let mut inner = self.lock();
-        let i = inner
-            .characters
-            .iter()
-            .position(|c| c.id == hero)
-            .ok_or("Такого героя нет.")?;
-        let c = &mut inner.characters[i];
-        let max = c.derived.hp_max;
-        let mut hp = c.derived.hp;
-        let mut temp = c.sheet.hp.temp;
-        match change {
-            HpChange::Damage(n) => {
-                let from_temp = n.min(temp);
-                temp -= from_temp;
-                hp = hp.saturating_sub(n - from_temp);
-            }
-            HpChange::Heal(n) => hp = hp.saturating_add(n).min(max),
-            HpChange::SetTemp(n) => temp = n,
-            HpChange::SetMax(_) => {}
-        }
-        c.sheet.hp.current = Some(hp);
-        c.sheet.hp.temp = temp;
-        if hp > 0 {
-            c.sheet.hp.death_successes = 0;
-            c.sheet.hp.death_failures = 0;
-        }
-        c.derived = derive(&c.sheet);
-        let c = c.clone();
-        inner.persist(|s| s.save_character(&c));
-        drop(inner);
-        self.character_changed(&c);
-        Ok(())
-    }
-
     fn character_changed(&self, c: &Character) {
         // Токены героя показывают его хиты.
         let mut inner = self.lock();
+        let Some(c) = inner
+            .characters
+            .iter()
+            .find(|current| current.id == c.id)
+            .cloned()
+        else {
+            return;
+        };
         let hp = TokenHp {
             current: c.derived.hp,
             max: c.derived.hp_max,
@@ -399,7 +549,11 @@ impl Table {
         for si in 0..inner.scenes.len() {
             for ti in 0..inner.scenes[si].tokens.len() {
                 let t = &mut inner.scenes[si].tokens[ti];
-                if t.character.as_deref() == Some(c.id.as_str()) && t.hp != Some(hp) {
+                let status = c.sheet.hp.life_status().map(str::to_owned);
+                if t.character.as_deref() == Some(c.id.as_str())
+                    && (t.hp != Some(hp) || t.health != status)
+                {
+                    t.health = status;
                     t.hp = Some(hp);
                     let t = t.clone();
                     let scene_id = inner.scenes[si].scene.id.clone();
@@ -409,13 +563,12 @@ impl Table {
                 }
             }
         }
-        drop(inner);
         self.send_tokens(synced);
-        let heroes = self.lock().heroes();
+        let heroes = inner.heroes();
         self.send(Outbound::to(
-            character_vis(c),
+            character_vis(&c),
             ServerMsg::CharacterUpsert {
-                character: Box::new(c.clone()),
+                character: Box::new(c),
             },
         ));
         self.send(Outbound::to(Visibility::All, ServerMsg::Heroes { heroes }));
@@ -443,16 +596,30 @@ impl Inner {
     }
 
     /// Индекс героя, если `actor` может его менять.
-    fn editable(&self, actor: &str, id: &str) -> Result<usize, String> {
+    pub(super) fn editable(&self, actor: &str, id: &str) -> Result<usize, String> {
         let i = self
             .characters
             .iter()
             .position(|c| c.id == id)
             .ok_or("Такого героя нет.")?;
-        if actor != MASTER_ID && self.characters[i].owner.as_deref() != Some(actor) {
-            return Err("Это не ваш герой.".into());
+        if actor != MASTER_ID {
+            let hero = &self.characters[i];
+            if hero.owner.as_deref() != Some(actor) {
+                return Err("Это не ваш герой.".into());
+            }
+            if hero.master_controlled {
+                return Err("Героем управляет мастер.".into());
+            }
         }
         Ok(i)
+    }
+
+    pub(super) fn controls_token(&self, actor: &str, token: &rustforge_protocol::Token) -> bool {
+        actor == MASTER_ID
+            || (token.owner.as_deref() == Some(actor)
+                && self
+                    .hero_at(token)
+                    .is_none_or(|hero| !hero.master_controlled))
     }
 
     /// Портреты галереи, занятые другими героями.
@@ -527,7 +694,7 @@ impl Inner {
 }
 
 /// Кому виден лист героя: владельцу и мастеру.
-fn character_vis(c: &Character) -> Visibility {
+pub(super) fn character_vis(c: &Character) -> Visibility {
     let mut ids = vec![MASTER_ID.to_owned()];
     ids.extend(c.owner.clone());
     Visibility::Only(ids)
@@ -546,7 +713,7 @@ fn summary(c: &Character) -> HeroSummary {
     }
 }
 
-fn hero_name(c: &Character) -> String {
+pub(super) fn hero_name(c: &Character) -> String {
     if c.sheet.name.is_empty() {
         "Безымянный герой".into()
     } else {

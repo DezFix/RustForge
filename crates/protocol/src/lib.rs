@@ -10,9 +10,14 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub mod atmosphere;
 pub mod character;
 pub mod combat;
+pub mod economy;
+pub mod inventory;
+pub mod progress;
 pub mod srd;
+pub mod travel;
 pub mod vision;
 pub mod wiki;
 
@@ -44,6 +49,12 @@ pub const MASTER_ID: &str = "master";
 )]
 #[ts(export)]
 pub enum ClientMsg {
+    Travel {
+        action: Box<travel::TravelAction>,
+    },
+    Progress {
+        action: progress::ProgressAction,
+    },
     // --- вход (только игроки, первым сообщением) ---
     /// Первый вход в комнату.
     Join {
@@ -98,6 +109,12 @@ pub enum ClientMsg {
     CreateToken {
         scene_id: String,
         id: Option<String>,
+        token: TokenDraft,
+    },
+    PlaceLibraryHero {
+        scene_id: String,
+        id: String,
+        sheet: Box<Sheet>,
         token: TokenDraft,
     },
     /// Полная замена полей токена (кроме id).
@@ -166,6 +183,23 @@ pub enum ClientMsg {
         scene_id: String,
         lighting: vision::Lighting,
     },
+    ToggleDoor {
+        id: String,
+    },
+    SetAtmosphere {
+        scene_id: String,
+        atmosphere: atmosphere::Atmosphere,
+        darkness: f32,
+    },
+    Audio {
+        scene_id: String,
+        action: Box<atmosphere::AudioAction>,
+    },
+    PlaybackReport {
+        scene_id: String,
+        playback: atmosphere::Playback,
+        status: atmosphere::PlaybackStatus,
+    },
     /// Открыть (`reveal`) или закрыть туманом клетки `[col, row]`.
     Fog {
         scene_id: String,
@@ -195,6 +229,13 @@ pub enum ClientMsg {
         campaign_id: String,
         id: Option<String>,
         name: String,
+    },
+    GenerateDungeon {
+        campaign_id: String,
+        id: String,
+        name: String,
+        rooms: u8,
+        seed: Option<u32>,
     },
     /// Удалить сцену со всем содержимым (последнюю сцену мира удалить нельзя).
     DeleteScene {
@@ -239,6 +280,10 @@ pub enum ClientMsg {
         id: String,
         sheet: Box<Sheet>,
     },
+    Inventory {
+        hero: String,
+        action: inventory::InventoryAction,
+    },
     /// Сгенерировать случайного героя заново (на месте этого).
     RerollCharacter {
         id: String,
@@ -273,6 +318,10 @@ pub enum ClientMsg {
         roll_hp: bool,
     },
     /// Бросок с листа героя: формулу считает сервер.
+    SetCharacterControl {
+        id: String,
+        master_controlled: bool,
+    },
     SheetRoll {
         id: String,
         roll: SheetRoll,
@@ -281,6 +330,9 @@ pub enum ClientMsg {
 
     // --- вики (все; правка и показ — только мастер) ---
     /// Оглавление: все статьи, которые видит участник.
+    Economy {
+        action: Box<economy::EconomyAction>,
+    },
     WikiCatalog,
     /// Поиск; `req` возвращается в ответе, чтобы клиент отбросил устаревшие.
     WikiSearch {
@@ -295,6 +347,10 @@ pub enum ClientMsg {
     WikiSave {
         id: Option<String>,
         draft: wiki::WikiDraft,
+    },
+    WikiArtwork {
+        id: String,
+        asset: Option<String>,
     },
     WikiDelete {
         id: String,
@@ -313,7 +369,13 @@ pub enum ClientMsg {
     /// Бросить инициативу за всех заново.
     RollInitiative,
     /// Следующий ход: мастер или тот, чей сейчас ход («Конец хода»).
+    Battle {
+        action: Box<combat::BattleAction>,
+    },
     NextTurn,
+    Dash {
+        token: String,
+    },
     SetInitiative {
         token: String,
         value: i32,
@@ -370,6 +432,39 @@ pub enum CharacterStart {
 )]
 #[ts(export)]
 pub enum ServerMsg {
+    TrapTriggered {
+        token: String,
+    },
+    Calendar {
+        campaign_id: String,
+        calendar: travel::Calendar,
+    },
+    TravelSwitch {
+        scene_id: String,
+    },
+    CombatReward {
+        reward: progress::CombatReward,
+    },
+    BattleVisual {
+        scene_id: String,
+        visual: combat::BattleVisual,
+    },
+    BattleAreaPreview {
+        scene_id: String,
+        request: u32,
+        area: combat::PlacedArea,
+        targets: Vec<String>,
+    },
+    SoundMix {
+        scene_id: String,
+        tracks: Vec<atmosphere::AudibleTrack>,
+    },
+    PlaybackReport {
+        scene_id: String,
+        player: String,
+        playback: atmosphere::Playback,
+        status: atmosphere::PlaybackStatus,
+    },
     // --- вход ---
     /// Вход принят. `token` клиент хранит у себя для повторного входа.
     Welcome {
@@ -401,6 +496,12 @@ pub enum ServerMsg {
     TokenUpsert {
         scene_id: String,
         token: Token,
+    },
+    /// Маршрут с исходной клеткой и назначением. Пустой путь скрывает точки за туманом.
+    TokenWalk {
+        scene_id: String,
+        token: Token,
+        path: Vec<[i32; 2]>,
     },
     TokenRemove {
         scene_id: String,
@@ -465,6 +566,10 @@ pub enum ServerMsg {
         y: f32,
     },
     /// Оглавление вики (ответ на `WikiCatalog`).
+    Recipes {
+        recipes: Vec<economy::Recipe>,
+        economy_active: bool,
+    },
     WikiCatalog {
         articles: Vec<wiki::ArticleMeta>,
     },
@@ -493,6 +598,9 @@ pub enum ServerMsg {
     /// Состояние боя (`None` — боя нет). Игрокам — без скрытых токенов.
     Combat {
         combat: Option<combat::CombatView>,
+    },
+    Movement {
+        movement: Option<combat::MovementView>,
     },
     /// Шаблон области заклинания другого участника.
     AreaTemplate {
@@ -619,6 +727,17 @@ pub struct TableView {
     pub characters: Vec<Character>,
     /// Бой на столе (игрокам — без скрытых токенов).
     pub combat: Option<combat::CombatView>,
+    pub movement: Option<combat::MovementView>,
+    /// Иллюстрации монстров из медиатеки мира, по id существа.
+    #[serde(default)]
+    #[ts(type = "Record<string, string>")]
+    pub monster_art: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub sound_mix: Vec<atmosphere::AudibleTrack>,
+    #[serde(default)]
+    pub recipes: Vec<economy::Recipe>,
+    #[serde(default)]
+    pub economy_active: bool,
     /// Последние сообщения летописи, видимые получателю (старые — первыми).
     pub chat: Vec<ChatEntry>,
 }
@@ -629,6 +748,8 @@ pub struct TableView {
 #[ts(export)]
 pub struct SceneContent {
     pub scene: Scene,
+    #[serde(default)]
+    pub calendar: travel::Calendar,
     pub tokens: Vec<Token>,
     pub objects: Vec<SceneObject>,
     /// Стены и двери (игрокам — пусто).
@@ -659,6 +780,12 @@ pub struct Library {
 pub struct Campaign {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub calendar: travel::Calendar,
+    #[serde(default)]
+    pub detour: Option<travel::TravelDetour>,
+    #[serde(default)]
+    pub long_rests: std::collections::BTreeMap<String, u32>,
 }
 
 /// Сцена в списке (для галереи и миниатюр).
@@ -672,6 +799,8 @@ pub struct SceneSummary {
     pub map: Option<MapImage>,
     pub grid: Grid,
     pub tokens: u32,
+    #[serde(default)]
+    pub map_kind: travel::MapKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -688,6 +817,15 @@ pub struct Scene {
     pub layers: Layers,
     #[serde(default)]
     pub lighting: vision::Lighting,
+    #[serde(default)]
+    pub atmosphere: atmosphere::Atmosphere,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub audio: Option<atmosphere::SceneAudio>,
+    #[serde(default)]
+    pub map_kind: travel::MapKind,
+    #[serde(default)]
+    pub world_map: Option<Box<travel::WorldMap>>,
 }
 
 /// Картинка: имя файла ассета (`/media/<asset>`) и размер в пикселях.
@@ -795,10 +933,13 @@ impl Default for Layers {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Token {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image: Option<String>,
     pub id: String,
     pub name: String,
     /// Клетка, которую занимает токен (для больших — левая верхняя).
@@ -826,6 +967,14 @@ pub struct Token {
     /// Хиты словом для игроков, которым точные хиты не положены («ранен»).
     #[serde(default)]
     pub health: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shop: Option<economy::Shop>,
+    #[serde(default)]
+    pub effects: Vec<combat::TimedEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub concentration: Option<combat::Concentration>,
     /// Тёмное зрение и свет, который несёт токен.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -837,6 +986,9 @@ pub struct Token {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TokenDraft {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image: Option<String>,
     pub name: String,
     pub col: i32,
     pub row: i32,
@@ -868,6 +1020,9 @@ pub struct SceneObject {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub chest: Option<economy::Chest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -881,11 +1036,22 @@ pub struct ObjectDraft {
     pub h: f32,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum NoteMechanism {
+    Lever { door: String },
+    Trap { armed: bool },
+}
+
 /// Заметка мастера на карте (игрокам не отправляется никогда); координаты — пиксели сцены.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Note {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mechanism: Option<NoteMechanism>,
     pub id: String,
     pub x: f32,
     pub y: f32,
@@ -897,6 +1063,9 @@ pub struct Note {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct NoteDraft {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mechanism: Option<NoteMechanism>,
     pub x: f32,
     pub y: f32,
     pub title: String,
@@ -969,6 +1138,9 @@ pub struct Author {
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
 pub enum ChatBody {
+    Strike {
+        outcome: Box<combat::StrikeOutcome>,
+    },
     Text {
         text: String,
     },
@@ -1052,6 +1224,18 @@ pub struct WorldInfo {
     pub open: bool,
 }
 
+/// Мир или кампания, открытые мастером для обмена по локальной сети.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LanOffer {
+    pub id: String,
+    pub name: String,
+    pub campaign: bool,
+    pub host: String,
+    pub port: u16,
+}
+
 /// Состояние «Врат» (локального сервера) для окна мастера.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1117,6 +1301,30 @@ mod tests {
     }
 
     #[test]
+    fn death_save_thresholds_and_natural_rolls() {
+        let mut hp = character::HitPoints {
+            current: Some(0),
+            ..Default::default()
+        };
+        hp.resolve_death_save(1);
+        assert_eq!(hp.death_failures, 2);
+        hp.resolve_death_save(9);
+        assert_eq!(hp.life_status(), Some("Мёртв"));
+        hp.death_failures = 0;
+        for die in [10, 12, 19] {
+            hp.resolve_death_save(die);
+        }
+        assert_eq!(hp.life_status(), Some("Стабилен"));
+        hp.death_successes = 1;
+        hp.death_failures = 1;
+        hp.resolve_death_save(20);
+        assert_eq!(
+            (hp.current, hp.death_successes, hp.death_failures),
+            (Some(1), 0, 0)
+        );
+    }
+
+    #[test]
     fn old_scene_json_still_loads() {
         // Сцены, сохранённые этапом 1, — без кампании, слоёв и вида сетки.
         let s: Scene = serde_json::from_str(
@@ -1126,5 +1334,15 @@ mod tests {
         assert_eq!(s.grid.kind, GridKind::Square);
         assert!(s.layers.background.locked);
         assert!(s.campaign_id.is_empty());
+    }
+
+    #[test]
+    fn old_scene_loads_and_drops_obsolete_combat_switches() {
+        let scene: Scene = serde_json::from_str(
+            r#"{"id":"s","name":"Бой","map":null,"manualCombat":true,"shotInterception":true,"grid":{"size":70,"offsetX":0,"offsetY":0,"feet":5,"cols":30,"rows":20}}"#,
+        ).unwrap();
+        let saved = serde_json::to_value(scene).unwrap();
+        assert!(saved.get("shotInterception").is_none());
+        assert!(saved.get("manualCombat").is_none());
     }
 }
