@@ -1,4 +1,4 @@
-import type { Sheet } from '../protocol/Sheet'
+import type { Sheet } from '../protocol/dnd5e/Sheet'
 import type { TokenDraft } from '../protocol/TokenDraft'
 import type { TableLink } from '../table/state.svelte'
 import { newId } from '../table/state.svelte'

@@ -1,0 +1,307 @@
+//! Игровая система D&D 5e (SRD 5.2) для RustForge: лист героя, бой, инвентарь,
+//! экономика, опыт и отдых. Ядро вызывает её через [`rustforge_system_api`].
+
+pub use rustforge_core::dice;
+
+pub mod actions;
+mod articles;
+mod content;
+pub mod economy;
+pub mod hero;
+pub mod inventory;
+mod msg;
+pub mod rules;
+pub mod sheet;
+pub mod srd;
+
+pub use articles::{SRD_SOURCE, item_data, item_of};
+pub use sheet::{Character, HeroData, Sheet};
+
+pub use msg::{Dnd5eEvent, Dnd5eMsg};
+mod play;
+
+use rustforge_protocol::{
+    ActorRecord, Campaign, ChatEntry, ClientMsg, ItemRecord, MASTER_ID, SceneObject, SystemData,
+    Token,
+    combat::HpChange,
+    progress::{DefeatedFoe, RestKind, RestTarget},
+    wiki::{Article, WikiDraft},
+};
+use rustforge_system_api::{Changes, CombatState, GameSystem, HeroCard, Host, R, World};
+
+use play::{
+    Ctx, DndWorld, EconomyWorld, HeroWorld, Heroes, InventoryWorld, META_ECONOMY, check_rest_clock,
+    defeated_foe, remember_long_rest, rest_minutes, rest_targets, stage_rest, walking_speed,
+};
+
+/// Перенос записей мира в общие записи ядра (этап 16): у героя тип, имя и
+/// картинка берутся из листа, шаблон предмета из статьи мира становится
+/// записью предмета мира с тем же id. Повторный запуск ничего не меняет.
+fn migrate_records(world: &mut World) -> anyhow::Result<()> {
+    let heroes = play::normalize_heroes(world);
+    let mut moved = Vec::new();
+    let mut items = Vec::new();
+    for mut article in world.store.articles()? {
+        let Some(item) = articles::draft_item(&article.draft) else {
+            continue;
+        };
+        articles::set_draft_item(&mut article.draft, None);
+        if !world.items.iter().any(|i| i.id == article.id) {
+            items.push(articles::item_record(
+                &article.id,
+                &article.draft.title,
+                &item,
+            ));
+        }
+        moved.push(article);
+    }
+    if heroes.is_empty() && moved.is_empty() {
+        return Ok(());
+    }
+    world.store.transaction(|store| {
+        for hero in &heroes {
+            store.save_character(&hero.id, hero)?;
+        }
+        for article in &moved {
+            store.save_article(article)?;
+        }
+        for item in &items {
+            store.save_item(item)?;
+        }
+        Ok(())
+    })?;
+    world.items.extend(items);
+    Ok(())
+}
+
+/// Встроенная система D&D 5e.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Dnd5e;
+
+impl GameSystem for Dnd5e {
+    fn id(&self) -> &str {
+        "dnd5e"
+    }
+
+    fn prepare(&self, world: &mut World) -> anyhow::Result<()> {
+        migrate_records(world)?;
+        // Расчёты листа пересчитываем: правила могли обновиться.
+        for i in 0..world.all_heroes().len() {
+            world.edit_hero(i, |c| {
+                hero::assign_item_ids(&mut c.sheet.inventory);
+                c.derived = hero::derive(&c.sheet);
+            });
+        }
+        // Токены героев показывают хиты из листа (миры до этапа 5 их не хранили).
+        let characters = world.all_heroes();
+        for sd in &mut world.scenes {
+            for t in &mut sd.tokens {
+                if let Some(c) = t
+                    .character
+                    .as_ref()
+                    .and_then(|h| characters.iter().find(|c| &c.id == h))
+                {
+                    t.health = c.sheet.hp.life_status().map(str::to_owned);
+                    t.hp = Some(play::token_hp(c));
+                }
+            }
+        }
+        world.system_state = Box::new(play::Dnd5eState {
+            recipes: world.store.recipes()?,
+            economy_active: world.store.meta(META_ECONOMY)?.is_some(),
+        });
+        Ok(())
+    }
+
+    fn act(&self, host: &dyn Host, actor: &str, msg: serde_json::Value) -> R {
+        let msg: Dnd5eMsg =
+            serde_json::from_value(msg).map_err(|_| "Неизвестное намерение.".to_owned())?;
+        let ctx = Ctx { host };
+        match msg {
+            Dnd5eMsg::Inventory { hero, action } => ctx.inventory_act(actor, &hero, action),
+            Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
+            Dnd5eMsg::Battle { action } => ctx.battle_act(actor, *action),
+            Dnd5eMsg::Progress { action } => ctx.progress_act(actor, action),
+            Dnd5eMsg::RequestRoll {
+                roll,
+                dc,
+                hide_dc,
+                heroes,
+            } => ctx.request_roll(actor, roll, dc, hide_dc, heroes),
+            Dnd5eMsg::AnswerRequest { entry, hero } => ctx.answer_request(actor, entry, &hero),
+            Dnd5eMsg::PlaceLibraryHero { .. } if actor != MASTER_ID => {
+                Err("Это может только мастер.".to_owned())
+            }
+            Dnd5eMsg::PlaceLibraryHero {
+                scene_id,
+                id,
+                sheet,
+                token,
+            } => ctx.place_library_hero(&scene_id, id, *sheet, token),
+            msg => ctx.hero_act(actor, msg),
+        }
+    }
+
+    fn end_combat(&self, host: &dyn Host, world: &mut World) -> R {
+        Ctx { host }.finish_combat_locked(world, None)
+    }
+
+    fn new_round(&self, host: &dyn Host, world: &mut World, scene: &str, round: u32) -> R {
+        Ctx { host }.expire_battle_effects(world, scene, Some(round))
+    }
+
+    fn change_hp(&self, host: &dyn Host, world: &mut World, token: &str, change: HpChange) -> R {
+        Ctx { host }.resolve_hp_locked(world, token, change)
+    }
+
+    /// У героя — из листа, у монстра — из бестиария.
+    fn initiative_bonus(&self, world: &World, token: &Token) -> i32 {
+        if let Some(c) = token.character.as_ref().and_then(|h| world.hero_by_id(h)) {
+            return i32::from(c.derived.initiative);
+        }
+        token
+            .stat
+            .as_ref()
+            .and_then(|s| world.wiki.get(&format!("monster/{s}")))
+            .and_then(|a| a.usage.token.as_ref())
+            .map_or(0, |m| i32::from(m.initiative))
+    }
+
+    fn is_condition(&self, id: &str) -> bool {
+        crate::articles::condition_ids().any(|c| c == id)
+    }
+
+    fn speed(&self, world: &World, token: &Token) -> u16 {
+        walking_speed(world, token)
+    }
+
+    fn hero_card(&self, hero: &ActorRecord) -> HeroCard {
+        play::hero_card(&play::parse_hero(hero))
+    }
+
+    fn characters_for(&self, world: &World, viewer: &str) -> Vec<ActorRecord> {
+        world
+            .characters_for(viewer)
+            .iter()
+            .map(play::hero_record)
+            .collect()
+    }
+
+    fn view_for(&self, world: &World, _viewer: &str) -> SystemData {
+        let mut data = SystemData::default();
+        data.set("recipes", Some(&world.recipes_for_play()));
+        data.set("economyActive", Some(&world.dnd().economy_active));
+        data
+    }
+
+    fn mask_token(&self, token: &mut Token) {
+        // Купленные у героев экземпляры игроки видят просто запасом товара.
+        if let Some(mut shop) = play::shop_of(token) {
+            for offer in &mut shop.offers {
+                offer.stock.quantity = offer
+                    .used
+                    .drain(..)
+                    .fold(offer.stock.quantity, |stock, item| {
+                        stock.saturating_add(item.qty)
+                    });
+            }
+            play::set_shop(token, Some(&shop));
+        }
+    }
+
+    fn mask_object(&self, object: &mut SceneObject) -> bool {
+        let Some(mut chest) = play::chest_of(object) else {
+            return true;
+        };
+        if chest.hidden {
+            return false;
+        }
+        // Добычу видно, только когда сундук открыт.
+        if chest.locked || !chest.opened {
+            chest.loot.clear();
+            play::set_chest(object, Some(&chest));
+        }
+        true
+    }
+
+    fn check_token(&self, token: &Token) -> R {
+        if play::shop_of(token).is_some() && (token.owner.is_some() || token.character.is_some()) {
+            return Err(
+                "Токен с магазином должен принадлежать мастеру и оставаться без героя.".into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn article_in_economy(&self, world: &World, id: &str) -> bool {
+        world.article_in_economy(id)
+    }
+
+    fn articles(&self) -> Vec<Article> {
+        articles::articles()
+    }
+
+    fn search_facets(&self) -> rustforge_wiki::Facets {
+        articles::filters
+    }
+
+    fn world_article(&self, items: &[ItemRecord], id: &str, draft: &WikiDraft) -> Article {
+        articles::world_article(items, id, draft)
+    }
+
+    fn clean_article(
+        &self,
+        world: &World,
+        id: &str,
+        draft: &mut WikiDraft,
+    ) -> R<Option<ItemRecord>> {
+        // Статья с предметом — «Своё» в вики, а шаблон — запись предмета мира.
+        let Some(mut item) = articles::draft_item(draft) else {
+            draft.system = SystemData::default();
+            return Ok(None);
+        };
+        articles::set_draft_item(draft, None);
+        draft.section = rustforge_protocol::wiki::WikiSection::Homebrew;
+        if item.kind.trim().is_empty() {
+            return Err("Укажите вид предмета.".into());
+        }
+        world.clean_template(&mut item)?;
+        Ok(Some(articles::item_record(id, &draft.title, &item)))
+    }
+
+    fn defeated_foe(&self, combat: &CombatState, token: &Token) -> Option<DefeatedFoe> {
+        defeated_foe(combat, token)
+    }
+
+    fn plan_rest(
+        &self,
+        world: &World,
+        campaign: &Campaign,
+        kind: RestKind,
+        heroes: &[RestTarget],
+    ) -> R<u32> {
+        rest_targets(world, MASTER_ID, kind, heroes)?;
+        check_rest_clock(campaign, kind, heroes)?;
+        Ok(rest_minutes(kind))
+    }
+
+    fn finish_rest(
+        &self,
+        world: &mut World,
+        campaign: &mut Campaign,
+        kind: RestKind,
+        heroes: &[RestTarget],
+        edits: &mut Changes,
+        records: &mut Vec<ChatEntry>,
+    ) -> R {
+        stage_rest(world, MASTER_ID, kind, heroes, edits, records)?;
+        remember_long_rest(campaign, kind, heroes);
+        Ok(())
+    }
+}
+
+impl From<Dnd5eMsg> for ClientMsg {
+    fn from(msg: Dnd5eMsg) -> Self {
+        ClientMsg::System(serde_json::to_value(msg).expect("намерение D&D сериализуется"))
+    }
+}

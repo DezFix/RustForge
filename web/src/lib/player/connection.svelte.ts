@@ -1,4 +1,4 @@
-import type { ClientMsg } from '../protocol/ClientMsg'
+import type { Incoming, Intent } from '../intent'
 import type { PlayerInfo } from '../protocol/PlayerInfo'
 import type { RejectReason } from '../protocol/RejectReason'
 import type { RoomInfo } from '../protocol/RoomInfo'
@@ -98,7 +98,7 @@ export class PlayerConnection {
     this.phase = 'form'
   }
 
-  #open(hello: ClientMsg) {
+  #open(hello: Intent) {
     this.#stop()
     const ws = new WebSocket(wsUrl())
     this.#ws = ws
@@ -108,7 +108,7 @@ export class PlayerConnection {
     ws.onopen = () => this.#send(ws, hello)
 
     ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data as string) as ServerMsg
+      const msg = JSON.parse(ev.data as string) as Incoming
       switch (msg.type) {
         case 'welcome':
           welcomed = true
@@ -150,7 +150,7 @@ export class PlayerConnection {
     }
   }
 
-  #send(ws: WebSocket, msg: ClientMsg) {
+  #send(ws: WebSocket, msg: Intent) {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg))
   }
 

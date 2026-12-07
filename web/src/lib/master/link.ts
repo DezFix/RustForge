@@ -1,7 +1,7 @@
 // Стол в окне мастера: намерения — командой Tauri, события — из `table://msg`.
 import { backend } from './backend'
 import type { MapImage } from '../protocol/MapImage'
-import type { ServerMsg } from '../protocol/ServerMsg'
+import type { Incoming } from '../intent'
 import type { TableView } from '../protocol/TableView'
 import { MasterActions } from '../table/actions'
 import { History } from '../table/history.svelte'
@@ -52,7 +52,7 @@ export function openMasterTable(): MasterTable {
       viewing = t.content.scene.id
     })
 
-  const offTable = backend.listen<ServerMsg | { type: 'resync' }>('table://msg', (msg) => {
+  const offTable = backend.listen<Incoming | { type: 'resync' }>('table://msg', (msg) => {
     if (msg.type === 'resync') return void resync()
     if (msg.type === 'travelSwitch') {
       viewing = msg.sceneId

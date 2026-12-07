@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { EconomyAction } from '../protocol/EconomyAction'
+  import { chestOf, shopOf } from './data'
+  import type { EconomyAction } from '../protocol/dnd5e/EconomyAction'
   import type { Token } from '../protocol/Token'
   import type { SceneObject } from '../protocol/SceneObject'
   import type { TableLink, TableState } from '../table/state.svelte'
@@ -12,8 +13,8 @@
   let { token, object, table, link, manage = false, onClose }: {
     token?: Token; object?: SceneObject; table: TableState; link: TableLink; manage?: boolean; onClose?: () => void
   } = $props()
-  const shop = $derived(token?.shop)
-  const chest = $derived(object?.chest)
+  const shop = $derived(shopOf(token))
+  const chest = $derived(chestOf(object))
   const articles = $derived((table.wikiCatalog ?? []).filter((a) => a.inventoryItem))
   const heroes = $derived(table.characters.filter((c) => !c.draft))
   let heroId = $state('')

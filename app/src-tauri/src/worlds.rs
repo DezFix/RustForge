@@ -121,7 +121,7 @@ impl Worlds {
             loop {
                 match events.recv().await {
                     Ok(ev) => {
-                        if let Some(msg) = ev.for_viewer(MASTER_ID) {
+                        if let Some(msg) = ev.for_master() {
                             let _ = app.emit(TABLE_EVENT, msg);
                         }
                     }
@@ -183,7 +183,10 @@ impl Worlds {
 }
 
 fn open_table(root: &Path, id: &str) -> Result<Arc<Table>> {
-    Table::open(Store::open(&root.join(id))?)
+    Table::open(
+        Store::open(&root.join(id))?,
+        Arc::new(rustforge_dnd5e::Dnd5e),
+    )
 }
 
 fn world_exists(root: &Path, id: &str) -> bool {

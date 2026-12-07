@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Character } from '../protocol/Character'
+  import type { Character } from './character'
   import type { RestKind } from '../protocol/RestKind'
   import type { RestTarget } from '../protocol/RestTarget'
   import type { TableLink } from '../table/state.svelte'

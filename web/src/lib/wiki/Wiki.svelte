@@ -5,7 +5,7 @@
   import type { Area } from '../protocol/Area'
   import type { MonsterToken } from '../protocol/MonsterToken'
   import type { SnippetPart } from '../protocol/SnippetPart'
-  import type { WikiDraft } from '../protocol/WikiDraft'
+  import { itemOf, type ItemDraft } from './item'
   import type { WikiFilter } from '../protocol/WikiFilter'
   import type { WikiSection } from '../protocol/WikiSection'
   import { newId, type TableLink, type TableState } from '../table/state.svelte'
@@ -39,7 +39,7 @@
   let klass = $state('')
   let cr = $state('')
   let selected = $state<string | null>(null)
-  let editing = $state<{ id: string; draft: WikiDraft; isNew: boolean } | null>(null)
+  let editing = $state<{ id: string; draft: ItemDraft; isNew: boolean } | null>(null)
   let req = 0
 
   $effect(() => {
@@ -109,9 +109,9 @@
   function edit() {
     const a = article
     if (!a) return
-    editing = { id: a.meta.id, isNew: false, draft: { section: a.meta.section, title: a.meta.title, summary: a.meta.summary, body: a.body, visible: a.meta.visible, item: a.use.item } }
+    editing = { id: a.meta.id, isNew: false, draft: { section: a.meta.section, title: a.meta.title, summary: a.meta.summary, body: a.body, visible: a.meta.visible, item: itemOf(a.use) } }
   }
-  function save(d: WikiDraft) {
+  function save(d: ItemDraft) {
     if (!editing) return
     const id = editing.id
     link.send({ type: 'wikiSave', id, draft: d })

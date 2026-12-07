@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
+use rustforge_protocol::drawing::Drawing;
 use rustforge_protocol::vision::{Light, Wall};
 use rustforge_protocol::{
-    Campaign, Character, ChatEntry, Note, Scene, SceneObject, Token, TokenTemplate,
+    Campaign, ChatEntry, ItemRecord, Note, Scene, SceneObject, Token, TokenTemplate,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -21,7 +22,7 @@ pub use archive::{
     MAX_ARCHIVE_SIZE, export_campaign, export_shared_world, export_world, import_world,
 };
 
-const SCHEMA_VERSION: i32 = 7;
+const SCHEMA_VERSION: i32 = 9;
 pub const DB_FILE: &str = "world.sqlite";
 pub const ASSETS_DIR: &str = "assets";
 
@@ -56,6 +57,8 @@ enum Kind {
     Lights,
     Fog,
     Recipes,
+    Items,
+    Drawings,
 }
 
 impl Kind {
@@ -73,6 +76,8 @@ impl Kind {
             Self::Lights => "lights",
             Self::Fog => "fog",
             Self::Recipes => "recipes",
+            Self::Items => "items",
+            Self::Drawings => "drawings",
         }
     }
 }
@@ -206,6 +211,27 @@ impl Store {
                  PRAGMA user_version = 7;",
             )?;
         }
+        if version < 8 {
+            // Общие записи ядра: у персонажей появился тип (герой игрока или
+            // заготовка мастера), предметы мира лежат отдельно.
+            conn.execute_batch(
+                "CREATE TABLE items (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 UPDATE characters SET data = json_set(data, '$.type', 'hero')
+                     WHERE json_extract(data, '$.type') IS NULL;
+                 UPDATE templates SET data = json_set(data, '$.type', 'npc')
+                     WHERE json_extract(data, '$.type') IS NULL;
+                 PRAGMA user_version = 8;",
+            )?;
+        }
+        if version < 9 {
+            // Рисунки участников на сценах.
+            conn.execute_batch(
+                "CREATE TABLE drawings (
+                     id TEXT PRIMARY KEY, scene_id TEXT NOT NULL, data TEXT NOT NULL);
+                 CREATE INDEX drawings_scene ON drawings(scene_id);
+                 PRAGMA user_version = 9;",
+            )?;
+        }
         Ok(Self { conn, dir, assets })
     }
 
@@ -282,7 +308,7 @@ impl Store {
         update: impl FnOnce(&Self) -> Result<()>,
     ) -> Result<()> {
         self.transaction(|store| {
-            for t in ["tokens", "objects", "notes", "walls", "lights"] {
+            for t in ["tokens", "objects", "notes", "walls", "lights", "drawings"] {
                 store
                     .conn
                     .execute(&format!("DELETE FROM {t} WHERE scene_id = ?1"), [id])?;
@@ -307,43 +333,43 @@ impl Store {
 
     // --- герои ---
 
-    pub fn characters(&self) -> Result<Vec<Character>> {
+    /// Герои. Их содержимое задаёт игровая система; хранилище его не разбирает.
+    pub fn characters<T: DeserializeOwned>(&self) -> Result<Vec<T>> {
         self.all(Kind::Characters)
     }
-    pub fn save_character(&self, c: &Character) -> Result<()> {
-        self.put(Kind::Characters, &c.id, None, c)
-    }
-
-    /// Передача и расход предмета публикуются только после общей записи.
-    pub fn save_inventory_changes(
-        &self,
-        characters: &[Character],
-        chat: Option<&ChatEntry>,
-    ) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        for character in characters {
-            self.save_character(character)?;
-        }
-        if let Some(entry) = chat {
-            self.append_chat(entry)?;
-        }
-        tx.commit()?;
-        Ok(())
+    pub fn save_character<T: Serialize>(&self, id: &str, c: &T) -> Result<()> {
+        self.put(Kind::Characters, id, None, c)
     }
     pub fn delete_character(&self, id: &str) -> Result<()> {
         self.remove(Kind::Characters, id)
     }
 
-    pub fn recipes(&self) -> Result<Vec<rustforge_protocol::economy::Recipe>> {
+    /// Рецепты игровой системы (содержимое хранилище не разбирает).
+    pub fn recipes<T: DeserializeOwned>(&self) -> Result<Vec<T>> {
         self.all(Kind::Recipes)
     }
 
-    pub fn save_recipe(&self, recipe: &rustforge_protocol::economy::Recipe) -> Result<()> {
-        self.put(Kind::Recipes, &recipe.id, None, recipe)
+    pub fn save_recipe<T: Serialize>(&self, id: &str, recipe: &T) -> Result<()> {
+        self.put(Kind::Recipes, id, None, recipe)
     }
 
     pub fn delete_recipe(&self, id: &str) -> Result<()> {
         self.remove(Kind::Recipes, id)
+    }
+
+    // --- предметы мира ---
+
+    /// Предметы мира. Их данные задаёт игровая система; хранилище их не разбирает.
+    pub fn items(&self) -> Result<Vec<ItemRecord>> {
+        self.all(Kind::Items)
+    }
+
+    pub fn save_item(&self, item: &ItemRecord) -> Result<()> {
+        self.put(Kind::Items, &item.id, None, item)
+    }
+
+    pub fn delete_item(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Items, id)
     }
 
     pub fn transaction(&self, save: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
@@ -361,10 +387,12 @@ impl Store {
     pub fn save_article(&self, a: &WorldArticle) -> Result<()> {
         self.put(Kind::Articles, &a.id, None, a)
     }
+    /// Удалить статью вместе с её иллюстрацией и предметом мира с тем же id.
     pub fn delete_article(&self, id: &str) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM articles WHERE id = ?1", [id])?;
         tx.execute("DELETE FROM wiki_art WHERE id = ?1", [id])?;
+        tx.execute("DELETE FROM items WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
     }
@@ -457,6 +485,22 @@ impl Store {
     }
     pub fn delete_light(&self, id: &str) -> Result<()> {
         self.remove(Kind::Lights, id)
+    }
+
+    pub fn drawings(&self, scene_id: &str) -> Result<Vec<Drawing>> {
+        self.in_scene(Kind::Drawings, scene_id)
+    }
+    pub fn save_drawing(&self, scene_id: &str, d: &Drawing) -> Result<()> {
+        self.put(Kind::Drawings, &d.id, Some(scene_id), d)
+    }
+    /// Стереть рисунки по id одной транзакцией.
+    pub fn delete_drawings(&self, ids: &[String]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for id in ids {
+            self.remove(Kind::Drawings, id)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Открытые клетки тумана сцены `[col, row]`.
@@ -662,7 +706,7 @@ mod tests {
             conditions: Vec::new(),
             stat: None,
             health: None,
-            shop: None,
+            system: Default::default(),
             effects: Vec::new(),
             concentration: None,
             image: None,
@@ -794,6 +838,33 @@ mod tests {
         assert!(s.tokens("s1").unwrap().is_empty());
         assert!(s.notes("s1").unwrap().is_empty());
         assert_eq!(s.tokens("s2").unwrap().len(), 1);
+    }
+
+    /// Мир до общих записей (v7): героям и заготовкам добавляется тип записи.
+    #[test]
+    fn migrates_v7_records() {
+        let dir = tempfile::tempdir().unwrap();
+        Store::open(dir.path()).unwrap();
+        {
+            let c = Connection::open(dir.path().join(DB_FILE)).unwrap();
+            c.execute_batch(
+                "DROP TABLE items;
+                 DROP TABLE drawings;
+                 INSERT INTO characters VALUES ('h1', '{\"id\":\"h1\",\"owner\":null,\"draft\":false}');
+                 INSERT INTO templates VALUES ('t1', '{\"id\":\"t1\",\"name\":\"Страж\",\"size\":1,\"color\":\"#fff\",\"note\":\"\"}');
+                 PRAGMA user_version = 7;",
+            )
+            .unwrap();
+        }
+        let s = Store::open(dir.path()).unwrap();
+        let heroes = s.characters::<rustforge_protocol::ActorRecord>().unwrap();
+        assert_eq!(heroes[0].kind, "hero");
+        assert_eq!(heroes[0].system.0["draft"], false);
+        let templates = s.templates().unwrap();
+        assert_eq!(templates[0].kind, "npc");
+        assert_eq!(templates[0].name, "Страж");
+        assert_eq!(templates[0].size, 1);
+        assert!(s.items().unwrap().is_empty());
     }
 
     #[test]

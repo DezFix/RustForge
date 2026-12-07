@@ -1,4 +1,4 @@
-import type { Character } from '../protocol/Character'
+import type { Character } from '../hero/character'
 import type { Token } from '../protocol/Token'
 import { findSpecies } from '../hero/srd'
 import { conditionInfo } from './conditions'

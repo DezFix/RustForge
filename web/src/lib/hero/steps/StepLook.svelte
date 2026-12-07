@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Character } from '../../protocol/Character'
-  import type { Details } from '../../protocol/Details'
+  import type { Character } from '../character'
+  import type { Details } from '../../protocol/dnd5e/Details'
   import type { TableLink, TableState } from '../../table/state.svelte'
   import type { HeroActions } from '../heroes'
   import PortraitPicker from '../PortraitPicker.svelte'

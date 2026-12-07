@@ -3,8 +3,6 @@
   import Vista from '../ui/Vista.svelte'
   import { APP_NAME } from '../brand'
   import TableScreen from '../table/TableScreen.svelte'
-  import HeroDesk from '../hero/HeroDesk.svelte'
-  import HeroHud from '../hero/HeroHud.svelte'
   import { HeroActions, type HeroView } from '../hero/heroes'
   import { PlayerConnection, REJECT_TEXT } from './connection.svelte'
   import HeroPick from './HeroPick.svelte'
@@ -22,12 +20,6 @@
   let desk = $state<HeroView | null>(null)
   const hero = $derived(conn.table.character(heroId))
   const heroActions = new HeroActions(conn.table, conn.link)
-  /** Сейчас ход моего токена. */
-  const myTurn = $derived.by(() => {
-    const id = conn.table.turnToken
-    const token = conn.table.tokens.find((t) => t.id === id)
-    return !!token && conn.table.canMove(token)
-  })
 
   function choose(id: string | null) {
     heroId = id
@@ -56,36 +48,17 @@
 </script>
 
 {#if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me && picked}
-  <TableScreen table={conn.table} link={conn.link}>
-    {#snippet actions()}
-      {#if myTurn}<span class="tag turn">ваш ход</span>{/if}
-      <button class="b" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={16} />Герои</button>
+  <TableScreen table={conn.table} link={conn.link} bind:desk heroId={heroId} onChoose={(id) => choose(id)}>
+    {#snippet settings()}
+      <button class="b sm" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={14} />Герои</button>
       {#if hero}
-        <button class="b" onclick={() => (desk = { screen: hero.draft ? 'builder' : 'sheet', id: hero.id })}><Icon name="scroll" size={16} />Лист героя</button>
+        <button class="b sm" onclick={() => (desk = { screen: hero.draft ? 'builder' : 'sheet', id: hero.id })}><Icon name="scroll" size={14} />Мой герой: {hero.sheet.name || 'без имени'}</button>
       {/if}
-      <span class="me-chip"><span class="dot" style="--c:{conn.table.me?.color}"></span>{conn.table.me?.name}</span>
-      <button class="b" onclick={() => conn.leave()} title="Встать из-за стола">Выйти</button>
+      <button class="b sm" onclick={() => conn.leave()} title="Встать из-за стола">Выйти из игры</button>
     {/snippet}
     {#snippet banner()}
       {#if conn.phase === 'reconnecting'}
         <div class="lost">Связь с мастером потеряна — переподключаемся…</div>
-      {/if}
-    {/snippet}
-    {#snippet hud()}
-      {#if hero && !desk}
-        {#if hero.draft}
-          <div class="draft-bar">Герой «{hero.sheet.name || 'без имени'}» ещё в конструкторе.
-            <button class="b gold" onclick={() => (desk = { screen: 'builder', id: hero.id })}>Продолжить</button></div>
-        {:else}
-          <HeroHud c={hero} link={conn.link} actions={heroActions} {myTurn}
-            onSheet={() => (desk = { screen: 'sheet', id: hero.id })}
-            onLevelUp={() => (desk = { screen: 'sheet', id: hero.id, levelUp: true })} />
-        {/if}
-      {/if}
-    {/snippet}
-    {#snippet overlay()}
-      {#if desk}
-        <HeroDesk table={conn.table} link={conn.link} bind:view={desk} current={heroId} onChoose={(id) => choose(id)} />
       {/if}
     {/snippet}
   </TableScreen>
@@ -147,10 +120,6 @@
 {/if}
 
 <style>
-  .me-chip { display: flex; align-items: center; gap: 8px; font: 15px var(--serif); }
-  .me-chip .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--brass-lo); }
-  .turn { font-size: 12px; border-color: var(--brass); color: var(--brass-hi); }
-  .draft-bar { flex: none; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 10px; font: 15px var(--serif); color: var(--muted); background: linear-gradient(#2a2019, #130e0b); box-shadow: 0 -1px 0 #000, 0 -2px 0 var(--seam); }
   .lost {
     position: absolute; top: 0; left: 0; right: 0; z-index: 7; padding: 8px; text-align: center;
     background: linear-gradient(#5a1d10, #3a1008); border-bottom: 1px solid #c0583a; color: #ffe0c8; font: 15px var(--serif);

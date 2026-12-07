@@ -1,0 +1,97 @@
+<!-- Вкладка «Бой»: раунд, порядок инициативы, чей ход, перемещение; мастер ведёт
+     очередь, игрок в свой ход жмёт «Конец хода». Хиты чужих игроки видят словом. -->
+<script lang="ts">
+  import Icon from '../../ui/Icon.svelte'
+  import Medallion from '../../hero/Medallion.svelte'
+  import { lifeStatus } from '../battle'
+  import type { TableLink, TableState } from '../state.svelte'
+
+  let { table, link, isMaster, onSelect }: { table: TableState; link: TableLink; isMaster: boolean; onSelect: (id: string) => void } = $props()
+
+  const c = $derived(table.combat)
+  const here = $derived(!!c && c.sceneId === table.scene?.id)
+  const rows = $derived((c?.order ?? []).map((x) => ({ x, t: table.tokens.find((t) => t.id === x.token) })).filter((r) => !!r.t))
+  const movement = $derived(table.turnMovement)
+  const myTurn = $derived(table.tokens.some((t) => t.id === c?.turn && table.canMove(t)))
+  const currentHero = $derived(table.tokens.find((t) => t.id === c?.turn)?.character)
+</script>
+
+<div class="ct">
+  {#if c && here}
+    <div class="enc">
+      {#if isMaster}<button class="b sm ghost sq" onclick={() => link.send({ type: 'rollInitiative' })} title="Бросить инициативу за всех заново"><Icon name="dice" size={14} /></button>{/if}
+      <b>Раунд {c.round}</b>
+      {#if isMaster}<button class="b sm ghost sq" onclick={() => link.send({ type: 'progress', action: { kind: 'previewReward' } })} title="Завершить бой"><Icon name="close" size={14} /></button>{/if}
+    </div>
+    <div class="list">
+      {#each rows as { x, t } (x.token)}
+        {@const hero = table.hero(t!.character)}
+        {@const dead = lifeStatus(t!) === 'Мёртв'}
+        <button class="cb" class:active={c.turn === x.token} class:defeated={dead} class:hid={t!.hidden} onclick={() => onSelect(x.token)}>
+          <Medallion portrait={hero?.portrait} color={t!.color} name={t!.name} {link} size={34} />
+          <span class="nm">{t!.name}{t!.owner && t!.owner === table.me?.id ? ' (вы)' : ''}
+            <small>
+              {#if lifeStatus(t!)}{lifeStatus(t!)}
+              {:else if t!.hp && t!.hp.max > 0}хиты {t!.hp.current}/{t!.hp.max}
+              {:else if t!.health}{t!.health}{/if}
+              {#if t!.hidden} · скрыт{/if}
+            </small>
+          </span>
+          {#if isMaster}
+            <input class="init" type="number" value={x.initiative} aria-label="Инициатива {t!.name}"
+              onclick={(e) => e.stopPropagation()}
+              onchange={(e) => link.send({ type: 'setInitiative', token: x.token, value: Number((e.currentTarget as HTMLInputElement).value) || 0 })} />
+          {:else}
+            <span class="init">{x.initiative}</span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+    {#if movement && movement.limit > 0}
+      <div class="mv">Перемещение: <b>{movement.remaining}</b> из {movement.limit} фт
+        <button class="b sm ghost" disabled={movement.dashed || (!isMaster && !myTurn)} onclick={() => link.send({ type: 'dash', token: movement.token })}>Рывок</button>
+      </div>
+    {/if}
+    {#if c.deathSaveAvailable && currentHero && (isMaster || myTurn)}
+      <div class="foot"><button class="b ember" onclick={() => currentHero && link.send({ type: 'sheetRoll', id: currentHero, roll: { kind: 'deathSave' }, audience: { kind: 'public' } })}>Спасбросок от смерти · d20</button></div>
+    {/if}
+    <div class="foot">
+      {#if isMaster}
+        <button class="b primary" onclick={() => link.send({ type: 'nextTurn' })}>Следующий ход →</button>
+      {:else if myTurn}
+        <button class="b ember" onclick={() => link.send({ type: 'nextTurn' })}>Конец хода</button>
+      {:else}
+        <span class="dim">Ждём своего хода.</span>
+      {/if}
+    </div>
+  {:else}
+    <p class="empty">Боя нет.</p>
+    {#if isMaster && table.scene && table.scene.mapKind !== 'world'}
+      <div class="foot">
+        <button class="b ember" onclick={() => table.scene && link.send({ type: 'startCombat', sceneId: table.scene.id })} title="В бой войдут все токены этой сцены; инициатива бросится сама">
+          <Icon name="swords" size={16} />Начать бой
+        </button>
+      </div>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .ct { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .enc { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .enc b { flex: 1; text-align: center; font: 600 15px var(--sans); }
+  .list { flex: 1; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .cb { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 4px; border: 1px solid transparent; background: none; color: var(--text); text-align: left; cursor: pointer; }
+  .cb:hover { background: #ffffff0d; }
+  .cb.active { border-color: var(--accent); background: #ff640014; }
+  .cb.defeated { opacity: .45; text-decoration: line-through; }
+  .cb.hid { opacity: .6; }
+  .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .nm small { display: block; color: var(--dim); font-size: 11.5px; }
+  .init { width: 40px; text-align: center; font: 700 15px var(--sans); background: #0006; border: 1px solid var(--line); border-radius: 4px; color: var(--text); padding: 2px; }
+  .mv { padding: 6px 8px; border-top: 1px solid var(--line); display: flex; gap: 6px; align-items: center; }
+  .foot { display: flex; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); }
+  .foot :global(.b) { flex: 1; }
+  .empty { color: var(--dim); text-align: center; margin: 24px 0 10px; }
+  .dim { color: var(--dim); }
+</style>

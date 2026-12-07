@@ -1,4 +1,4 @@
-import type { Coins } from '../protocol/Coins'
+import type { Coins } from '../protocol/dnd5e/Coins'
 
 export function copper(coins: Coins): number {
   return coins.gp * 100 + coins.sp * 10 + coins.cp

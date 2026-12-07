@@ -1,6 +1,6 @@
 <!-- Прибавка характеристик черты: очки распределяются кнопками. -->
 <script lang="ts">
-  import type { Feat } from '../../protocol/Feat'
+  import type { Feat } from '../../protocol/dnd5e/Feat'
   import { ABILITIES, abilityShort } from '../srd'
 
   let { feat, value, onChange }: { feat: Feat; value: number[]; onChange: (v: number[]) => void } = $props()

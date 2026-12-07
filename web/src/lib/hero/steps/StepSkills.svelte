@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Character } from '../../protocol/Character'
-  import type { Skill } from '../../protocol/Skill'
+  import type { Character } from '../character'
+  import type { Skill } from '../../protocol/dnd5e/Skill'
   import type { HeroActions } from '../heroes'
   import { abilityShort, findBackground, findClass, findSpecies, signed, srd } from '../srd'
 

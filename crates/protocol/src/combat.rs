@@ -118,52 +118,6 @@ pub struct PlacedArea {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", content = "id", rename_all = "camelCase")]
-#[ts(export)]
-pub enum AttackChoice {
-    Weapon(u8),
-    Spell(String),
-    Monster(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-#[ts(export)]
-pub enum BattleAction {
-    Attack {
-        source: String,
-        target: String,
-        attack: AttackChoice,
-    },
-    Area {
-        source: String,
-        spell: String,
-        placement: PlacedArea,
-    },
-    PreviewArea {
-        source: String,
-        spell: String,
-        placement: PlacedArea,
-        request: u32,
-    },
-    ApplyHit {
-        entry: u32,
-    },
-    Effect {
-        token: String,
-        condition: String,
-        rounds: u16,
-    },
-    EndConcentration {
-        token: String,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TimedEffect {
@@ -196,24 +150,4 @@ pub struct StrikeOutcome {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct BattleVisual {
-    pub from: [f32; 2],
-    pub to: [f32; 2],
-    pub area: Option<PlacedArea>,
-    pub marks: Vec<BattleMark>,
-    #[serde(default)]
-    pub blocked: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct BattleMark {
-    pub point: [f32; 2],
-    /// Попадание атаки или провал спасброска.
-    pub hit: bool,
 }

@@ -5,6 +5,9 @@ use rustforge_protocol::{
     SceneObject, ServerMsg, TemplateDraft, Token, TokenDraft, TokenTemplate,
 };
 
+use rustforge_system_api::{GameSystem, World};
+
+use super::movement::TrapScene;
 use super::{
     Inner, META_ACTIVE, META_NAME, Outbound, SceneData, Table, Visibility, new_id, new_scene,
 };
@@ -168,7 +171,7 @@ impl Table {
             .scene
             .grid
             .clone();
-        let token = inner.make_token(id, draft, &grid)?;
+        let token = make_token(&inner, &*self.system, id, draft, &grid)?;
         inner
             .scene_mut(scene_id)
             .unwrap()
@@ -192,15 +195,11 @@ impl Table {
         let mut inner = self.lock();
         let (si, ti) = inner.find_token(id).ok_or("Такого токена нет.")?;
         let grid = inner.scenes[si].scene.grid.clone();
-        let mut token = inner.make_token(id.to_owned(), draft, &grid)?;
-        token.shop = inner.scenes[si].tokens[ti].shop.clone();
+        let mut token = make_token(&inner, &*self.system, id.to_owned(), draft, &grid)?;
+        token.system = inner.scenes[si].tokens[ti].system.clone();
         token.effects = inner.scenes[si].tokens[ti].effects.clone();
         token.concentration = inner.scenes[si].tokens[ti].concentration.clone();
-        if token.shop.is_some() && (token.owner.is_some() || token.character.is_some()) {
-            return Err(
-                "Токен с магазином должен принадлежать мастеру и оставаться без героя.".into(),
-            );
-        }
+        self.system.check_token(&token)?;
         inner.scenes[si].tokens[ti] = token.clone();
         let scene_id = inner.scenes[si].scene.id.clone();
         inner.save_token(&scene_id, &token);
@@ -220,7 +219,7 @@ impl Table {
             if combat.scene_id != scene_id || !combat.order.iter().any(|x| x.token == id) {
                 return None;
             }
-            let foe = super::progress::defeated_foe(combat, token)?;
+            let foe = inner.system.defeated_foe(combat, token)?;
             let mut updated = combat.clone();
             updated.archived_foes.insert(id.to_owned(), foe);
             Some(updated)
@@ -297,9 +296,10 @@ impl Table {
             .unwrap();
         inner.check_object_position(&d)?;
         let mut o = object(id.to_owned(), d);
-        if let Some(chest) = &slot.chest {
+        // Данные системы (сундук D&D) остаются; объект без картинки рисует система.
+        o.system = slot.system.clone();
+        if !o.system.is_empty() && slot.asset.is_empty() {
             o.asset.clear();
-            o.chest = Some(chest.clone());
         } else if inner.store.asset_path(&o.asset).is_none() {
             return Err("Картинка объекта не найдена.".into());
         }
@@ -761,10 +761,14 @@ impl Table {
         };
         let t = TokenTemplate {
             id,
+            kind: rustforge_protocol::NPC_KIND.into(),
             name,
-            size: d.size,
-            color: d.color,
-            note: d.note.trim().chars().take(60).collect(),
+            system: rustforge_protocol::TemplateData {
+                size: d.size,
+                color: d.color,
+                note: d.note.trim().chars().take(60).collect(),
+            },
+            ..Default::default()
         };
         inner.persist(|s| s.save_template(&t));
         match inner.templates.iter_mut().find(|x| x.id == t.id) {
@@ -803,115 +807,6 @@ impl Table {
 }
 
 impl Inner {
-    pub(super) fn find_token(&self, id: &str) -> Option<(usize, usize)> {
-        self.scenes
-            .iter()
-            .enumerate()
-            .find_map(|(si, s)| s.tokens.iter().position(|t| t.id == id).map(|ti| (si, ti)))
-    }
-
-    /// id от клиента (для отмены/повтора) или новый.
-    pub(super) fn fresh_id(&self, id: Option<String>) -> Result<String, String> {
-        let Some(id) = id else {
-            return Ok(new_id());
-        };
-        let ok = !id.is_empty()
-            && id.len() <= 64
-            && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-        if !ok {
-            return Err("Некорректный id.".into());
-        }
-        let taken = self.scenes.iter().any(|s| {
-            s.scene.id == id
-                || s.tokens.iter().any(|t| t.id == id)
-                || s.objects.iter().any(|o| o.id == id)
-                || s.notes.iter().any(|n| n.id == id)
-                || s.walls.iter().any(|w| w.id == id)
-                || s.lights.iter().any(|l| l.id == id)
-        }) || self.templates.iter().any(|t| t.id == id)
-            || self.characters.iter().any(|c| c.id == id);
-        if taken {
-            return Err("Такой id уже занят.".into());
-        }
-        Ok(id)
-    }
-
-    pub(super) fn make_token(
-        &self,
-        id: String,
-        d: TokenDraft,
-        grid: &Grid,
-    ) -> Result<Token, String> {
-        if d.image
-            .as_ref()
-            .is_some_and(|asset| self.store.asset_path(asset).is_none())
-        {
-            return Err("Картинка токена не найдена.".into());
-        }
-        let name: String = d.name.trim().chars().take(MAX_TOKEN_NAME).collect();
-        if name.is_empty() {
-            return Err("У токена должно быть имя.".into());
-        }
-        check_size_color(d.size, &d.color)?;
-        if let Some(owner) = &d.owner
-            && !self.players.iter().any(|p| &p.stored.id == owner)
-        {
-            return Err("Нет такого игрока.".into());
-        }
-        // Токен героя принадлежит тому, кто играет героем; хиты — из листа героя.
-        let (owner, hp, health) = match &d.character {
-            Some(hero) => {
-                let c = self
-                    .characters
-                    .iter()
-                    .find(|c| &c.id == hero)
-                    .ok_or("Такого героя нет.")?;
-                (
-                    c.owner.clone(),
-                    Some(rustforge_protocol::combat::TokenHp {
-                        current: c.derived.hp,
-                        max: c.derived.hp_max,
-                        temp: c.sheet.hp.temp,
-                    }),
-                    c.sheet.hp.life_status().map(str::to_owned),
-                )
-            }
-            None => (d.owner, d.hp, None),
-        };
-        let conditions: Vec<String> = d
-            .conditions
-            .into_iter()
-            .filter(|c| rustforge_wiki::condition_ids().any(|x| x == c))
-            .collect();
-        let (col, row) = clamp_cell(grid, d.size, d.col, d.row);
-        Ok(Token {
-            image: d.image,
-            id,
-            name,
-            col,
-            row,
-            size: d.size,
-            color: d.color,
-            owner,
-            hidden: d.hidden,
-            character: d.character,
-            hp,
-            conditions,
-            stat: d.stat,
-            health,
-            shop: None,
-            effects: Vec::new(),
-            concentration: None,
-            vision: d.vision.map(|v| rustforge_protocol::vision::TokenVision {
-                darkvision: v.darkvision.min(1000),
-                truesight: v.truesight.min(1000),
-                bright: v.bright.min(1000),
-                dim: v.dim.min(1000),
-                flame: v.flame,
-            }),
-        })
-    }
-
     fn check_object(&self, d: &ObjectDraft) -> R {
         self.check_object_position(d)?;
         if self.store.asset_path(&d.asset).is_none() {
@@ -927,17 +822,6 @@ impl Inner {
         }
         Ok(())
     }
-
-    pub(super) fn save_token(&self, scene_id: &str, token: &Token) {
-        self.persist(|s| s.save_token(scene_id, token));
-    }
-
-    /// Записать изменение; ошибку диска — в журнал (состояние в памяти уже верное).
-    pub(super) fn persist(&self, f: impl FnOnce(&rustforge_storage::Store) -> anyhow::Result<()>) {
-        if let Err(e) = f(&self.store) {
-            tracing::error!("не удалось сохранить мир: {e:#}");
-        }
-    }
 }
 
 fn object(id: String, d: ObjectDraft) -> SceneObject {
@@ -948,7 +832,7 @@ fn object(id: String, d: ObjectDraft) -> SceneObject {
         y: d.y,
         w: d.w,
         h: d.h,
-        chest: None,
+        system: Default::default(),
     }
 }
 
@@ -1014,4 +898,75 @@ pub(super) fn fit_cells(grid: &mut Grid, map: Option<&MapImage>) {
     let h = (f64::from(map.height) - f64::from(grid.offset_y)).max(1.0);
     grid.cols = ((w / dx).ceil() as u32).clamp(1, 300);
     grid.rows = ((h / dy).ceil() as u32).clamp(1, 300);
+}
+
+/// Собрать токен по черновику: картинка, имя, размер, владелец и хиты героя.
+pub(super) fn make_token(
+    world: &World,
+    system: &dyn GameSystem,
+    id: String,
+    d: TokenDraft,
+    grid: &Grid,
+) -> Result<Token, String> {
+    if d.image
+        .as_ref()
+        .is_some_and(|asset| world.store.asset_path(asset).is_none())
+    {
+        return Err("Картинка токена не найдена.".into());
+    }
+    let name: String = d.name.trim().chars().take(MAX_TOKEN_NAME).collect();
+    if name.is_empty() {
+        return Err("У токена должно быть имя.".into());
+    }
+    check_size_color(d.size, &d.color)?;
+    if let Some(owner) = &d.owner
+        && !world.players.iter().any(|p| &p.stored.id == owner)
+    {
+        return Err("Нет такого игрока.".into());
+    }
+    // Токен героя принадлежит тому, кто играет героем; хиты — из листа героя.
+    let (owner, hp, health) = match &d.character {
+        Some(hero) => {
+            let c = world
+                .characters
+                .iter()
+                .find(|c| &c.id == hero)
+                .ok_or("Такого героя нет.")?;
+            let card = system.hero_card(c);
+            (c.owner.clone(), card.hp, card.health)
+        }
+        None => (d.owner, d.hp, None),
+    };
+    let conditions: Vec<String> = d
+        .conditions
+        .into_iter()
+        .filter(|c| system.is_condition(c))
+        .collect();
+    let (col, row) = clamp_cell(grid, d.size, d.col, d.row);
+    Ok(Token {
+        image: d.image,
+        id,
+        name,
+        col,
+        row,
+        size: d.size,
+        color: d.color,
+        owner,
+        hidden: d.hidden,
+        character: d.character,
+        hp,
+        conditions,
+        stat: d.stat,
+        health,
+        system: Default::default(),
+        effects: Vec::new(),
+        concentration: None,
+        vision: d.vision.map(|v| rustforge_protocol::vision::TokenVision {
+            darkvision: v.darkvision.min(1000),
+            truesight: v.truesight.min(1000),
+            bright: v.bright.min(1000),
+            dim: v.dim.min(1000),
+            flame: v.flame,
+        }),
+    })
 }

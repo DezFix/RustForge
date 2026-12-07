@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
-  import type { Character } from '../../protocol/Character'
+  import type { Character } from '../character'
   import type { TableState } from '../../table/state.svelte'
   import { STEPS, type HeroActions } from '../heroes'
   import { ABILITIES, abilityShort, findSpell, signed, skillName } from '../srd'

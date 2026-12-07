@@ -1,14 +1,12 @@
-//! Вики: статьи правил SRD и статьи мира, полнотекстовый поиск.
+//! Вики: статьи игровой системы и статьи мира, полнотекстовый поиск.
 //!
-//! Статьи SRD собираются из контента `content/srd` (данные героев, главы
-//! правил, состояния, бестиарий, чудесные предметы). Статьи мира мастер пишет
-//! сам — они приходят снаружи (из хранилища мира). Поиск — tantivy в памяти
-//! с русским стеммером: «огненного шара» находит «Огненный шар».
+//! Статьи системы (у D&D — SRD) и фильтры поиска по ним даёт модуль
+//! системы. Статьи мира мастер пишет сам — они приходят из хранилища мира.
+//! Поиск — tantivy в памяти с русским стеммером: «огненного шара» находит
+//! «Огненный шар».
 
-mod content;
 mod markdown;
 mod search;
-mod srd;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -16,37 +14,38 @@ use rustforge_protocol::wiki::{
     Article, ArticleMeta, ArticleUse, WikiArt, WikiDraft, WikiFilter, WikiHit,
 };
 
-pub use content::{Monster, monsters};
 pub use markdown::plain_text;
-pub use search::SearchResult;
-
-/// id состояний SRD (`blinded`, `prone`…).
-pub fn condition_ids() -> impl Iterator<Item = &'static str> {
-    content::conditions().iter().map(|c| c.id.as_str())
-}
-
-/// Указание источника на статьях SRD (CC‑BY‑4.0).
-pub const SRD_SOURCE: &str = "System Reference Document 5.2.1 © Wizards of the Coast LLC, лицензия CC‑BY‑4.0 (creativecommons.org/licenses/by/4.0). Русский перевод — OmnisGM (rules.omnisgm.com), CC‑BY‑4.0.";
+pub use search::{Facets, Filters, SearchResult};
 
 /// Префикс id статей мира.
 pub const WORLD_PREFIX: &str = "world/";
 
-/// Вики одного мира: статьи SRD + статьи мастера и поисковый индекс по ним.
+/// Вики одного мира: статьи системы + статьи мастера и поисковый индекс по ним.
 pub struct Wiki {
     articles: HashMap<String, Article>,
+    /// Иллюстрация статьи без замены мастером (картинка предмета системы).
+    own_art: HashMap<String, WikiArt>,
     index: search::Index,
 }
 
 impl Wiki {
-    /// Собрать вики: статьи SRD и переданные статьи мира.
-    pub fn new(world: Vec<Article>) -> Self {
+    /// Собрать вики: статьи системы и статьи мира; `facets` — фильтры системы.
+    pub fn new(system: Vec<Article>, world: Vec<Article>, facets: Facets) -> Self {
         let mut articles: HashMap<String, Article> = HashMap::new();
-        for a in srd::articles().into_iter().chain(world) {
+        let mut own_art = HashMap::new();
+        for a in system.into_iter().chain(world) {
+            if let Some(art) = a.meta.art.clone().filter(|art| !art.custom) {
+                own_art.insert(a.meta.id.clone(), art);
+            }
             articles.insert(a.meta.id.clone(), a);
         }
-        let mut index = search::Index::new();
+        let mut index = search::Index::new(facets);
         index.rebuild(articles.values());
-        Self { articles, index }
+        Self {
+            articles,
+            own_art,
+            index,
+        }
     }
 
     pub fn get(&self, id: &str) -> Option<&Article> {
@@ -60,7 +59,7 @@ impl Wiki {
                 asset,
                 custom: true,
             })
-            .or_else(|| item_art(&article.usage));
+            .or_else(|| self.own_art.get(id).cloned());
         Some(article.meta.clone())
     }
 
@@ -93,6 +92,10 @@ impl Wiki {
 
     /// Создать или заменить статью мира.
     pub fn put_world(&mut self, mut article: Article) {
+        match article.meta.art.clone().filter(|art| !art.custom) {
+            Some(art) => self.own_art.insert(article.meta.id.clone(), art),
+            None => self.own_art.remove(&article.meta.id),
+        };
         if let Some(art) = self
             .get(&article.meta.id)
             .and_then(|a| a.meta.art.as_ref())
@@ -109,18 +112,13 @@ impl Wiki {
             return None;
         }
         self.index.remove(id);
+        self.own_art.remove(id);
         self.articles.remove(id)
     }
 }
 
-fn item_art(usage: &ArticleUse) -> Option<WikiArt> {
-    Some(WikiArt {
-        asset: usage.item.as_ref()?.image.clone()?,
-        custom: false,
-    })
-}
-
-/// Статья мира из того, что прислал мастер.
+/// Статья мира из того, что прислал мастер. Данные системы (у D&D — шаблон
+/// предмета) переходят в статью как есть; дополнить её может система.
 pub fn world_article(id: &str, d: &WikiDraft) -> Article {
     let summary = if d.summary.trim().is_empty() {
         // Первая фраза текста — подсказка при наведении.
@@ -133,41 +131,6 @@ pub fn world_article(id: &str, d: &WikiDraft) -> Article {
     } else {
         d.summary.trim().to_owned()
     };
-    let usage = ArticleUse {
-        item: d.item.clone(),
-        roll: d.item.as_ref().and_then(|item| item.formula.clone()),
-        ..ArticleUse::default()
-    };
-    let mut facts = Vec::new();
-    if let Some(item) = &d.item {
-        for (label, value) in [
-            ("Вид", item.kind.clone()),
-            ("Редкость", item.rarity.clone()),
-            (
-                "Настройка",
-                if item.attunement {
-                    "требуется".into()
-                } else {
-                    String::new()
-                },
-            ),
-            (
-                "Заряды",
-                if item.max_charges > 0 {
-                    item.max_charges.to_string()
-                } else {
-                    String::new()
-                },
-            ),
-        ] {
-            if !value.is_empty() {
-                facts.push(rustforge_protocol::wiki::Fact {
-                    label: label.into(),
-                    value,
-                });
-            }
-        }
-    }
     Article {
         meta: ArticleMeta {
             id: id.to_owned(),
@@ -176,14 +139,17 @@ pub fn world_article(id: &str, d: &WikiDraft) -> Article {
             subtitle: subtitle_world(d),
             summary,
             visible: d.visible,
-            inventory_item: d.item.is_some().then_some(true),
-            art: item_art(&usage),
+            inventory_item: None,
+            art: None,
         },
         body: d.body.clone(),
-        facts,
+        facts: Vec::new(),
         source: None,
         editable: true,
-        usage,
+        usage: ArticleUse {
+            system: d.system.clone(),
+            ..ArticleUse::default()
+        },
     }
 }
 
@@ -204,9 +170,6 @@ fn subtitle_world(d: &WikiDraft) -> String {
         }
     )
 }
-
-#[cfg(test)]
-mod tests;
 
 /// Совпадение для теста и отладки.
 pub fn titles(hits: &[WikiHit]) -> Vec<String> {

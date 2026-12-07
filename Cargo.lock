@@ -3376,6 +3376,7 @@ dependencies = [
  "imagesize",
  "local-ip-address",
  "qrcode",
+ "rustforge-dnd5e",
  "rustforge-protocol",
  "rustforge-server",
  "rustforge-storage",
@@ -3403,6 +3404,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustforge-dnd5e"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fastrand",
+ "rustforge-core",
+ "rustforge-protocol",
+ "rustforge-storage",
+ "rustforge-system-api",
+ "rustforge-wiki",
+ "serde",
+ "serde_json",
+ "tracing",
+ "ts-rs",
+]
+
+[[package]]
 name = "rustforge-protocol"
 version = "0.1.0"
 dependencies = [
@@ -3424,8 +3442,10 @@ dependencies = [
  "mime_guess",
  "rust-embed",
  "rustforge-core",
+ "rustforge-dnd5e",
  "rustforge-protocol",
  "rustforge-storage",
+ "rustforge-system-api",
  "rustforge-wiki",
  "serde",
  "serde_json",
@@ -3453,10 +3473,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustforge-system-api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fastrand",
+ "rustforge-core",
+ "rustforge-protocol",
+ "rustforge-storage",
+ "rustforge-wiki",
+ "serde",
+ "serde_json",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "rustforge-wiki"
 version = "0.1.0"
 dependencies = [
- "rustforge-core",
  "rustforge-protocol",
  "serde",
  "serde_json",

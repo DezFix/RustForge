@@ -74,7 +74,6 @@
 </script>
 
 <div class="chronicle">
-  <div class="ph">Летопись</div>
   <div class="log" bind:this={list}>
     {#each table.chat as e (e.id)}
       {@const tag = audienceTag(e)}
@@ -105,6 +104,26 @@
               {/if}
             </div>
           {/if}
+        {:else if e.body.kind === 'request'}
+          {@const req = e.body}
+          <div class="req">
+            <div class="rq-h"><b>{req.label}</b>{#if req.dc != null}<span class="tag">СЛ {req.dc}{req.hideDc ? ' · скрыта от игроков' : ''}</span>{:else if req.hideDc}<span class="tag">СЛ скрыта</span>{/if}</div>
+            {#each req.answers as a (a.hero)}
+              {@const hero = table.character(a.hero)}
+              {@const canRoll = !!hero && (meIsMaster ? !hero.owner || hero.masterControlled : hero.owner === table.me?.id && !hero.masterControlled)}
+              <div class="rq-a">
+                <span class="nm">{a.name}</span>
+                {#if a.total != null}
+                  <b class="sum" class:ok={a.success === true} class:no={a.success === false}>{a.total}</b>
+                  {#if a.success != null}<span class="tag" class:ok={a.success} class:no={!a.success}>{a.success ? 'успех' : 'провал'}</span>{/if}
+                {:else if canRoll}
+                  <button onclick={() => link.send({ type: 'answerRequest', entry: e.id, hero: a.hero })}>Бросить</button>
+                {:else}
+                  <span class="muted">ждём</span>
+                {/if}
+              </div>
+            {/each}
+          </div>
         {:else if e.body.kind === 'secretRoll'}
           <div class="roll secret">
             <span class="dz"><Die sides={20} color="#cbb8ff" /></span>
@@ -206,4 +225,12 @@
   .acts button { padding: 2px 10px; border-radius: 3px; border: 1px solid var(--brass-lo); background: #1d1611; color: var(--brass-hi); font: 13px var(--serif); font-variant: small-caps; cursor: pointer; }
   .acts button:hover { background: #2e2418; }
   .tgt { font: italic 12px var(--serif); color: var(--muted); }
+  .req { margin-top: 4px; border: 1px solid var(--line, #4a4542); border-radius: 4px; padding: 4px 6px; background: #0003; }
+  .rq-h { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+  .rq-a { display: flex; gap: 6px; align-items: center; padding: 2px 0; border-top: 1px solid #ffffff10; }
+  .rq-a .nm { flex: 1; }
+  .rq-a .sum { font-size: 16px; }
+  .rq-a .sum.ok { color: #8fd18f; }
+  .rq-a .sum.no { color: #e08a7a; }
+  .rq-a button { padding: 2px 12px; border-radius: 3px; border: 1px solid var(--accent, #ff6400); background: #1d1611; color: #ffd9a8; cursor: pointer; }
 </style>

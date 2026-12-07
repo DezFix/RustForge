@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use rustforge_core::vision::{Seg, blocked};
 use rustforge_protocol::{GridKind, MASTER_ID, ServerMsg, Token, combat::MovementView};
-use serde::{Deserialize, Serialize};
 
 use super::combat::META_COMBAT;
 use super::vision::{View, cell_center, segs};
@@ -12,18 +11,6 @@ use super::{Inner, Outbound, SceneData, Table, Visibility};
 
 type Cell = [i32; 2];
 const FEET_PER_STEP: u16 = 5;
-
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-pub(super) struct TurnMovement {
-    used: u16,
-    dashed: bool,
-}
-
-impl TurnMovement {
-    fn limit(self, speed: u16) -> u16 {
-        if self.dashed { speed * 2 } else { speed }
-    }
-}
 
 #[derive(Default)]
 pub(super) struct ShownMovement {
@@ -41,6 +28,7 @@ impl Table {
         traps: &[usize],
         combat: Option<&str>,
     ) -> Result<(), String> {
+        let inner = &mut inner.world;
         let sd = &mut inner.scenes[si];
         let notes: Vec<_> = traps
             .iter()
@@ -184,8 +172,12 @@ impl Table {
     }
 }
 
-impl SceneData {
-    pub(super) fn stop_at_trap(&self, token: &Token, path: &mut Vec<Cell>) -> Vec<usize> {
+pub(super) trait TrapScene {
+    fn stop_at_trap(&self, token: &Token, path: &mut Vec<Cell>) -> Vec<usize>;
+}
+
+impl TrapScene for SceneData {
+    fn stop_at_trap(&self, token: &Token, path: &mut Vec<Cell>) -> Vec<usize> {
         let width = footprint_width(self.scene.grid.kind, token);
         let mut first = path.len();
         let mut triggered = Vec::new();
@@ -220,6 +212,11 @@ impl SceneData {
 }
 
 impl Inner {
+    /// Скорость токена по правилам системы.
+    fn walking_speed(&self, token: &Token) -> u16 {
+        self.system.speed(&self.world, token)
+    }
+
     fn turn_token(&self, viewer: &str) -> Option<(&SceneData, &Token)> {
         let combat = self.combat.as_ref()?;
         let sd = self.scene(&combat.scene_id)?;
@@ -228,46 +225,6 @@ impl Inner {
         (viewer == MASTER_ID
             || (sd.scene.id == self.active && !token.hidden && self.controls_token(viewer, token)))
         .then_some((sd, token))
-    }
-
-    fn walking_speed(&self, token: &Token) -> u16 {
-        let base = if let Some(hero) = token
-            .character
-            .as_ref()
-            .and_then(|id| self.characters.iter().find(|hero| &hero.id == id))
-        {
-            u16::from(hero.derived.speed)
-        } else {
-            // В бестиарии первой указана обычная скорость, затем плавание, полёт и т. п.
-            token
-                .stat
-                .as_ref()
-                .and_then(|id| self.wiki.get(&format!("monster/{id}")))
-                .and_then(|article| article.facts.iter().find(|fact| fact.label == "Скорость"))
-                .and_then(|fact| fact.value.split_whitespace().next())
-                .and_then(|speed| speed.parse::<u8>().ok())
-                .map_or(30, u16::from)
-        };
-        use super::battle::{has, has_any};
-        if has_any(
-            token,
-            &[
-                "grappled",
-                "restrained",
-                "paralyzed",
-                "stunned",
-                "unconscious",
-                "petrified",
-            ],
-        ) {
-            return 0;
-        }
-        let adjusted = base.saturating_sub(if has(token, "exhaustion") { 5 } else { 0 });
-        if has(token, "prone") {
-            adjusted / 2
-        } else {
-            adjusted
-        }
     }
 
     pub(super) fn free_path(&self, sd: &SceneData, token: &Token, dest: Cell) -> Option<Vec<Cell>> {

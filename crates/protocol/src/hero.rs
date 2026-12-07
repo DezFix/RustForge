@@ -1,0 +1,32 @@
+//! Герой в общем списке: то, что ядро показывает всем (выбор при входе,
+//! занятые портреты). Лист героя — данные игровой системы.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Герой в общем списке (видят все): для выбора при входе и занятых портретов.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HeroSummary {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub portrait: Option<Portrait>,
+    /// «Эльф · Следопыт 5».
+    pub line: String,
+    pub level: u8,
+    pub owner: Option<String>,
+    pub draft: bool,
+}
+
+/// Портрет героя.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum Portrait {
+    /// Из встроенной галереи (`content/portraits.json`); закрепляется за героем.
+    Gallery { id: String },
+    /// Своя картинка, уже обрезанная в круг (ассет мира).
+    Upload { asset: String },
+}

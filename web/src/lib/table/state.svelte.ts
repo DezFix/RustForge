@@ -1,5 +1,6 @@
 // Состояние стола на клиенте: применяет события сервера. Источник правды — сервер.
-import type { Character } from '../protocol/Character'
+import { economyOf, shopOf } from '../economy/data'
+import { asHero, type Character } from '../hero/character'
 import type { ChatEntry } from '../protocol/ChatEntry'
 import type { HeroSummary } from '../protocol/HeroSummary'
 import type { Area } from '../protocol/Area'
@@ -7,11 +8,11 @@ import type { Article } from '../protocol/Article'
 import type { ArticleMeta } from '../protocol/ArticleMeta'
 import type { WikiHit } from '../protocol/WikiHit'
 import type { CombatView } from '../protocol/CombatView'
-import type { CombatReward } from '../protocol/CombatReward'
+import type { CombatReward } from '../protocol/dnd5e/CombatReward'
 import type { Calendar } from '../protocol/Calendar'
 import type { MovementView } from '../protocol/MovementView'
 import type { PlacedArea } from '../protocol/PlacedArea'
-import type { ClientMsg } from '../protocol/ClientMsg'
+import type { Incoming, Intent } from '../intent'
 import type { Library } from '../protocol/Library'
 import type { Me } from '../protocol/Me'
 import type { Note } from '../protocol/Note'
@@ -21,18 +22,23 @@ import type { SceneContent } from '../protocol/SceneContent'
 import type { SceneObject } from '../protocol/SceneObject'
 import type { ServerMsg } from '../protocol/ServerMsg'
 import type { Token } from '../protocol/Token'
-import type { TokenTemplate } from '../protocol/TokenTemplate'
-import type { Recipe } from '../protocol/Recipe'
+import type { Actor } from '../protocol/Actor'
+import type { TemplateData } from '../protocol/TemplateData'
+
+/** Заготовка токена: запись персонажа мастера (тип `npc`). */
+export type TokenTemplate = Actor<TemplateData>
+import type { Recipe } from '../protocol/dnd5e/Recipe'
 import type { Light } from '../protocol/Light'
+import type { Drawing } from '../protocol/Drawing'
 import type { VisionView } from '../protocol/VisionView'
 import type { Wall } from '../protocol/Wall'
 import type { AudibleTrack } from '../protocol/AudibleTrack'
-import type { BattleVisual } from '../protocol/BattleVisual'
-import type { AttackChoice } from '../protocol/AttackChoice'
+import type { BattleVisual } from '../protocol/dnd5e/BattleVisual'
+import type { AttackChoice } from '../protocol/dnd5e/AttackChoice'
 
 /** Канал к серверу: у игрока — WebSocket, у мастера — Tauri. */
 export interface TableLink {
-  send(msg: ClientMsg): void
+  send(msg: Intent): void
   /** Адрес картинки мира, пригодный для загрузки текстуры. */
   mediaUrl(asset: string): Promise<string>
   /** Загрузить картинку в мир (портрет); вернёт имя ассета или `null`. */
@@ -58,6 +64,8 @@ export class TableState {
   /** Стены и двери, источники света (только у мастера). */
   walls = $state<Wall[]>([])
   lights = $state<Light[]>([])
+  /** Рисунки сцены (видят все на сцене). */
+  drawings = $state<Drawing[]>([])
   /** Туман и зрение: что видят игроки (у мастера — для предпросмотра). */
   vision = $state<VisionView>({ revealed: [], eyes: [], lights: [], doors: [] })
   library = $state<Library | null>(null)
@@ -124,6 +132,7 @@ export class TableState {
     this.objects = c.objects
     this.walls = c.walls
     this.lights = c.lights
+    this.drawings = c.drawings ?? []
     this.vision = c.vision
     this.soundMix = []
     this.playbackReports = {}
@@ -134,7 +143,7 @@ export class TableState {
   }
 
   /** Сообщения, которые к столу не относятся (вход, ping), игнорируются. */
-  apply(msg: ServerMsg) {
+  apply(msg: Incoming) {
     switch (msg.type) {
       case 'snapshot':
         this.me = msg.table.me
@@ -144,14 +153,13 @@ export class TableState {
         this.templates = msg.table.templates
         this.roster = msg.table.roster
         this.heroes = msg.table.heroes
-        this.characters = msg.table.characters
+        this.characters = msg.table.characters.map(asHero)
         this.chat = msg.table.chat
         this.combat = msg.table.combat
         this.movement = msg.table.movement
         this.monsterArt = msg.table.monsterArt ?? {}
         this.soundMix = msg.table.soundMix ?? []
-        this.recipes = msg.table.recipes ?? []
-        this.economyActive = msg.table.economyActive ?? false
+        ;({ recipes: this.recipes, economyActive: this.economyActive } = economyOf(msg.table))
         break
       case 'trapTriggered':
         this.flash(`Ловушка остановила движение: ${msg.token}`)
@@ -211,6 +219,15 @@ export class TableState {
       case 'lightRemove':
         if (this.#here(msg.sceneId)) this.lights = this.lights.filter((l) => l.id !== msg.id)
         break
+      case 'drawingUpsert':
+        if (this.#here(msg.sceneId)) upsert(this.drawings, msg.drawing)
+        break
+      case 'drawingRemove':
+        if (this.#here(msg.sceneId)) {
+          const gone = new Set(msg.ids)
+          this.drawings = this.drawings.filter((d) => !gone.has(d.id))
+        }
+        break
       case 'vision':
         if (this.#here(msg.sceneId)) this.vision = msg.vision
         break
@@ -236,7 +253,7 @@ export class TableState {
         this.heroes = msg.heroes
         break
       case 'characterUpsert':
-        upsert(this.characters, msg.character)
+        upsert(this.characters, asHero(msg.character))
         break
       case 'characterRemove':
         this.characters = this.characters.filter((c) => c.id !== msg.id)
@@ -347,7 +364,7 @@ export class TableState {
 
   /** Доступно ли перемещение по карте в текущем ходу. */
   canWalk(t: Token): boolean {
-    return !t.shop && this.canMove(t) && (!this.inCombat || this.turnMovement?.token === t.id)
+    return !shopOf(t) && this.canMove(t) && (!this.inCombat || this.turnMovement?.token === t.id)
   }
 
   playerName(id: string | null): string {

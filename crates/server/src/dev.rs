@@ -49,7 +49,7 @@ async fn run(socket: WebSocket, table: Arc<Table>) {
     loop {
         tokio::select! {
             ev = events.recv() => match ev {
-                Ok(ev) => if let Some(msg) = ev.for_viewer(MASTER_ID)
+                Ok(ev) => if let Some(msg) = ev.for_master()
                     && tx.send(text(json!({ "event": "table://msg", "payload": msg }))).await.is_err() {
                     break;
                 },

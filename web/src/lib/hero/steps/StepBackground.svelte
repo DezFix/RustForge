@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Character } from '../../protocol/Character'
+  import type { Character } from '../character'
   import type { HeroActions } from '../heroes'
   import { abilityName, findBackground, findFeat, findItem, skillName, srd } from '../srd'
 

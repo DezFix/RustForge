@@ -1,7 +1,7 @@
 <!-- Выбор портрета: галерея в духе старых RPG (занятые — с именем героя) и своя картинка. -->
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
-  import type { Character } from '../protocol/Character'
+  import type { Character } from './character'
   import type { Portrait } from '../protocol/Portrait'
   import type { TableLink, TableState } from '../table/state.svelte'
   import Cropper from './Cropper.svelte'

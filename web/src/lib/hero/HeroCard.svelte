@@ -1,6 +1,6 @@
 <!-- Карточка героя на пергаменте: считается на сервере на лету («Откуда цифры»). -->
 <script lang="ts">
-  import type { Character } from '../protocol/Character'
+  import type { Character } from './character'
   import type { TableLink } from '../table/state.svelte'
   import Medallion from './Medallion.svelte'
   import { abilityName, signed } from './srd'

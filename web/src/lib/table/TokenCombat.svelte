@@ -4,7 +4,7 @@
   import Icon from '../ui/Icon.svelte'
   import type { HpChange } from '../protocol/HpChange'
   import type { Token } from '../protocol/Token'
-  import type { AttackChoice } from '../protocol/AttackChoice'
+  import type { AttackChoice } from '../protocol/dnd5e/AttackChoice'
   import type { TableLink, TableState } from './state.svelte'
   import { CONDITIONS, hex } from './conditions'
   import { findSpell } from '../hero/srd'

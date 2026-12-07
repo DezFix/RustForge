@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { Character } from '../../protocol/Character'
-  import type { FeatPick } from '../../protocol/FeatPick'
-  import type { Spell } from '../../protocol/Spell'
+  import type { Character } from '../character'
+  import type { FeatPick } from '../../protocol/dnd5e/FeatPick'
+  import type { Spell } from '../../protocol/dnd5e/Spell'
   import type { HeroActions } from '../heroes'
   import { classSpells, findBackground, findClass, findFeat, findSpecies, findSpell, schoolName } from '../srd'
 

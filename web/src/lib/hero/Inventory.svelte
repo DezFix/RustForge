@@ -1,8 +1,10 @@
 <!-- Инвентарь героя: карточки, действия с экземплярами и выдача из справочника. -->
 <script lang="ts">
-  import type { Character } from '../protocol/Character'
-  import type { InventoryItem } from '../protocol/InventoryItem'
-  import type { InventoryAction } from '../protocol/InventoryAction'
+  import { dragSlot } from '../table/shell/play.svelte'
+  import type { Character } from './character'
+  import type { ItemDraft } from '../wiki/item'
+  import type { InventoryItem } from '../protocol/dnd5e/InventoryItem'
+  import type { InventoryAction } from '../protocol/dnd5e/InventoryAction'
   import type { HeroActions } from './heroes'
   import { findItem, srd } from './srd'
   import { newId } from '../table/state.svelte'
@@ -97,10 +99,11 @@
   }
   function createTemplate() {
     if (!templateName.trim() || !template.kind.trim()) return
-    link.send({ type: 'wikiSave', id: `world/${newId()}`, draft: {
+    const draft: ItemDraft = {
       title: templateName, body: templateDescription, summary: '', section: 'homebrew',
       visible: templateVisible, item: { ...template },
-    } })
+    }
+    link.send({ type: 'wikiSave', id: `world/${newId()}`, draft })
     template = newItemTemplate()
     templateName = ''
     templateDescription = ''
@@ -144,7 +147,8 @@
     {#each visible as it (it.id)}
       {@const meta = it.instance}
       {@const seed = itemArticleId(it.item) ?? it.id}
-      <div class="slot" class:on={it.equipped}>
+      <div class="slot" class:on={it.equipped} draggable={canUse(it)} role="listitem"
+        ondragstart={(e) => canUse(it) && dragSlot(e, { kind: 'item', hero: c.id, item: it.id, name: it.name })}>
         <ItemArt {link} {seed} kind={kindOf(it)} name={it.name} asset={it.image ?? articles.get(seed)?.art?.asset} />
         <div class="info">
           <div class="nm" title={it.name}>{it.name}{it.qty > 1 ? ` ×${it.qty}` : ''}</div>

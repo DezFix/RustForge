@@ -1,4 +1,4 @@
-import type { ItemTemplate } from '../protocol/ItemTemplate'
+import type { ItemTemplate } from '../protocol/dnd5e/ItemTemplate'
 import type { TableLink, TableState } from '../table/state.svelte'
 
 export function newItemTemplate(): ItemTemplate {

@@ -1,0 +1,306 @@
+//! Содержимое намерений и событий D&D 5e: что бросить с листа, атаки и
+//! заклинания в бою, награды и отдых, экономика, инвентарь.
+//!
+//! Ядро эти типы не знает: они приходят внутри [`crate::Dnd5eMsg`] и уходят
+//! внутри [`crate::Dnd5eEvent`].
+
+use crate::economy::RecipeDraft;
+use crate::{
+    sheet::Sheet,
+    srd::{Ability, Skill},
+};
+use rustforge_protocol::{
+    combat::PlacedArea,
+    progress::{DefeatedFoe, RestKind, RestTarget},
+};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// С чего начать нового героя.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub enum CharacterStart {
+    /// Пустой черновик для конструктора.
+    Blank,
+    /// Полностью готовый случайный герой.
+    Random,
+    /// Лист из файла (экспорт JSON).
+    Import { sheet: Box<Sheet> },
+}
+
+/// Что бросить с листа героя (формулу считает сервер).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "dnd5e/")]
+pub enum SheetRoll {
+    Ability {
+        ability: Ability,
+    },
+    Save {
+        ability: Ability,
+    },
+    Skill {
+        skill: Skill,
+    },
+    Initiative,
+    /// Попадание оружием (индекс в `derived.attacks`).
+    Attack {
+        index: u8,
+    },
+    Damage {
+        index: u8,
+    },
+    SpellAttack,
+    /// Урон или лечение заклинания (базовый круг).
+    SpellEffect {
+        spell: String,
+    },
+    DeathSave,
+    HitDie,
+}
+
+/// Чем атаковать: оружием из листа, заклинанием или действием монстра.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "id", rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub enum AttackChoice {
+    Weapon(u8),
+    Spell(String),
+    Monster(String),
+}
+
+/// Действие в бою по правилам D&D.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "dnd5e/")]
+pub enum BattleAction {
+    Attack {
+        source: String,
+        target: String,
+        attack: AttackChoice,
+    },
+    Area {
+        source: String,
+        spell: String,
+        placement: PlacedArea,
+    },
+    PreviewArea {
+        source: String,
+        spell: String,
+        placement: PlacedArea,
+        request: u32,
+    },
+    ApplyHit {
+        entry: u32,
+    },
+    Effect {
+        token: String,
+        condition: String,
+        rounds: u16,
+    },
+    EndConcentration {
+        token: String,
+    },
+}
+
+/// Полёт снаряда или вспышка заклинания на сцене.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct BattleVisual {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    pub area: Option<PlacedArea>,
+    pub marks: Vec<BattleMark>,
+    #[serde(default)]
+    pub blocked: bool,
+}
+
+/// Отметка на цели после атаки или заклинания.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "dnd5e/")]
+pub struct BattleMark {
+    pub point: [f32; 2],
+    /// Попадание атаки или провал спасброска.
+    pub hit: bool,
+}
+
+/// Награды за бой, отдых и траты ресурсов героя.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "dnd5e/")]
+pub enum ProgressAction {
+    PreviewReward,
+    FinishCombat {
+        combat: String,
+        awards: Vec<XpAward>,
+    },
+    Rest {
+        kind_of_rest: RestKind,
+        heroes: Vec<RestTarget>,
+    },
+    SpendResource {
+        hero: String,
+        resource: String,
+    },
+}
+
+/// Опыт одному герою.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct XpAward {
+    pub hero: String,
+    pub xp: u32,
+}
+
+/// Предложенная награда за бой.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct CombatReward {
+    pub combat: String,
+    pub scene_id: String,
+    pub foes: Vec<DefeatedFoe>,
+    pub awards: Vec<XpAward>,
+}
+
+/// Магазины, сундуки и рецепты.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "dnd5e/")]
+pub enum EconomyAction {
+    SetShop {
+        token: String,
+        enabled: bool,
+    },
+    SetOffer {
+        token: String,
+        article: String,
+        quantity: u16,
+        price: u32,
+        payout: Option<u32>,
+    },
+    RemoveOffer {
+        token: String,
+        article: String,
+    },
+    CreateChest {
+        id: Option<String>,
+        scene: String,
+        x: f32,
+        y: f32,
+    },
+    SetChest {
+        chest: String,
+        name: String,
+        locked: bool,
+        hidden: bool,
+    },
+    SetLoot {
+        chest: String,
+        article: String,
+        quantity: u16,
+    },
+    OpenChest {
+        chest: String,
+    },
+    Loot {
+        chest: String,
+        hero: String,
+        article: String,
+    },
+    Buy {
+        token: String,
+        hero: String,
+        article: String,
+    },
+    Sell {
+        token: String,
+        hero: String,
+        item: String,
+    },
+    SaveRecipe {
+        id: Option<String>,
+        draft: RecipeDraft,
+    },
+    RemoveRecipe {
+        id: String,
+    },
+    Craft {
+        hero: String,
+        recipe: String,
+    },
+}
+
+/// Действие с инвентарём героя.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "dnd5e/")]
+pub enum InventoryAction {
+    Add {
+        article: String,
+        quantity: u16,
+    },
+    AddCustom {
+        name: String,
+        weight: f32,
+        cost: String,
+        damage: Option<String>,
+        armor: Option<u8>,
+    },
+    Drop {
+        item: String,
+        quantity: u16,
+    },
+    DraftQuantity {
+        item: String,
+        quantity: u16,
+    },
+    Transfer {
+        item: String,
+        quantity: u16,
+        to: String,
+    },
+    Equip {
+        item: String,
+        equipped: bool,
+    },
+    Attune {
+        item: String,
+        attuned: bool,
+    },
+    Image {
+        item: String,
+        asset: Option<String>,
+    },
+    Recharge {
+        item: String,
+    },
+    Use {
+        item: String,
+        spell: Option<String>,
+        charges: u16,
+    },
+}

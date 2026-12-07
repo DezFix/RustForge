@@ -14,6 +14,7 @@ tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
 anyhow = "1.0.105"
+rustforge-dnd5e = { version = "0.1.0", path = "../../crates/dnd5e" }
 rustforge-protocol = { version = "0.1.0", path = "../../crates/protocol" }
 rustforge-server = { version = "0.1.0", path = "../../crates/server" }
 rustforge-storage = { version = "0.1.0", path = "../../crates/storage" }

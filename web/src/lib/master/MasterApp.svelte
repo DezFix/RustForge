@@ -3,7 +3,6 @@
   import Icon from '../ui/Icon.svelte'
   import { APP_LOGO_TEXT } from '../brand'
   import TableScreen from '../table/TableScreen.svelte'
-  import HeroDesk from '../hero/HeroDesk.svelte'
   import type { HeroView } from '../hero/heroes'
   import Gate from './Gate.svelte'
   import Home from './Home.svelte'
@@ -13,14 +12,14 @@
   onDestroy(() => master.dispose())
 
   let view = $state<'home' | 'table'>('home')
-  let editing = $state(false)
+  let screen = $state<TableScreen>()
   let running = $state(false)
   let count = $state(0)
   let desk = $state<HeroView | null>(null)
 
   function openScene(sceneId: string, edit: boolean) {
     master.view(sceneId)
-    editing = edit
+    screen?.setEditing(edit)
     view = 'table'
   }
 </script>
@@ -35,23 +34,18 @@
   </header>
   <div class="body">
     <Home {master} onOpenScene={openScene} />
-    <Gate onPlay={() => { editing = false; view = 'table' }} bind:running bind:count />
+    <Gate onPlay={() => { screen?.setEditing(false); view = 'table' }} bind:running bind:count />
   </div>
   {#if master.table.notice && view === 'home'}<div class="notice" role="status">{master.table.notice}</div>{/if}
 </div>
 
 <div class="app" class:hidden={view !== 'table'}>
-  <TableScreen table={master.table} link={master.link} {master} bind:editing
-    onHeroSheet={(id) => (desk = { screen: 'sheet', id })}>
-    {#snippet actions()}
-      <button class="b" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={16} />Герои</button>
-      <button class="b gatepill" class:open={running} onclick={() => (view = 'home')} title="Библиотека и врата">
-        <Icon name="door" size={16} />
-        {running ? `Врата · ${count}` : 'Врата закрыты'}
+  <TableScreen bind:this={screen} table={master.table} link={master.link} {master} bind:desk>
+    {#snippet settings()}
+      <button class="b sm" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={14} />Герои</button>
+      <button class="b sm gatepill" class:open={running} onclick={() => (view = 'home')} title="Библиотека миров и врата для игроков">
+        <Icon name="door" size={14} />{running ? `Врата открыты · ${count}` : 'Врата закрыты'} · библиотека
       </button>
-    {/snippet}
-    {#snippet overlay()}
-      {#if desk}<HeroDesk table={master.table} link={master.link} bind:view={desk} />{/if}
     {/snippet}
   </TableScreen>
 </div>

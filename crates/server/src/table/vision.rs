@@ -12,17 +12,18 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use rustforge_core::vision::{self as geo, Bounds, Pt, Seg};
 use rustforge_protocol::vision::{
-    Door, Eye, Light, LightDraft, Lighting, LitArea, VisionView, Wall, WallBlocks, WallDraft,
+    Eye, Light, LightDraft, Lighting, LitArea, VisionView, Wall, WallDraft,
 };
 use rustforge_protocol::{
     ClientMsg, Grid, GridKind, MASTER_ID, SceneContent, SceneObject, ServerMsg, Token,
 };
 
 use super::{Inner, Outbound, SceneData, Table, Visibility, combat};
+use rustforge_system_api::World;
+pub(super) use rustforge_system_api::grid::{cell_at, cell_center, extent, segs};
 
 type R = Result<(), String>;
 
-const SQRT3: f32 = 1.732_050_8;
 /// Сколько клеток тумана можно прислать за раз.
 const MAX_FOG_CELLS: usize = 100_000;
 /// Самый дальний свет и тёмное зрение, футы.
@@ -406,6 +407,7 @@ impl Inner {
                 walls: sd.walls.clone(),
                 lights: sd.lights.clone(),
                 vision: self.vision(sd, true),
+                drawings: sd.drawings.clone(),
             };
         }
         let mut scene = sd.scene.clone();
@@ -420,6 +422,7 @@ impl Inner {
                 walls: Vec::new(),
                 lights: Vec::new(),
                 vision: Default::default(),
+                drawings: Vec::new(),
             };
         }
         scene.world_map = None;
@@ -435,60 +438,36 @@ impl Inner {
                 .iter()
                 .filter(|t| view.sees_token(t))
                 .cloned()
-                .map(combat::mask_token)
+                .map(|t| combat::mask_token(t, &*self.system))
                 .collect(),
             objects: sd
                 .objects
                 .iter()
                 .filter(|o| view.sees_object(o))
                 .cloned()
-                .map(|mut object| {
-                    if let Some(chest) = &mut object.chest
-                        && (chest.locked || !chest.opened)
-                    {
-                        chest.loot.clear();
-                    }
-                    object
-                })
+                .filter_map(|mut object| self.system.mask_object(&mut object).then_some(object))
                 .collect(),
             walls: Vec::new(),
             lights: Vec::new(),
             vision: view.vision(false),
+            drawings: sd.drawings.clone(),
         }
     }
 
     /// Видят ли игроки токен (он на активной сцене, не скрыт, не под туманом, в зрении).
-    pub(super) fn player_sees(&self, id: &str) -> bool {
-        let sd = self.active_scene();
-        sd.tokens
-            .iter()
-            .find(|t| t.id == id)
-            .is_some_and(|t| View::new(sd, self).sees_token(t))
-    }
-
-    pub(super) fn player_sees_object(&self, object: &SceneObject) -> bool {
-        View::new(self.active_scene(), self).sees_object(object)
-    }
-
     fn vision(&self, sd: &SceneData, is_master: bool) -> VisionView {
         View::new(sd, self).vision(is_master)
     }
-
-    /// Тёмное зрение токена, футы: своё или героя.
-    fn darkvision(&self, t: &Token) -> u16 {
-        let own = t.vision.map_or(0, |v| v.darkvision);
-        let hero = t
-            .character
-            .as_ref()
-            .and_then(|h| self.characters.iter().find(|c| &c.id == h))
-            .map_or(0, |c| c.derived.darkvision);
-        own.max(hero)
-    }
 }
 
-impl SceneData {
+pub(super) trait FogScene {
+    fn fog_cells(&self) -> Vec<[i32; 2]>;
+    fn effective_fog(&self) -> HashSet<[i32; 2]>;
+}
+
+impl FogScene for SceneData {
     /// Открытые клетки по порядку (для хранения и отправки).
-    pub(super) fn fog_cells(&self) -> Vec<[i32; 2]> {
+    fn fog_cells(&self) -> Vec<[i32; 2]> {
         let mut cells: Vec<_> = self.revealed.iter().copied().collect();
         cells.sort_unstable();
         cells
@@ -550,7 +529,7 @@ fn fog_asset(sd: &SceneData) -> Option<String> {
 }
 
 /// Отпечаток всего, от чего зависит вид сцены у мастера.
-fn vision_key(sd: &SceneData, inner: &Inner) -> u64 {
+fn vision_key(sd: &SceneData, inner: &World) -> u64 {
     let mut h = DefaultHasher::new();
     let eyes: Vec<_> = sd
         .tokens
@@ -585,6 +564,8 @@ fn vision_key(sd: &SceneData, inner: &Inner) -> u64 {
 /// Всё, что нужно, чтобы решить, что видят игроки на сцене.
 pub(super) struct View<'a> {
     sd: &'a SceneData,
+    /// Система решает, какие её объекты игрок не видит (тайный сундук).
+    system: &'a dyn rustforge_system_api::GameSystem,
     lighting: Lighting,
     sight_walls: Vec<Seg>,
     light_walls: Vec<Seg>,
@@ -599,7 +580,7 @@ pub(super) struct View<'a> {
 type SceneLight = (Pt, f32, f32, String, bool, bool);
 
 impl<'a> View<'a> {
-    pub(super) fn new(sd: &'a SceneData, inner: &Inner) -> Self {
+    pub(super) fn new(sd: &'a SceneData, inner: &'a World) -> Self {
         let g = &sd.scene.grid;
         let px = g.size as f32 / g.feet.max(1) as f32;
         let (w, h) = extent(g);
@@ -648,6 +629,7 @@ impl<'a> View<'a> {
         }
         Self {
             sd,
+            system: &*inner.system,
             lighting: sd.scene.lighting,
             sight_walls: segs(&sd.walls, |b| b.sight),
             light_walls: segs(&sd.walls, |b| b.light),
@@ -748,7 +730,7 @@ impl<'a> View<'a> {
     }
 
     fn sees_object(&self, o: &SceneObject) -> bool {
-        if o.chest.as_ref().is_some_and(|chest| chest.hidden) {
+        if !self.system.mask_object(&mut o.clone()) {
             return false;
         }
         if !self.lighting.fog {
@@ -814,61 +796,6 @@ impl<'a> View<'a> {
     }
 }
 
-/// Отрезки стен, которые сейчас задерживают то, что выбирает `what`.
-///
-/// Открытая дверь не задерживает ничего сама и вырезает свой участок из стен,
-/// лежащих поверх неё (дверь часто ставят прямо на уже нарисованную стену).
-pub(super) fn segs(walls: &[Wall], what: impl Fn(&WallBlocks) -> bool) -> Vec<Seg> {
-    let open: Vec<(Pt, Pt)> = walls
-        .iter()
-        .filter(|w| matches!(w.door, Some(Door { open: true, .. })))
-        .map(|w| ((w.x1, w.y1), (w.x2, w.y2)))
-        .collect();
-    let mut out = Vec::new();
-    for w in walls {
-        let Some(b) = w.active() else { continue };
-        if !what(&b) {
-            continue;
-        }
-        let mut parts = vec![((w.x1, w.y1), (w.x2, w.y2))];
-        for d in &open {
-            parts = parts.into_iter().flat_map(|p| cut_span(p, *d)).collect();
-        }
-        out.extend(parts.into_iter().map(|(a, b)| Seg { a, b }));
-    }
-    out
-}
-
-/// Убрать из отрезка `part` участок, перекрытый открытой дверью `door`.
-fn cut_span(part: (Pt, Pt), door: (Pt, Pt)) -> Vec<(Pt, Pt)> {
-    let (dx, dy) = (door.1.0 - door.0.0, door.1.1 - door.0.1);
-    let len = dx.hypot(dy);
-    if len < 0.5 {
-        return vec![part];
-    }
-    let u = (dx / len, dy / len);
-    let off = |p: Pt| ((p.0 - door.0.0) * u.1 - (p.1 - door.0.1) * u.0).abs();
-    if off(part.0) > 1.0 || off(part.1) > 1.0 {
-        return vec![part];
-    }
-    let t = |p: Pt| (p.0 - door.0.0) * u.0 + (p.1 - door.0.1) * u.1;
-    let (ta, tb) = (t(part.0), t(part.1));
-    let (t0, t1) = (ta.min(tb), ta.max(tb));
-    let (a, b) = (t0.max(0.0), t1.min(len));
-    if b - a < 0.5 {
-        return vec![part];
-    }
-    let at = |k: f32| (door.0.0 + u.0 * k, door.0.1 + u.1 * k);
-    let mut out = Vec::new();
-    if t0 < a {
-        out.push((at(t0), at(a)));
-    }
-    if b < t1 {
-        out.push((at(b), at(t1)));
-    }
-    out
-}
-
 fn wall_from(id: String, d: WallDraft) -> Result<Wall, String> {
     let ok = [d.x1, d.y1, d.x2, d.y2]
         .iter()
@@ -917,81 +844,6 @@ fn light_from(id: String, d: LightDraft) -> Result<Light, String> {
 // Сетка (зеркало web/src/lib/table/grid.ts)
 // ---------------------------------------------------------------------------
 
-/// Центр клетки; у больших токенов на квадрате — центр квадрата size×size.
-pub(super) fn cell_center(g: &Grid, col: i32, row: i32, size: u8) -> Pt {
-    let s = g.size as f32;
-    let (c, r) = (col as f32, row as f32);
-    match g.kind {
-        GridKind::HexRows => (
-            g.offset_x + s / 2.0 + c * s + if row & 1 == 1 { s / 2.0 } else { 0.0 },
-            g.offset_y + s / SQRT3 + r * (s * SQRT3 / 2.0),
-        ),
-        GridKind::HexCols => (
-            g.offset_x + s / SQRT3 + c * (s * SQRT3 / 2.0),
-            g.offset_y + s / 2.0 + r * s + if col & 1 == 1 { s / 2.0 } else { 0.0 },
-        ),
-        GridKind::Square | GridKind::None => {
-            let k = f32::from(size) / 2.0;
-            (g.offset_x + (c + k) * s, g.offset_y + (r + k) * s)
-        }
-    }
-}
-
-/// Клетка под точкой.
-pub(super) fn cell_at(g: &Grid, p: Pt) -> (i32, i32) {
-    let s = g.size as f32;
-    match g.kind {
-        GridKind::Square | GridKind::None => (
-            ((p.0 - g.offset_x) / s).floor() as i32,
-            ((p.1 - g.offset_y) / s).floor() as i32,
-        ),
-        _ => {
-            let step = s * SQRT3 / 2.0;
-            let (c0, r0) = if g.kind == GridKind::HexRows {
-                (
-                    ((p.0 - g.offset_x - s / 2.0) / s).round() as i32,
-                    ((p.1 - g.offset_y - s / SQRT3) / step).round() as i32,
-                )
-            } else {
-                (
-                    ((p.0 - g.offset_x - s / SQRT3) / step).round() as i32,
-                    ((p.1 - g.offset_y - s / 2.0) / s).round() as i32,
-                )
-            };
-            let mut best = (c0, r0);
-            let mut best_d = f32::INFINITY;
-            for dc in -1..=1 {
-                for dr in -1..=1 {
-                    let c = cell_center(g, c0 + dc, r0 + dr, 1);
-                    let d = (c.0 - p.0).powi(2) + (c.1 - p.1).powi(2);
-                    if d < best_d {
-                        best_d = d;
-                        best = (c0 + dc, r0 + dr);
-                    }
-                }
-            }
-            best
-        }
-    }
-}
-
-/// Размер поля сетки в пикселях.
-pub(super) fn extent(g: &Grid) -> (f32, f32) {
-    let s = g.size as f32;
-    let (cols, rows) = (g.cols as f32, g.rows as f32);
-    match g.kind {
-        GridKind::HexRows => (
-            g.offset_x + cols * s + s / 2.0,
-            g.offset_y + (rows - 1.0) * (s * SQRT3 / 2.0) + 2.0 * s / SQRT3,
-        ),
-        GridKind::HexCols => (
-            g.offset_x + (cols - 1.0) * (s * SQRT3 / 2.0) + 2.0 * s / SQRT3,
-            g.offset_y + rows * s + s / 2.0,
-        ),
-        GridKind::Square | GridKind::None => (g.offset_x + cols * s, g.offset_y + rows * s),
-    }
-}
-
 /// Карта, где всё закрытое туманом залито чёрным (JPEG).
 fn render_fog_map(
     path: &std::path::Path,
@@ -1012,4 +864,18 @@ fn render_fog_map(
     let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
     img.write_with_encoder(enc).ok()?;
     Some(out)
+}
+
+/// Видит ли игрок токен на активной сцене.
+pub(super) fn sees_token(w: &World, id: &str) -> bool {
+    let sd = w.active_scene();
+    sd.tokens
+        .iter()
+        .find(|t| t.id == id)
+        .is_some_and(|t| View::new(sd, w).sees_token(t))
+}
+
+/// Видит ли игрок объект на активной сцене.
+pub(super) fn sees_object(w: &World, object: &SceneObject) -> bool {
+    View::new(w.active_scene(), w).sees_object(object)
 }

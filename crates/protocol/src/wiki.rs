@@ -153,9 +153,11 @@ pub struct ArticleUse {
     pub area: Option<Area>,
     /// Монстр — можно поставить токеном.
     pub token: Option<MonsterToken>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub item: Option<crate::inventory::ItemTemplate>,
+    /// Данные игровой системы (у D&D — шаблон предмета `item`).
+    /// В JSON лежат на одном уровне с полями ядра.
+    #[serde(flatten)]
+    #[ts(skip)]
+    pub system: crate::SystemData,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -218,9 +220,10 @@ pub struct WikiDraft {
     pub summary: String,
     pub body: String,
     pub visible: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub item: Option<crate::inventory::ItemTemplate>,
+    /// Данные игровой системы (у D&D — шаблон предмета `item`), как у статьи.
+    #[serde(flatten)]
+    #[ts(skip)]
+    pub system: crate::SystemData,
 }
 
 /// Фильтры поиска (все необязательны).

@@ -1,9 +1,9 @@
 // Действия с героями на клиенте: намерения уходят на сервер, лист меняется
 // у себя сразу (сервер всё равно пришлёт проверенный и пересчитанный).
 import type { Audience } from '../protocol/Audience'
-import type { Character } from '../protocol/Character'
-import type { Sheet } from '../protocol/Sheet'
-import type { SheetRoll } from '../protocol/SheetRoll'
+import type { Character } from './character'
+import type { Sheet } from '../protocol/dnd5e/Sheet'
+import type { SheetRoll } from '../protocol/dnd5e/SheetRoll'
 import { newId, type TableLink, type TableState } from '../table/state.svelte'
 
 /** Что показывает стол героев. */

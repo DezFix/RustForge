@@ -10,21 +10,21 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub mod actor;
 pub mod atmosphere;
-pub mod character;
 pub mod combat;
-pub mod economy;
-pub mod inventory;
+pub mod drawing;
+pub mod hero;
 pub mod progress;
-pub mod srd;
 pub mod travel;
 pub mod vision;
 pub mod wiki;
 
-pub use character::{Character, HeroSummary, Portrait, Sheet, SheetRoll};
+pub use actor::{Actor, ActorRecord, Item, ItemRecord, SystemData};
+pub use hero::{HeroSummary, Portrait};
 
 /// Версия протокола; меняется при несовместимых изменениях сообщений.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// Максимальная длина имени игрока (в символах).
 pub const MAX_NAME_LEN: usize = 32;
@@ -51,9 +51,6 @@ pub const MASTER_ID: &str = "master";
 pub enum ClientMsg {
     Travel {
         action: Box<travel::TravelAction>,
-    },
-    Progress {
-        action: progress::ProgressAction,
     },
     // --- вход (только игроки, первым сообщением) ---
     /// Первый вход в комнату.
@@ -104,17 +101,27 @@ pub enum ClientMsg {
         x: f32,
         y: f32,
     },
+    /// Нарисовать на сцене (игрок — только на активной).
+    Draw {
+        scene_id: String,
+        id: Option<String>,
+        drawing: drawing::DrawingDraft,
+    },
+    /// Стереть рисунок: свой — любой участник, чужой — только мастер.
+    EraseDrawing {
+        id: String,
+    },
+    /// Стереть свои рисунки сцены; мастер с `all` — все.
+    ClearDrawings {
+        scene_id: String,
+        #[serde(default)]
+        all: bool,
+    },
 
     // --- только мастер: токены ---
     CreateToken {
         scene_id: String,
         id: Option<String>,
-        token: TokenDraft,
-    },
-    PlaceLibraryHero {
-        scene_id: String,
-        id: String,
-        sheet: Box<Sheet>,
         token: TokenDraft,
     },
     /// Полная замена полей токена (кроме id).
@@ -269,70 +276,8 @@ pub enum ClientMsg {
         id: String,
     },
 
-    // --- герои (права проверяет сервер: свой герой или мастер) ---
-    /// Создать героя. Игрок становится его владельцем, у мастера герой свободен.
-    CreateCharacter {
-        id: Option<String>,
-        start: CharacterStart,
-    },
-    /// Новый лист героя целиком; сервер проверит выбор и пересчитает.
-    UpdateCharacter {
-        id: String,
-        sheet: Box<Sheet>,
-    },
-    Inventory {
-        hero: String,
-        action: inventory::InventoryAction,
-    },
-    /// Сгенерировать случайного героя заново (на месте этого).
-    RerollCharacter {
-        id: String,
-    },
-    /// Бросить 4d6 ×6 для способа «Броски».
-    RollAbilities {
-        id: String,
-    },
-    /// Завершить конструктор (если всё выбрано).
-    FinishCharacter {
-        id: String,
-    },
-    DeleteCharacter {
-        id: String,
-    },
-    /// Игрок берёт свободного героя себе.
-    ClaimCharacter {
-        id: String,
-    },
-    /// Игрок отказывается от героя (герой становится свободным).
-    ReleaseCharacter {
-        id: String,
-    },
-    /// Мастер отдаёт героя игроку (`None` — забрать).
-    AssignCharacter {
-        id: String,
-        owner: Option<String>,
-    },
-    /// Повысить уровень; хиты — среднее или бросок кости хитов.
-    LevelUp {
-        id: String,
-        roll_hp: bool,
-    },
-    /// Бросок с листа героя: формулу считает сервер.
-    SetCharacterControl {
-        id: String,
-        master_controlled: bool,
-    },
-    SheetRoll {
-        id: String,
-        roll: SheetRoll,
-        audience: Audience,
-    },
-
     // --- вики (все; правка и показ — только мастер) ---
     /// Оглавление: все статьи, которые видит участник.
-    Economy {
-        action: Box<economy::EconomyAction>,
-    },
     WikiCatalog,
     /// Поиск; `req` возвращается в ответе, чтобы клиент отбросил устаревшие.
     WikiSearch {
@@ -369,9 +314,6 @@ pub enum ClientMsg {
     /// Бросить инициативу за всех заново.
     RollInitiative,
     /// Следующий ход: мастер или тот, чей сейчас ход («Конец хода»).
-    Battle {
-        action: Box<combat::BattleAction>,
-    },
     NextTurn,
     Dash {
         token: String,
@@ -408,19 +350,12 @@ pub enum ClientMsg {
         scene_id: String,
         template: Option<combat::PlacedArea>,
     },
-}
 
-/// С чего начать нового героя.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
-pub enum CharacterStart {
-    /// Пустой черновик для конструктора.
-    Blank,
-    /// Полностью готовый случайный герой.
-    Random,
-    /// Лист из файла (экспорт JSON).
-    Import { sheet: Box<Sheet> },
+    /// Намерение игровой системы: сервер передаёт его системе мира как есть.
+    /// Формат задаёт система (для D&D — `Dnd5eMsg` в крейте `rustforge-dnd5e`).
+    #[serde(untagged)]
+    #[ts(type = "never")]
+    System(serde_json::Value),
 }
 
 /// Сообщение от сервера клиенту.
@@ -441,19 +376,6 @@ pub enum ServerMsg {
     },
     TravelSwitch {
         scene_id: String,
-    },
-    CombatReward {
-        reward: progress::CombatReward,
-    },
-    BattleVisual {
-        scene_id: String,
-        visual: combat::BattleVisual,
-    },
-    BattleAreaPreview {
-        scene_id: String,
-        request: u32,
-        area: combat::PlacedArea,
-        targets: Vec<String>,
     },
     SoundMix {
         scene_id: String,
@@ -523,6 +445,16 @@ pub enum ServerMsg {
         scene_id: String,
         id: String,
     },
+    /// Рисунок на сцене появился или изменился.
+    DrawingUpsert {
+        scene_id: String,
+        drawing: drawing::Drawing,
+    },
+    /// Рисунки стёрты.
+    DrawingRemove {
+        scene_id: String,
+        ids: Vec<String>,
+    },
     /// Сцена удалена (только мастеру; игроков до этого переводят на другую).
     SceneRemove {
         scene_id: String,
@@ -544,7 +476,7 @@ pub enum ServerMsg {
     },
     /// Герой целиком (владельцу и мастеру).
     CharacterUpsert {
-        character: Box<Character>,
+        character: Box<ActorRecord>,
     },
     CharacterRemove {
         id: String,
@@ -566,10 +498,6 @@ pub enum ServerMsg {
         y: f32,
     },
     /// Оглавление вики (ответ на `WikiCatalog`).
-    Recipes {
-        recipes: Vec<economy::Recipe>,
-        economy_active: bool,
-    },
     WikiCatalog {
         articles: Vec<wiki::ArticleMeta>,
     },
@@ -636,6 +564,12 @@ pub enum ServerMsg {
     Denied {
         reason: String,
     },
+
+    /// Событие игровой системы: ядро пересылает его как есть.
+    /// Формат задаёт система (для D&D — `Dnd5eEvent` в крейте `rustforge-dnd5e`).
+    #[serde(untagged)]
+    #[ts(type = "never")]
+    System(serde_json::Value),
 }
 
 /// Почему сервер не пустил клиента.
@@ -724,7 +658,7 @@ pub struct TableView {
     /// Все герои мира кратко.
     pub heroes: Vec<HeroSummary>,
     /// Герои целиком: игроку — свои, мастеру — все.
-    pub characters: Vec<Character>,
+    pub characters: Vec<ActorRecord>,
     /// Бой на столе (игрокам — без скрытых токенов).
     pub combat: Option<combat::CombatView>,
     pub movement: Option<combat::MovementView>,
@@ -734,10 +668,11 @@ pub struct TableView {
     pub monster_art: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub sound_mix: Vec<atmosphere::AudibleTrack>,
-    #[serde(default)]
-    pub recipes: Vec<economy::Recipe>,
-    #[serde(default)]
-    pub economy_active: bool,
+    /// Данные игровой системы для получателя (у D&D — рецепты и экономика).
+    /// В JSON лежат на одном уровне с полями ядра.
+    #[serde(flatten)]
+    #[ts(skip)]
+    pub system: SystemData,
     /// Последние сообщения летописи, видимые получателю (старые — первыми).
     pub chat: Vec<ChatEntry>,
 }
@@ -761,6 +696,9 @@ pub struct SceneContent {
     /// Туман и зрение глазами получателя.
     #[serde(default)]
     pub vision: vision::VisionView,
+    /// Рисунки участников (видят все на сцене).
+    #[serde(default)]
+    pub drawings: Vec<drawing::Drawing>,
 }
 
 /// Структура мира для мастера.
@@ -967,9 +905,11 @@ pub struct Token {
     /// Хиты словом для игроков, которым точные хиты не положены («ранен»).
     #[serde(default)]
     pub health: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub shop: Option<economy::Shop>,
+    /// Данные игровой системы на токене (у D&D — магазин). Ядро хранит и
+    /// пересылает их как есть; в JSON они лежат на одном уровне с полями ядра.
+    #[serde(flatten)]
+    #[ts(skip)]
+    pub system: SystemData,
     #[serde(default)]
     pub effects: Vec<combat::TimedEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1020,9 +960,10 @@ pub struct SceneObject {
     pub y: f32,
     pub w: f32,
     pub h: f32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub chest: Option<economy::Chest>,
+    /// Данные игровой системы на объекте (у D&D — сундук), как у токена.
+    #[serde(flatten)]
+    #[ts(skip)]
+    pub system: SystemData,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -1072,13 +1013,17 @@ pub struct NoteDraft {
     pub text: String,
 }
 
-/// Заготовка токена в библиотеке мира.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Заготовка токена в библиотеке мира: персонаж мастера (тип `npc`).
+pub type TokenTemplate = Actor<TemplateData>;
+
+/// Тип записи персонажа для заготовок токенов.
+pub const NPC_KIND: &str = "npc";
+
+/// Как выглядит токен заготовки.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct TokenTemplate {
-    pub id: String,
-    pub name: String,
+pub struct TemplateData {
     pub size: u8,
     pub color: String,
     /// Подпись в списке: «ПО ¼ · маленький», «NPC мира».
@@ -1156,6 +1101,33 @@ pub enum ChatBody {
     SecretRoll {
         label: Option<String>,
     },
+    /// Мастер просит героев бросить (проверку, спасбросок). Что бросать,
+    /// задаёт игровая система в `roll`; ядро только хранит и показывает ответы.
+    Request {
+        label: String,
+        /// Сложность; игроки её не видят, если `hide_dc`.
+        #[serde(default)]
+        #[ts(optional)]
+        dc: Option<i32>,
+        #[serde(default, rename = "hideDc")]
+        #[ts(rename = "hideDc")]
+        hide_dc: bool,
+        roll: actor::SystemData,
+        answers: Vec<RequestAnswer>,
+    },
+}
+
+/// Ответ героя на запрос броска.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RequestAnswer {
+    pub hero: String,
+    pub name: String,
+    /// Итог броска; `None` — ещё не бросал.
+    pub total: Option<i32>,
+    /// Прошёл ли СЛ (если она задана).
+    pub success: Option<bool>,
 }
 
 /// Результат броска (считает сервер).
@@ -1298,30 +1270,6 @@ mod tests {
         })
         .unwrap();
         assert_eq!(s, r#"{"type":"tokenRemove","sceneId":"s","id":"t"}"#);
-    }
-
-    #[test]
-    fn death_save_thresholds_and_natural_rolls() {
-        let mut hp = character::HitPoints {
-            current: Some(0),
-            ..Default::default()
-        };
-        hp.resolve_death_save(1);
-        assert_eq!(hp.death_failures, 2);
-        hp.resolve_death_save(9);
-        assert_eq!(hp.life_status(), Some("Мёртв"));
-        hp.death_failures = 0;
-        for die in [10, 12, 19] {
-            hp.resolve_death_save(die);
-        }
-        assert_eq!(hp.life_status(), Some("Стабилен"));
-        hp.death_successes = 1;
-        hp.death_failures = 1;
-        hp.resolve_death_save(20);
-        assert_eq!(
-            (hp.current, hp.death_successes, hp.death_failures),
-            (Some(1), 0, 0)
-        );
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use rusqlite::Connection;
-use rustforge_protocol::Portrait;
+use serde_json::Value;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -18,6 +18,22 @@ use crate::{ASSETS_DIR, DB_FILE, Store, is_safe_asset_name};
 const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
 pub const MAX_ARCHIVE_SIZE: u64 = MAX_UNPACKED + 64 * 1024 * 1024;
 const CAMPAIGN_ARCHIVE: &str = "campaign_archive";
+
+/// Собрать картинки и звуки, на которые ссылается запись: любая строка,
+/// совпадающая с именем файла в папке мира. Так архив не зависит от того,
+/// как игровая система раскладывает свои данные.
+fn mentioned_assets(store: &Store, value: &Value, out: &mut HashSet<String>) {
+    match value {
+        Value::String(s) => {
+            if store.asset_path(s).is_some() {
+                out.insert(s.clone());
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|v| mentioned_assets(store, v, out)),
+        Value::Object(map) => map.values().for_each(|v| mentioned_assets(store, v, out)),
+        _ => {}
+    }
+}
 
 /// Сохранить мир в архив `dest`.
 pub fn export_world(store: &Store, dest: &Path) -> Result<()> {
@@ -64,7 +80,7 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
     let active = store.meta("active_scene")?;
     let mut chosen = None;
     let mut assets = HashSet::new();
-    let characters = store.characters()?;
+    let characters = store.characters::<Value>()?;
     let mut referenced_heroes = HashSet::new();
     for scene in store.scenes()?.into_iter().filter(|s| s.campaign_id == id) {
         if chosen.is_none() || active.as_ref() == Some(&scene.id) {
@@ -90,22 +106,12 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
         }
         copy.save_scene(&scene)?;
         for mut token in store.tokens(&scene.id)? {
-            assets.extend(token.image.clone());
             token.owner = None;
             if let Some(hero) = &token.character {
                 referenced_heroes.insert(hero.clone());
             }
-            if let Some(shop) = &token.shop {
-                let used = shop.offers.iter().flat_map(|offer| &offer.used);
-                for item in used {
-                    assets.extend(item.image.clone());
-                    assets.extend(
-                        item.instance
-                            .as_ref()
-                            .and_then(|it| it.template.image.clone()),
-                    );
-                }
-            }
+            // Картинка токена и картинки данных системы на нём (например, товары магазина).
+            mentioned_assets(store, &serde_json::to_value(&token)?, &mut assets);
             copy.save_token(&scene.id, &token)?;
         }
         for object in store.objects(&scene.id)? {
@@ -121,37 +127,30 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
         for light in store.lights(&scene.id)? {
             copy.save_light(&scene.id, &light)?;
         }
+        for drawing in store.drawings(&scene.id)? {
+            copy.save_drawing(&scene.id, &drawing)?;
+        }
         copy.save_fog(&scene.id, &store.fog(&scene.id)?)?;
     }
     if let Some(scene) = chosen {
         copy.set_meta("active_scene", &scene)?;
     }
-    for mut hero in characters
-        .into_iter()
-        .filter(|c| referenced_heroes.contains(&c.id))
-    {
-        hero.owner = None;
-        if let Some(Portrait::Upload { asset }) = &hero.sheet.portrait {
-            assets.insert(asset.clone());
+    // Героев хранилище не разбирает: берёт id и владельца, а картинки ищет по всему листу.
+    for mut hero in characters {
+        let Some(id) = hero.get("id").and_then(Value::as_str).map(str::to_owned) else {
+            continue;
+        };
+        if !referenced_heroes.contains(&id) {
+            continue;
         }
-        assets.extend(hero.sheet.inventory.iter().filter_map(|i| i.image.clone()));
-        assets.extend(
-            hero.sheet
-                .inventory
-                .iter()
-                .filter_map(|i| i.instance.as_ref()?.template.image.clone()),
-        );
-        copy.save_character(&hero)?;
+        if let Some(owner) = hero.get_mut("owner") {
+            *owner = Value::Null;
+        }
+        mentioned_assets(store, &hero, &mut assets);
+        copy.save_character(&id, &hero)?;
     }
     for article in store.articles()? {
-        if let Some(image) = article
-            .draft
-            .item
-            .as_ref()
-            .and_then(|item| item.image.as_ref())
-        {
-            assets.insert(image.clone());
-        }
+        mentioned_assets(store, &serde_json::to_value(&article)?, &mut assets);
         copy.save_article(&article)?;
     }
     for (id, asset) in store.wiki_art()? {
@@ -161,8 +160,14 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
     for template in store.templates()? {
         copy.save_template(&template)?;
     }
-    for recipe in store.recipes()? {
-        copy.save_recipe(&recipe)?;
+    for item in store.items()? {
+        mentioned_assets(store, &serde_json::to_value(&item)?, &mut assets);
+        copy.save_item(&item)?;
+    }
+    for recipe in store.recipes::<Value>()? {
+        if let Some(id) = recipe.get("id").and_then(Value::as_str) {
+            copy.save_recipe(id, &recipe)?;
+        }
     }
     if let Some(active) = store.meta("economy_active")? {
         copy.set_meta("economy_active", &active)?;
@@ -379,7 +384,19 @@ mod tests {
         store.save_fog("s1", &[[1, 2]]).unwrap();
         let mut owned = token("t1", 3);
         owned.owner = Some("p1".into());
+        owned.character = Some("h1".into());
         store.save_token("s1", &owned).unwrap();
+        // Лист героя хранилище не разбирает: картинка найдётся в любом месте данных системы.
+        let portrait = store.put_asset(b"portrait", "png").unwrap();
+        let hero = serde_json::json!({
+            "id": "h1",
+            "owner": "p1",
+            "sheet": { "portrait": { "kind": "upload", "asset": portrait } },
+        });
+        store.save_character("h1", &hero).unwrap();
+        let stranger_art = store.put_asset(b"stranger", "png").unwrap();
+        let stranger = serde_json::json!({ "id": "h2", "sheet": { "image": stranger_art } });
+        store.save_character("h2", &stranger).unwrap();
         let note = Note {
             mechanism: None,
             id: "n1".into(),
@@ -397,7 +414,7 @@ mod tests {
                 summary: String::new(),
                 body: "Первая глава".into(),
                 visible: false,
-                item: None,
+                system: Default::default(),
             },
         };
         store.save_article(&article).unwrap();
@@ -433,6 +450,12 @@ mod tests {
         assert_eq!(store.tokens("s1").unwrap()[0].owner.as_deref(), Some("p1"));
         assert!(first.asset_path(&image).is_some());
         assert!(first.asset_path(&unrelated).is_none());
+        let heroes = first.characters::<Value>().unwrap();
+        assert_eq!(heroes.len(), 1, "только герой, стоящий на сцене кампании");
+        assert_eq!(heroes[0]["id"], "h1");
+        assert_eq!(heroes[0]["owner"], Value::Null);
+        assert!(first.asset_path(&portrait).is_some());
+        assert!(first.asset_path(&stranger_art).is_none());
     }
 
     #[test]

@@ -1,34 +1,45 @@
 <script lang="ts" module>
-  /** Инструменты доски. В игре: select/ruler/ping; в редакторе мастера — все. */
-  export type Tool = 'select' | 'ruler' | 'ping' | 'token' | 'object' | 'chest' | 'note' | 'calibrate' | 'wall' | 'door' | 'light' | 'sound' | 'fog' | 'erase'
+  /** Инструменты доски. В игре: select/target/ruler/ping/рисунки; в слоях правки мастера — остальные. */
+  export type Tool = 'select' | 'target' | 'ruler' | 'ping' | 'token' | 'object' | 'chest' | 'note' | 'calibrate' | 'wall' | 'door' | 'light' | 'sound' | 'fog' | 'erase'
+    | 'drawFree' | 'drawRect' | 'drawEllipse' | 'drawText' | 'drawErase'
   export type Selection = { kind: 'token' | 'object' | 'note' | 'wall' | 'light'; id: string } | null
   /** Кисть тумана: открыть или закрыть, поперечник в клетках. */
   export interface FogBrush { reveal: boolean; size: number }
   export interface Cell { col: number; row: number }
+  /** Прямоугольник токена на экране (для HUD), пиксели окна. */
+  export interface ScreenRect { x: number; y: number; w: number; h: number }
   /** Тип данных при перетаскивании заготовки из библиотеки на карту. */
   export const TEMPLATE_MIME = 'application/x-rustforge-template'
 </script>
 
+<!-- Доска: собирает слои из ./board (токены, сцена, свет и туман, пометки, рисунки)
+     и ведёт ввод. Все анимации идут через один общий цикл BoardLoop. -->
 <script lang="ts">
+  import { chestOf, shopOf } from '../economy/data'
   import { onMount } from 'svelte'
-  import type { Portrait } from '../protocol/Portrait'
   import type { PlacedArea } from '../protocol/PlacedArea'
-  import { conditionInfo } from './conditions'
   import { automatedAreas, lifeStatus, tokenConditions } from './battle'
-  import { paintWeather } from './weather'
   import { wikiArtUrl } from '../wiki/art'
-  import { Application, CanvasSource, Container, FederatedPointerEvent, Graphics, Sprite, Text, Texture } from 'pixi.js'
+  import { Application, Container, FederatedPointerEvent, Graphics, Sprite, Texture } from 'pixi.js'
   import type { Light } from '../protocol/Light'
   import type { Wall } from '../protocol/Wall'
   import type { WallBlocks } from '../protocol/WallBlocks'
   import type { WallDraft } from '../protocol/WallDraft'
-  import { FogView } from './fogview'
+  import type { DrawingDraft } from '../protocol/DrawingDraft'
   import type { Token } from '../protocol/Token'
   import type { Scene } from '../protocol/Scene'
   import type { SceneObject } from '../protocol/SceneObject'
   import type { Note } from '../protocol/Note'
   import type { TableLink, TableState } from './state.svelte'
   import { cellAt, cellCenter, cellDistance, gridExtent, hexCorners, type Pt } from './grid'
+  import { BoardLoop } from './board/loop'
+  import { Textures } from './board/textures'
+  import { CYAN, clear, ensure, prune, type BoardCtx, type View } from './board/views'
+  import { TokenMotion, drawToken, stepCells } from './board/tokens'
+  import { DOOR, WALL, drawDoor, drawLight, drawNote, drawObject, drawSound, drawWalls, wallAt } from './board/props'
+  import { Atmosphere, sceneSize } from './board/atmosphere'
+  import { BattleEffects, drawArea, drawPings, drawRuler } from './board/marks'
+  import { drawDrawing, hitDrawing } from './board/drawings'
 
   let {
     table,
@@ -36,9 +47,11 @@
     tool,
     editing = false,
     selected = $bindable(null),
+    targets = [],
+    hudToken = null,
+    onHudRect,
+    onTarget,
     onMoveToken,
-    onTokenMenu,
-    onCellMenu,
     onMoveObject,
     onMoveNote,
     onPlace,
@@ -53,19 +66,26 @@
     onMoveLight,
     onFog,
     onDelete,
+    onDraw,
+    onEraseDrawing,
+    onText,
   }: {
     table: TableState
     link: TableLink
     tool: Tool
-    /** Режим «Редактирование» (мастер): чертёжная сетка, объекты и заметки активны. */
+    /** Слой правки сцены (мастер): чертёжная сетка, объекты и заметки активны. */
     editing?: boolean
     selected?: Selection
+    /** Мои цели (метка прицела). */
+    targets?: string[]
+    /** Токен, над которым открыт HUD: его прямоугольник уходит в `onHudRect` каждый кадр. */
+    hudToken?: string | null
+    onHudRect?: (rect: ScreenRect | null) => void
+    onTarget?: (id: string) => void
     onMoveToken: (t: Token, to: Cell) => void
-    onTokenMenu?: (id: string, x: number, y: number) => void
-    onCellMenu?: (cell: Cell, x: number, y: number) => void
     onMoveObject?: (o: SceneObject, x: number, y: number) => void
     onMoveNote?: (n: Note, x: number, y: number) => void
-    /** Клик инструментом token/object/note: клетка и точка. */
+    /** Щелчок инструментом token/object/note/…: клетка и точка. */
     onPlace?: (tool: Tool, cell: Cell, at: Pt) => void
     onDropTemplate?: (templateId: string, cell: Cell) => void
     onCalibrate?: (rect: { x: number; y: number; w: number; h: number }) => void
@@ -74,21 +94,21 @@
     wallBlocks?: WallBlocks
     /** Нарисована ломаная стен (или дверь). */
     onWalls?: (walls: WallDraft[]) => void
-    /** Клик по двери в режиме «Игра» (мастер). */
+    /** Щелчок по двери в игре. */
     onToggleDoor?: (w: Wall) => void
     onToggleLight?: (l: Light) => void
     onSelectSound?: (id: string) => void
     onMoveLight?: (l: Light, x: number, y: number) => void
     /** Мазок кистью тумана. */
     onFog?: (cells: [number, number][], reveal: boolean) => void
-    /** Ластик в редакторе: удалить объект под курсором. Правая кнопка двигает карту. */
+    /** Ластик: удалить объект под курсором. */
     onDelete?: (sel: NonNullable<Selection>) => void
+    /** Готов рисунок (линия или фигура). */
+    onDraw?: (draft: DrawingDraft) => void
+    onEraseDrawing?: (id: string) => void
+    /** Подпись: где поставить (точка сцены и экрана). */
+    onText?: (at: Pt, screen: Pt) => void
   } = $props()
-
-  const SERIF = 'Palatino Linotype, Book Antiqua, Georgia, serif'
-  const BRASS = 0xe8c574
-  const IRON = 0xa83a2c
-  const CYAN = 0x66c6dd
 
   let host: HTMLDivElement
   let app: Application | null = $state(null)
@@ -98,68 +118,50 @@
   let movementG: Graphics
   let objectLayer: Container
   let chestLayer: Container
-  let ambientTint: Graphics
-  let weatherG: Graphics
-  let weatherMask: Graphics
   let battleLayer: Container
-  let battleG: Graphics
-  const areaEffects = new Map<number, Container>()
   let soundLayer: Container
-  const soundViews = new Map<string, View>()
   let tokenLayer: Container
   let noteLayer: Container
   let overlay: Container
   let tplLayer: Container
+  let drawingLayer: Container
   let pingG: Graphics
-  let darkSprite: Sprite
-  let fogSprite: Sprite
   let wallG: Graphics
   let doorLayer: Container
   let lightLayer: Container
   let drawG: Graphics
-  const fogView = new FogView()
-  let darkTex: Texture | null = null
-  let fogTex: Texture | null = null
+  let effects: BattleEffects
+  const atmo = new Atmosphere()
+  const loop = new BoardLoop()
+  const textures = new Textures((asset) => link.mediaUrl(asset))
   let mapAsset = ''
   let fitted = false
   let fittedScene = ''
-  /** Мастер/игрок сам двигал или масштабировал вид — не вписываем заново. */
+  /** Мастер или игрок сам двигал или масштабировал вид — не вписываем заново. */
   let userMoved = false
 
   /** Своя линейка (рисуется сразу, остальным уходит с троттлингом). */
   let myRuler = $state<[number, number, number, number] | null>(null)
   let calib = $state<{ a: Pt; b: Pt } | null>(null)
   let dragId = $state<string | null>(null)
+  /** Рисунок, который ведут сейчас. */
+  let sketch = $state<[number, number][] | null>(null)
 
-  interface View {
-    root: Container
-    key: string
-    /** Токен уже стоял на доске: дальше он не появляется, а идёт. */
-    seen?: boolean
-    /** Клетка, где токен стоял в прошлый раз. */
-    cell?: { col: number; row: number }
-    art?: Promise<Texture | null> | null
-    kneeling?: boolean
-    fallStarted?: number
-  }
   const tokenViews = new Map<string, View>()
   const objectViews = new Map<string, View>()
   const noteViews = new Map<string, View>()
   const doorViews = new Map<string, View>()
   const lightViews = new Map<string, View>()
-  const textures = new Map<string, Promise<Texture>>()
-  /** Ход токена по клеткам: точки пути и время одного шага. */
-  const walks = new Map<string, { path: Pt[]; toCol: number; toRow: number; start: number; step: number }>()
+  const soundViews = new Map<string, View>()
+  const drawingViews = new Map<string, View>()
+  const motion = new TokenMotion(tokenViews)
 
   const isMaster = $derived(table.me?.isMaster ?? false)
   const layers = $derived(table.scene?.layers)
   const grid = () => table.scene!.grid
   const cell = () => table.scene?.grid.size ?? 70
-
-  function sceneSize(s: Scene) {
-    const g = gridExtent(s.grid)
-    return s.map ? { w: Math.max(s.map.width, g.w), h: Math.max(s.map.height, g.h) } : g
-  }
+  const ctx: BoardCtx = { cell, scale: () => world?.scale.x || 1, editing: () => editing }
+  const drawTool = $derived(tool === 'drawFree' || tool === 'drawRect' || tool === 'drawEllipse')
 
   // ---------- инициализация ----------
   onMount(() => {
@@ -180,31 +182,27 @@
       movementG = new Graphics()
       objectLayer = new Container()
       chestLayer = new Container()
-      ambientTint = new Graphics()
-      weatherG = new Graphics()
-      weatherMask = new Graphics()
       battleLayer = new Container()
-      battleG = new Graphics()
+      const battleG = new Graphics()
       battleLayer.eventMode = 'none'
       battleLayer.addChild(battleG)
+      effects = new BattleEffects(ctx, battleLayer, battleG)
       soundLayer = new Container()
       tokenLayer = new Container()
       noteLayer = new Container()
       overlay = new Container()
       tplLayer = new Container()
+      drawingLayer = new Container()
+      drawingLayer.eventMode = 'none'
       pingG = new Graphics()
-      darkSprite = new Sprite()
-      fogSprite = new Sprite()
       wallG = new Graphics()
       doorLayer = new Container()
       lightLayer = new Container()
       drawG = new Graphics()
-      for (const sp of [darkSprite, fogSprite]) sp.eventMode = 'none'
       wallG.eventMode = 'none'
       drawG.eventMode = 'none'
       movementG.eventMode = 'none'
-      for (const layer of [ambientTint, weatherG, weatherMask]) layer.eventMode = 'none'
-      world.addChild(mapSprite, objectLayer, gridG, ambientTint, darkSprite, weatherMask, weatherG, fogSprite, movementG, wallG, doorLayer, lightLayer, chestLayer, soundLayer, tokenLayer, noteLayer, overlay, tplLayer, battleLayer, drawG, pingG)
+      world.addChild(mapSprite, objectLayer, gridG, atmo.tint, atmo.dark, atmo.weatherMask, atmo.weather, drawingLayer, atmo.fog, movementG, wallG, doorLayer, lightLayer, chestLayer, soundLayer, tokenLayer, noteLayer, overlay, tplLayer, battleLayer, drawG, pingG)
       a.stage.addChild(world)
       a.stage.eventMode = 'static'
       a.stage.hitArea = a.screen
@@ -217,11 +215,14 @@
       })
       a.canvas.addEventListener('wheel', onWheel, { passive: false })
       a.canvas.addEventListener('contextmenu', (e) => e.preventDefault())
-      a.ticker.add(drawPings)
-      a.ticker.add(tickBattle)
-      a.ticker.add(tickWalks)
-      a.ticker.add(tickFog)
-      a.ticker.add(tickAtmosphere)
+      // Один общий цикл: каждый слой получает кадр отсюда.
+      loop.add('pings', (now) => table.scene && drawPings(ctx, pingG, grid(), table.pings, now))
+      loop.add('battle', (now) => table.scene && effects.tick(grid(), table.battleVisuals, now))
+      loop.add('walks', (now) => motion.tick(now))
+      loop.add('fog', (now) => table.scene && atmo.tickFog(table.scene, table.vision, isMaster, editing, now))
+      loop.add('weather', (now) => table.scene && atmo.tickWeather(table.scene, table.vision, isMaster, editing, now))
+      loop.add('hud', () => reportHud())
+      loop.attach(a.ticker)
       app = a
     })
     // Окно могло быть скрыто при создании (у мастера) — следим за размером сами.
@@ -234,10 +235,35 @@
     return () => {
       ro.disconnect()
       destroyed = true
+      loop.detach()
       if (app) app.destroy(true, { children: true })
       app = null
     }
   })
+
+  // ---------- HUD токена: положение на экране каждый кадр ----------
+  let lastHud = ''
+  function reportHud() {
+    if (!onHudRect) return
+    const v = hudToken ? tokenViews.get(hudToken) : undefined
+    const t = hudToken ? table.tokens.find((x) => x.id === hudToken) : undefined
+    if (!v || !t || !app) {
+      if (lastHud) {
+        lastHud = ''
+        onHudRect(null)
+      }
+      return
+    }
+    const rect = app.canvas.getBoundingClientRect()
+    const k = world.scale.x
+    const size = t.size * cell() * k
+    const x = rect.left + world.x + v.root.x * k - size / 2
+    const y = rect.top + world.y + v.root.y * k - size / 2
+    const key = `${Math.round(x)}|${Math.round(y)}|${Math.round(size)}`
+    if (key === lastHud) return
+    lastHud = key
+    onHudRect({ x, y, w: size, h: size })
+  }
 
   // ---------- сцена: карта, сетка, слои ----------
   $effect(() => {
@@ -256,7 +282,7 @@
   $effect(() => {
     const l = layers
     if (!app || !l) return
-    // Видимость слоёв — удобство редактора мастера; игроки видят всё, кроме заметок.
+    // Видимость слоёв — удобство мастера; игроки видят всё, кроме заметок.
     mapSprite.visible = !isMaster || l.background.visible
     objectLayer.visible = !isMaster || l.objects.visible
     chestLayer.visible = objectLayer.visible
@@ -281,148 +307,37 @@
         const inset = Math.min(2, g.size / 8)
         movementG.rect(p.x - g.size / 2 + inset, p.y - g.size / 2 + inset, g.size - 2 * inset, g.size - 2 * inset)
       }
-      movementG.fill({ color: BRASS, alpha: origin ? 0.34 : 0.12 })
-        .stroke({ color: BRASS, alpha: origin ? 0.92 : 0.45, width: origin ? 2.5 : 1 })
+      movementG.fill({ color: 0xe8c574, alpha: origin ? 0.34 : 0.12 })
+        .stroke({ color: 0xe8c574, alpha: origin ? 0.92 : 0.45, width: origin ? 2.5 : 1 })
     }
   })
 
-  // ---------- туман и тьма ----------
-  let lastFog = 0
-  let lastWeather = 0
-  type Tone = [number, number, number, number, number]
-  let fromTone: Tone = [255, 255, 255, 0, 0]
-  let toTone: Tone = fromTone
-  let changedTone = 0
-  let toneScene = ''
-
-  function tone(now: number): Tone {
-    const step = Math.min(1, Math.max(0, (now - changedTone) / 1450))
-    const blend = step * step * (3 - 2 * step)
-    return fromTone.map((n, i) => n + (toTone[i] - n) * blend) as Tone
-  }
-
+  // ---------- свет, туман, погода ----------
   $effect(() => {
     const scene = table.scene
     if (!app || !scene) return
-    const tint = scene.atmosphere?.tint ?? '#ffffff'
-    const rgb = parseInt(tint.slice(1), 16)
-    const target: Tone = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, tint.toLowerCase() === '#ffffff' ? 0 : 0.22, scene.lighting.darkness]
-    const now = performance.now()
-    if (toneScene !== scene.id || !toTone.every((n, i) => n === target[i])) {
-      fromTone = toneScene === scene.id ? tone(now) : target
-      toTone = target
-      changedTone = now
-      toneScene = scene.id
-    }
-    paintTint(now)
+    void scene.atmosphere
+    void scene.lighting
+    atmo.setTone(scene, editing)
   })
-
-  function paintTint(now: number) {
-    if (!table.scene) return
-    const [r, g, b, alpha, darkness] = tone(now)
-    const { w, h } = sceneSize(table.scene)
-    ambientTint.clear()
-    if (!editing && table.scene.lighting.vision && darkness > 0.001) {
-      ambientTint.rect(0, 0, w, h).fill({ color: 0x131728, alpha: darkness * 0.19 })
-    }
-    if (!editing && alpha > 0.001) {
-      const color = (Math.round(r) << 16) + (Math.round(g) << 8) + Math.round(b)
-      ambientTint.rect(0, 0, w, h).fill({ color, alpha })
-    }
-  }
 
   $effect(() => {
     const scene = table.scene
     const cells = table.vision.revealed
     if (!app || !scene) return
-    weatherMask.clear()
-    weatherG.mask = !isMaster && scene.lighting.fog ? weatherMask : null
-    if (!weatherG.mask) return
-    const grid = scene.grid
-    for (const [col, row] of cells) {
-      const center = cellCenter(grid, col, row)
-      if (grid.kind === 'hexRows' || grid.kind === 'hexCols') {
-        weatherMask.poly(hexCorners(grid, center), true)
-      } else {
-        weatherMask.rect(center.x - grid.size / 2, center.y - grid.size / 2, grid.size, grid.size)
-      }
-    }
-    weatherMask.fill(0xffffff)
-    if (cells.length === 0) weatherG.clear()
+    atmo.maskWeather(scene, cells, isMaster)
   })
 
-  function tickAtmosphere() {
-    if (!table.scene) return
-    const now = performance.now()
-    if (now - lastWeather < 38) return
-    lastWeather = now
-    const { atmosphere, lighting } = table.scene
-    paintTint(now)
-    if (!atmosphere || editing || (!isMaster && lighting.fog && !table.vision.revealed.length)) {
-      weatherG.clear()
-      return
-    }
-    const { w, h } = sceneSize(table.scene)
-    paintWeather(weatherG, atmosphere, w, h, now)
-  }
-
-  function renderFog() {
+  $effect(() => {
     const s = table.scene
     const v = table.vision
     const master = isMaster
     const ed = editing
     if (!app || !s) return
-    const { w, h } = sceneSize(s)
-    // В редакторе мастер видит туман, но не тьму: чертить в темноте неудобно.
-    const lighting = ed ? { ...s.lighting, vision: false, darkness: 0 } : s.lighting
-    const now = performance.now()
-    const on = fogView.render({ w, h, grid: s.grid, lighting, vision: v, master, flicker: now / 1000, visualDarkness: ed ? 0 : tone(now)[4] })
-    darkTex = paint(darkSprite, fogView.dark, darkTex, on.dark, w, h)
-    fogTex = paint(fogSprite, fogView.fog, fogTex, on.fog, w, h)
-  }
-  $effect(() => {
-    // Зависимости: сцена, вид и режим.
-    void table.scene
-    void table.vision
-    void isMaster
-    void editing
-    renderFog()
+    atmo.renderFog(s, v, master, ed)
   })
-  /** Пауза между кадрами мерцания; растёт, если отрисовка тьмы дорогая (большая карта). */
-  let fogGap = 70
-  /** Мерцание огня: перерисовываем тьму, пока на сцене есть живой огонь. */
-  function tickFog() {
-    const now = performance.now()
-    if (now - lastFog < fogGap) return
-    const s = table.scene
-    if (!s || editing) return
-    const fading = now - changedTone < 1550
-    if (!fading && (!table.vision.lights.some((l) => l.flame) || (!s.lighting.vision && s.lighting.darkness <= 0.01))) return
-    lastFog = now
-    renderFog()
-    // Не тратим на мерцание больше ~15% времени кадра.
-    const cost = performance.now() - now
-    fogGap = Math.max(70, Math.min(400, cost * 7))
-  }
-
-  /** Показать холст спрайтом на всю сцену (текстуру пересоздаём при смене размера). */
-  function paint(sp: Sprite, canvas: HTMLCanvasElement, tex: Texture | null, on: boolean, w: number, h: number): Texture | null {
-    sp.visible = on
-    if (!on) return tex
-    if (!tex || tex.source.pixelWidth !== canvas.width || tex.source.pixelHeight !== canvas.height) {
-      tex?.destroy(false)
-      tex = new Texture({ source: new CanvasSource({ resource: canvas }) })
-      sp.texture = tex
-    } else tex.source.update()
-    sp.position.set(0, 0)
-    sp.width = w
-    sp.height = h
-    return tex
-  }
 
   // ---------- стены и двери ----------
-  const WALL = 0x66c6dd
-  const DOOR = 0xf0d388
   $effect(() => {
     const walls = isMaster ? table.walls : (table.vision.doors ?? [])
     const ed = editing
@@ -431,21 +346,8 @@
     void table.scene?.grid
     if (!app) return
     wallG.clear()
-    const k = world.scale.x || 1
-    if (show && ed) {
-      for (const w of walls) {
-        const color = w.door ? DOOR : WALL
-        const width = Math.max(3, 4 / k) * (sel === w.id ? 1.8 : 1)
-        const alpha = w.blocks.sight ? 1 : 0.55
-        wallG.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width: width + 3 / k, color: 0x000000, alpha: 0.7 })
-        wallG.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width, color: sel === w.id ? 0xffffff : color, alpha })
-        if (w.door?.open) wallG.circle((w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2, 6 / k).fill({ color: DOOR })
-      }
-      for (const w of walls) {
-        for (const [x, y] of [[w.x1, w.y1], [w.x2, w.y2]]) wallG.circle(x, y, Math.max(3, 4 / k)).fill({ color: 0x0b1a20 }).stroke({ width: 1.5 / k, color: WALL })
-      }
-    }
-    // Двери в игре: мастер открывает и закрывает их кликом.
+    if (show && ed) drawWalls(ctx, wallG, walls, sel)
+    // Двери в игре: щелчок открывает и закрывает.
     const seen = new Set<string>()
     if ((show || !isMaster) && !ed) {
       for (const w of walls) {
@@ -455,31 +357,13 @@
         const key = [w.door.open, w.door.locked, w.x1, w.y1, w.x2, w.y2, cell()].join('|')
         if (v.key !== key) {
           v.key = key
-          drawDoor(v.root, w)
+          drawDoor(ctx, v.root, w)
         }
         v.root.cursor = 'pointer'
       }
     }
     prune(doorViews, seen)
   })
-
-  function drawDoor(root: Container, w: Wall) {
-    clear(root)
-    const g = new Graphics()
-    const open = !!w.door?.open
-    const color = open ? 0x6fbf7a : w.door?.locked ? 0xc77b63 : DOOR
-    g.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width: Math.max(3, cell() * 0.07), color, alpha: open ? 0.5 : 0.9 })
-    const cx = (w.x1 + w.x2) / 2
-    const cy = (w.y1 + w.y2) / 2
-    const r = Math.max(9, cell() * 0.18)
-    g.circle(cx, cy, r).fill({ color: 0x1a120c }).stroke({ width: 2, color })
-    const icon = new Graphics().svg(`<svg viewBox="0 0 24 24"><path d="M6 21V4.5C6 3.7 6.7 3 7.5 3h9c.8 0 1.5.7 1.5 1.5V21M3 21h18" fill="none" stroke="#${color.toString(16)}" stroke-width="2.2"/></svg>`)
-    const kk = (r * 1.2) / 24
-    icon.scale.set(kk)
-    icon.position.set(cx - 12 * kk, cy - 12 * kk)
-    root.addChild(g, icon)
-    root.hitArea = { contains: (x: number, y: number) => (x - cx) ** 2 + (y - cy) ** 2 <= (r + 4) ** 2 }
-  }
 
   function onDoorDown(e: FederatedPointerEvent, id: string) {
     if (table.areaTemplate || tool !== 'select' || e.button !== 0) return
@@ -488,7 +372,7 @@
     if (w) onToggleDoor?.(w)
   }
 
-  // ---------- источники света (редактор) ----------
+  // ---------- источники света ----------
   $effect(() => {
     const list = table.lights
     const ed = editing
@@ -506,7 +390,7 @@
         const key = [l.bright, l.dim, l.color, l.hidden, l.disabled, ed, sel === l.id, s.grid.size, s.grid.feet].join('|')
         if (v.key !== key) {
           v.key = key
-          drawLight(v.root, l, sel === l.id)
+          drawLight(ctx, v.root, l, sel === l.id, s.grid.size / Math.max(1, s.grid.feet))
         }
         v.root.eventMode = locked && ed ? 'none' : 'static'
         v.root.cursor = ed ? 'move' : 'pointer'
@@ -515,28 +399,6 @@
     }
     prune(lightViews, seen)
   })
-
-  function drawLight(root: Container, l: Light, isSel: boolean) {
-    clear(root)
-    const px = grid().size / Math.max(1, grid().feet)
-    const color = l.disabled ? 0x756e63 : parseInt(l.color.slice(1), 16)
-    const g = new Graphics()
-    const outer = Math.max(l.bright, l.dim) * px
-    if (editing && outer > 0) g.circle(0, 0, outer).stroke({ width: 1.5, color: 0x9fe6f7, alpha: 0.46 })
-    if (editing && l.bright > 0 && l.bright < l.dim) g.circle(0, 0, l.bright * px).stroke({ width: 1.5, color: 0x9fe6f7, alpha: 0.72 })
-    const r = Math.max(9, cell() * 0.18)
-    g.circle(0, 0, r).fill({ color: 0x1a120c }).stroke({ width: isSel ? 3 : 2, color: isSel ? 0xffffff : color })
-    g.circle(0, 0, r * 0.45).fill({ color })
-    root.addChild(g)
-    const label = new Text({
-      text: l.disabled ? 'выключен' : l.hidden ? 'скрыт' : `свет ${Math.max(l.bright, l.dim)} / ${l.bright} фт`,
-      style: { fontFamily: 'Segoe UI, sans-serif', fontSize: Math.max(10, cell() * 0.18), fill: 0x9fe6f7, stroke: { color: 0x000000, width: 3 } },
-    })
-    label.anchor.set(0.5, 0)
-    label.position.set(0, r + 4)
-    root.addChild(label)
-    root.hitArea = { contains: (x: number, y: number) => x * x + y * y <= (r + 4) ** 2 }
-  }
 
   function onLightDown(e: FederatedPointerEvent, id: string) {
     if (table.areaTemplate) return
@@ -552,6 +414,7 @@
     startDrag(e, 'light', id, lightViews.get(id))
   }
 
+  // ---------- звуки на карте ----------
   $effect(() => {
     const sources = isMaster ? table.scene?.audio?.sources ?? [] : []
     if (!app) return
@@ -567,19 +430,46 @@
       const key = `${s.enabled}|${s.hidden}|${cell()}`
       if (v.key !== key) {
         v.key = key
-        clear(v.root)
-        const r = Math.max(9, cell() * 0.17)
-        const color = !s.enabled ? 0x79716a : s.hidden ? 0xc58cd4 : 0x96d6e2
-        const icon = new Graphics().circle(0, 0, r).fill(0x1a120c).stroke({ width: 2, color })
-        icon.poly([-5, -2, -2, -2, 2, -5, 2, 5, -2, 2, -5, 2], true).fill(color)
-        icon.moveTo(4, -4).quadraticCurveTo(9, 0, 4, 4).stroke({ width: 1.5, color })
-        v.root.addChild(icon)
+        drawSound(ctx, v.root, s)
       }
       v.root.position.set(s.x, s.y)
       v.root.cursor = 'pointer'
     }
     prune(soundViews, ids)
   })
+
+  // ---------- рисунки ----------
+  $effect(() => {
+    const list = table.drawings
+    if (!app) return
+    const seen = new Set<string>()
+    for (const d of list) {
+      seen.add(d.id)
+      const v = ensure(drawingViews, drawingLayer, d.id, () => {})
+      v.root.eventMode = 'none'
+      const key = [d.shape, d.color, d.width, d.text, d.points.length, d.points[0], d.points.at(-1)].join('|')
+      if (v.key !== key) {
+        v.key = key
+        drawDrawing(v.root, d)
+      }
+    }
+    prune(drawingViews, seen)
+  })
+
+  $effect(() => {
+    const pts = sketch
+    const shape = tool
+    const color = table.me?.color ?? '#ffffff'
+    if (!app) return
+    const preview = overlay.getChildByLabel('sketch') as Container | null
+    preview?.destroy({ children: true })
+    if (!pts || pts.length < 2) return
+    const c = new Container({ label: 'sketch' })
+    drawDrawing(c, { shape: shape === 'drawRect' ? 'rect' : shape === 'drawEllipse' ? 'ellipse' : 'free', points: shape === 'drawFree' ? pts : [pts[0], pts.at(-1)!], width: sketchWidth(), color, text: '' })
+    overlay.addChild(c)
+  })
+
+  const sketchWidth = () => Math.max(2, Math.round(cell() * 0.06))
 
   // ---------- рисование стен и кисть тумана ----------
   /** Точки текущей ломаной стен и курсор. */
@@ -619,7 +509,7 @@
     if (wallDoor && wallPts.length === 2) finishWalls()
   }
 
-  /** Двойной клик, Enter или правый клик — ломаная готова. */
+  /** Двойной щелчок, Enter или правый щелчок — ломаная готова. */
   export function finishWalls() {
     const pts = wallPts
     wallPts = []
@@ -639,6 +529,7 @@
   export function cancelWalls() {
     wallPts = []
     wallCursor = null
+    sketch = null
   }
 
   /** Клетки под кистью тумана. */
@@ -688,66 +579,6 @@
     if (cells.length) drawG.fill({ color: reveal ? 0x9fe6f7 : 0x0e121e, alpha: reveal ? 0.25 : 0.6 })
   })
 
-  /** Ближайшая стена к точке (для выбора в редакторе). */
-  function wallAt(p: Pt): Wall | null {
-    const tol = 8 / (world.scale.x || 1)
-    let best: Wall | null = null
-    let bestD = tol
-    for (const w of table.walls) {
-      const dx = w.x2 - w.x1
-      const dy = w.y2 - w.y1
-      const len2 = dx * dx + dy * dy || 1
-      const t = Math.max(0, Math.min(1, ((p.x - w.x1) * dx + (p.y - w.y1) * dy) / len2))
-      const d = Math.hypot(p.x - (w.x1 + t * dx), p.y - (w.y1 + t * dy))
-      if (d < bestD) {
-        bestD = d
-        best = w
-      }
-    }
-    return best
-  }
-
-
-  /** Портрет героя для токена: галерея (SVG → холст) или загруженная картинка. */
-  function portraitTexture(p: Portrait): Promise<Texture> {
-    if (p.kind === 'upload') return texture(p.asset)
-    const key = `gallery:${p.id}`
-    let t = textures.get(key)
-    if (!t) {
-      t = (async () => {
-        const img = new Image()
-        img.src = `/portraits/${p.id}.svg`
-        await img.decode()
-        const canvas = document.createElement('canvas')
-        canvas.width = canvas.height = 256
-        canvas.getContext('2d')!.drawImage(img, 0, 0, 256, 256)
-        return Texture.from(canvas)
-      })()
-      textures.set(key, t)
-      t.catch(() => textures.delete(key))
-    }
-    return t
-  }
-
-  function texture(asset: string): Promise<Texture> {
-    return imageTexture(`asset:${asset}`, () => link.mediaUrl(asset))
-  }
-
-  function imageTexture(key: string, resolveUrl: () => string | Promise<string>): Promise<Texture> {
-    let t = textures.get(key)
-    if (!t) {
-      t = (async () => {
-        const img = new Image()
-        img.src = await resolveUrl()
-        await img.decode()
-        return Texture.from(img)
-      })()
-      textures.set(key, t)
-      t.catch(() => textures.delete(key))
-    }
-    return t
-  }
-
   async function loadMap(s: Scene) {
     const asset = s.map?.asset ?? ''
     if (asset === mapAsset) return
@@ -757,7 +588,7 @@
       return
     }
     try {
-      const tex = await texture(asset)
+      const tex = await textures.asset(asset)
       if (mapAsset !== asset || !table.scene?.map) return
       mapSprite.texture = tex
       mapSprite.width = table.scene.map.width
@@ -771,7 +602,7 @@
     const g = s.grid
     const { w, h } = gridExtent(g)
     gridG.clear()
-    if (!s.map) gridG.rect(0, 0, w, h).fill({ color: 0x2a2520 })
+    if (!s.map) gridG.rect(0, 0, w, h).fill({ color: 0x2a2724 })
     if (g.kind === 'none' && !ed) return
     if (g.kind === 'hexRows' || g.kind === 'hexCols') {
       for (let c = 0; c < g.cols; c++) {
@@ -804,32 +635,6 @@
     fittedScene = s.id
   }
 
-  // ---------- общие помощники для слоёв ----------
-  function ensure(map: Map<string, View>, layer: Container, id: string, down: (e: FederatedPointerEvent) => void): View {
-    let v = map.get(id)
-    if (!v) {
-      v = { root: new Container(), key: '' }
-      v.root.eventMode = 'static'
-      v.root.on('pointerdown', down)
-      layer.addChild(v.root)
-      map.set(id, v)
-    }
-    return v
-  }
-
-  function prune(map: Map<string, View>, seen: Set<string>) {
-    for (const [id, v] of map) {
-      if (!seen.has(id)) {
-        v.root.destroy({ children: true })
-        map.delete(id)
-      }
-    }
-  }
-
-  function clear(root: Container) {
-    root.removeChildren().forEach((c) => c.destroy({ children: true }))
-  }
-
   // ---------- токены ----------
   $effect(() => {
     const list = table.tokens
@@ -839,6 +644,7 @@
     const ed = editing
     const s = table.scene
     const turn = table.turnToken
+    const aimed = new Set(targets)
     if (!app || !s) return
     const seen = new Set<string>()
     for (const t of list) {
@@ -848,11 +654,11 @@
       const asset = t.image ?? (t.stat ? table.monsterArt[t.stat] : undefined)
       const artUrl = t.stat ? wikiArtUrl(`monster/${t.stat}`) : undefined
       const hpKey = t.hp ? `${t.hp.current}/${t.hp.max}/${t.hp.temp}` : (t.health ?? '')
-      const key = [t.name, t.size, t.color, t.owner, t.hidden, !!t.shop, sel === t.id, meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id].join('|')
+      const key = [t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id, meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id)].join('|')
       const v = ensure(tokenViews, tokenLayer, t.id, (e) => onTokenDown(e, t.id))
       if (v.key !== key) {
-        const builtIn = () => artUrl ? imageTexture(`wiki:${artUrl}`, () => artUrl) : null
-        v.art = portrait ? portraitTexture(portrait) : asset ? texture(asset).catch(builtIn) : builtIn()
+        const builtIn = () => artUrl ? textures.image(`wiki:${artUrl}`, () => artUrl) : null
+        v.art = portrait ? textures.portrait(portrait) : asset ? textures.asset(asset).catch(builtIn) : builtIn()
         const kneeling = lifeStatus(t) === 'Без сознания' || lifeStatus(t) === 'Стабилен'
         if (v.kneeling === false && kneeling) v.fallStarted = performance.now()
         if (!kneeling) {
@@ -860,7 +666,7 @@
           v.root.scale.y = 1
         } else if (v.fallStarted === undefined) v.root.scale.y = 0.82
         v.kneeling = kneeling
-        drawToken(v.root, t, sel === t.id, t.owner === meId, v.art, turn === t.id)
+        drawToken(ctx, v.root, t, { selected: sel === t.id, mine: t.owner === meId, turn: turn === t.id, targeted: aimed.has(t.id) }, v.art)
         v.key = key
       }
       v.root.eventMode = locked ? 'none' : 'static'
@@ -868,6 +674,7 @@
       const p = cellCenter(s.grid, t.col, t.row, t.size)
       const from = v.cell
       const route = table.takeWalk(t.id)
+      const walks = motion.walks
       if (!v.seen) {
         v.root.position.set(p.x, p.y)
         v.seen = true
@@ -892,7 +699,7 @@
       } else if (Math.hypot(v.root.x - p.x, v.root.y - p.y) > 0.5) {
         const w = walks.get(t.id)
         if (!w || w.toCol !== t.col || w.toRow !== t.row) {
-          // Правки из редактора приходят без игрового маршрута.
+          // Правки мастера приходят без игрового маршрута.
           const cells = from ? stepCells(from.col, from.row, t.col, t.row) : []
           const path = [{ x: v.root.x, y: v.root.y }, ...cells.map(([c, r]) => cellCenter(s.grid, c, r, t.size)), p]
           const step = Math.min(150, 1400 / Math.max(1, path.length - 1))
@@ -904,148 +711,6 @@
     prune(tokenViews, seen)
   })
 
-  function tickWalks() {
-    const now = performance.now()
-    for (const v of tokenViews.values()) {
-      if (v.fallStarted === undefined) continue
-      const progress = Math.min(1, (now - v.fallStarted) / 260)
-      v.root.scale.y = 1 - 0.18 * progress
-      if (progress === 1) v.fallStarted = undefined
-    }
-    for (const [id, w] of walks) {
-      const v = tokenViews.get(id)
-      if (!v) {
-        walks.delete(id)
-        continue
-      }
-      // Шаг за шагом: в каждой клетке короткое замедление, как шаг фигуры.
-      const steps = w.path.length - 1
-      const f = Math.min(steps, (now - w.start) / w.step)
-      const i = Math.min(steps - 1, Math.floor(f))
-      const k = f - i
-      const e = k < 1 ? 1 - (1 - k) ** 2 : 1
-      const a = w.path[i]
-      const b = w.path[i + 1]
-      v.root.position.set(a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e)
-      if (f >= steps) walks.delete(id)
-    }
-  }
-
-  /** Промежуточные клетки по прямой между двумя (без начальной и конечной). */
-  function stepCells(c0: number, r0: number, c1: number, r1: number): [number, number][] {
-    const n = Math.max(Math.abs(c1 - c0), Math.abs(r1 - r0))
-    if (n > 40) return [] // через всю карту — без шагов, иначе слишком долго
-    const out: [number, number][] = []
-    for (let i = 1; i < n; i++) out.push([c0 + Math.round(((c1 - c0) * i) / n), r0 + Math.round(((r1 - r0) * i) / n)])
-    return out
-  }
-
-  function drawToken(root: Container, t: Token, isSel: boolean, mine: boolean, art: Promise<Texture | null> | null, isTurn: boolean) {
-    clear(root)
-    const r = (t.size * cell()) / 2 - Math.max(3, cell() * 0.06)
-    const ring = t.owner ? BRASS : IRON
-    const g = new Graphics()
-    if (isTurn) {
-      // Чей ход: тёплое свечение и золотое кольцо.
-      g.circle(0, 0, r + 14).fill({ color: 0xf0a046, alpha: 0.22 })
-      g.circle(0, 0, r + 10).stroke({ width: 2.5, color: 0xf0d388 })
-    }
-    g.circle(2, 4, r + 2).fill({ color: 0x000000, alpha: 0.55 })
-    g.circle(0, 0, r + 2).fill({ color: ring })
-    g.circle(0, 0, r - 1.5).fill({ color: 0x0c0907 })
-    g.circle(0, 0, r - 3).fill({ color: t.color })
-    g.circle(-r * 0.3, -r * 0.35, r * 0.55).fill({ color: 0xffffff, alpha: 0.12 })
-    if (isSel) g.circle(0, 0, r + 7).stroke({ width: 2.5, color: editing ? CYAN : 0xf0d388 })
-    if (mine && !isSel) g.circle(0, 0, r + 5).stroke({ width: 1.5, color: 0xf0d388, alpha: 0.6 })
-    root.addChild(g)
-    const letter = new Text({
-      text: (t.name.trim()[0] ?? '?').toUpperCase(),
-      style: { fontFamily: SERIF, fontSize: Math.max(10, r * 0.95), fill: 0xffffff, stroke: { color: 0x000000, width: 3 } },
-    })
-    letter.anchor.set(0.5)
-    root.addChild(letter)
-    if (art) {
-      const inner = r - 3
-      const sprite = new Sprite()
-      sprite.anchor.set(0.5)
-      const mask = new Graphics().circle(0, 0, inner).fill({ color: 0xffffff })
-      sprite.mask = mask
-      root.addChild(mask, sprite)
-      void art.then((tex) => {
-        if (sprite.destroyed || !tex) return
-        sprite.texture = tex
-        sprite.scale.set(inner * 2 / Math.min(tex.width, tex.height))
-        letter.visible = false
-      }).catch(() => {})
-    }
-    const plate = new Text({
-      text: t.name,
-      style: { fontFamily: 'Segoe UI, sans-serif', fontSize: Math.max(10, cell() * 0.22), fill: 0xebe0cb, stroke: { color: 0x000000, width: 3 } },
-    })
-    plate.anchor.set(0.5, 0)
-    plate.position.set(0, r + 6)
-    root.addChild(plate)
-    if (t.shop) {
-      const coin = new Graphics()
-        .circle(0, 0, r * 0.34).fill(0x342612)
-        .circle(0, 0, r * 0.29).stroke({ width: 1.5, color: 0xe7be63 })
-        .ellipse(0, 0, r * 0.10, r * 0.17).stroke({ width: 1, color: 0xe7be63 })
-      coin.position.set(-r * 0.64, -r * 0.7)
-      root.addChild(coin)
-    }
-    // Кольцо хитов (точные хиты — мастеру, игроку — у союзников).
-    if (t.hp && t.hp.max > 0) {
-      const ring = new Graphics()
-      const rr = r + 5.5
-      const frac = Math.max(0, Math.min(1, t.hp.current / t.hp.max))
-      ring.circle(0, 0, rr).stroke({ width: 3.5, color: 0x2a0f0b })
-      if (frac > 0) {
-        // Без moveTo дуга продолжает путь из центра — была линия от центра вверх.
-        ring.moveTo(0, -rr).arc(0, 0, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac).stroke({ width: 3.5, color: frac > 0.5 ? 0x6fbf7a : frac > 0.25 ? 0xe0a04a : 0xe0604a, cap: 'round' })
-      }
-      if (t.hp.temp > 0) ring.circle(0, 0, rr + 3.5).stroke({ width: 2, color: 0x8fb7ef, alpha: 0.9 })
-      root.addChild(ring)
-    }
-    // Значки состояний по дуге справа сверху.
-    tokenConditions(t).filter((id) => conditionInfo(id)).slice(0, 5).forEach((id, i) => {
-      const info = conditionInfo(id)
-      if (!info) return
-      const a = -Math.PI / 4 + (i * Math.PI) / 5
-      const bx = Math.cos(a - Math.PI / 4) * (r + 2)
-      const by = Math.sin(a - Math.PI / 4) * (r + 2)
-      const br = Math.max(8, cell() * 0.15)
-      const badge = new Graphics()
-      badge.circle(0, 0, br).fill({ color: 0x1a120c }).stroke({ width: 1.5, color: info.color })
-      const icon = new Graphics().svg(`<svg viewBox="0 0 24 24"><path d="${info.path}" fill="none" stroke="#${info.color.toString(16).padStart(6, '0')}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`)
-      const k = (br * 1.3) / 24
-      icon.scale.set(k)
-      icon.position.set(-12 * k, -12 * k)
-      badge.addChild(icon)
-      badge.position.set(bx, by)
-      root.addChild(badge)
-    })
-    const life = lifeStatus(t)
-    if (life) {
-      const badge = new Text({
-        text: life === 'Без сознания' ? 'На колене' : life,
-        style: { fontFamily: 'Segoe UI, sans-serif', fontSize: Math.max(11, cell() * 0.2), fill: life === 'Мёртв' ? 0xff9992 : 0xffde9a, stroke: { color: 0x201510, width: 4 } },
-      })
-      badge.anchor.set(0.5, 0.5)
-      badge.position.set(0, r * 0.8)
-      root.addChild(badge)
-    }
-    root.alpha = t.hidden ? 0.5 : 1
-    if (t.hidden) {
-      const tag = new Text({
-        text: 'скрыт',
-        style: { fontFamily: 'Segoe UI, sans-serif', fontSize: Math.max(9, cell() * 0.15), fill: 0xcbb8ff, stroke: { color: 0x000000, width: 3 } },
-      })
-      tag.anchor.set(0.5, 1)
-      tag.position.set(0, -r - 6)
-      root.addChild(tag)
-    }
-  }
-
   // ---------- объекты ----------
   $effect(() => {
     const list = table.objects
@@ -1056,58 +721,18 @@
     const seen = new Set<string>()
     for (const o of list) {
       seen.add(o.id)
-      const v = ensure(objectViews, o.chest ? chestLayer : objectLayer, o.id, (e) => onObjectDown(e, o.id))
-      const key = [o.asset, o.w, o.h, o.chest?.name, o.chest?.locked, o.chest?.opened, o.chest?.hidden, sel === o.id].join('|')
+      const v = ensure(objectViews, chestOf(o) ? chestLayer : objectLayer, o.id, (e) => onObjectDown(e, o.id))
+      const key = [o.asset, o.w, o.h, chestOf(o)?.name, chestOf(o)?.locked, chestOf(o)?.opened, chestOf(o)?.hidden, sel === o.id].join('|')
       if (v.key !== key) {
         v.key = key
-        drawObject(v.root, o, sel === o.id)
+        drawObject(textures, v.root, o, sel === o.id)
       }
-      v.root.eventMode = active || (!editing && o.chest) ? 'static' : 'none'
+      v.root.eventMode = active || (!editing && chestOf(o)) ? 'static' : 'none'
       v.root.cursor = editing ? 'move' : 'pointer'
       if (drag !== o.id) v.root.position.set(o.x, o.y)
     }
     prune(objectViews, seen)
   })
-
-  function drawObject(root: Container, o: SceneObject, isSel: boolean) {
-    clear(root)
-    root.alpha = o.chest?.hidden ? 0.58 : 1
-    if (o.chest) {
-      const { w, h, chest } = o
-      const gold = chest.locked ? 0xda8a60 : 0xe8c574
-      const g = new Graphics().rect(0, 0, w, h).fill({ color: 0, alpha: 0.001 })
-      g.ellipse(w * .51, h * .78, w * .45, h * .13).fill({ color: 0x000000, alpha: 0.55 })
-      g.roundRect(w * .08, h * .38, w * .84, h * .41, w * .06).fill(0x583321)
-        .stroke({ width: Math.max(1, w * .035), color: gold })
-      g.roundRect(w * .08, h * (chest.opened ? .17 : .25), w * .84, h * .26, w * .09).fill(chest.opened ? 0x28190f : 0x8e5733)
-        .stroke({ width: Math.max(1, w * .035), color: gold })
-      g.roundRect(w * .42, h * .43, w * .16, h * .16, w * .03).fill(gold)
-      if (chest.locked) g.circle(w * .5, h * .50, w * .025).fill(0x332019)
-      if (isSel) g.roundRect(0, 0, w, h, w * .08).stroke({ width: 2, color: BRASS })
-      root.addChild(g)
-      return
-    }
-    const sprite = new Sprite()
-    sprite.width = o.w
-    sprite.height = o.h
-    root.addChild(sprite)
-    texture(o.asset)
-      .then((tex) => {
-        if (sprite.destroyed) return
-        sprite.texture = tex
-        sprite.width = o.w
-        sprite.height = o.h
-      })
-      .catch(() => {})
-    if (isSel) {
-      const g = new Graphics()
-      g.rect(-3, -3, o.w + 6, o.h + 6).stroke({ width: 2, color: CYAN })
-      for (const [x, y] of [[0, 0], [o.w, 0], [0, o.h], [o.w, o.h]]) {
-        g.rect(x - 5, y - 5, 10, 10).fill({ color: 0x0b1a20 }).stroke({ width: 2, color: CYAN })
-      }
-      root.addChild(g)
-    }
-  }
 
   // ---------- заметки мастера ----------
   $effect(() => {
@@ -1124,7 +749,7 @@
       const key = [n.title, n.mechanism?.kind, n.mechanism?.kind === 'trap' && n.mechanism.armed, sel === n.id, cell()].join('|')
       if (v.key !== key) {
         v.key = key
-        drawNote(v.root, n, sel === n.id)
+        drawNote(ctx, v.root, n, sel === n.id)
       }
       v.root.eventMode = locked ? 'none' : 'static'
       v.root.cursor = ed ? 'move' : 'pointer'
@@ -1132,24 +757,6 @@
     }
     prune(noteViews, seen)
   })
-
-  function drawNote(root: Container, n: Note, isSel: boolean) {
-    clear(root)
-    const r = Math.max(10, cell() * 0.24)
-    const g = new Graphics()
-    g.circle(1, 3, r).fill({ color: 0x000000, alpha: 0.5 })
-    g.circle(0, 0, r).fill({ color: 0x1f1a2c }).stroke({ width: isSel ? 3 : 2, color: isSel ? 0xffffff : 0x9b7fe0 })
-    g.circle(0, -r * 0.15, r * 0.32).stroke({ width: 2, color: 0xcbb8ff })
-    g.moveTo(0, r * 0.2).lineTo(0, r * 0.55).stroke({ width: 2, color: 0xcbb8ff })
-    root.addChild(g)
-    const label = new Text({
-      text: n.mechanism?.kind === 'trap' ? `${n.mechanism.armed ? 'Ловушка' : 'Разоружена'} · ${n.title}` : n.mechanism?.kind === 'lever' ? `Рычаг · ${n.title}` : n.title,
-      style: { fontFamily: 'Segoe UI, sans-serif', fontSize: Math.max(10, cell() * 0.2), fill: 0xcbb8ff, stroke: { color: 0x000000, width: 3 } },
-    })
-    label.anchor.set(0.5, 0)
-    label.position.set(0, r + 4)
-    root.addChild(label)
-  }
 
   // ---------- линейки и калибровка ----------
   $effect(() => {
@@ -1159,9 +766,10 @@
     const color = table.me?.color ?? '#f0d388'
     void table.scene?.grid
     if (!app || !table.scene) return
-    clear(overlay)
-    for (const [, r] of others) drawRuler(r.points, r.color)
-    if (mine) drawRuler(mine, color)
+    const keep = overlay.getChildByLabel('sketch')
+    for (const child of [...overlay.children]) if (child !== keep) child.destroy({ children: true })
+    for (const [, r] of others) drawRuler(ctx, overlay, grid(), r.points, r.color)
+    if (mine) drawRuler(ctx, overlay, grid(), mine, color)
     if (c) {
       const g = new Graphics()
       const x = Math.min(c.a.x, c.b.x)
@@ -1173,30 +781,8 @@
     }
   })
 
-  function drawRuler(p: [number, number, number, number], color: string) {
-    const g0 = grid()
-    const a = cellCenter(g0, p[0], p[1])
-    const b = cellCenter(g0, p[2], p[3])
-    const g = new Graphics()
-    // Не тоньше 3 и не мельче 16 экранных пикселей при любом масштабе.
-    const k = world.scale.x || 1
-    const w = Math.max(cell() * 0.05, 3 / k)
-    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: w + 3, color: 0x000000, alpha: 0.6 })
-    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: w, color })
-    g.circle(a.x, a.y, w * 1.6).fill({ color })
-    g.circle(b.x, b.y, w * 1.6).fill({ color })
-    const cells = cellDistance(g0, { col: p[0], row: p[1] }, { col: p[2], row: p[3] })
-    const label = new Text({
-      text: `${cells * g0.feet} фт`,
-      style: { fontFamily: SERIF, fontSize: Math.max(cell() * 0.3, 16 / k), fill: 0xf0d388, stroke: { color: 0x000000, width: Math.max(4, 4 / k) } },
-    })
-    label.anchor.set(0.5, 1.2)
-    label.position.set(b.x, b.y - Math.max(cell() * 0.3, 10 / k))
-    overlay.addChild(g, label)
-  }
-
-  // ---------- шаблон области заклинания ----------
-  // Сфера, куб, цилиндр — один клик; конус и линия — клик в начале, второй задаёт направление.
+  // ---------- шаблон области ----------
+  // Сфера, куб, цилиндр — один щелчок; конус и линия — щелчок в начале, второй задаёт направление.
   let tplA = $state<Pt | null>(null)
   let tplB = $state<Pt | null>(null)
   let tplDone = $state(false)
@@ -1242,66 +828,6 @@
     }
   }
 
-  function tickBattle() {
-    const now = performance.now()
-    const recent = table.battleVisuals.filter((item) => now - item.at < 1050)
-    for (const [id, layer] of areaEffects) {
-      if (!recent.some((item) => item.id === id)) {
-        layer.destroy({ children: true })
-        areaEffects.delete(id)
-      }
-    }
-    battleG.clear()
-    for (const { id, at, visual } of recent) {
-      const ms = now - at
-      const { from, to, area, marks } = visual
-      const flight = area ? 210 : 310
-      const color = area ? 0xff9146 : 0xffcf78
-      if (ms < flight) {
-        const p = ms / flight
-        const tail = Math.max(0, p - 0.23)
-        const [dx, dy] = [to[0] - from[0], to[1] - from[1]]
-        const x = from[0] + dx * p
-        const y = from[1] + dy * p
-        battleG.moveTo(from[0] + dx * tail, from[1] + dy * tail).lineTo(x, y)
-          .stroke({ width: Math.max(2, cell() * 0.09), color, alpha: 0.8 })
-        battleG.circle(x, y, Math.max(4, cell() * 0.12)).fill(0xffeac8)
-        continue
-      }
-      const p = (ms - flight) / (1050 - flight)
-      if (visual.blocked) {
-        const radius = Math.max(9, cell() * (0.23 + p * 0.29))
-        const [x, y] = to
-        battleG.moveTo(x, y - radius).lineTo(x + radius, y).lineTo(x, y + radius).lineTo(x - radius, y).closePath()
-          .fill({ color: 0x90cffa, alpha: (1 - p) * 0.28 })
-          .stroke({ color: 0xc4ecff, width: 3, alpha: 1 - p })
-        continue
-      }
-      if (area) {
-        let layer = areaEffects.get(id)
-        if (!layer) {
-          layer = new Container()
-          drawArea(layer, area.shape, area.feet, area.label, { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, color)
-          battleLayer.addChildAt(layer, 0)
-          areaEffects.set(id, layer)
-        }
-        layer.alpha = (1 - p) * (0.75 + 0.25 * Math.cos(p * Math.PI * 4))
-      }
-      for (const mark of marks) {
-        const [x, y] = mark.point
-        const radius = cell() * (0.25 + 0.48 * p)
-        if (!mark.hit && !area) {
-          battleG.moveTo(x - radius, y - radius).lineTo(x + radius, y + radius)
-            .moveTo(x + radius, y - radius).lineTo(x - radius, y + radius)
-            .stroke({ color: 0xbec9d6, width: 2, alpha: 1 - p })
-          continue
-        }
-        battleG.circle(x, y, radius).stroke({ width: Math.max(2, cell() * 0.06), color: mark.hit ? 0xff6b55 : 0x87dfba, alpha: 1 - p })
-        if (mark.hit && p < 0.35) battleG.circle(x, y, radius * 0.55).fill({ color: 0xffc18a, alpha: (0.35 - p) * 1.5 })
-      }
-    }
-  }
-
   // Шаблон убрали — убрать и у остальных.
   let tplShared = false
   $effect(() => {
@@ -1311,39 +837,6 @@
       link.send({ type: 'areaTemplate', sceneId: table.scene.id, template: null })
     }
   })
-
-  /** Нарисовать область заклинания. */
-  function drawArea(layer: Container, shape: string, feet: number, label: string, o: Pt, tgt: Pt | null, color: number) {
-    const g0 = grid()
-    const k = g0.size / Math.max(1, g0.feet)
-    const len = feet * k
-    const g = new Graphics()
-    const fill = { color, alpha: 0.24 }
-    const stroke = { width: Math.max(2, 2 / (world.scale.x || 1)), color }
-    let labelAt = o
-    if (shape === 'sphere' || shape === 'cylinder') g.circle(o.x, o.y, len).fill(fill).stroke(stroke)
-    else if (shape === 'cube') g.rect(o.x - len / 2, o.y - len / 2, len, len).fill(fill).stroke(stroke)
-    else {
-      const to = tgt && (tgt.x !== o.x || tgt.y !== o.y) ? tgt : { x: o.x + 1, y: o.y }
-      const dl = Math.hypot(to.x - o.x, to.y - o.y) || 1
-      const dx = (to.x - o.x) / dl
-      const dy = (to.y - o.y) / dl
-      const half = shape === 'cone' ? len / 2 : (5 * k) / 2
-      const ex = o.x + dx * len
-      const ey = o.y + dy * len
-      if (shape === 'cone') g.poly([o.x, o.y, ex - dy * half, ey + dx * half, ex + dy * half, ey - dx * half]).fill(fill).stroke(stroke)
-      else g.poly([o.x - dy * half, o.y + dx * half, ex - dy * half, ey + dx * half, ex + dy * half, ey - dx * half, o.x + dy * half, o.y - dx * half]).fill(fill).stroke(stroke)
-      labelAt = { x: o.x + dx * len * 0.5, y: o.y + dy * len * 0.5 }
-    }
-    const kk = world.scale.x || 1
-    const text = new Text({
-      text: `${label} · ${feet} фт`,
-      style: { fontFamily: SERIF, fontSize: Math.max(cell() * 0.28, 15 / kk), fill: 0xffe0b0, stroke: { color: 0x000000, width: Math.max(4, 4 / kk) } },
-    })
-    text.anchor.set(0.5)
-    text.position.set(labelAt.x, labelAt.y)
-    layer.addChild(g, text)
-  }
 
   $effect(() => {
     const t = table.areaTemplate
@@ -1356,55 +849,38 @@
     if (!app || !tplLayer) return
     clear(tplLayer)
     if (!table.scene) return
+    const g0 = grid()
     for (const o of others) {
       const c = parseInt(o.color.slice(1), 16) || 0xffb24a
-      drawArea(tplLayer, o.area.shape, o.area.feet, o.area.label, { x: o.area.x, y: o.area.y }, { x: o.area.tx, y: o.area.ty }, c)
+      drawArea(ctx, tplLayer, g0, o.area.shape, o.area.feet, o.area.label, { x: o.area.x, y: o.area.y }, { x: o.area.tx, y: o.area.ty }, c)
     }
     if (t && preview && table.placedArea) {
       const area = preview.area
-      drawArea(tplLayer, area.shape, area.feet, area.label, { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, 0xffb24a)
+      drawArea(ctx, tplLayer, g0, area.shape, area.feet, area.label, { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, 0xffb24a)
       const rings = new Graphics()
-      const targets = new Set(preview.targets)
+      const hit = new Set(preview.targets)
       for (const token of table.tokens) {
-        if (!targets.has(token.id)) continue
-        const p = cellCenter(grid(), token.col, token.row, token.size)
+        if (!hit.has(token.id)) continue
+        const p = cellCenter(g0, token.col, token.row, token.size)
         rings.circle(p.x, p.y, cell() * token.size * 0.49)
           .stroke({ color: 0xff715a, width: Math.max(2, 2 / world.scale.x) })
       }
       tplLayer.addChild(rings)
     } else if (t && (a || b)) {
-      drawArea(tplLayer, t.area.shape, t.area.feet, t.label, (a ?? b)!, a ? b : null, 0xffb24a)
+      drawArea(ctx, tplLayer, g0, t.area.shape, t.area.feet, t.label, (a ?? b)!, a ? b : null, 0xffb24a)
     }
   })
 
-  // ---------- пинги ----------
-  function drawPings() {
-    pingG.clear()
-    if (!table.scene) return
-    const now = performance.now()
-    for (const p of table.pings) {
-      const t = (now - p.at) / 1600
-      if (t > 1) continue
-      const c = cellCenter(grid(), p.x, p.y)
-      for (const k of [0, 0.35]) {
-        const tt = t - k
-        if (tt < 0) continue
-        pingG.circle(c.x, c.y, cell() * (0.2 + tt * 1.4)).stroke({ width: 3, color: p.color, alpha: 1 - tt })
-      }
-      pingG.circle(c.x, c.y, cell() * 0.12).fill({ color: p.color, alpha: 1 - t })
-    }
-  }
-
   // ---------- ввод ----------
-  type MapContext = { token: string } | { cell: Cell }
   type Mode =
     | { kind: 'none' }
-    | { kind: 'pan'; sx: number; sy: number; wx: number; wy: number; context?: MapContext; moved?: boolean }
+    | { kind: 'pan'; sx: number; sy: number; wx: number; wy: number }
     | { kind: 'tokenDrag'; id: string; pointer: number; scene: string; editing: boolean; tool: Tool; dx: number; dy: number; ghost: Container }
     | { kind: 'drag'; what: DragKind; id: string; dx: number; dy: number; moved: boolean }
     | { kind: 'ruler'; start: Cell }
     | { kind: 'calib' }
     | { kind: 'fog' }
+    | { kind: 'sketch' }
   type DragKind = 'object' | 'note' | 'light'
   let mode: Mode = { kind: 'none' }
   let rulerSentAt = 0
@@ -1421,7 +897,7 @@
 
   function startTokenDrag(e: FederatedPointerEvent, token: Token, view: View) {
     const ghost = new Container({ eventMode: 'none', visible: false })
-    drawToken(ghost, token, true, false, view.art ?? null, false)
+    drawToken(ctx, ghost, token, { selected: true, mine: false, turn: false, targeted: false }, view.art ?? null)
     ghost.alpha *= 0.48
     ghost.scale.copyFrom(view.root.scale)
     world.addChild(ghost)
@@ -1446,11 +922,12 @@
       && (mode.scene !== scene || mode.tool !== currentTool || mode.editing !== inEditor)) cancelTokenDrag()
   })
 
-  function startPan(e: FederatedPointerEvent, context?: MapContext) {
-    mode = { kind: 'pan', sx: e.global.x, sy: e.global.y, wx: world.x, wy: world.y, context }
+  /** Правая или средняя кнопка, а также левая по пустому месту — двигают карту. */
+  function startPan(e: FederatedPointerEvent) {
+    mode = { kind: 'pan', sx: e.global.x, sy: e.global.y, wx: world.x, wy: world.y }
   }
 
-  /** Ластик (левая кнопка) в редакторе: удалить объект под курсором. */
+  /** Ластик (левая кнопка): удалить объект под курсором. */
   function removable(e: FederatedPointerEvent, sel: NonNullable<Selection>): boolean {
     if (!isMaster || !editing || !onDelete) return false
     if (tool !== 'erase' || e.button !== 0) return false
@@ -1460,10 +937,15 @@
   }
 
   function onTokenDown(e: FederatedPointerEvent, id: string) {
-    // Ставится шаблон области — клик достаётся ему (событие уйдёт сцене).
-    if (table.areaTemplate || mode.kind === 'tokenDrag') return
+    // Ставится шаблон области — щелчок достаётся ему (событие уйдёт сцене).
+    if (table.areaTemplate || mode.kind === 'tokenDrag' || drawTool || tool === 'drawText' || tool === 'drawErase') return
+    if (e.button !== 0) {
+      e.stopPropagation()
+      startPan(e)
+      return
+    }
     const pick = table.attackPick
-    if (pick && e.button === 0 && !e.altKey) {
+    if (pick && !e.altKey) {
       e.stopPropagation()
       if (pick.source !== id) {
         table.attackPick = null
@@ -1471,15 +953,13 @@
       }
       return
     }
-    if (e.button === 2 && tool === 'select') {
-      const token = table.tokens.find((t) => t.id === id)
-      const hero = table.character(token?.character)
+    if (tool === 'target') {
       e.stopPropagation()
-      startPan(e, onTokenMenu && hero?.owner && !hero.draft ? { token: id } : undefined)
+      onTarget?.(id)
       return
     }
     if (removable(e, { kind: 'token', id })) return
-    if (e.button !== 0 || e.altKey || (tool !== 'select' && tool !== 'token')) return
+    if (e.altKey || (tool !== 'select' && tool !== 'token')) return
     e.stopPropagation()
     selected = { kind: 'token', id }
     const t = table.tokens.find((x) => x.id === id)
@@ -1488,8 +968,7 @@
   }
 
   function onObjectDown(e: FederatedPointerEvent, id: string) {
-    // Ставится шаблон области — клик достаётся ему (событие уйдёт сцене).
-    if (table.areaTemplate) return
+    if (table.areaTemplate || drawTool) return
     if (removable(e, { kind: 'object', id })) return
     if (e.button !== 0 || e.altKey || tool !== 'select') return
     e.stopPropagation()
@@ -1498,8 +977,7 @@
   }
 
   function onNoteDown(e: FederatedPointerEvent, id: string) {
-    // Ставится шаблон области — клик достаётся ему (событие уйдёт сцене).
-    if (table.areaTemplate) return
+    if (table.areaTemplate || drawTool) return
     if (removable(e, { kind: 'note', id })) return
     if (e.button !== 0 || e.altKey) return
     e.stopPropagation()
@@ -1511,56 +989,74 @@
     if (!table.scene || mode.kind === 'tokenDrag') return
     const local = world.toLocal(e.global)
     const c = cellAt(grid(), local)
-    if (table.areaTemplate) {
-      if (e.button === 2) {
+    if (e.button === 1 || e.button === 2) {
+      if (table.areaTemplate && e.button === 2) {
         table.areaTemplate = null
         table.placedArea = null
         return
       }
-      if (e.button === 0 && !e.altKey) {
-        templateClick(local)
-        return
-      }
-    }
-    // Стены и двери: клик — точка, двойной клик или правый — конец.
-    if (tool === 'wall' || tool === 'door') {
-      if (e.button === 0) {
-        wallClick(local, e)
-        return
-      }
-      if (e.button === 2 && wallPts.length) {
+      if ((tool === 'wall' || tool === 'door') && e.button === 2 && wallPts.length) {
         finishWalls()
         return
       }
+      startPan(e)
+      return
     }
-    // Ластик в редакторе: стена под курсором.
-    if (editing && isMaster && tool === 'erase' && e.button === 0 && (layers?.walls.visible ?? true) && !layers?.walls.locked) {
-      const w = wallAt(local)
+    if (e.button !== 0) return
+    if (table.areaTemplate && !e.altKey) {
+      templateClick(local)
+      return
+    }
+    // Рисунки: линия от руки или фигура тянутся, подпись ставится щелчком.
+    if (drawTool) {
+      mode = { kind: 'sketch' }
+      sketch = [[Math.round(local.x), Math.round(local.y)]]
+      return
+    }
+    if (tool === 'drawText') {
+      onText?.(local, { x: e.clientX, y: e.clientY })
+      return
+    }
+    if (tool === 'drawErase') {
+      const mine = table.drawings.filter((d) => isMaster || d.author === table.me?.id)
+      const hit = [...mine].reverse().find((d) => hitDrawing(d, local, 8 / (world.scale.x || 1)))
+      if (hit) onEraseDrawing?.(hit.id)
+      return
+    }
+    // Стены и двери: щелчок — точка, двойной щелчок или правый — конец.
+    if (tool === 'wall' || tool === 'door') {
+      wallClick(local, e)
+      return
+    }
+    const wallsOn = (layers?.walls.visible ?? true) && !layers?.walls.locked
+    // Ластик: стена под курсором.
+    if (editing && isMaster && tool === 'erase' && wallsOn) {
+      const w = wallAt(table.walls, local, world.scale.x)
       if (w) {
         onDelete?.({ kind: 'wall', id: w.id })
         return
       }
     }
-    // В редакторе клик по стене выбирает её.
-    if (editing && isMaster && tool === 'select' && e.button === 0 && !e.altKey && (layers?.walls.visible ?? true) && !layers?.walls.locked) {
-      const w = wallAt(local)
+    // В слое стен щелчок по стене выбирает её.
+    if (editing && isMaster && tool === 'select' && !e.altKey && wallsOn) {
+      const w = wallAt(table.walls, local, world.scale.x)
       if (w) {
         selected = { kind: 'wall', id: w.id }
         return
       }
     }
-    if (tool === 'fog' && e.button === 0 && isMaster) {
+    if (tool === 'fog' && isMaster) {
       mode = { kind: 'fog' }
       fogCells = []
       addFog(local)
       return
     }
-    if (tool === 'erase' && e.button === 0) {
+    if (tool === 'erase') {
       selected = null
       return
     }
     const move = table.turnMovement
-    if (!editing && e.button === 0 && !e.altKey && tool === 'select'
+    if (!editing && !e.altKey && tool === 'select'
       && move?.cells.some(([col, row]) => col === c.col && row === c.row)) {
       const token = table.tokens.find((t) => t.id === move.token)
       if (token) {
@@ -1569,14 +1065,11 @@
         return
       }
     }
-    if (e.button === 1 || e.button === 2 || (e.button === 0 && tool === 'select' && !e.altKey)) {
-      if (e.button === 0) selected = null
-      const cellMenu = e.button === 2 && tool === 'select' && onCellMenu
-        && c.col >= 0 && c.col < grid().cols && c.row >= 0 && c.row < grid().rows
-      startPan(e, cellMenu ? { cell: c } : undefined)
+    if ((tool === 'select' || tool === 'target') && !e.altKey) {
+      selected = null
+      startPan(e)
       return
     }
-    if (e.button !== 0) return
     if (e.altKey || tool === 'ping') {
       link.send({ type: 'mapPing', sceneId: sceneId(), x: c.col, y: c.row })
       return
@@ -1597,8 +1090,6 @@
   function onMove(e: FederatedPointerEvent) {
     if (table.areaTemplate && !tplDone) tplB = world.toLocal(e.global)
     if (mode.kind === 'pan') {
-      if (mode.context && !mode.moved && Math.hypot(e.global.x - mode.sx, e.global.y - mode.sy) < 5) return
-      mode.moved = true
       userMoved = true
       world.position.set(mode.wx + e.global.x - mode.sx, mode.wy + e.global.y - mode.sy)
     } else if (mode.kind === 'tokenDrag') {
@@ -1625,6 +1116,12 @@
       calib = { a: calib.a, b: world.toLocal(e.global) }
     } else if (mode.kind === 'fog') {
       addFog(world.toLocal(e.global))
+    } else if (mode.kind === 'sketch' && sketch) {
+      const p = world.toLocal(e.global)
+      const pt: [number, number] = [Math.round(p.x), Math.round(p.y)]
+      const last = sketch.at(-1)!
+      if (tool !== 'drawFree') sketch = [sketch[0], pt]
+      else if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) > 3 / (world.scale.x || 1) && sketch.length < 1900) sketch = [...sketch, pt]
     }
     if ((tool === 'wall' || tool === 'door') && wallPts.length) wallCursor = snap(world.toLocal(e.global), e.shiftKey)
   }
@@ -1643,11 +1140,6 @@
         if (to.col !== token.col || to.row !== token.row) onMoveToken(token, to)
       }
       return
-    }
-    if (mode.kind === 'pan' && mode.context && !mode.moved && e.button === 2 && !outside
-      && Math.hypot(e.global.x - mode.sx, e.global.y - mode.sy) < 5) {
-      if ('token' in mode.context) onTokenMenu?.(mode.context.token, e.clientX, e.clientY)
-      else onCellMenu?.(mode.context.cell, e.clientX, e.clientY)
     }
     if (mode.kind === 'drag') {
       const m = mode
@@ -1677,6 +1169,16 @@
       const cells = fogCells
       fogCells = []
       if (cells.length) onFog?.(cells, fogBrush.reveal)
+    } else if (mode.kind === 'sketch') {
+      const pts = sketch
+      sketch = null
+      if (pts && pts.length > 1 && !outside) {
+        const shape = tool === 'drawRect' ? 'rect' : tool === 'drawEllipse' ? 'ellipse' : 'free'
+        const [a, b] = [pts[0], pts.at(-1)!]
+        if (shape === 'free' || Math.hypot(b[0] - a[0], b[1] - a[1]) > 4) {
+          onDraw?.({ shape, points: shape === 'free' ? pts : [a, b], width: sketchWidth(), text: '' })
+        }
+      }
     }
     mode = { kind: 'none' }
   }
@@ -1694,7 +1196,7 @@
     world.position.set(mx - before.x * k, my - before.y * k)
   }
 
-  // ---------- перетаскивание из библиотеки ----------
+  // ---------- перетаскивание из каталога ----------
   function onDragOver(e: DragEvent) {
     if (e.dataTransfer?.types.includes(TEMPLATE_MIME)) {
       e.preventDefault()
@@ -1711,7 +1213,7 @@
     onDropTemplate?.(id, cellAt(grid(), p))
   }
 
-  // ---------- для панели ----------
+  // ---------- для панелей ----------
   export function zoomBy(f: number) {
     if (!app) return
     userMoved = true
@@ -1739,8 +1241,9 @@
 <div
   class="board"
   bind:this={host}
-  class:cross={tool !== 'select' && tool !== 'ping'}
+  class:cross={tool !== 'select' && tool !== 'ping' && tool !== 'target'}
   class:ping={tool === 'ping'}
+  class:aim={tool === 'target'}
   ondragover={onDragOver}
   ondrop={onDrop}
   role="application"
@@ -1748,8 +1251,9 @@
 ></div>
 
 <style>
-  .board { position: absolute; inset: 0; overflow: hidden; }
+  .board { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
   .board :global(canvas) { display: block; }
   .board.cross { cursor: crosshair; }
   .board.ping { cursor: cell; }
+  .board.aim { cursor: crosshair; }
 </style>

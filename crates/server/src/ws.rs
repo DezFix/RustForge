@@ -97,7 +97,7 @@ async fn handle(
             }
             ev = events.recv() => {
                 let out = match ev {
-                    Ok(ev) => ev.for_viewer(&id),
+                    Ok(ev) => table.view(&ev, &id),
                     // Отстали — проще прислать состояние целиком.
                     Err(RecvError::Lagged(_)) => Some(ServerMsg::Snapshot { table: Box::new(table.snapshot(&id, None)) }),
                     Err(RecvError::Closed) => break,

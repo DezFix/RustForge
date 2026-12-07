@@ -1,9 +1,9 @@
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
-  import type { Character } from '../../protocol/Character'
-  import type { InventoryItem } from '../../protocol/InventoryItem'
-  import type { InventoryAction } from '../../protocol/InventoryAction'
-  import type { Kit } from '../../protocol/Kit'
+  import type { Character } from '../character'
+  import type { InventoryItem } from '../../protocol/dnd5e/InventoryItem'
+  import type { InventoryAction } from '../../protocol/dnd5e/InventoryAction'
+  import type { Kit } from '../../protocol/dnd5e/Kit'
   import type { HeroActions } from '../heroes'
   import { findBackground, findClass, findItem } from '../srd'
 

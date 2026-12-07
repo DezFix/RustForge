@@ -43,11 +43,24 @@ struct Fields {
     visible: Field,
 }
 
+/// Значения фильтров статьи для индекса (их считает игровая система).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filters {
+    pub level: Option<u8>,
+    pub school: Option<String>,
+    pub classes: Vec<String>,
+    pub cr: Option<String>,
+}
+
+/// Как система считает фильтры статьи.
+pub type Facets = fn(&Article) -> Filters;
+
 pub struct Index {
     _index: tantivy::Index,
     writer: IndexWriter,
     reader: IndexReader,
     f: Fields,
+    facets: Facets,
 }
 
 /// «ё» и «е» в поиске не различаем.
@@ -64,7 +77,7 @@ fn words(s: &str) -> Vec<String> {
 }
 
 impl Index {
-    pub fn new() -> Self {
+    pub fn new(facets: Facets) -> Self {
         let mut sb = Schema::builder();
         let text = |tokenizer: &str| {
             TextOptions::default().set_indexing_options(
@@ -98,6 +111,7 @@ impl Index {
             writer,
             reader,
             f,
+            facets,
         }
     }
 
@@ -152,7 +166,7 @@ impl Index {
         );
         d.add_text(f.section, a.meta.section.key());
         d.add_text(f.visible, if a.meta.visible { "1" } else { "0" });
-        let filt = crate::srd::filters(a);
+        let filt = (self.facets)(a);
         if let Some(l) = filt.level {
             d.add_text(f.level, l.to_string());
         }

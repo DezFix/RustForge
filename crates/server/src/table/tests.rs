@@ -1,18 +1,51 @@
 use std::sync::Arc;
 
 use rustforge_protocol::{
-    Audience, CharacterStart, ChatBody, ClientMsg, MASTER_ID, MAX_NAME_LEN, NoteDraft, Portrait,
-    RejectReason, ServerMsg, SheetRoll, TokenDraft,
+    Audience, ChatBody, ClientMsg, MASTER_ID, MAX_NAME_LEN, NoteDraft, Portrait, RejectReason,
+    ServerMsg, TokenDraft,
 };
 use rustforge_storage::Store;
 use tokio::sync::broadcast;
 
+use rustforge_dnd5e::actions::{CharacterStart, SheetRoll};
+use rustforge_dnd5e::{Dnd5eEvent, Dnd5eMsg};
+
+use super::movement::TrapScene;
 use super::{Outbound, Table};
+
+/// Герои мира — JSON ядра; тесты разбирают их в лист D&D.
+trait HeroList {
+    fn hero(&self, index: usize) -> rustforge_dnd5e::sheet::Character;
+    fn heroes(&self) -> Vec<rustforge_dnd5e::sheet::Character>;
+}
+
+impl HeroList for [rustforge_protocol::ActorRecord] {
+    fn hero(&self, index: usize) -> rustforge_dnd5e::sheet::Character {
+        self[index].parse().unwrap()
+    }
+
+    fn heroes(&self) -> Vec<rustforge_dnd5e::sheet::Character> {
+        self.iter().map(|c| c.parse().unwrap()).collect()
+    }
+}
+
+/// Событие D&D внутри `ServerMsg::System`.
+fn event(msg: &ServerMsg) -> Option<Dnd5eEvent> {
+    match msg {
+        ServerMsg::System(value) => serde_json::from_value(value.clone()).ok(),
+        _ => None,
+    }
+}
+
+/// Встроенная система D&D для тестов стола.
+fn dnd5e() -> Arc<dyn rustforge_system_api::GameSystem> {
+    Arc::new(rustforge_dnd5e::Dnd5e)
+}
 
 fn table() -> (Arc<Table>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
-    (Table::open(store).unwrap(), dir)
+    (Table::open(store, dnd5e()).unwrap(), dir)
 }
 
 fn draft(name: &str, owner: Option<&str>, hidden: bool) -> TokenDraft {
@@ -52,7 +85,7 @@ fn create(t: &Table, scene: &str, d: TokenDraft) {
 fn seen(rx: &mut broadcast::Receiver<Arc<Outbound>>, viewer: &str) -> Vec<ServerMsg> {
     let mut out = Vec::new();
     while let Ok(o) = rx.try_recv() {
-        out.extend(o.for_viewer(viewer));
+        out.extend(o.for_viewer(viewer, &rustforge_dnd5e::Dnd5e));
     }
     out
 }
@@ -98,7 +131,7 @@ fn trap_stops_a_walk_once_and_stays_spent_after_reopening() {
     );
     assert!(t.snapshot(&player, None).notes.is_empty());
     drop(t);
-    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     assert!(matches!(
         t.snapshot(MASTER_ID, None).notes[0].mechanism,
         Some(NoteMechanism::Trap { armed: false })
@@ -169,7 +202,7 @@ fn generated_dungeon_is_a_persisted_editable_scene_for_the_master() {
     );
 
     drop(table);
-    let table = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let table = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     assert_eq!(active(&table), original);
     let content = table.snapshot(MASTER_ID, Some("dungeon")).content;
     assert_eq!(content.scene.map.unwrap(), map);
@@ -269,7 +302,7 @@ fn travel_resumes_a_saved_route_after_a_tactical_encounter_without_leaking_detai
             .contains("Скрытая таблица")
     }));
     drop(table);
-    let table = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let table = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     let master = table.snapshot(MASTER_ID, None).content;
     assert_eq!(master.calendar.minute, 540);
     assert_eq!(
@@ -332,7 +365,7 @@ fn travel_resumes_a_saved_route_after_a_tactical_encounter_without_leaking_detai
     );
     assert_eq!(active(&table), world);
     drop(table);
-    let table = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let table = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     let world_map = table
         .snapshot(MASTER_ID, None)
         .content
@@ -374,12 +407,17 @@ fn travel_interrupted_short_rest_changes_time_without_healing_and_completed_rest
     let world = active(&table);
     let player = table.join("Аня", "", "x").unwrap().player.id;
     new_hero(&table, &player, "hero", CharacterStart::Random);
-    table.act(&player, ClientMsg::FinishCharacter { id: "hero".into() });
-    let mut sheet = table.snapshot(&player, None).characters[0].sheet.clone();
+    table.act(&player, Dnd5eMsg::FinishCharacter { id: "hero".into() });
+    let mut sheet = table
+        .snapshot(&player, None)
+        .characters
+        .hero(0)
+        .sheet
+        .clone();
     sheet.hp.current = Some(1);
     table.act(
         MASTER_ID,
-        ClientMsg::UpdateCharacter {
+        Dnd5eMsg::UpdateCharacter {
             id: "hero".into(),
             sheet: Box::new(sheet),
         },
@@ -440,8 +478,8 @@ fn travel_interrupted_short_rest_changes_time_without_healing_and_completed_rest
     send(&table, rest(RestKind::Short));
     let snap = table.snapshot(&player, None);
     assert_eq!(snap.content.calendar.minute, 510);
-    assert_eq!(snap.characters[0].derived.hp, 1);
-    assert_eq!(snap.characters[0].sheet.hp.dice_used, 0);
+    assert_eq!(snap.characters.hero(0).derived.hp, 1);
+    assert_eq!(snap.characters.hero(0).sheet.hp.dice_used, 0);
     assert!(snap.chat.iter().any(
         |e| matches!(&e.body, ChatBody::Text { text } if text.contains("Короткий отдых прерван"))
     ));
@@ -464,26 +502,26 @@ fn travel_interrupted_short_rest_changes_time_without_healing_and_completed_rest
     send(&table, rest(RestKind::Long));
     send(&table, rest(RestKind::Long));
     drop(table);
-    let table = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let table = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     let snap = table.snapshot(&player, None);
     assert_eq!(snap.content.calendar.minute, 1050);
     assert_eq!(
-        snap.characters[0].derived.hp,
-        snap.characters[0].derived.hp_max
+        snap.characters.hero(0).derived.hp,
+        snap.characters.hero(0).derived.hp_max
     );
-    assert_eq!(snap.characters[0].sheet.hp.dice_used, 0);
+    assert_eq!(snap.characters.hero(0).sheet.hp.dice_used, 0);
 }
 
 #[test]
 fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
+    use rustforge_dnd5e::actions::{ProgressAction, XpAward};
     use rustforge_protocol::combat::{HpChange, TokenHp};
-    use rustforge_protocol::progress::{ProgressAction, XpAward};
 
     let (t, dir) = table();
     let player = t.join("Игрок", "", "x").unwrap().player.id;
     let observer = t.join("Зритель", "", "x").unwrap().player.id;
     new_hero(&t, &player, "hero", CharacterStart::Random);
-    t.act(&player, ClientMsg::FinishCharacter { id: "hero".into() });
+    t.act(&player, Dnd5eMsg::FinishCharacter { id: "hero".into() });
     let scene = active(&t);
     let mut hero = draft("Герой", Some(&player), false);
     hero.character = Some("hero".into());
@@ -507,17 +545,17 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
             },
         );
     }
-    let mut sheet = t.snapshot(&player, None).characters[0].sheet.clone();
+    let mut sheet = t.snapshot(&player, None).characters.hero(0).sheet.clone();
     sheet.xp = 900;
     t.act(
         &player,
-        ClientMsg::UpdateCharacter {
+        Dnd5eMsg::UpdateCharacter {
             id: "hero".into(),
             sheet: Box::new(sheet),
         },
     );
-    assert_eq!(t.snapshot(&player, None).characters[0].sheet.xp, 0);
-    let level_up = || ClientMsg::LevelUp {
+    assert_eq!(t.snapshot(&player, None).characters.hero(0).sheet.xp, 0);
+    let level_up = || Dnd5eMsg::LevelUp {
         id: "hero".into(),
         roll_hp: false,
     };
@@ -535,24 +573,25 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
     t.act(MASTER_ID, ClientMsg::DeleteToken { id: "foe".into() });
     let combat = t.snapshot(MASTER_ID, None).combat.unwrap().id;
     drop(t);
-    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     let mut master_events = t.subscribe();
     let mut others = t.subscribe();
     t.act(
         MASTER_ID,
-        ClientMsg::Progress {
+        Dnd5eMsg::Progress {
             action: ProgressAction::PreviewReward,
         },
     );
-    assert!(seen(&mut master_events, MASTER_ID).iter().any(|msg| matches!(msg,
-        ServerMsg::CombatReward { reward } if reward.foes.len() == 1 && reward.awards[0].xp == 50
+    assert!(seen(&mut master_events, MASTER_ID).iter().filter_map(event).any(|msg| matches!(msg,
+        Dnd5eEvent::CombatReward { reward } if reward.foes.len() == 1 && reward.awards[0].xp == 50
     )));
     assert!(
         !seen(&mut others, &observer)
             .iter()
-            .any(|m| matches!(m, ServerMsg::CombatReward { .. }))
+            .filter_map(event)
+            .any(|m| matches!(m, Dnd5eEvent::CombatReward { .. }))
     );
-    let finish = || ClientMsg::Progress {
+    let finish = || Dnd5eMsg::Progress {
         action: ProgressAction::FinishCombat {
             combat: combat.clone(),
             awards: vec![XpAward {
@@ -564,9 +603,9 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
     t.act(MASTER_ID, finish());
     t.act(MASTER_ID, finish());
     drop(t);
-    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     let view = t.snapshot(&player, None);
-    assert_eq!(view.characters[0].sheet.xp, 300);
+    assert_eq!(view.characters.hero(0).sheet.xp, 300);
     assert!(view.combat.is_none());
     assert!(view.chat.iter().any(
         |e| matches!(&e.body, ChatBody::Text { text } if text.contains("Вы получили новый уровень"))
@@ -575,15 +614,14 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
         |e| matches!(&e.body, ChatBody::Text { text } if text.contains("Вы получили новый уровень"))
     ));
     t.act(&player, level_up());
-    assert_eq!(t.snapshot(&player, None).characters[0].sheet.level, 2);
+    assert_eq!(t.snapshot(&player, None).characters.hero(0).sheet.level, 2);
 }
 
 #[test]
 fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
-    use rustforge_protocol::{
-        Sheet,
-        progress::{ProgressAction, RestKind, RestTarget},
-    };
+    use rustforge_dnd5e::actions::ProgressAction;
+    use rustforge_dnd5e::sheet::Sheet;
+    use rustforge_protocol::progress::{RestKind, RestTarget};
 
     let (t, dir) = table();
     let owner = t.join("Игрок", "", "x").unwrap().player.id;
@@ -605,18 +643,20 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
         );
         {
             let mut inner = t.lock();
-            let c = inner.characters.iter_mut().find(|c| c.id == id).unwrap();
+            let i = inner.characters.iter().position(|c| c.id == id).unwrap();
+            let mut c = inner.characters.hero(i);
             c.draft = false;
             c.sheet.hp.current = Some(1);
             c.sheet.slots_used[0] = 1;
-            c.derived = rustforge_core::hero::derive(&c.sheet);
+            c.system.derived = rustforge_dnd5e::hero::derive(&c.sheet);
+            inner.characters[i] = c.to_record().unwrap();
         }
         let mut token = draft(id, Some(&owner), false);
         token.character = Some(id.into());
         token.conditions = vec!["exhaustion".into()];
         create(&t, &active(&t), token);
     }
-    let rest = |kind, heroes: &[&str], dice| ClientMsg::Progress {
+    let rest = |kind, heroes: &[&str], dice| Dnd5eMsg::Progress {
         action: ProgressAction::Rest {
             kind_of_rest: kind,
             heroes: heroes
@@ -634,7 +674,7 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
     for _ in 0..2 {
         t.act(
             &owner,
-            ClientMsg::Progress {
+            Dnd5eMsg::Progress {
                 action: ProgressAction::SpendResource {
                     hero: "fighter".into(),
                     resource: "second-wind".into(),
@@ -644,7 +684,7 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
     }
     t.act(&owner, rest(RestKind::Short, &["fighter"], 1));
     t.act(&owner, rest(RestKind::Short, &["warlock"], 0));
-    let c = t.snapshot(&owner, None).characters;
+    let c = t.snapshot(&owner, None).characters.heroes();
     let fighter = c.iter().find(|x| x.id == "fighter").unwrap();
     assert_eq!(fighter.sheet.hp.dice_used, 1);
     assert!(fighter.derived.hp > 1);
@@ -670,10 +710,11 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
     assert!(denied(&seen(&mut events, &owner)));
     t.act(MASTER_ID, rest(RestKind::Long, &["fighter", "warlock"], 0));
     drop(t);
-    let restored = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let restored = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     let view = restored.snapshot(&owner, None);
     assert!(
         view.characters
+            .heroes()
             .iter()
             .all(|c| c.derived.hp == c.derived.hp_max
                 && c.sheet.hp.dice_used == 0
@@ -690,7 +731,8 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
 
 #[test]
 fn battle_strike_is_authoritative_and_damage_survives_restart_once() {
-    use rustforge_protocol::combat::{AttackChoice, BattleAction, TokenHp};
+    use rustforge_dnd5e::actions::{AttackChoice, BattleAction};
+    use rustforge_protocol::combat::TokenHp;
 
     let (t, dir) = table();
     let scene = active(&t);
@@ -714,7 +756,7 @@ fn battle_strike_is_authoritative_and_damage_survives_restart_once() {
             },
         );
     }
-    let attack = || ClientMsg::Battle {
+    let attack = || Dnd5eMsg::Battle {
         action: Box::new(BattleAction::Attack {
             source: "attacker".into(),
             target: "target".into(),
@@ -741,7 +783,7 @@ fn battle_strike_is_authoritative_and_damage_survives_restart_once() {
                 })
         })
         .expect("хотя бы одно попадание");
-    let apply = || ClientMsg::Battle {
+    let apply = || Dnd5eMsg::Battle {
         action: Box::new(BattleAction::ApplyHit { entry: id }),
     };
     t.act(&observer, apply());
@@ -750,7 +792,7 @@ fn battle_strike_is_authoritative_and_damage_survives_restart_once() {
     t.act(MASTER_ID, apply());
     assert!(denied(&seen(&mut events, MASTER_ID)));
     drop(t);
-    let restored = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let restored = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     let snap = restored.snapshot(MASTER_ID, None);
     let hp = snap
         .content
@@ -773,7 +815,8 @@ fn battle_strike_is_authoritative_and_damage_survives_restart_once() {
 
 #[test]
 fn ranged_attack_rolls_for_each_target_up_to_a_closed_door() {
-    use rustforge_protocol::combat::{AttackChoice, BattleAction, TokenHp};
+    use rustforge_dnd5e::actions::{AttackChoice, BattleAction};
+    use rustforge_protocol::combat::TokenHp;
     use rustforge_protocol::vision::{Door, WallBlocks, WallDraft};
     let (t, _dir) = table();
     let scene = active(&t);
@@ -813,7 +856,7 @@ fn ranged_attack_rolls_for_each_target_up_to_a_closed_door() {
     let battle = |actor: &str, action| {
         t.act(
             actor,
-            ClientMsg::Battle {
+            Dnd5eMsg::Battle {
                 action: Box::new(action),
             },
         )
@@ -844,9 +887,14 @@ fn ranged_attack_rolls_for_each_target_up_to_a_closed_door() {
     let mut player = t.subscribe();
     battle(&observer, shot());
     assert!(denied(&seen(&mut player, &observer)));
-    assert!(seen(&mut master, MASTER_ID).iter().any(|msg| matches!(msg,
-        ServerMsg::BattleVisual { visual, .. } if visual.blocked && visual.to[0] == 140.0
-    )));
+    assert!(
+        seen(&mut master, MASTER_ID)
+            .iter()
+            .filter_map(event)
+            .any(|msg| matches!(msg,
+                Dnd5eEvent::BattleVisual { visual, .. } if visual.blocked && visual.to[0] == 140.0
+            ))
+    );
     t.act(MASTER_ID, ClientMsg::ToggleDoor { id: "door".into() });
     battle(&observer, shot());
     let notices = seen(&mut player, &observer);
@@ -877,7 +925,7 @@ fn death_save_is_persistent_and_only_available_on_the_owners_turn() {
     let id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
     let hp = t.lock().token(&id).unwrap().hp.unwrap();
     t.resolve_hp(&id, HpChange::Damage(hp.current)).unwrap();
-    let save = || ClientMsg::SheetRoll {
+    let save = || Dnd5eMsg::SheetRoll {
         id: "hero".into(),
         roll: SheetRoll::DeathSave,
         audience: Audience::Public,
@@ -901,11 +949,11 @@ fn death_save_is_persistent_and_only_available_on_the_owners_turn() {
             .unwrap()
             .death_save_available
     );
-    let recorded = t.lock().characters[0].sheet.hp;
+    let recorded = t.lock().characters.hero(0).sheet.hp;
     assert!(recorded.current == Some(1) || recorded.death_successes + recorded.death_failures > 0);
     drop(t);
-    let restored = Table::open(Store::open(dir.path()).unwrap()).unwrap();
-    assert_eq!(restored.lock().characters[0].sheet.hp, recorded);
+    let restored = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    assert_eq!(restored.lock().characters.hero(0).sheet.hp, recorded);
     let mut events = restored.subscribe();
     restored.act(&owner, save());
     assert!(denied(&seen(&mut events, &owner)));
@@ -941,9 +989,11 @@ fn npc_death_is_visible_without_exposing_hit_points() {
 
 #[test]
 fn battle_area_resolves_immunity_concentration_and_timed_effects() {
-    use rustforge_protocol::character::SpellStats;
-    use rustforge_protocol::combat::{BattleAction, HpChange, PlacedArea, TokenHp};
-    use rustforge_protocol::{srd::Ability, wiki::AreaShape};
+    use rustforge_dnd5e::actions::BattleAction;
+    use rustforge_dnd5e::sheet::SpellStats;
+    use rustforge_dnd5e::srd::Ability;
+    use rustforge_protocol::combat::{HpChange, PlacedArea, TokenHp};
+    use rustforge_protocol::wiki::AreaShape;
 
     let (t, _dir) = table();
     let scene = active(&t);
@@ -951,11 +1001,12 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
     new_hero(&t, &owner, "wizard", CharacterStart::Random);
     {
         let mut inner = t.lock();
-        let hero = inner
+        let i = inner
             .characters
-            .iter_mut()
-            .find(|h| h.id == "wizard")
+            .iter()
+            .position(|h| h.id == "wizard")
             .unwrap();
+        let mut hero = inner.characters.hero(i);
         hero.sheet.spells.extend(["fireball".into(), "web".into()]);
         hero.derived.spellcasting = Some(SpellStats {
             ability: Ability::Int,
@@ -967,6 +1018,7 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
             prepared_max: 2,
             max_level: 3,
         });
+        inner.characters[i] = hero.to_record().unwrap();
     }
     let mut caster = draft("Маг", Some(&owner), false);
     caster.character = Some("wizard".into());
@@ -1014,7 +1066,7 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
     let cast = |spell: &str| {
         t.act(
             MASTER_ID,
-            ClientMsg::Battle {
+            Dnd5eMsg::Battle {
                 action: Box::new(BattleAction::Area {
                     source: "caster".into(),
                     spell: spell.into(),
@@ -1026,7 +1078,7 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
     let mut events = t.subscribe();
     t.act(
         &owner,
-        ClientMsg::Battle {
+        Dnd5eMsg::Battle {
             action: Box::new(BattleAction::PreviewArea {
                 source: "caster".into(),
                 spell: "fireball".into(),
@@ -1035,12 +1087,17 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
             }),
         },
     );
-    assert!(seen(&mut events, &owner).iter().any(|msg| matches!(msg,
-        ServerMsg::BattleAreaPreview { request: 7, area, targets, .. }
-            if area.shape == AreaShape::Sphere && area.feet == 20
-                && targets.iter().any(|id| id == "target")
-                && !targets.iter().any(|id| id == "resistant")
-    )));
+    assert!(
+        seen(&mut events, &owner)
+            .iter()
+            .filter_map(event)
+            .any(|msg| matches!(msg,
+                Dnd5eEvent::BattleAreaPreview { request: 7, area, targets, .. }
+                    if area.shape == AreaShape::Sphere && area.feet == 20
+                        && targets.iter().any(|id| id == "target")
+                        && !targets.iter().any(|id| id == "resistant")
+            ))
+    );
     cast("fireball");
     let hp = |id: &str| {
         tokens()
@@ -1069,7 +1126,7 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
     );
     t.act(
         MASTER_ID,
-        ClientMsg::Battle {
+        Dnd5eMsg::Battle {
             action: Box::new(BattleAction::Effect {
                 token: "target".into(),
                 condition: "shield".into(),
@@ -1159,8 +1216,12 @@ fn hidden_tokens_and_notes_never_reach_players() {
         },
     );
     let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-    assert!(events.iter().all(|o| o.for_viewer(&anya).is_none()));
-    assert!(events.iter().any(|o| o.for_viewer(MASTER_ID).is_some()));
+    assert!(
+        events
+            .iter()
+            .all(|o| o.for_viewer(&anya, &rustforge_dnd5e::Dnd5e).is_none())
+    );
+    assert!(events.iter().any(|o| o.for_master().is_some()));
     let view = t.snapshot(&anya, None);
     assert!(view.content.tokens.is_empty());
     assert!(view.notes.is_empty());
@@ -1374,7 +1435,7 @@ fn secret_and_whisper_rolls() {
 fn state_and_identity_survive_restart() {
     let dir = tempfile::tempdir().unwrap();
     let (token, id, scene) = {
-        let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+        let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
         let scene = active(&t);
         let a = t.join("Аня", "", "x").unwrap();
         create(&t, &scene, draft("Арвен", Some(&a.player.id), false));
@@ -1387,7 +1448,7 @@ fn state_and_identity_survive_restart() {
         );
         (a.token, a.player.id, scene)
     };
-    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     assert_eq!(active(&t), scene);
     let again = t.resume(&token, "y").unwrap();
     assert_eq!(again.player.id, id);
@@ -1441,7 +1502,7 @@ fn join_checks_password_and_name() {
 fn new_hero(t: &Table, actor: &str, id: &str, start: CharacterStart) {
     t.act(
         actor,
-        ClientMsg::CreateCharacter {
+        Dnd5eMsg::CreateCharacter {
             id: Some(id.into()),
             start,
         },
@@ -1454,9 +1515,9 @@ fn placing_a_library_hero_is_master_only_and_atomic() {
     let player = t.join("Мира", "", "x").unwrap().player.id;
     new_hero(&t, &player, "original", CharacterStart::Random);
     let scene = active(&t);
-    let mut sheet = t.snapshot(MASTER_ID, None).characters[0].sheet.clone();
+    let mut sheet = t.snapshot(MASTER_ID, None).characters.hero(0).sheet.clone();
     sheet.portrait = None;
-    let place = |scene: &str| ClientMsg::PlaceLibraryHero {
+    let place = |scene: &str| Dnd5eMsg::PlaceLibraryHero {
         scene_id: scene.into(),
         id: "placed".into(),
         token: draft("Копия", None, true),
@@ -1470,7 +1531,12 @@ fn placing_a_library_hero_is_master_only_and_atomic() {
     let view = t.snapshot(MASTER_ID, None);
     assert_eq!(view.characters.len(), 2);
     assert_eq!(view.content.tokens.len(), 1);
-    let copy = view.characters.iter().find(|c| c.id != "original").unwrap();
+    let copy = view
+        .characters
+        .heroes()
+        .into_iter()
+        .find(|c| c.id != "original")
+        .unwrap();
     assert_eq!(view.content.tokens[0].character.as_ref(), Some(&copy.id));
     assert!(copy.owner.is_none() && !copy.draft);
     assert_eq!(copy.sheet.base, sheet.base);
@@ -1479,17 +1545,17 @@ fn placing_a_library_hero_is_master_only_and_atomic() {
 
 #[test]
 fn economy_trade_and_loot_are_authoritative_and_survive_export() {
-    use rustforge_protocol::character::Coins;
-    use rustforge_protocol::economy::EconomyAction::*;
-    use rustforge_protocol::inventory::InventoryAction;
+    use rustforge_dnd5e::actions::EconomyAction::*;
+    use rustforge_dnd5e::actions::InventoryAction;
+    use rustforge_dnd5e::sheet::Coins;
     use rustforge_storage::{export_world, import_world};
 
     let (t, d) = table();
     let owner = t.join("Аня", "", "test").unwrap().player.id;
     let stranger = t.join("Дима", "", "test").unwrap().player.id;
     new_hero(&t, &owner, "buyer", CharacterStart::Random);
-    t.act(&owner, ClientMsg::FinishCharacter { id: "buyer".into() });
-    let mut sheet = t.snapshot(&owner, None).characters[0].sheet.clone();
+    t.act(&owner, Dnd5eMsg::FinishCharacter { id: "buyer".into() });
+    let mut sheet = t.snapshot(&owner, None).characters.hero(0).sheet.clone();
     sheet.coins = Coins {
         gp: 1,
         sp: 1,
@@ -1497,7 +1563,7 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
     };
     t.act(
         MASTER_ID,
-        ClientMsg::UpdateCharacter {
+        Dnd5eMsg::UpdateCharacter {
             id: "buyer".into(),
             sheet: Box::new(sheet),
         },
@@ -1506,7 +1572,7 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
     let scene = active(&t);
     create(&t, &scene, draft("Торговец", None, false));
     let token = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
-    let intent = |action| ClientMsg::Economy {
+    let intent = |action| Dnd5eMsg::Economy {
         action: Box::new(action),
     };
     t.act(
@@ -1540,18 +1606,18 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
     t.act(MASTER_ID, stock(1, 60));
     t.act(&stranger, buy());
     assert!(denied(&seen(&mut rx, &stranger)));
-    let mut sheet = t.snapshot(&owner, None).characters[0].sheet.clone();
+    let mut sheet = t.snapshot(&owner, None).characters.hero(0).sheet.clone();
     sheet.coins.gp = 900;
     t.act(
         &owner,
-        ClientMsg::UpdateCharacter {
+        Dnd5eMsg::UpdateCharacter {
             id: "buyer".into(),
             sheet: Box::new(sheet),
         },
     );
     t.act(
         &owner,
-        ClientMsg::Inventory {
+        Dnd5eMsg::Inventory {
             hero: "buyer".into(),
             action: InventoryAction::Add {
                 article: article.clone(),
@@ -1559,7 +1625,7 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
             },
         },
     );
-    let before = &t.snapshot(&owner, None).characters[0].sheet;
+    let before = &t.snapshot(&owner, None).characters.hero(0).sheet;
     assert_eq!(before.coins.gp, 1);
     assert!(!before.inventory.iter().any(|item| item.item == article));
 
@@ -1567,7 +1633,7 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
         scope.spawn(|| t.act(&owner, buy()));
         scope.spawn(|| t.act(&owner, buy()));
     });
-    let sheet = &t.snapshot(&owner, None).characters[0].sheet;
+    let sheet = &t.snapshot(&owner, None).characters.hero(0).sheet;
     assert_eq!(
         sheet.coins,
         Coins {
@@ -1583,7 +1649,7 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
         .unwrap();
     t.act(
         &owner,
-        ClientMsg::Inventory {
+        Dnd5eMsg::Inventory {
             hero: "buyer".into(),
             action: InventoryAction::Attune {
                 item: bought.id.clone(),
@@ -1593,7 +1659,7 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
     );
     t.act(
         &owner,
-        ClientMsg::Inventory {
+        Dnd5eMsg::Inventory {
             hero: "buyer".into(),
             action: InventoryAction::Use {
                 item: bought.id.clone(),
@@ -1610,11 +1676,14 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
             item: bought.id.clone(),
         }),
     );
-    assert_eq!(t.snapshot(&owner, None).characters[0].sheet.coins.sp, 7);
+    assert_eq!(
+        t.snapshot(&owner, None).characters.hero(0).sheet.coins.sp,
+        7
+    );
     assert_eq!(
         t.snapshot(&owner, None).content.tokens[0]
-            .shop
-            .as_ref()
+            .system
+            .get::<rustforge_dnd5e::economy::Shop>("shop")
             .unwrap()
             .offers[0]
             .stock
@@ -1622,7 +1691,7 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
         1
     );
     t.act(&owner, buy());
-    let sheet = &t.snapshot(&owner, None).characters[0].sheet;
+    let sheet = &t.snapshot(&owner, None).characters.hero(0).sheet;
     assert_eq!(sheet.coins.sp, 1);
     assert_eq!(
         sheet
@@ -1683,8 +1752,8 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
     assert!(denied(&seen(&mut rx, &owner)));
     assert!(
         t.snapshot(&owner, None).content.objects[0]
-            .chest
-            .as_ref()
+            .system
+            .get::<rustforge_dnd5e::economy::Chest>("chest")
             .unwrap()
             .loot
             .is_empty()
@@ -1693,8 +1762,8 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
     t.act(&owner, open());
     assert_eq!(
         t.snapshot(&owner, None).content.objects[0]
-            .chest
-            .as_ref()
+            .system
+            .get::<rustforge_dnd5e::economy::Chest>("chest")
             .unwrap()
             .loot
             .len(),
@@ -1711,41 +1780,50 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
     export_world(&store, &archive).unwrap();
     let restored = d.path().join("restored");
     import_world(&archive, &restored).unwrap();
-    let t = Table::open(Store::open(&restored).unwrap()).unwrap();
+    let t = Table::open(Store::open(&restored).unwrap(), dnd5e()).unwrap();
     let restored = t.snapshot(MASTER_ID, None);
-    assert!(restored.economy_active);
+    assert!(restored.system.get::<bool>("economyActive").unwrap());
     assert_eq!(
-        restored.content.tokens[0].shop.as_ref().unwrap().offers[0].price,
+        restored.content.tokens[0]
+            .system
+            .get::<rustforge_dnd5e::economy::Shop>("shop")
+            .unwrap()
+            .offers[0]
+            .price,
         60
     );
-    let chest = restored.content.objects[0].chest.as_ref().unwrap();
+    let chest = restored.content.objects[0]
+        .system
+        .get::<rustforge_dnd5e::economy::Chest>("chest")
+        .unwrap();
     assert!(chest.opened && chest.loot.is_empty());
 }
 
 #[test]
 fn economy_craft_checks_tool_and_consumes_materials_only_on_success() {
-    use rustforge_protocol::economy::{EconomyAction::*, Ingredient, RecipeDraft};
-    use rustforge_protocol::inventory::InventoryAction;
-    use rustforge_protocol::srd::Ability;
+    use rustforge_dnd5e::actions::EconomyAction::*;
+    use rustforge_dnd5e::actions::InventoryAction;
+    use rustforge_dnd5e::economy::{Ingredient, RecipeDraft};
+    use rustforge_dnd5e::srd::Ability;
 
     let (t, d) = table();
     let owner = t.join("Аня", "", "test").unwrap().player.id;
     new_hero(&t, &owner, "artisan", CharacterStart::Random);
     t.act(
         &owner,
-        ClientMsg::FinishCharacter {
+        Dnd5eMsg::FinishCharacter {
             id: "artisan".into(),
         },
     );
     let view = || t.snapshot(&owner, None);
     let ability = Ability::ALL
         .into_iter()
-        .max_by_key(|a| view().characters[0].derived.mods[a.index()])
+        .max_by_key(|a| view().characters.hero(0).derived.mods[a.index()])
         .unwrap();
     let material = "magic/potions-of-healing";
     let result = "magic/wand-of-fireballs";
     let tool = "item/herbalism-kit";
-    let intent = |action| ClientMsg::Economy {
+    let intent = |action| Dnd5eMsg::Economy {
         action: Box::new(action),
     };
     let recipe = |id, dc| {
@@ -1769,7 +1847,9 @@ fn economy_craft_checks_tool_and_consumes_materials_only_on_success() {
     };
     t.act(MASTER_ID, recipe(None, 40));
     let id = view()
-        .recipes
+        .system
+        .get::<Vec<rustforge_dnd5e::economy::Recipe>>("recipes")
+        .unwrap()
         .iter()
         .find(|r| r.draft.dc == Some(40))
         .unwrap()
@@ -1782,7 +1862,9 @@ fn economy_craft_checks_tool_and_consumes_materials_only_on_success() {
         })
     };
     let count = |article: &str| {
-        view().characters[0]
+        view()
+            .characters
+            .hero(0)
             .sheet
             .inventory
             .iter()
@@ -1790,18 +1872,18 @@ fn economy_craft_checks_tool_and_consumes_materials_only_on_success() {
             .map(|it| it.qty)
             .sum::<u16>()
     };
-    let give = |article: &str, quantity| ClientMsg::Inventory {
+    let give = |article: &str, quantity| Dnd5eMsg::Inventory {
         hero: "artisan".into(),
         action: InventoryAction::Add {
             article: article.into(),
             quantity,
         },
     };
-    for item in &view().characters[0].sheet.inventory {
+    for item in &view().characters.hero(0).sheet.inventory {
         if item.item == "herbalism-kit" {
             t.act(
                 MASTER_ID,
-                ClientMsg::Inventory {
+                Dnd5eMsg::Inventory {
                     hero: "artisan".into(),
                     action: InventoryAction::Drop {
                         item: item.id.clone(),
@@ -1833,8 +1915,9 @@ fn economy_craft_checks_tool_and_consumes_materials_only_on_success() {
     let restored = d.path().join("restored");
     rustforge_storage::import_world(&archive, &restored).unwrap();
     let store = Store::open(&restored).unwrap();
-    assert_eq!(store.recipes().unwrap()[0].id, id);
-    assert_eq!(store.recipes().unwrap()[0].draft.dc, Some(1));
+    let recipes = store.recipes::<rustforge_dnd5e::economy::Recipe>().unwrap();
+    assert_eq!(recipes[0].id, id);
+    assert_eq!(recipes[0].draft.dc, Some(1));
 }
 
 #[test]
@@ -1863,15 +1946,15 @@ fn heroes_are_private_to_owner_and_master() {
 
     // Чужого героя нельзя ни править, ни удалить, ни забрать, ни бросать за него.
     let mut rx = t.subscribe();
-    let sheet = t.snapshot(&anya, None).characters[0].sheet.clone();
+    let sheet = t.snapshot(&anya, None).characters.hero(0).sheet.clone();
     for msg in [
-        ClientMsg::UpdateCharacter {
+        Dnd5eMsg::UpdateCharacter {
             id: "h1".into(),
             sheet: Box::new(sheet),
         },
-        ClientMsg::DeleteCharacter { id: "h1".into() },
-        ClientMsg::ClaimCharacter { id: "h1".into() },
-        ClientMsg::SheetRoll {
+        Dnd5eMsg::DeleteCharacter { id: "h1".into() },
+        Dnd5eMsg::ClaimCharacter { id: "h1".into() },
+        Dnd5eMsg::SheetRoll {
             id: "h1".into(),
             roll: SheetRoll::Initiative,
             audience: Audience::Public,
@@ -1889,10 +1972,10 @@ fn heroes_are_private_to_owner_and_master() {
     assert_eq!(t.snapshot(MASTER_ID, None).characters.len(), 1);
 
     // Аня отказывается — герой свободен, Дима его берёт.
-    t.act(&anya, ClientMsg::ReleaseCharacter { id: "h1".into() });
-    t.act(&dima, ClientMsg::ClaimCharacter { id: "h1".into() });
+    t.act(&anya, Dnd5eMsg::ReleaseCharacter { id: "h1".into() });
+    t.act(&dima, Dnd5eMsg::ClaimCharacter { id: "h1".into() });
     assert!(t.snapshot(&anya, None).characters.is_empty());
-    assert_eq!(t.snapshot(&dima, None).characters[0].id, "h1");
+    assert_eq!(t.snapshot(&dima, None).characters.hero(0).id, "h1");
 }
 
 #[test]
@@ -1906,14 +1989,16 @@ fn gallery_portrait_is_locked_to_one_hero() {
         let mut sheet = t
             .snapshot(MASTER_ID, None)
             .characters
+            .heroes()
             .into_iter()
             .find(|c| c.id == id)
             .unwrap()
+            .system
             .sheet;
         sheet.portrait = Some(Portrait::Gallery { id: p.into() });
         t.act(
             who,
-            ClientMsg::UpdateCharacter {
+            Dnd5eMsg::UpdateCharacter {
                 id: id.into(),
                 sheet: Box::new(sheet),
             },
@@ -1941,7 +2026,7 @@ fn gallery_portrait_is_locked_to_one_hero() {
     set(&dima, "d", "elf-archer");
     assert_eq!(portrait("d"), gallery("elf-archer"));
     // Удаление героя освобождает портрет.
-    t.act(&dima, ClientMsg::DeleteCharacter { id: "d".into() });
+    t.act(&dima, Dnd5eMsg::DeleteCharacter { id: "d".into() });
     set(&anya, "a", "elf-archer");
     assert_eq!(portrait("a"), gallery("elf-archer"));
 }
@@ -1959,7 +2044,7 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
     assert_eq!(owner(&t), None, "герой мастера свободен");
     t.act(
         MASTER_ID,
-        ClientMsg::AssignCharacter {
+        Dnd5eMsg::AssignCharacter {
             id: "h".into(),
             owner: Some(anya.clone()),
         },
@@ -1974,13 +2059,18 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
     let mut rx = t.subscribe();
     t.act(
         &anya,
-        ClientMsg::SheetRoll {
+        Dnd5eMsg::SheetRoll {
             id: "h".into(),
             roll: SheetRoll::Initiative,
             audience: Audience::Public,
         },
     );
-    let init = t.snapshot(&anya, None).characters[0].derived.initiative;
+    let init = t
+        .snapshot(&anya, None)
+        .characters
+        .hero(0)
+        .derived
+        .initiative;
     let msgs = seen(&mut rx, &anya);
     let (roll, label) = msgs
         .iter()
@@ -2001,46 +2091,46 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
     assert!(label.unwrap().ends_with("инициатива"));
 
     // Готового героя можно повысить; уровень и хиты переживают перезапуск.
-    t.act(&anya, ClientMsg::FinishCharacter { id: "h".into() });
-    let mut sheet = t.snapshot(&anya, None).characters[0].sheet.clone();
-    sheet.xp = rustforge_core::hero::next_level_xp(sheet.level).unwrap();
+    t.act(&anya, Dnd5eMsg::FinishCharacter { id: "h".into() });
+    let mut sheet = t.snapshot(&anya, None).characters.hero(0).sheet.clone();
+    sheet.xp = rustforge_dnd5e::hero::next_level_xp(sheet.level).unwrap();
     t.act(
         MASTER_ID,
-        ClientMsg::UpdateCharacter {
+        Dnd5eMsg::UpdateCharacter {
             id: "h".into(),
             sheet: Box::new(sheet),
         },
     );
     t.act(
         &anya,
-        ClientMsg::LevelUp {
+        Dnd5eMsg::LevelUp {
             id: "h".into(),
             roll_hp: true,
         },
     );
-    let before = t.snapshot(MASTER_ID, None).characters[0].clone();
+    let before = t.snapshot(MASTER_ID, None).characters.hero(0).clone();
     assert_eq!(before.sheet.level, 2);
     assert!(!before.draft);
     drop(t);
-    let t = Table::open(Store::open(d.path()).unwrap()).unwrap();
-    let after = t.snapshot(MASTER_ID, None).characters[0].clone();
+    let t = Table::open(Store::open(d.path()).unwrap(), dnd5e()).unwrap();
+    let after = t.snapshot(MASTER_ID, None).characters.hero(0).clone();
     assert_eq!(after, before);
 
     // Удаление героя снимает привязку с токена.
-    t.act(MASTER_ID, ClientMsg::DeleteCharacter { id: "h".into() });
+    t.act(MASTER_ID, Dnd5eMsg::DeleteCharacter { id: "h".into() });
     let tok = t.snapshot(MASTER_ID, None).content.tokens[0].clone();
     assert_eq!((tok.character, tok.owner), (None, None));
 }
 
 #[test]
 fn master_control_survives_resume_and_preserves_the_current_turn() {
-    use rustforge_protocol::combat::{AttackChoice, BattleAction};
+    use rustforge_dnd5e::actions::{AttackChoice, BattleAction};
 
     let (t, dir) = table();
     let player = t.join("Аня", "", "controller").unwrap();
     let owner = &player.player.id;
     new_hero(&t, owner, "hero", CharacterStart::Random);
-    t.act(owner, ClientMsg::FinishCharacter { id: "hero".into() });
+    t.act(owner, Dnd5eMsg::FinishCharacter { id: "hero".into() });
     let scene = active(&t);
     let mut hero_token = draft("Герой", None, false);
     hero_token.character = Some("hero".into());
@@ -2064,7 +2154,7 @@ fn master_control_survives_resume_and_preserves_the_current_turn() {
         .unwrap()
         .id;
 
-    let take = |master_controlled| ClientMsg::SetCharacterControl {
+    let take = |master_controlled| Dnd5eMsg::SetCharacterControl {
         id: "hero".into(),
         master_controlled,
     };
@@ -2073,12 +2163,12 @@ fn master_control_survives_resume_and_preserves_the_current_turn() {
         col,
         row,
     };
-    let roll = || ClientMsg::SheetRoll {
+    let roll = || Dnd5eMsg::SheetRoll {
         id: "hero".into(),
         roll: SheetRoll::Initiative,
         audience: Audience::Public,
     };
-    let attack = || ClientMsg::Battle {
+    let attack = || Dnd5eMsg::Battle {
         action: Box::new(BattleAction::Attack {
             source: id.clone(),
             target: target.clone(),
@@ -2108,25 +2198,25 @@ fn master_control_survives_resume_and_preserves_the_current_turn() {
 
     t.leave(owner, player.conn);
     drop(t);
-    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     assert_eq!(
         &t.resume(&player.token, "controller").unwrap().player.id,
         owner
     );
     let resumed = t.snapshot(owner, None);
-    let mut expected = before.characters[0].clone();
+    let mut expected = before.characters.hero(0).clone();
     expected.master_controlled = true;
-    assert_eq!(resumed.characters, [expected]);
+    assert_eq!(resumed.characters.heroes(), [expected]);
     assert_eq!(resumed.combat, before.combat);
     assert_eq!(t.snapshot(MASTER_ID, None).movement.as_ref(), Some(&moved));
 
     let mut events = t.subscribe();
     for command in [
         walk(2, 2),
-        roll(),
-        attack(),
+        roll().into(),
+        attack().into(),
         ClientMsg::NextTurn,
-        ClientMsg::ReleaseCharacter { id: "hero".into() },
+        Dnd5eMsg::ReleaseCharacter { id: "hero".into() }.into(),
     ] {
         t.act(owner, command);
         assert!(denied(&seen(&mut events, owner)));
@@ -2144,7 +2234,7 @@ fn master_control_survives_resume_and_preserves_the_current_turn() {
     assert_eq!(returned.characters, before.characters);
     assert_eq!(returned.combat, before.combat);
     assert_eq!(returned.movement, Some(current_movement));
-    for command in [roll(), walk(1, 2)] {
+    for command in [roll().into(), walk(1, 2)] {
         t.act(owner, command);
         assert!(!denied(&seen(&mut events, owner)));
     }
@@ -2163,14 +2253,14 @@ fn export_import_round_trip() {
     let (t, _d) = table();
     let anya = t.join("Аня", "", "x").unwrap().player.id;
     new_hero(&t, &anya, "src", CharacterStart::Random);
-    let src = t.snapshot(&anya, None).characters[0].clone();
+    let src = t.snapshot(&anya, None).characters.hero(0).clone();
     // Файл экспорта — это лист; импорт создаёт нового героя с тем же листом.
     let json = serde_json::to_string(&src.sheet).unwrap();
-    let mut sheet: rustforge_protocol::Sheet = serde_json::from_str(&json).unwrap();
+    let mut sheet: rustforge_dnd5e::sheet::Sheet = serde_json::from_str(&json).unwrap();
     // Портрет галереи уже занят оригиналом — у копии его не будет.
     t.act(
         &anya,
-        ClientMsg::CreateCharacter {
+        Dnd5eMsg::CreateCharacter {
             id: Some("copy".into()),
             start: CharacterStart::Import {
                 sheet: Box::new(sheet.clone()),
@@ -2180,6 +2270,7 @@ fn export_import_round_trip() {
     let copy = t
         .snapshot(&anya, None)
         .characters
+        .heroes()
         .into_iter()
         .find(|c| c.id == "copy")
         .unwrap();
@@ -2202,7 +2293,7 @@ fn draft_article(title: &str, visible: bool) -> rustforge_protocol::wiki::WikiDr
         summary: String::new(),
         body: "Тайный склад контрабандистов под мельницей.".into(),
         visible,
-        item: None,
+        system: Default::default(),
     }
 }
 
@@ -2282,7 +2373,7 @@ fn hidden_world_articles_never_reach_players() {
 
     // Статьи мира переживают перезапуск; статьи SRD удалить нельзя.
     drop(t);
-    let t = Table::open(Store::open(d.path()).unwrap()).unwrap();
+    let t = Table::open(Store::open(d.path()).unwrap(), dnd5e()).unwrap();
     let mut rx = t.subscribe();
     t.act(
         &anya,
@@ -2359,7 +2450,7 @@ fn wiki_artwork_is_master_only_and_persists() {
     }));
 
     drop(t);
-    let t = Table::open(Store::open(d.path()).unwrap()).unwrap();
+    let t = Table::open(Store::open(d.path()).unwrap(), dnd5e()).unwrap();
     assert_eq!(
         t.snapshot(&player, None).monster_art["goblin-warrior"],
         asset
@@ -2386,8 +2477,8 @@ fn wiki_artwork_is_master_only_and_persists() {
 
 #[test]
 fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
+    use rustforge_dnd5e::actions::InventoryAction::*;
     use rustforge_protocol::combat::{ApplyMode, HpChange, RollEffect};
-    use rustforge_protocol::inventory::InventoryAction::*;
 
     let (t, dir) = table();
     let scene = active(&t);
@@ -2395,11 +2486,11 @@ fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
     let bob = t.join("Борис", "", "x").unwrap().player.id;
     for (user, hero) in [(&alice, "owner"), (&bob, "receiver")] {
         new_hero(&t, user, hero, CharacterStart::Random);
-        t.act(user, ClientMsg::FinishCharacter { id: hero.into() });
+        t.act(user, Dnd5eMsg::FinishCharacter { id: hero.into() });
     }
-    let owner = |t: &Table| t.snapshot(&alice, None).characters.remove(0);
-    let receiver = |t: &Table| t.snapshot(&bob, None).characters.remove(0);
-    let intent = |action| ClientMsg::Inventory {
+    let owner = |t: &Table| t.snapshot(&alice, None).characters.hero(0);
+    let receiver = |t: &Table| t.snapshot(&bob, None).characters.hero(0);
+    let intent = |action| Dnd5eMsg::Inventory {
         hero: "owner".into(),
         action,
     };
@@ -2410,7 +2501,7 @@ fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
             quantity: 2,
         })
     };
-    let find = |c: &rustforge_protocol::Character| {
+    let find = |c: &rustforge_dnd5e::sheet::Character| {
         c.sheet.inventory.iter().find(|i| i.item == potion).cloned()
     };
     let mut bob_events = t.subscribe();
@@ -2420,7 +2511,7 @@ fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
     t.act(MASTER_ID, add());
     let stack = find(&owner(&t)).unwrap();
     assert_eq!(stack.qty, 2);
-    let old = owner(&t).sheet;
+    let old = owner(&t).system.sheet;
     let image = t.put_asset(b"test-item-image", "png").unwrap();
     t.act(
         &alice,
@@ -2509,7 +2600,7 @@ fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
     )));
     t.act(
         &alice,
-        ClientMsg::UpdateCharacter {
+        Dnd5eMsg::UpdateCharacter {
             id: "owner".into(),
             sheet: Box::new(old),
         },
@@ -2517,13 +2608,13 @@ fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
     assert!(find(&owner(&t)).is_none());
 
     drop(t);
-    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     assert!(find(&owner(&t)).is_none());
     let item = find(&receiver(&t)).unwrap();
     assert_eq!(item.qty, 1);
     t.act(
         MASTER_ID,
-        ClientMsg::Inventory {
+        Dnd5eMsg::Inventory {
             hero: "receiver".into(),
             action: Drop {
                 item: item.id,
@@ -2536,13 +2627,14 @@ fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
 
 #[test]
 fn magical_templates_require_authority_and_keep_instance_charges() {
-    use rustforge_protocol::inventory::{InventoryAction::*, ItemTemplate};
+    use rustforge_dnd5e::actions::InventoryAction::*;
+    use rustforge_dnd5e::inventory::ItemTemplate;
     use rustforge_protocol::wiki::{WikiDraft, WikiSection};
 
     let (t, _dir) = table();
     let owner = t.join("Аня", "", "x").unwrap().player.id;
     new_hero(&t, &owner, "hero", CharacterStart::Random);
-    t.act(&owner, ClientMsg::FinishCharacter { id: "hero".into() });
+    t.act(&owner, Dnd5eMsg::FinishCharacter { id: "hero".into() });
     let template_id = "world/test-charm";
     t.act(
         MASTER_ID,
@@ -2554,7 +2646,7 @@ fn magical_templates_require_authority_and_keep_instance_charges() {
                 summary: String::new(),
                 body: "Пускает россыпь искр.".into(),
                 visible: false,
-                item: Some(ItemTemplate {
+                system: rustforge_dnd5e::item_data(&ItemTemplate {
                     kind: "Талисман".into(),
                     rarity: "редкий".into(),
                     attunement: true,
@@ -2565,12 +2657,14 @@ fn magical_templates_require_authority_and_keep_instance_charges() {
             },
         },
     );
-    let intent = |action| ClientMsg::Inventory {
+    let intent = |action| Dnd5eMsg::Inventory {
         hero: "hero".into(),
         action,
     };
     let instance = || {
-        t.snapshot(&owner, None).characters[0]
+        t.snapshot(&owner, None)
+            .characters
+            .hero(0)
             .sheet
             .inventory
             .iter()
@@ -2620,7 +2714,8 @@ fn magical_templates_require_authority_and_keep_instance_charges() {
         }),
     );
     let view = t.snapshot(&owner, None);
-    let wands: Vec<_> = view.characters[0]
+    let hero = view.characters.hero(0);
+    let wands: Vec<_> = hero
         .sheet
         .inventory
         .iter()
@@ -2823,20 +2918,20 @@ fn combat_movement_counts_hex_steps_and_persists_hero_speed_budget() {
     let scene = active(&t);
     let owner = t.join("Аня", "", "x").unwrap().player.id;
     new_hero(&t, &owner, "wood-elf", CharacterStart::Random);
-    let mut sheet = t.snapshot(&owner, None).characters.remove(0).sheet;
+    let mut sheet = t.snapshot(&owner, None).characters.hero(0).system.sheet;
     sheet.species = "elf".into();
     sheet.lineage = "wood".into();
     sheet.class = "fighter".into();
     t.act(
         &owner,
-        ClientMsg::UpdateCharacter {
+        Dnd5eMsg::UpdateCharacter {
             id: "wood-elf".into(),
             sheet: Box::new(sheet),
         },
     );
     t.act(
         &owner,
-        ClientMsg::FinishCharacter {
+        Dnd5eMsg::FinishCharacter {
             id: "wood-elf".into(),
         },
     );
@@ -2897,7 +2992,7 @@ fn combat_movement_counts_hex_steps_and_persists_hero_speed_budget() {
     );
 
     drop(t);
-    let t = Table::open(Store::open(dir.path()).unwrap()).unwrap();
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     assert_eq!(t.snapshot(&owner, None).movement.unwrap(), movement);
     t.act(&owner, ClientMsg::NextTurn);
     let movement = t.snapshot(&owner, None).movement.unwrap();
@@ -2915,7 +3010,7 @@ fn combat_flow_hp_words_and_apply_damage() {
     let scene = active(&t);
     // Герой Ани и его токен; тролль и скрытый шаман мастера.
     new_hero(&t, &anya, "h", CharacterStart::Random);
-    t.act(&anya, ClientMsg::FinishCharacter { id: "h".into() });
+    t.act(&anya, Dnd5eMsg::FinishCharacter { id: "h".into() });
     let mut hero_tok = draft("Герой", None, false);
     hero_tok.character = Some("h".into());
     create(&t, &scene, hero_tok);
@@ -3008,7 +3103,7 @@ fn combat_flow_hp_words_and_apply_damage() {
             change: HpChange::SetTemp(5),
         },
     );
-    let before = t.snapshot(&anya, None).characters[0].derived.hp;
+    let before = t.snapshot(&anya, None).characters.hero(0).derived.hp;
     t.act(
         MASTER_ID,
         ClientMsg::ApplyRoll {
@@ -3017,7 +3112,7 @@ fn combat_flow_hp_words_and_apply_damage() {
             mode: ApplyMode::Half,
         },
     );
-    let c = &t.snapshot(&anya, None).characters[0];
+    let c = &t.snapshot(&anya, None).characters.hero(0);
     assert_eq!(c.sheet.hp.temp, 0);
     assert_eq!(c.derived.hp, before.saturating_sub(20));
     let tok = t
@@ -3085,4 +3180,290 @@ fn combat_flow_hp_words_and_apply_damage() {
     assert_eq!((c.round, c.turn.as_deref()), (2, Some(first.as_str())));
     t.act(MASTER_ID, ClientMsg::EndCombat);
     assert!(t.snapshot(&anya, None).combat.is_none());
+}
+
+/// Предмет статьи мира — отдельная запись предмета; старые статьи с шаблоном
+/// в черновике переносятся при открытии мира, герои получают тип и имя.
+#[test]
+fn world_items_are_records_and_old_articles_migrate() {
+    use rustforge_dnd5e::inventory::ItemTemplate;
+    use rustforge_protocol::wiki::{WikiDraft, WikiSection};
+    use rustforge_storage::WorldArticle;
+
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let store = Store::open(dir.path()).unwrap();
+        // Статья в формате до общих записей: шаблон предмета в черновике.
+        store
+            .save_article(&WorldArticle {
+                id: "world/old-ring".into(),
+                draft: WikiDraft {
+                    section: WikiSection::Homebrew,
+                    title: "Старое кольцо".into(),
+                    summary: String::new(),
+                    body: "Кольцо из старого мира.".into(),
+                    visible: false,
+                    system: rustforge_dnd5e::item_data(&ItemTemplate {
+                        kind: "Кольцо".into(),
+                        ..Default::default()
+                    }),
+                },
+            })
+            .unwrap();
+    }
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    let owner = t.join("Аня", "", "x").unwrap().player.id;
+    new_hero(&t, &owner, "hero", CharacterStart::Random);
+    {
+        let inner = t.lock();
+        assert_eq!(inner.items.len(), 1);
+        assert_eq!(inner.items[0].id, "world/old-ring");
+        assert_eq!(inner.items[0].kind, "item");
+        assert_eq!(inner.items[0].name, "Старое кольцо");
+        let article = inner.wiki.get("world/old-ring").unwrap();
+        assert!(rustforge_dnd5e::item_of(&article.usage).is_some());
+        assert_eq!(article.meta.inventory_item, Some(true));
+        let stored = inner.store.articles().unwrap();
+        assert!(
+            stored[0].draft.system.is_empty(),
+            "шаблон ушёл из черновика"
+        );
+        assert_eq!(inner.characters[0].kind, "hero");
+    }
+    t.act(
+        MASTER_ID,
+        ClientMsg::WikiSave {
+            id: Some("world/new-amulet".into()),
+            draft: WikiDraft {
+                section: WikiSection::Places,
+                title: "Амулет".into(),
+                summary: String::new(),
+                body: "Тёплый на ощупь.".into(),
+                visible: false,
+                system: rustforge_dnd5e::item_data(&ItemTemplate {
+                    kind: "Амулет".into(),
+                    ..Default::default()
+                }),
+            },
+        },
+    );
+    assert_eq!(t.lock().store.items().unwrap().len(), 2);
+    t.act(
+        MASTER_ID,
+        ClientMsg::WikiDelete {
+            id: "world/new-amulet".into(),
+        },
+    );
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    let inner = t.lock();
+    assert_eq!(inner.items.len(), 1);
+    assert!(inner.wiki.get("world/new-amulet").is_none());
+    let hero = &inner.characters[0];
+    assert_eq!(
+        hero.name,
+        hero.parse::<rustforge_dnd5e::HeroData>()
+            .unwrap()
+            .sheet
+            .name
+    );
+}
+
+/// Запрос броска мастера: игрок отвечает своим героем, чужим — нельзя;
+/// скрытая СЛ игрокам не уходит, мастер видит итог и успех.
+#[test]
+fn roll_request_collects_answers_and_hides_the_dc() {
+    use rustforge_dnd5e::srd::Ability;
+    let (t, _d) = table();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let boris = t.join("Борис", "", "y").unwrap().player.id;
+    new_hero(&t, MASTER_ID, "h", CharacterStart::Random);
+    t.act(MASTER_ID, Dnd5eMsg::FinishCharacter { id: "h".into() });
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::AssignCharacter {
+            id: "h".into(),
+            owner: Some(anya.clone()),
+        },
+    );
+    let scene = active(&t);
+    let mut token = draft("Герой", None, false);
+    token.character = Some("h".into());
+    create(&t, &scene, token);
+
+    // Игрок запросить бросок не может.
+    let mut rx = t.subscribe();
+    t.act(
+        &anya,
+        Dnd5eMsg::RequestRoll {
+            roll: SheetRoll::Save {
+                ability: Ability::Dex,
+            },
+            dc: Some(13),
+            hide_dc: true,
+            heroes: Vec::new(),
+        },
+    );
+    assert!(denied(&seen(&mut rx, &anya)));
+
+    // Мастер просит всю группу; игрок видит запрос без СЛ.
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::RequestRoll {
+            roll: SheetRoll::Save {
+                ability: Ability::Dex,
+            },
+            dc: Some(13),
+            hide_dc: true,
+            heroes: Vec::new(),
+        },
+    );
+    let request = |chat: &[rustforge_protocol::ChatEntry]| {
+        chat.iter().find_map(|entry| match &entry.body {
+            ChatBody::Request { dc, answers, .. } => Some((entry.id, *dc, answers.clone())),
+            _ => None,
+        })
+    };
+    let chat_of = |msgs: &[ServerMsg]| -> Vec<rustforge_protocol::ChatEntry> {
+        msgs.iter()
+            .filter_map(|m| match m {
+                ServerMsg::Chat { entry } => Some(entry.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut rx_player = t.subscribe();
+    let (id, dc, answers) = request(&t.snapshot(&anya, None).chat).expect("запрос в летописи");
+    assert_eq!(dc, None, "скрытая СЛ игроку не видна");
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0].hero, "h");
+    assert_eq!(
+        request(&t.snapshot(MASTER_ID, None).chat).unwrap().1,
+        Some(13),
+        "мастер видит СЛ"
+    );
+
+    // Чужой игрок за героя не бросает.
+    t.act(
+        &boris,
+        Dnd5eMsg::AnswerRequest {
+            entry: id,
+            hero: "h".into(),
+        },
+    );
+    assert!(denied(&seen(&mut rx_player, &boris)));
+
+    // Владелец бросает; итог и успех попадают в запрос, повторно бросить нельзя.
+    let mut rx = t.subscribe();
+    t.act(
+        &anya,
+        Dnd5eMsg::AnswerRequest {
+            entry: id,
+            hero: "h".into(),
+        },
+    );
+    let msgs = seen(&mut rx, MASTER_ID);
+    let (_, _, answers) = request(&chat_of(&msgs)).expect("запрос обновлён");
+    let total = answers[0].total.expect("итог броска");
+    assert_eq!(answers[0].success, Some(total >= 13));
+    assert!(msgs.iter().any(
+        |m| matches!(m, ServerMsg::Chat { entry } if matches!(entry.body, ChatBody::Roll { .. }))
+    ));
+    let (_, _, stored) = request(&t.snapshot(MASTER_ID, None).chat).unwrap();
+    assert_eq!(stored[0].total, Some(total));
+    let (_, _, shown) = request(&t.snapshot(&anya, None).chat).unwrap();
+    assert_eq!(shown[0].total, Some(total), "игрок видит свой итог");
+    assert_eq!(
+        shown[0].success, None,
+        "успех при скрытой СЛ игроку не виден"
+    );
+    let mut rx = t.subscribe();
+    t.act(
+        &anya,
+        Dnd5eMsg::AnswerRequest {
+            entry: id,
+            hero: "h".into(),
+        },
+    );
+    assert!(denied(&seen(&mut rx, &anya)), "второй бросок отклонён");
+}
+
+/// Рисунки: игрок рисует только на активной сцене и стирает только свои;
+/// мастер стирает все; рисунки переживают перезапуск.
+#[test]
+fn drawings_are_shared_and_erased_by_their_author() {
+    use rustforge_protocol::drawing::{DrawingDraft, DrawingShape};
+    let (t, d) = table();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let scene = active(&t);
+    let line = |id: &str| ClientMsg::Draw {
+        scene_id: scene.clone(),
+        id: Some(id.into()),
+        drawing: DrawingDraft {
+            shape: DrawingShape::Free,
+            points: vec![[10.0, 10.0], [40.0, 30.0]],
+            width: 4.0,
+            text: String::new(),
+        },
+    };
+    t.act(&anya, line("a1"));
+    t.act(MASTER_ID, line("m1"));
+    let drawings = |t: &Table, who: &str| t.snapshot(who, None).content.drawings;
+    assert_eq!(drawings(&t, &anya).len(), 2, "рисунки видят все");
+    assert_eq!(drawings(&t, &anya)[0].author, anya);
+
+    // Чужой рисунок игрок не стирает.
+    let mut rx = t.subscribe();
+    t.act(&anya, ClientMsg::EraseDrawing { id: "m1".into() });
+    assert!(denied(&seen(&mut rx, &anya)));
+    // «Очистить мои» стирает только своё.
+    t.act(
+        &anya,
+        ClientMsg::ClearDrawings {
+            scene_id: scene.clone(),
+            all: true,
+        },
+    );
+    let left = drawings(&t, MASTER_ID);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, "m1");
+
+    // На неактивной сцене игрок не рисует.
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateScene {
+            campaign_id: t.snapshot(MASTER_ID, None).library.unwrap().campaigns[0]
+                .id
+                .clone(),
+            id: Some("s2".into()),
+            name: "Вторая".into(),
+        },
+    );
+    let mut rx = t.subscribe();
+    t.act(
+        &anya,
+        ClientMsg::Draw {
+            scene_id: "s2".into(),
+            id: None,
+            drawing: DrawingDraft {
+                shape: DrawingShape::Text,
+                points: vec![[1.0, 1.0]],
+                width: 2.0,
+                text: "здесь".into(),
+            },
+        },
+    );
+    assert!(denied(&seen(&mut rx, &anya)));
+
+    drop(t);
+    let t = Table::open(Store::open(d.path()).unwrap(), dnd5e()).unwrap();
+    assert_eq!(drawings(&t, MASTER_ID).len(), 1, "рисунок сохранился");
+    t.act(
+        MASTER_ID,
+        ClientMsg::ClearDrawings {
+            scene_id: scene.clone(),
+            all: true,
+        },
+    );
+    assert!(drawings(&t, MASTER_ID).is_empty(), "мастер стирает все");
 }

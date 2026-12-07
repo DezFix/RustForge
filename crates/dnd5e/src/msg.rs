@@ -1,0 +1,210 @@
+//! Намерения D&D 5e от клиента. По сети идут как обычные сообщения
+//! (`{ "type": "createCharacter", ... }`); ядро передаёт их системе как есть.
+
+use crate::economy;
+use crate::sheet::Sheet;
+use rustforge_protocol::{Audience, ServerMsg, TokenDraft, combat};
+
+use crate::actions::{
+    BattleAction, BattleVisual, CharacterStart, CombatReward, EconomyAction, InventoryAction,
+    ProgressAction, SheetRoll,
+};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Намерение игровой системы D&D 5e. Права проверяет сервер.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "dnd5e/")]
+pub enum Dnd5eMsg {
+    // --- герои (свой герой или мастер) ---
+    /// Создать героя. Игрок становится его владельцем, у мастера герой свободен.
+    CreateCharacter {
+        id: Option<String>,
+        start: CharacterStart,
+    },
+    /// Новый лист героя целиком; сервер проверит выбор и пересчитает.
+    UpdateCharacter {
+        id: String,
+        sheet: Box<Sheet>,
+    },
+    /// Сгенерировать случайного героя заново (на месте этого).
+    RerollCharacter {
+        id: String,
+    },
+    /// Бросить 4d6 ×6 для способа «Броски».
+    RollAbilities {
+        id: String,
+    },
+    /// Завершить конструктор (если всё выбрано).
+    FinishCharacter {
+        id: String,
+    },
+    DeleteCharacter {
+        id: String,
+    },
+    /// Игрок берёт свободного героя себе.
+    ClaimCharacter {
+        id: String,
+    },
+    /// Игрок отказывается от героя (герой становится свободным).
+    ReleaseCharacter {
+        id: String,
+    },
+    /// Мастер отдаёт героя игроку (`None` — забрать).
+    AssignCharacter {
+        id: String,
+        owner: Option<String>,
+    },
+    /// Мастер временно управляет героем игрока.
+    SetCharacterControl {
+        id: String,
+        master_controlled: bool,
+    },
+    /// Повысить уровень; хиты — среднее или бросок кости хитов.
+    LevelUp {
+        id: String,
+        roll_hp: bool,
+    },
+    /// Бросок с листа героя: формулу считает сервер.
+    SheetRoll {
+        id: String,
+        roll: SheetRoll,
+        audience: Audience,
+    },
+    /// Действие с инвентарём героя.
+    Inventory {
+        hero: String,
+        action: InventoryAction,
+    },
+
+    // --- игра ---
+    /// Магазины, сундуки, рецепты.
+    Economy {
+        action: Box<EconomyAction>,
+    },
+    /// Атаки и заклинания в бою.
+    Battle {
+        action: Box<BattleAction>,
+    },
+    /// Награды за бой, отдых, траты ресурсов.
+    Progress {
+        action: ProgressAction,
+    },
+
+    /// Ответить на запрос броска своим героем (мастер — любым).
+    AnswerRequest {
+        entry: u32,
+        hero: String,
+    },
+
+    // --- только мастер ---
+    /// Попросить героев бросить проверку или спасбросок; пустой `heroes` —
+    /// вся группа на активной сцене.
+    RequestRoll {
+        roll: SheetRoll,
+        #[serde(default)]
+        #[ts(optional)]
+        dc: Option<i32>,
+        #[serde(default)]
+        hide_dc: bool,
+        #[serde(default)]
+        heroes: Vec<String>,
+    },
+    /// Поставить героя из библиотеки на сцену.
+    PlaceLibraryHero {
+        scene_id: String,
+        id: String,
+        sheet: Box<Sheet>,
+        token: TokenDraft,
+    },
+}
+
+/// Событие D&D 5e для клиента. По сети идёт как обычное сообщение сервера.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "dnd5e/")]
+pub enum Dnd5eEvent {
+    /// Предложенная награда за бой (мастеру).
+    CombatReward { reward: CombatReward },
+    /// Полёт снаряда или вспышка заклинания на сцене.
+    BattleVisual {
+        scene_id: String,
+        visual: BattleVisual,
+    },
+    /// Кого заденет площадное заклинание (ответ на запрос предпросмотра).
+    BattleAreaPreview {
+        scene_id: String,
+        request: u32,
+        area: combat::PlacedArea,
+        targets: Vec<String>,
+    },
+    /// Рецепты для игры и включена ли экономика мира.
+    Recipes {
+        recipes: Vec<economy::Recipe>,
+        economy_active: bool,
+    },
+}
+
+impl From<Dnd5eEvent> for ServerMsg {
+    fn from(event: Dnd5eEvent) -> Self {
+        ServerMsg::System(serde_json::to_value(event).expect("событие D&D сериализуется"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustforge_protocol::ClientMsg;
+
+    use super::{Dnd5eEvent, Dnd5eMsg};
+
+    /// По сети намерение D&D выглядит как раньше, а ядро принимает его как системное.
+    #[test]
+    fn system_message_passes_through_core() {
+        let json = r#"{"type":"levelUp","id":"hero","rollHp":false}"#;
+        let core: ClientMsg = serde_json::from_str(json).unwrap();
+        let ClientMsg::System(value) = &core else {
+            panic!("ядро не должно знать намерение D&D: {core:?}");
+        };
+        let msg: Dnd5eMsg = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            msg,
+            Dnd5eMsg::LevelUp {
+                id: "hero".into(),
+                roll_hp: false,
+            }
+        );
+        assert_eq!(ClientMsg::from(msg), core);
+        assert_eq!(
+            serde_json::to_value(&core).unwrap(),
+            serde_json::from_str::<serde_json::Value>(json).unwrap()
+        );
+        // Сообщения ядра по-прежнему разбираются как свои.
+        let next: ClientMsg = serde_json::from_str(r#"{"type":"nextTurn"}"#).unwrap();
+        assert_eq!(next, ClientMsg::NextTurn);
+    }
+
+    /// Событие D&D по сети выглядит как обычное сообщение сервера.
+    #[test]
+    fn system_event_passes_through_core() {
+        let event = Dnd5eEvent::Recipes {
+            recipes: Vec::new(),
+            economy_active: true,
+        };
+        let core = rustforge_protocol::ServerMsg::from(event.clone());
+        let json = serde_json::to_value(&core).unwrap();
+        assert_eq!(json["type"], "recipes");
+        assert_eq!(json["economyActive"], true);
+        let back: rustforge_protocol::ServerMsg = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(back, core);
+        assert_eq!(serde_json::from_value::<Dnd5eEvent>(json).unwrap(), event);
+    }
+}

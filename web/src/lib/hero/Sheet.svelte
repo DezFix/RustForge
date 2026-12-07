@@ -2,13 +2,14 @@
      бросает кубы в летопись (Shift+клик — тайно, только мастеру). -->
 <script lang="ts">
   import type { Audience } from '../protocol/Audience'
-  import type { Character } from '../protocol/Character'
-  import type { SheetRoll } from '../protocol/SheetRoll'
+  import type { Character } from './character'
+  import type { SheetRoll } from '../protocol/dnd5e/SheetRoll'
   import type { TableLink, TableState } from '../table/state.svelte'
   import type { HeroActions } from './heroes'
   import Medallion from './Medallion.svelte'
   import Inventory from './Inventory.svelte'
   import TextField from './TextField.svelte'
+  import { dragSlot } from '../table/shell/play.svelte'
   import { ABILITIES, abilityName, abilityShort, findBackground, findClass, findSpecies, findSpell, signed, skillAbility, srd } from './srd'
 
   let { c, table, link, actions, onBuilder }: { c: Character; table: TableState; link: TableLink; actions: HeroActions; onBuilder: (step: number) => void } = $props()
@@ -145,7 +146,7 @@
     <div class="sh-cols">
       <div>
         {#each ABILITIES as a, i (a)}
-          <div class="abx">
+          <div class="abx" draggable="true" ondragstart={(e) => dragSlot(e, { kind: 'roll', hero: c.id, roll: { kind: 'ability', ability: a }, name: `Проверка: ${abilityName(a)}` })} role="group">
             <div class="n">{abilityName(a)}</div>
             <div class="m clk" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'ability', ability: a })} onkeydown={() => {}}>{signed(d.mods[i])}</div>
             <div class="v">{d.scores[i]}</div>
@@ -157,12 +158,12 @@
         <div class="rub h">Спасброски</div><div class="rule thin"></div>
         {#each SAVE_ORDER as a (a)}
           {@const sv = d.saves.find((x) => x.ability === a)}
-          <div class="sk"><span class="p" class:on={sv?.proficient}></span>{abilityName(a)}
+          <div class="sk" draggable="true" ondragstart={(e) => dragSlot(e, { kind: 'roll', hero: c.id, roll: { kind: 'save', ability: a }, name: `Спасбросок: ${abilityName(a)}` })} role="group"><span class="p" class:on={sv?.proficient}></span>{abilityName(a)}
             <span class="val clk" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'save', ability: a })} onkeydown={() => {}}>{signed(sv?.bonus ?? 0)}</span></div>
         {/each}
         <div class="rub h" style="margin-top:18px">Навыки</div><div class="rule thin"></div>
         {#each d.skills as k (k.skill)}
-          <div class="sk"><span class="p" class:on={k.prof !== 'none'} class:ex={k.prof === 'expert'}></span>{srd.meta.skills.find((m) => m.id === k.skill)?.name}
+          <div class="sk" draggable="true" ondragstart={(e) => dragSlot(e, { kind: 'roll', hero: c.id, roll: { kind: 'skill', skill: k.skill }, name: srd.meta.skills.find((m) => m.id === k.skill)?.name ?? k.skill })} role="group"><span class="p" class:on={k.prof !== 'none'} class:ex={k.prof === 'expert'}></span>{srd.meta.skills.find((m) => m.id === k.skill)?.name}
             <span class="a">{abilityShort(skillAbility(k.skill)).toLowerCase()}</span>
             <span class="val clk" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'skill', skill: k.skill })} onkeydown={() => {}}>{signed(k.bonus)}</span></div>
         {/each}
@@ -175,7 +176,7 @@
           <thead><tr><th>Оружие</th><th>Попад.</th><th>Урон</th></tr></thead>
           <tbody>
             {#each d.attacks as at, i (at.name)}
-              <tr title={at.note}>
+              <tr title="{at.note ? `${at.note} · ` : ''}перетащите в хотбар" draggable="true" ondragstart={(e) => dragSlot(e, { kind: 'attack', hero: c.id, index: i, name: at.name })}>
                 <td>{at.name}</td>
                 <td><span class="clk" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'attack', index: i })} onkeydown={() => {}}>{signed(at.toHit)}</span></td>
                 <td><span class="clk" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'damage', index: i })} onkeydown={() => {}}>{at.damage}</span> <span class="dt">{at.damageType.slice(0, 4)}.</span></td>
@@ -212,7 +213,7 @@
             {/each}
           </div>
           {#each knownSpells as sp (sp.id)}
-            <div class="sk" title={sp.summary}>
+            <div class="sk" title={sp.summary} draggable="true" ondragstart={(e) => dragSlot(e, { kind: 'spell', hero: c.id, spell: sp.id, name: sp.name })} role="group">
               <button class="spn wiki-ref" onclick={() => (actions.table.wikiTarget = `spell/${sp.id}`)}>{sp.name}</button>
               {#if sp.damage}<span class="clk dmg" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'spellEffect', spell: sp.id })} onkeydown={() => {}}>{sp.damage}</span>{/if}
               <span class="val lvl">{sp.level ? sp.level : 'загов.'}{sp.concentration ? ' · конц.' : ''}</span>

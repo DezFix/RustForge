@@ -158,3 +158,28 @@ select.f { appearance: none; background-image: linear-gradient(45deg, transparen
 .sect { font: 15px var(--serif); font-variant: small-caps; letter-spacing: .1em; color: var(--brass-hi); margin: 22px 0 8px; }
 .clk { color: var(--rubric); cursor: pointer; border-bottom: 1px dotted var(--rubric); }
 .clk:hover { color: #c0281c; }
+/* ---------- стол: тёмный нейтральный вид (раскладка Foundry, этап 19) ---------- */
+.vtt {
+  --ink: #0b0a09; --leather: #1b1a19; --leather2: #232120; --seam: #3a3633; --seam2: #4a4542;
+  --brass: #c9aa71; --brass-hi: #e6cf9c; --brass-lo: #7a6f68; --text: #e8e2da; --muted: #9d958d; --dim: #6f6862;
+  --accent: #ff6400; --accent-lo: #8a3a0a; --panel: #1b1a19ee; --panel-solid: #232120; --panel-2: #2c2a28;
+  --line: #4a4542; --line-hi: #7a6f68; --ok: #5fae5f; --bad: #c9473b; --noise: none;
+  background: #0b0a09; color: var(--text); font: 14px/1.35 var(--sans);
+}
+.vtt .b {
+  height: 30px; padding: 0 10px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line);
+  color: var(--text); font: 13px var(--sans); font-variant: normal; letter-spacing: 0; box-shadow: none; text-shadow: none;
+}
+.vtt .b:hover:not(:disabled) { filter: none; border-color: var(--line-hi); }
+.vtt .b.gold, .vtt .b.primary { background: var(--panel-2); border-color: var(--accent); color: #fff; box-shadow: none; text-shadow: none; }
+.vtt .b.ember { background: #5a2410; border-color: var(--accent); color: #ffe0c8; }
+.vtt .b.ghost { background: none; border-color: transparent; color: var(--muted); }
+.vtt .b.sq { width: 30px; padding: 0; }
+.vtt .b.sm { height: 24px; padding: 0 7px; font-size: 12px; }
+.vtt .f { height: 30px; background: #0008; border: 1px solid var(--line); border-radius: 4px; box-shadow: none; font: 13px var(--sans); }
+.vtt .f:focus { border-color: var(--accent); }
+.vtt .pnl { background: var(--panel-solid); }
+.vtt .ph { color: var(--brass); font: 600 14px var(--sans); letter-spacing: .5px; text-transform: uppercase; font-variant: normal; }
+.vtt .ph::before, .vtt .ph::after { display: none; }
+.vtt .glass { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 4px 14px #0009; }
+.vtt .tag { background: #ffffff14; border-color: transparent; }

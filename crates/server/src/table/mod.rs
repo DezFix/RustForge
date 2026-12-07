@@ -8,14 +8,10 @@
 //! какую показывать у себя; события несут `scene_id`.
 
 mod atmosphere;
-mod battle;
 mod combat;
+mod drawings;
 mod dungeon;
-mod economy;
-mod heroes;
-mod inventory;
 mod movement;
-mod progress;
 mod scenes;
 #[cfg(test)]
 mod tests;
@@ -27,128 +23,32 @@ mod wiki;
 
 pub use vision::FOG_MAP_PREFIX;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use rustforge_core::dice::Formula;
 use rustforge_protocol::{
-    Audience, Author, Campaign, Character, ChatBody, ChatEntry, ClientMsg, Grid, Layers, Library,
-    MASTER_ID, MAX_NAME_LEN, Me, Note, PlayerInfo, PlayerPublic, RejectReason, RoomInfo, Scene,
-    SceneContent, SceneObject, SceneSummary, ServerMsg, TableView, Token, TokenTemplate,
+    Audience, Campaign, ChatBody, ChatEntry, ClientMsg, Grid, Layers, Library, MASTER_ID,
+    MAX_NAME_LEN, Me, PlayerInfo, RejectReason, RoomInfo, Scene, SceneContent, SceneSummary,
+    ServerMsg, TableView,
 };
 use rustforge_storage::{Store, StoredPlayer};
+use rustforge_system_api::{
+    CHAT_KEEP, GameSystem, Host, META_ACTIVE, Player, SceneData, World, WorldGuard, new_id, now_ms,
+};
+pub use rustforge_system_api::{
+    ConnId, MASTER_COLOR, MASTER_NAME, Outbound, Visibility, view_entry,
+};
 use tokio::sync::{broadcast, watch};
 
-/// Номер соединения; нужен, чтобы старое соединение не «выкинуло» новое того же игрока.
-pub type ConnId = u64;
-
-pub const MASTER_NAME: &str = "Мастер";
-pub const MASTER_COLOR: &str = "#c99a45";
 const PLAYER_COLORS: [&str; 8] = [
     "#4f9a5b", "#4a7bc9", "#9a5fc9", "#c9a23a", "#c95a4a", "#3aa6a6", "#c96fa0", "#8a9a3a",
 ];
-/// Сколько записей летописи держим в памяти и отдаём при входе.
-const CHAT_KEEP: usize = 200;
 const CHAT_ON_JOIN: usize = 100;
 const MAX_TEXT: usize = 2000;
 const DEFAULT_WORLD_NAME: &str = "Новый мир";
 
 const META_NAME: &str = "name";
-const META_ACTIVE: &str = "active_scene";
-
-/// Кому адресовано событие.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Visibility {
-    All,
-    Master,
-    /// Все, кроме мастера.
-    Players,
-    Only(Vec<String>),
-}
-
-/// Событие стола для рассылки.
-#[derive(Debug, Clone)]
-pub enum Outbound {
-    To {
-        to: Visibility,
-        msg: ServerMsg,
-    },
-    /// Запись летописи: видимость и маскировка считаются для каждого получателя.
-    Chat(ChatEntry),
-}
-
-impl Outbound {
-    fn to(to: Visibility, msg: ServerMsg) -> Self {
-        Self::To { to, msg }
-    }
-
-    /// Что из этого события видит `viewer` (id игрока или [`MASTER_ID`]).
-    pub fn for_viewer(&self, viewer: &str) -> Option<ServerMsg> {
-        match self {
-            Self::To { to, msg } => {
-                let ok = match to {
-                    Visibility::All => true,
-                    Visibility::Master => viewer == MASTER_ID,
-                    Visibility::Players => viewer != MASTER_ID,
-                    Visibility::Only(ids) => ids.iter().any(|i| i == viewer),
-                };
-                if !ok {
-                    return None;
-                }
-                if viewer == MASTER_ID {
-                    return Some(msg.clone());
-                }
-                // Точные хиты врагов игрокам не уходят.
-                Some(match msg {
-                    ServerMsg::TokenUpsert { scene_id, token } => ServerMsg::TokenUpsert {
-                        scene_id: scene_id.clone(),
-                        token: combat::mask_token(token.clone()),
-                    },
-                    ServerMsg::TokenWalk {
-                        scene_id,
-                        token,
-                        path,
-                    } => ServerMsg::TokenWalk {
-                        scene_id: scene_id.clone(),
-                        token: combat::mask_token(token.clone()),
-                        path: path.clone(),
-                    },
-                    ServerMsg::SceneSwitch { content } => {
-                        let mut c = (**content).clone();
-                        c.tokens = c.tokens.into_iter().map(combat::mask_token).collect();
-                        ServerMsg::SceneSwitch {
-                            content: Box::new(c),
-                        }
-                    }
-                    other => other.clone(),
-                })
-            }
-            Self::Chat(entry) => view_entry(entry, viewer).map(|entry| ServerMsg::Chat { entry }),
-        }
-    }
-}
-
-/// Запись летописи глазами `viewer`.
-pub fn view_entry(entry: &ChatEntry, viewer: &str) -> Option<ChatEntry> {
-    let is_master = viewer == MASTER_ID;
-    let is_author = entry.author.id == viewer;
-    match &entry.audience {
-        Audience::Public => Some(entry.clone()),
-        _ if is_master || is_author => Some(entry.clone()),
-        Audience::Whisper { to } if to.iter().any(|t| t == viewer) => Some(entry.clone()),
-        // Тайный бросок мастера: игроки видят, что бросок был, но не результат.
-        Audience::Master if entry.author.id == MASTER_ID => match &entry.body {
-            // Подпись тоже скрыта: она выдала бы скрытого монстра или его атаку.
-            ChatBody::Roll { .. } => Some(ChatEntry {
-                body: ChatBody::SecretRoll { label: None },
-                ..entry.clone()
-            }),
-            _ => None,
-        },
-        _ => None,
-    }
-}
 
 /// Результат успешного входа игрока.
 #[derive(Debug, Clone)]
@@ -160,102 +60,40 @@ pub struct Admitted {
 
 pub struct Table {
     inner: Mutex<Inner>,
+    /// Игровая система мира (та же, что в `Inner`; доступна без замка).
+    system: Arc<dyn GameSystem>,
     tx: broadcast::Sender<Arc<Outbound>>,
     online_tx: watch::Sender<Vec<PlayerInfo>>,
 }
 
-/// Сцена со всем содержимым.
-struct SceneData {
-    scene: Scene,
-    tokens: Vec<Token>,
-    objects: Vec<SceneObject>,
-    notes: Vec<Note>,
-    walls: Vec<rustforge_protocol::vision::Wall>,
-    lights: Vec<rustforge_protocol::vision::Light>,
-    /// Открытые клетки тумана.
-    revealed: HashSet<[i32; 2]>,
-    /// Отпечаток последнего вида сцены, отправленного мастеру.
-    vision_key: Option<u64>,
-    /// Последняя картинка карты под туманом: (имя, JPEG).
-    fog_cache: FogCache,
-}
-
-/// Последняя отрисованная карта под туманом: (имя, JPEG).
-type FogCache = Arc<Mutex<Option<(String, Vec<u8>)>>>;
-
-impl SceneData {
-    fn new(scene: Scene) -> Self {
-        Self {
-            scene,
-            tokens: Vec::new(),
-            objects: Vec::new(),
-            notes: Vec::new(),
-            walls: Vec::new(),
-            lights: Vec::new(),
-            revealed: HashSet::new(),
-            vision_key: None,
-            fog_cache: Arc::default(),
-        }
-    }
-}
-
 struct Inner {
-    store: Store,
-    world_name: String,
-    password: String,
-    campaigns: Vec<Campaign>,
-    scenes: Vec<SceneData>,
-    active: String,
-    templates: Vec<TokenTemplate>,
-    characters: Vec<Character>,
-    recipes: Vec<rustforge_protocol::economy::Recipe>,
-    economy_active: bool,
-    wiki: rustforge_wiki::Wiki,
-    combat: Option<combat::CombatState>,
+    /// Состояние мира, общее для ядра и системы.
+    world: World,
     /// Активная сцена в том виде, в каком её уже получили игроки.
     shown: SceneContent,
     shown_sound: atmosphere::ShownSound,
     /// Бой в том виде, в каком его уже получили игроки.
     shown_combat: Option<rustforge_protocol::combat::CombatView>,
     shown_movement: movement::ShownMovement,
-    players: Vec<Player>,
-    chat: VecDeque<ChatEntry>,
-    next_chat: u32,
     next_conn: ConnId,
-    rng: fastrand::Rng,
 }
 
-struct Player {
-    stored: StoredPlayer,
-    /// Активное соединение (если онлайн).
-    conn: Option<ConnId>,
-    client: String,
-    ping_ms: Option<u32>,
-}
-
-impl Player {
-    fn public(&self) -> PlayerPublic {
-        PlayerPublic {
-            id: self.stored.id.clone(),
-            name: self.stored.name.clone(),
-            color: self.stored.color.clone(),
-            online: self.conn.is_some(),
-        }
+impl std::ops::Deref for Inner {
+    type Target = World;
+    fn deref(&self) -> &World {
+        &self.world
     }
+}
 
-    fn info(&self) -> PlayerInfo {
-        PlayerInfo {
-            id: self.stored.id.clone(),
-            name: self.stored.name.clone(),
-            client: self.client.clone(),
-            ping_ms: self.ping_ms,
-        }
+impl std::ops::DerefMut for Inner {
+    fn deref_mut(&mut self) -> &mut World {
+        &mut self.world
     }
 }
 
 impl Table {
     /// Загрузить мир. Пустой или старый (этап 1) мир дополняется кампанией и сценой.
-    pub fn open(store: Store) -> anyhow::Result<Arc<Self>> {
+    pub fn open(store: Store, system: Arc<dyn GameSystem>) -> anyhow::Result<Arc<Self>> {
         let world_name = store
             .meta(META_NAME)?
             .unwrap_or_else(|| DEFAULT_WORLD_NAME.to_owned());
@@ -283,6 +121,7 @@ impl Table {
                 notes: store.notes(&scene.id)?,
                 walls: store.walls(&scene.id)?,
                 lights: store.lights(&scene.id)?,
+                drawings: store.drawings(&scene.id)?,
                 revealed: store.fog(&scene.id)?.into_iter().collect(),
                 ..SceneData::new(scene)
             });
@@ -297,45 +136,11 @@ impl Table {
             .filter(|id| scenes.iter().any(|s| &s.scene.id == id))
             .unwrap_or_else(|| scenes[0].scene.id.clone());
         let templates = store.templates()?;
-        // Расчёты листа пересчитываем: правила могли обновиться.
-        let characters = store
-            .characters()?
-            .into_iter()
-            .map(|mut c| {
-                rustforge_core::hero::assign_item_ids(&mut c.sheet.inventory);
-                c.derived = rustforge_core::hero::derive(&c.sheet);
-                c
-            })
-            .collect();
-        let world_articles = store
-            .articles()?
-            .iter()
-            .map(|a| rustforge_wiki::world_article(&a.id, &a.draft))
-            .collect();
-        let mut wiki = rustforge_wiki::Wiki::new(world_articles);
-        for (id, asset) in store.wiki_art()? {
-            if store.asset_path(&asset).is_some() {
-                wiki.set_art(&id, Some(asset));
-            }
-        }
-        // Токены героев показывают хиты из листа (миры до этапа 5 их не хранили).
-        let characters: Vec<Character> = characters;
-        for sd in &mut scenes {
-            for t in &mut sd.tokens {
-                if let Some(c) = t
-                    .character
-                    .as_ref()
-                    .and_then(|h| characters.iter().find(|c| &c.id == h))
-                {
-                    t.health = c.sheet.hp.life_status().map(str::to_owned);
-                    t.hp = Some(rustforge_protocol::combat::TokenHp {
-                        current: c.derived.hp,
-                        max: c.derived.hp_max,
-                        temp: c.sheet.hp.temp,
-                    });
-                }
-            }
-        }
+        let characters = store.characters()?;
+        let items = store.items()?;
+        // Вики собирается после подготовки мира системой: она может перенести
+        // данные из старых статей в записи предметов.
+        let wiki = rustforge_wiki::Wiki::new(Vec::new(), Vec::new(), system.search_facets());
         let combat = store
             .meta(combat::META_COMBAT)?
             .and_then(|j| serde_json::from_str(&j).ok());
@@ -359,10 +164,9 @@ impl Table {
             walls: Vec::new(),
             lights: Vec::new(),
             vision: Default::default(),
+            drawings: Vec::new(),
         };
-        let recipes = store.recipes()?;
-        let economy_active = store.meta(economy::META_ECONOMY)?.is_some();
-        let mut inner = Inner {
+        let mut world = World {
             store,
             world_name,
             password: String::new(),
@@ -371,27 +175,53 @@ impl Table {
             active,
             templates,
             characters,
-            recipes,
-            economy_active,
+            items,
+            system_state: Box::new(()),
             wiki,
             combat,
+            chat,
+            next_chat,
+            rng: fastrand::Rng::new(),
+            players,
+            system: system.clone(),
+            sees_token: vision::sees_token,
+            sees_object: vision::sees_object,
+        };
+        system.prepare(&mut world)?;
+        let world_articles = world
+            .store
+            .articles()?
+            .iter()
+            .map(|a| system.world_article(&world.items, &a.id, &a.draft))
+            .collect();
+        world.wiki =
+            rustforge_wiki::Wiki::new(system.articles(), world_articles, system.search_facets());
+        for (id, asset) in world.store.wiki_art()? {
+            if world.store.asset_path(&asset).is_some() {
+                world.wiki.set_art(&id, Some(asset));
+            }
+        }
+        let mut inner = Inner {
+            world,
             shown,
             shown_sound: HashMap::new(),
             shown_combat: None,
             shown_movement: Default::default(),
-            players,
-            chat,
-            next_chat,
             next_conn: 0,
-            rng: fastrand::Rng::new(),
         };
         inner.shown = inner.content_for(inner.active_scene(), false);
         inner.shown_combat = inner.combat_view(false);
         Ok(Arc::new(Self {
             inner: Mutex::new(inner),
+            system,
             tx: broadcast::Sender::new(1024),
             online_tx: watch::Sender::new(Vec::new()),
         }))
+    }
+
+    /// Событие глазами `viewer`: данные системы для игроков маскирует система мира.
+    pub fn view(&self, event: &Outbound, viewer: &str) -> Option<ServerMsg> {
+        event.for_viewer(viewer, &*self.system)
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<Outbound>> {
@@ -626,7 +456,7 @@ impl Table {
             },
             roster: inner.players.iter().map(Player::public).collect(),
             heroes: inner.heroes(),
-            characters: inner.characters_for(viewer),
+            characters: inner.system.characters_for(&inner.world, viewer),
             combat: inner.combat_view(is_master),
             movement: inner.movement_for(viewer),
             monster_art: inner.wiki.monster_art(),
@@ -635,14 +465,14 @@ impl Table {
             } else {
                 inner.sound_mix(viewer)
             },
-            recipes: inner.recipes_for_play(),
-            economy_active: inner.economy_active,
+            system: inner.system.view_for(&inner.world, viewer),
             chat: chat.into_iter().skip(skip).collect(),
         }
     }
 
     /// Применить намерение участника. Отказ уходит самому участнику как `Denied`.
-    pub fn act(&self, actor: &str, msg: ClientMsg) {
+    pub fn act(&self, actor: &str, msg: impl Into<ClientMsg>) {
+        let msg = msg.into();
         let is_master = actor == MASTER_ID;
         let move_token = matches!(&msg, ClientMsg::MoveToken { .. });
         let result = match msg {
@@ -674,20 +504,15 @@ impl Table {
                 })
             }
             ClientMsg::MapPing { .. } => Ok(()),
-            msg @ (ClientMsg::CreateCharacter { .. }
-            | ClientMsg::UpdateCharacter { .. }
-            | ClientMsg::RerollCharacter { .. }
-            | ClientMsg::RollAbilities { .. }
-            | ClientMsg::FinishCharacter { .. }
-            | ClientMsg::DeleteCharacter { .. }
-            | ClientMsg::ClaimCharacter { .. }
-            | ClientMsg::ReleaseCharacter { .. }
-            | ClientMsg::AssignCharacter { .. }
-            | ClientMsg::SetCharacterControl { .. }
-            | ClientMsg::LevelUp { .. }
-            | ClientMsg::SheetRoll { .. }) => self.hero_act(actor, msg),
-            ClientMsg::Inventory { hero, action } => self.inventory_act(actor, &hero, action),
-            ClientMsg::Economy { action } => self.economy_act(actor, *action),
+            ClientMsg::Draw {
+                scene_id,
+                id,
+                drawing,
+            } => self.draw(actor, &scene_id, id, drawing),
+            ClientMsg::EraseDrawing { id } => self.erase_drawing(actor, &id),
+            ClientMsg::ClearDrawings { scene_id, all } => {
+                self.clear_drawings(actor, &scene_id, all)
+            }
             ClientMsg::ToggleDoor { id } => self.toggle_door(actor, &id),
             ClientMsg::PlaybackReport {
                 scene_id,
@@ -712,8 +537,6 @@ impl Table {
                 }
                 return;
             }
-            ClientMsg::Battle { action } => self.battle_act(actor, *action),
-            ClientMsg::Progress { action } => self.progress_act(actor, action),
             ClientMsg::Travel { action } => self.travel_act(actor, *action),
             msg @ (ClientMsg::WikiCatalog
             | ClientMsg::WikiSearch { .. }
@@ -734,13 +557,8 @@ impl Table {
             | ClientMsg::SetCondition { .. }
             | ClientMsg::ApplyRoll { .. }
             | ClientMsg::AreaTemplate { .. }) => self.combat_act(actor, msg),
+            ClientMsg::System(msg) => self.system.act(self, actor, msg),
             _ if !is_master => Err("Это может только мастер.".to_owned()),
-            ClientMsg::PlaceLibraryHero {
-                scene_id,
-                id,
-                sheet,
-                token,
-            } => self.place_library_hero(&scene_id, id, *sheet, token),
             ClientMsg::SetAtmosphere {
                 scene_id,
                 atmosphere,
@@ -762,6 +580,11 @@ impl Table {
         if !move_token {
             self.sync_players();
         }
+        self.deny(actor, result);
+    }
+
+    /// Отказ уходит самому участнику как `Denied`.
+    fn deny(&self, actor: &str, result: Result<(), String>) {
         if let Err(reason) = result {
             self.send(Outbound::to(
                 Visibility::Only(vec![actor.to_owned()]),
@@ -876,8 +699,70 @@ impl Table {
         let _ = self.tx.send(Arc::new(out));
     }
 
+    /// Сохранить изменения одной транзакцией, применить и разослать.
+    fn commit_changes(
+        &self,
+        inner: &mut Inner,
+        edits: rustforge_system_api::Changes,
+        records: &[ChatEntry],
+        updated: Option<ChatEntry>,
+        end_combat: bool,
+    ) -> Result<(), String> {
+        inner
+            .world
+            .commit(&|out| self.send(out), edits, records, updated, end_combat)
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Мир под замком стола — то, что видит система.
+struct WorldLock<'a>(MutexGuard<'a, Inner>);
+
+impl std::ops::Deref for WorldLock<'_> {
+    type Target = World;
+    fn deref(&self) -> &World {
+        &self.0.world
+    }
+}
+
+impl std::ops::DerefMut for WorldLock<'_> {
+    fn deref_mut(&mut self) -> &mut World {
+        &mut self.0.world
+    }
+}
+
+impl Host for Table {
+    fn lock(&self) -> WorldGuard<'_> {
+        Box::new(WorldLock(Table::lock(self)))
+    }
+
+    fn send(&self, out: Outbound) {
+        Table::send(self, out);
+    }
+
+    fn post(&self, actor: &str, audience: Audience, body: ChatBody) -> Result<(), String> {
+        Table::post(self, actor, audience, body)
+    }
+
+    fn send_combat(&self) {
+        Table::send_combat(self);
+    }
+
+    fn send_library(&self) {
+        Table::send_library(self);
+    }
+
+    fn make_token(
+        &self,
+        world: &World,
+        id: String,
+        draft: rustforge_protocol::TokenDraft,
+        grid: &Grid,
+    ) -> Result<rustforge_protocol::Token, String> {
+        scenes::make_token(world, &*self.system, id, draft, grid)
     }
 }
 
@@ -906,48 +791,6 @@ impl Inner {
             .filter(|p| p.conn.is_some())
             .map(Player::info)
             .collect()
-    }
-
-    fn author(&self, actor: &str) -> Author {
-        if actor == MASTER_ID {
-            return Author {
-                id: MASTER_ID.into(),
-                name: MASTER_NAME.into(),
-                color: MASTER_COLOR.into(),
-            };
-        }
-        let p = self.players.iter().find(|p| p.stored.id == actor);
-        Author {
-            id: actor.to_owned(),
-            name: p
-                .map(|p| p.stored.name.clone())
-                .unwrap_or_else(|| "?".into()),
-            color: p
-                .map(|p| p.stored.color.clone())
-                .unwrap_or_else(|| "#888888".into()),
-        }
-    }
-
-    fn scene(&self, id: &str) -> Option<&SceneData> {
-        self.scenes.iter().find(|s| s.scene.id == id)
-    }
-
-    fn scene_mut(&mut self, id: &str) -> Option<&mut SceneData> {
-        self.scenes.iter_mut().find(|s| s.scene.id == id)
-    }
-
-    fn active_scene(&self) -> &SceneData {
-        self.scene(&self.active).unwrap_or_else(|| &self.scenes[0])
-    }
-
-    /// Кому слать линейку, пинг, шаблон: с активной сцены — всем, с другой — мастеру.
-    /// Содержимое сцен игрокам рассылает только [`Table::sync_players`].
-    fn vis(&self, scene_id: &str) -> Visibility {
-        if scene_id != self.active {
-            Visibility::Master
-        } else {
-            Visibility::All
-        }
     }
 
     fn library(&self) -> Library {
@@ -986,15 +829,4 @@ fn new_scene(campaign_id: &str, id: Option<String>, name: &str) -> Scene {
         map_kind: Default::default(),
         world_map: None,
     }
-}
-
-fn new_id() -> String {
-    uuid::Uuid::new_v4().simple().to_string()
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }

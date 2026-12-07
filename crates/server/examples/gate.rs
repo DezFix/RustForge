@@ -21,7 +21,10 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(DEFAULT_PORT);
     let dir = args.next().unwrap_or_else(|| "target/debug-world".into());
-    let table = Table::open(Store::open(dir.as_ref())?)?;
+    let table = Table::open(
+        Store::open(dir.as_ref())?,
+        std::sync::Arc::new(rustforge_dnd5e::Dnd5e),
+    )?;
     let mut events = table.subscribe();
     let server = start(ServerConfig { port, password }, table.clone()).await?;
     println!(
@@ -47,7 +50,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     while let Ok(ev) = events.recv().await {
-        if let Some(msg) = ev.for_viewer(MASTER_ID) {
+        if let Some(msg) = ev.for_master() {
             println!("{}", serde_json::to_string(&msg)?);
         }
     }

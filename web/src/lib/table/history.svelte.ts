@@ -1,10 +1,10 @@
 // Отмена/повтор правок мастера (Ctrl+Z / Ctrl+Y).
 // Каждый шаг — пара списков намерений: «вперёд» и «назад». Сервер сохраняет
 // каждое изменение сразу, поэтому отдельной кнопки «сохранить» нет.
-import type { ClientMsg } from '../protocol/ClientMsg'
+import type { Intent } from '../intent'
 import type { TableLink } from './state.svelte'
 
-interface Step { label: string; forward: ClientMsg[]; backward: ClientMsg[] }
+interface Step { label: string; forward: Intent[]; backward: Intent[] }
 
 const LIMIT = 200
 
@@ -23,7 +23,7 @@ export class History {
   }
 
   /** Выполнить действие и запомнить, как его отменить. */
-  do(label: string, forward: ClientMsg[], backward: ClientMsg[]) {
+  do(label: string, forward: Intent[], backward: Intent[]) {
     this.#run(forward)
     this.#undo.push({ label, forward, backward })
     if (this.#undo.length > LIMIT) this.#undo.shift()
@@ -61,7 +61,7 @@ export class History {
     this.#sync()
   }
 
-  #run(msgs: ClientMsg[]) {
+  #run(msgs: Intent[]) {
     for (const m of msgs) this.#link.send(m)
     this.savedAt = Date.now()
   }

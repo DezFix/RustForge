@@ -35,7 +35,7 @@
 </form>
 
 <style>
-  .tray { position: absolute; left: 16px; bottom: 16px; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 7px 10px; }
+  .tray { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px 8px; margin: 0 6px 6px; }
   .die { display: flex; flex-direction: column; align-items: center; gap: 0; background: none; border: 0; cursor: pointer; color: var(--muted); font-size: 10px; padding: 0 2px; }
   .die:hover { color: var(--brass-hi); }
   .die:hover :global(svg) { filter: drop-shadow(0 0 6px rgba(240, 180, 80, .7)); }

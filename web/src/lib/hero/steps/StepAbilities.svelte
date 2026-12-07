@@ -2,9 +2,9 @@
      бонусы предыстории. Значения можно выбирать списком или перетаскивать. -->
 <script lang="ts">
   import Icon, { type IconName } from '../../ui/Icon.svelte'
-  import type { AbilityMethod } from '../../protocol/AbilityMethod'
-  import type { Character } from '../../protocol/Character'
-  import type { Sheet } from '../../protocol/Sheet'
+  import type { AbilityMethod } from '../../protocol/dnd5e/AbilityMethod'
+  import type { Character } from '../character'
+  import type { Sheet } from '../../protocol/dnd5e/Sheet'
   import type { TableLink } from '../../table/state.svelte'
   import type { HeroActions } from '../heroes'
   import { ABILITIES, abilityName, findBackground, findClass, signed } from '../srd'

@@ -12,7 +12,10 @@ use super::{Outbound, Table};
 fn table() -> (Arc<Table>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
-    (Table::open(store).unwrap(), dir)
+    (
+        Table::open(store, std::sync::Arc::new(rustforge_dnd5e::Dnd5e)).unwrap(),
+        dir,
+    )
 }
 
 fn draft(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
@@ -93,7 +96,7 @@ fn lighting(t: &Table, scene: &str, fog: bool, vision: bool, darkness: f32) {
 fn seen(rx: &mut broadcast::Receiver<Arc<Outbound>>, viewer: &str) -> Vec<ServerMsg> {
     let mut out = Vec::new();
     while let Ok(o) = rx.try_recv() {
-        out.extend(o.for_viewer(viewer));
+        out.extend(o.for_viewer(viewer, &rustforge_dnd5e::Dnd5e));
     }
     out
 }

@@ -1,7 +1,7 @@
 <!-- Редактор статьи «Мой мир»: Markdown с панелью и живым предпросмотром. -->
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
-  import type { WikiDraft } from '../protocol/WikiDraft'
+  import type { ItemDraft } from './item'
   import ItemFields from '../hero/ItemFields.svelte'
   import type { TableLink, TableState } from '../table/state.svelte'
   import { renderMarkdown } from './markdown'
@@ -15,11 +15,11 @@
     onSave,
     onDelete,
     onCancel,
-  }: { initial: WikiDraft; isNew: boolean; link: TableLink; table: TableState; onSave: (d: WikiDraft) => void; onDelete?: () => void; onCancel: () => void } = $props()
+  }: { initial: ItemDraft; isNew: boolean; link: TableLink; table: TableState; onSave: (d: ItemDraft) => void; onDelete?: () => void; onCancel: () => void } = $props()
 
   // Черновик правки — копия, отдельная от пришедшей статьи.
   // svelte-ignore state_referenced_locally
-  let d = $state<WikiDraft>({ ...initial, item: initial.item ? { ...initial.item } : undefined })
+  let d = $state<ItemDraft>({ ...initial, item: initial.item ? { ...initial.item } : undefined })
   let area: HTMLTextAreaElement
   let sure = $state(false)
   const preview = $derived(renderMarkdown(d.body))

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ItemTemplate } from '../protocol/ItemTemplate'
+  import type { ItemTemplate } from '../protocol/dnd5e/ItemTemplate'
   import type { TableLink, TableState } from '../table/state.svelte'
   import ItemArt from './ItemArt.svelte'
   import { uploadItemImage } from './items'

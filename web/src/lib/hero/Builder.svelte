@@ -1,7 +1,7 @@
 <!-- Конструктор героя: путь из 9 шагов, слева — шаги, справа — карточка героя.
      Черновик сохраняется сам: каждое изменение сразу уходит на сервер. -->
 <script lang="ts">
-  import type { Character } from '../protocol/Character'
+  import type { Character } from './character'
   import type { TableLink, TableState } from '../table/state.svelte'
   import HeroCard from './HeroCard.svelte'
   import { STEPS, type HeroActions } from './heroes'

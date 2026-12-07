@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CombatReward } from '../protocol/CombatReward'
+  import type { CombatReward } from '../protocol/dnd5e/CombatReward'
   import type { TableLink, TableState } from './state.svelte'
 
   let { reward, table, link }: { reward: CombatReward; table: TableState; link: TableLink } = $props()

@@ -6,30 +6,16 @@ use rustforge_protocol::{
     Audience, Campaign, ChatBody, ChatEntry, MASTER_ID, Scene,
     progress::RestKind,
     travel::{
-        Calendar, MapKind, TravelAction, TravelDetour, TravelEncounter, TravelJob, TravelPending,
+        MapKind, TravelAction, TravelDetour, TravelEncounter, TravelJob, TravelPending,
         TravelRoute, WorldMap, WorldMapConfig,
     },
 };
 
-use super::{
-    Inner, Table,
-    battle::{Changes, entry},
-    progress::{check_rest_clock, remember_long_rest, rest_minutes, rest_targets, stage_rest},
-};
+use rustforge_system_api::{Changes, MAX_MINUTE, entry, forward};
+
+use super::{Inner, Table};
 
 type R<T = ()> = Result<T, String>;
-const MAX_MINUTE: u32 = 10_000_000;
-
-impl Inner {
-    pub(super) fn campaign_clock(&self, id: &str) -> R<(usize, Campaign)> {
-        self.campaigns
-            .iter()
-            .enumerate()
-            .find(|(_, c)| c.id == id)
-            .map(|(index, campaign)| (index, campaign.clone()))
-            .ok_or_else(|| "Кампания не найдена.".into())
-    }
-}
 
 impl Table {
     pub(super) fn travel_act(&self, actor: &str, action: TravelAction) -> R {
@@ -189,11 +175,13 @@ impl Table {
                         {
                             return Err("Этот герой не входит в группу.".into());
                         }
-                        rest_targets(&inner, MASTER_ID, rest, &heroes)?;
-                        check_rest_clock(&campaign, rest, &heroes)?;
+                        let minutes =
+                            inner
+                                .system
+                                .plan_rest(&inner.world, &campaign, rest, &heroes)?;
                         map.pending = Some(TravelPending {
                             job: TravelJob::Rest { rest, heroes },
-                            remaining: rest_minutes(rest),
+                            remaining: minutes,
                             region: point.region.clone(),
                             started: now,
                         });
@@ -385,8 +373,8 @@ fn advance(
             map.location = Some(destination);
         }
         TravelJob::Rest { rest, heroes } => {
-            stage_rest(inner, MASTER_ID, rest, &heroes, edits, records)?;
-            remember_long_rest(campaign, rest, &heroes);
+            let system = inner.system.clone();
+            system.finish_rest(&mut inner.world, campaign, rest, &heroes, edits, records)?;
         }
     }
     if map.encounter.is_some() {
@@ -408,15 +396,6 @@ fn note_entry(inner: &Inner, records: &mut Vec<ChatEntry>, audience: Audience, t
         ChatBody::Text { text },
         records.len() as u32,
     ));
-}
-
-pub(super) fn forward(calendar: &mut Calendar, minutes: u32) -> R {
-    calendar.minute = calendar
-        .minute
-        .checked_add(minutes)
-        .filter(|n| *n <= MAX_MINUTE)
-        .ok_or("Достигнут предел календаря.")?;
-    Ok(())
 }
 
 fn world(scene: &mut Scene) -> R<&mut WorldMap> {
@@ -539,11 +518,13 @@ fn validate_config(inner: &Inner, scene: &Scene, config: &WorldMapConfig) -> R {
         return Err("Начальная точка не найдена.".into());
     }
     ids.clear();
-    if config
-        .party
-        .iter()
-        .any(|id| !ids.insert(id) || !inner.characters.iter().any(|c| &c.id == id && !c.draft))
-    {
+    if config.party.iter().any(|id| {
+        !ids.insert(id)
+            || !inner
+                .characters
+                .iter()
+                .any(|c| &c.id == id && !inner.system.hero_card(c).summary.draft)
+    }) {
         return Err("В группе должны быть разные готовые герои.".into());
     }
     Ok(())

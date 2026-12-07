@@ -6,7 +6,7 @@
 use rustforge_protocol::wiki::{Article, WikiDraft};
 use rustforge_protocol::{ClientMsg, MASTER_ID, ServerMsg};
 use rustforge_storage::WorldArticle;
-use rustforge_wiki::{WORLD_PREFIX, world_article};
+use rustforge_wiki::WORLD_PREFIX;
 
 use super::{Outbound, Table, Visibility, new_id};
 
@@ -91,13 +91,6 @@ impl Table {
             return Err(format!("Текст длиннее {MAX_BODY} символов."));
         }
         let mut inner = self.lock();
-        if let Some(item) = &mut draft.item {
-            draft.section = rustforge_protocol::wiki::WikiSection::Homebrew;
-            if item.kind.trim().is_empty() {
-                return Err("Укажите вид предмета.".into());
-            }
-            inner.clean_template(item)?;
-        }
         let id = match id {
             Some(id) if id.starts_with(WORLD_PREFIX) && inner.wiki.get(&id).is_some() => id,
             Some(id) => {
@@ -109,18 +102,28 @@ impl Table {
             }
             None => format!("{WORLD_PREFIX}{}", new_id()),
         };
+        let item = inner.system.clean_article(&inner.world, &id, &mut draft)?;
         let was_visible = inner.wiki.get(&id).is_some_and(|a| a.meta.visible);
-        let article = world_article(&id, &draft);
+        let saved = WorldArticle {
+            id: id.clone(),
+            draft,
+        };
         inner
             .store
-            .save_article(&WorldArticle {
-                id: id.clone(),
-                draft,
+            .transaction(|store| {
+                store.save_article(&saved)?;
+                match &item {
+                    Some(item) => store.save_item(item),
+                    None => store.delete_item(&id),
+                }
             })
             .map_err(|e| {
                 tracing::error!("не удалось сохранить статью: {e:#}");
                 "Не удалось сохранить статью.".to_owned()
             })?;
+        inner.items.retain(|i| i.id != id);
+        inner.items.extend(item);
+        let article = inner.system.world_article(&inner.items, &id, &saved.draft);
         inner.wiki.put_world(article);
         let article = inner.wiki.get(&id).expect("just inserted").clone();
         drop(inner);
@@ -184,7 +187,7 @@ impl Table {
 
     fn wiki_delete(&self, id: &str) -> R {
         let mut inner = self.lock();
-        if inner.article_in_economy(id) {
+        if inner.system.article_in_economy(&inner.world, id) {
             return Err("Сначала уберите предмет из магазинов, сундуков и рецептов.".into());
         }
         let article = inner
@@ -197,6 +200,7 @@ impl Table {
             tracing::error!("не удалось удалить статью: {e:#}");
             "Не удалось удалить статью.".to_owned()
         })?;
+        inner.items.retain(|i| i.id != id);
         inner.wiki.remove_world(id);
         drop(inner);
         let to = if visible {

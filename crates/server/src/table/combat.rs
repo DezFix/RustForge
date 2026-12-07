@@ -5,80 +5,15 @@
 //! (с бонусами героев и монстров), «Применить» сам вычитает хиты, временные
 //! хиты снимаются первыми. Точные хиты врагов игрокам не уходят — только словом.
 
-use rustforge_protocol::combat::{
-    ApplyMode, CombatView, Combatant, HpChange, RollEffect, TokenHp, health_word,
-};
+use rustforge_protocol::combat::{ApplyMode, Combatant, HpChange, RollEffect};
 use rustforge_protocol::{Audience, ChatBody, ClientMsg, MASTER_ID, ServerMsg, Token};
-use serde::{Deserialize, Serialize};
 
 use super::{Inner, Outbound, Table, Visibility};
+pub(super) use rustforge_system_api::{CombatState, mask_token};
 
 type R = Result<(), String>;
 
-pub(super) const META_COMBAT: &str = "combat";
-
-/// Бой, как он хранится на сервере.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct CombatState {
-    #[serde(default = "super::new_id")]
-    pub id: String,
-    pub scene_id: String,
-    pub round: u32,
-    /// Индекс в `order`, чей сейчас ход.
-    pub turn: usize,
-    pub order: Vec<Combatant>,
-    #[serde(default)]
-    pub movement: super::movement::TurnMovement,
-    #[serde(default)]
-    pub starting_defeated: Vec<String>,
-    #[serde(default)]
-    pub death_saves: std::collections::HashSet<String>,
-    #[serde(default)]
-    pub archived_foes:
-        std::collections::BTreeMap<String, rustforge_protocol::progress::DefeatedFoe>,
-}
-
-/// Токен глазами игрока: точные хиты — только у героев и токенов игроков,
-/// у остальных — словом.
-pub(super) fn mask_token(mut t: Token) -> Token {
-    if let Some(shop) = &mut t.shop {
-        for offer in &mut shop.offers {
-            offer.stock.quantity = offer
-                .used
-                .drain(..)
-                .fold(offer.stock.quantity, |stock, item| {
-                    stock.saturating_add(item.qty)
-                });
-        }
-    }
-    if t.owner.is_none()
-        && t.character.is_none()
-        && let Some(hp) = t.hp.take()
-    {
-        t.health = Some(health_word(&hp).to_owned());
-    }
-    t
-}
-
-/// Применить изменение к хитам.
-pub(super) fn change(hp: &mut TokenHp, c: HpChange) {
-    match c {
-        HpChange::Damage(n) => {
-            let from_temp = n.min(hp.temp);
-            hp.temp -= from_temp;
-            hp.current = hp.current.saturating_sub(n - from_temp);
-        }
-        HpChange::Heal(n) => hp.current = hp.current.saturating_add(n).min(hp.max),
-        HpChange::SetTemp(n) => hp.temp = n,
-        HpChange::SetMax(n) => {
-            if hp.max == 0 {
-                hp.current = n.max(1);
-            }
-            hp.max = n.max(1);
-            hp.current = hp.current.min(hp.max);
-        }
-    }
-}
+pub(super) use rustforge_system_api::META_COMBAT;
 
 impl Table {
     pub(super) fn combat_act(&self, actor: &str, msg: ClientMsg) -> R {
@@ -111,7 +46,14 @@ impl Table {
             _ if !is_master => Err("Это может только мастер.".into()),
             ClientMsg::StartCombat { scene_id } => self.start_combat(&scene_id),
             ClientMsg::RollInitiative => self.roll_all_initiative(),
-            ClientMsg::EndCombat => self.finish_combat(None),
+            ClientMsg::EndCombat => {
+                let mut inner = self.lock();
+                let system = inner.system.clone();
+                system.end_combat(self, &mut inner.world)?;
+                drop(inner);
+                self.send_combat();
+                Ok(())
+            }
             ClientMsg::SetInitiative { token, value } => self.edit_combat(|c| {
                 let x = c
                     .order
@@ -163,7 +105,8 @@ impl Table {
         if ids.is_empty() {
             return Err("На сцене нет токенов для боя.".into());
         }
-        self.finish_combat_locked(&mut inner, None)?;
+        let system = inner.system.clone();
+        system.end_combat(self, &mut inner.world)?;
         let order = ids
             .into_iter()
             .map(|id| {
@@ -323,7 +266,8 @@ impl Table {
         inner.combat = Some(c);
         inner.save_combat();
         if new_round {
-            self.expire_battle_effects(&mut inner, &scene, Some(round))?;
+            let system = inner.system.clone();
+            system.new_round(self, &mut inner.world, &scene, round)?;
         }
         drop(inner);
         self.send_combat();
@@ -341,6 +285,13 @@ impl Table {
 
     /// Разослать бой мастеру; игрокам он уходит из `sync_players` —
     /// без скрытых токенов и тех, что под туманом или вне зрения.
+    /// Изменить хиты токена по правилам системы.
+    pub(super) fn resolve_hp(&self, id: &str, c: HpChange) -> R {
+        let mut inner = self.lock();
+        let system = inner.system.clone();
+        system.change_hp(self, &mut inner.world, id, c)
+    }
+
     pub(super) fn send_combat(&self) {
         let master = self.lock().combat_view(true);
         self.send(Outbound::to(
@@ -359,11 +310,12 @@ impl Table {
         if !inner.controls_token(actor, t) {
             return Err("Это не ваш токен.".into());
         }
-        self.resolve_hp_locked(&mut inner, id, c)
+        let system = inner.system.clone();
+        system.change_hp(self, &mut inner.world, id, c)
     }
 
     fn set_condition(&self, actor: &str, id: &str, condition: &str, on: bool) -> R {
-        if !rustforge_wiki::condition_ids().any(|c| c == condition) {
+        if !self.system.is_condition(condition) {
             return Err("Нет такого состояния.".into());
         }
         let mut inner = self.lock();
@@ -459,13 +411,6 @@ impl Table {
 }
 
 impl Inner {
-    pub(super) fn token(&self, id: &str) -> Option<&Token> {
-        self.scenes
-            .iter()
-            .flat_map(|s| s.tokens.iter())
-            .find(|t| t.id == id)
-    }
-
     pub(super) fn token_scene(&self, id: &str) -> Option<String> {
         self.scenes
             .iter()
@@ -473,56 +418,10 @@ impl Inner {
             .map(|s| s.scene.id.clone())
     }
 
-    /// Бонус инициативы: у героя — из листа, у монстра — Ловкость из бестиария.
+    /// Бонус инициативы токена по правилам системы.
     pub(super) fn initiative_bonus(&self, token: &str) -> i32 {
-        let Some(t) = self.token(token) else {
-            return 0;
-        };
-        if let Some(c) = t
-            .character
-            .as_ref()
-            .and_then(|h| self.characters.iter().find(|c| &c.id == h))
-        {
-            return i32::from(c.derived.initiative);
-        }
-        t.stat
-            .as_ref()
-            .and_then(|s| self.wiki.get(&format!("monster/{s}")))
-            .and_then(|a| a.usage.token.as_ref())
-            .map_or(0, |m| i32::from(m.initiative))
-    }
-
-    pub(super) fn combat_view(&self, master: bool) -> Option<CombatView> {
-        let c = self.combat.as_ref()?;
-        // Игрокам — только бой на активной сцене и без скрытых токенов.
-        if !master && c.scene_id != self.active {
-            return None;
-        }
-        let visible = |id: &str| master || self.player_sees(id);
-        let current = c.order.get(c.turn).map(|x| x.token.clone());
-        Some(CombatView {
-            id: c.id.clone(),
-            scene_id: c.scene_id.clone(),
-            round: c.round,
-            death_save_available: current
-                .as_ref()
-                .filter(|id| visible(id))
-                .and_then(|id| self.token(id))
-                .and_then(|t| t.character.as_ref())
-                .is_some_and(|id| {
-                    !c.death_saves.contains(id)
-                        && self.characters.iter().any(|h| {
-                            h.id == *id && h.sheet.hp.life_status() == Some("Без сознания")
-                        })
-                }),
-            turn: current.filter(|id| visible(id)),
-            order: c
-                .order
-                .iter()
-                .filter(|x| visible(&x.token))
-                .cloned()
-                .collect(),
-        })
+        self.token(token)
+            .map_or(0, |t| self.system.initiative_bonus(&self.world, t))
     }
 
     pub(super) fn save_combat(&self) {

@@ -1,0 +1,734 @@
+//! Покупка, продажа, добыча и крафт пересчитываются под замком стола.
+
+use std::collections::HashSet;
+
+use crate::hero::derive;
+use crate::rules;
+use crate::{
+    sheet::Character,
+    sheet::{Coins, InventoryItem},
+    srd::{Ability, ItemKind},
+};
+use rustforge_core::dice::Formula;
+use rustforge_protocol::{Audience, ChatBody, ChatEntry, MASTER_ID, SceneObject, ServerMsg, Token};
+
+use super::inventory::{add_to_bag, take};
+use super::*;
+use crate::actions::EconomyAction;
+use crate::economy::{Chest, Offer, Recipe, RecipeDraft, Shop, Stock};
+use crate::msg::Dnd5eEvent;
+
+pub(crate) const META_ECONOMY: &str = "economy_active";
+const MAX_STOCK: u16 = 9999;
+const MAX_LINES: usize = 80;
+const MAX_RESOLD: usize = 80;
+const MAX_PRICE: u32 = 99_999_900;
+const MAX_COPPER: u64 = 999_999_999;
+type R<T = ()> = Result<T, String>;
+
+impl Ctx<'_> {
+    pub(crate) fn economy_act(&self, actor: &str, action: EconomyAction) -> R {
+        use EconomyAction::*;
+        match action {
+            Buy {
+                token,
+                hero,
+                article,
+            } => self.trade(actor, &token, &hero, &article, false),
+            Sell { token, hero, item } => self.trade(actor, &token, &hero, &item, true),
+            OpenChest { chest } => self.open_chest(actor, &chest),
+            Loot {
+                chest,
+                hero,
+                article,
+            } => self.loot(actor, &chest, &hero, &article),
+            Craft { hero, recipe } => self.craft(actor, &hero, &recipe),
+            _ if actor != MASTER_ID => Err("Это может только мастер.".into()),
+            SetShop { token, enabled } => {
+                let mut inner = self.lock();
+                let (si, ti) = inner.find_token(&token).ok_or("Такого токена нет.")?;
+                let mut token = inner.scenes[si].tokens[ti].clone();
+                if enabled {
+                    if token.character.is_some() || token.owner.is_some() {
+                        return Err("Для магазина выберите токен мастера без героя.".into());
+                    }
+                    if shop_of(&token).is_none() {
+                        set_shop(&mut token, Some(&Shop::default()));
+                    }
+                } else {
+                    set_shop(&mut token, None);
+                }
+                self.save_shop(&mut inner, si, ti, token, None, enabled)
+            }
+            SetOffer {
+                token,
+                article,
+                quantity,
+                price,
+                payout,
+            } => {
+                if quantity > MAX_STOCK || price > MAX_PRICE || payout.is_some_and(|p| p > price) {
+                    return Err(
+                        "Проверьте запас и цены. Цена выкупа не должна превышать цену продажи."
+                            .into(),
+                    );
+                }
+                self.edit_shop(&token, |inner, shop| {
+                    let stock = inner.stock(&article, quantity)?;
+                    if let Some(offer) = shop.offers.iter_mut().find(|o| o.stock.article == article)
+                    {
+                        if usize::from(quantity) + used_count(offer) > usize::from(MAX_STOCK) {
+                            return Err("Уменьшите запас с учётом выкупленных предметов.".into());
+                        }
+                        offer.stock = stock;
+                        offer.price = price;
+                        offer.payout = payout;
+                    } else {
+                        check_lines(shop.offers.len())?;
+                        shop.offers.push(Offer {
+                            stock,
+                            price,
+                            payout,
+                            used: Vec::new(),
+                        });
+                    }
+                    Ok(())
+                })
+            }
+            RemoveOffer { token, article } => self.edit_shop(&token, |_, shop| {
+                shop.offers.retain(|offer| offer.stock.article != article);
+                Ok(())
+            }),
+            CreateChest { id, scene, x, y } => self.create_chest(id, &scene, x, y),
+            SetChest {
+                chest,
+                name,
+                locked,
+                hidden,
+            } => {
+                let name = title(&name)?;
+                self.edit_chest(&chest, |_, data| {
+                    data.name = name;
+                    data.locked = locked;
+                    data.hidden = hidden;
+                    if locked || hidden {
+                        data.opened = false;
+                    }
+                    Ok(())
+                })
+            }
+            SetLoot {
+                chest,
+                article,
+                quantity,
+            } => {
+                if quantity > MAX_STOCK {
+                    return Err("Количество должно быть от 0 до 9999.".into());
+                }
+                self.edit_chest(&chest, |inner, data| {
+                    if quantity == 0 {
+                        data.loot.retain(|row| row.article != article);
+                        return Ok(());
+                    }
+                    let row = inner.stock(&article, quantity)?;
+                    if let Some(old) = data.loot.iter_mut().find(|row| row.article == article) {
+                        *old = row;
+                    } else {
+                        check_lines(data.loot.len())?;
+                        data.loot.push(row);
+                    }
+                    Ok(())
+                })
+            }
+            SaveRecipe { id, draft } => self.save_recipe(id, draft),
+            RemoveRecipe { id } => {
+                let mut inner = self.lock();
+                if !inner.dnd().recipes.iter().any(|r| r.id == id) {
+                    return Err("Такого рецепта мира нет.".into());
+                }
+                inner.store.delete_recipe(&id).map_err(storage_error)?;
+                inner.dnd_mut().recipes.retain(|r| r.id != id);
+                self.publish_recipes(&inner);
+                Ok(())
+            }
+        }
+    }
+
+    fn edit_shop(&self, id: &str, edit: impl FnOnce(&World, &mut Shop) -> R) -> R {
+        let mut inner = self.lock();
+        let (si, ti) = inner.find_token(id).ok_or("Такого токена нет.")?;
+        let mut token = inner.scenes[si].tokens[ti].clone();
+        let mut shop = shop_of(&token).ok_or("У токена нет магазина.")?;
+        edit(&inner, &mut shop)?;
+        set_shop(&mut token, Some(&shop));
+        self.save_shop(&mut inner, si, ti, token, None, false)
+    }
+
+    fn save_shop(
+        &self,
+        inner: &mut World,
+        si: usize,
+        ti: usize,
+        token: Token,
+        hero: Option<(usize, Character)>,
+        activate: bool,
+    ) -> R {
+        let scene_id = inner.scenes[si].scene.id.clone();
+        inner
+            .store
+            .transaction(|store| {
+                store.save_token(&scene_id, &token)?;
+                if let Some((_, hero)) = &hero {
+                    store.save_character(&hero.id, hero)?;
+                }
+                if activate && !inner.dnd().economy_active {
+                    store.set_meta(META_ECONOMY, "1")?;
+                }
+                Ok(())
+            })
+            .map_err(storage_error)?;
+        inner.scenes[si].tokens[ti] = token.clone();
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::TokenUpsert { scene_id, token },
+        ));
+        if let Some((hi, hero)) = hero {
+            self.publish_hero(inner, hi, hero);
+        }
+        self.activate(inner, activate);
+        Ok(())
+    }
+
+    fn trade(&self, actor: &str, id: &str, hero: &str, choice: &str, sell: bool) -> R {
+        let mut inner = self.lock();
+        let (si, ti) = inner.find_token(id).ok_or("Магазин недоступен.")?;
+        if actor != MASTER_ID && !inner.player_sees(id) {
+            return Err("Магазин недоступен.".into());
+        }
+        let (hi, mut hero) = inner.economy_hero(actor, hero)?;
+        let mut token = inner.scenes[si].tokens[ti].clone();
+        let mut shop = shop_of(&token).ok_or("Магазин недоступен.")?;
+        if sell {
+            let item = take(&mut hero.sheet.inventory, choice, 1)?;
+            let article = article_id(&item).ok_or("Магазин не выкупает этот предмет.")?;
+            let offer = shop
+                .offers
+                .iter_mut()
+                .find(|o| o.stock.article == article)
+                .ok_or("Магазин не выкупает этот предмет.")?;
+            let payout = offer.payout.ok_or("Магазин не выкупает этот предмет.")?;
+            if usize::from(offer.stock.quantity) + used_count(offer) >= usize::from(MAX_STOCK)
+                || offer.used.len() >= MAX_RESOLD
+            {
+                return Err("У магазина больше нет места для этого товара.".into());
+            }
+            change_coins(&mut hero.sheet.coins, i64::from(payout))?;
+            offer.used.push(storable(item));
+        } else {
+            let offer = shop
+                .offers
+                .iter_mut()
+                .find(|o| o.stock.article == choice)
+                .ok_or("Такого товара нет.")?;
+            change_coins(&mut hero.sheet.coins, -i64::from(offer.price))?;
+            if let Some(used) = offer.used.pop() {
+                add_to_bag(&mut hero.sheet.inventory, used)?;
+            } else {
+                let bag = &mut hero.sheet.inventory;
+                offer.stock.quantity = offer
+                    .stock
+                    .quantity
+                    .checked_sub(1)
+                    .ok_or("Товар закончился.")?;
+                inner.grant_article(MASTER_ID, choice, 1, bag)?;
+            }
+        }
+        hero.derived = derive(&hero.sheet);
+        set_shop(&mut token, Some(&shop));
+        self.save_shop(&mut inner, si, ti, token, Some((hi, hero)), false)
+    }
+
+    fn create_chest(&self, id: Option<String>, scene: &str, x: f32, y: f32) -> R {
+        let mut inner = self.lock();
+        let sd = inner.scene(scene).ok_or("Такой сцены нет.")?;
+        let size = (sd.scene.grid.size as f32 * 0.8).max(12.0);
+        if !x.is_finite() || !y.is_finite() || x.abs() > 100_000.0 || y.abs() > 100_000.0 {
+            return Err("Неверное место сундука.".into());
+        }
+        let mut object = SceneObject {
+            id: inner.fresh_id(id)?,
+            asset: String::new(),
+            x: x - size / 2.0,
+            y: y - size / 2.0,
+            w: size,
+            h: size,
+            system: Default::default(),
+        };
+        set_chest(
+            &mut object,
+            Some(&Chest {
+                name: "Сундук".into(),
+                hidden: true,
+                locked: false,
+                opened: false,
+                loot: Vec::new(),
+            }),
+        );
+        inner
+            .store
+            .transaction(|store| {
+                store.save_object(scene, &object)?;
+                if !inner.dnd().economy_active {
+                    store.set_meta(META_ECONOMY, "1")?;
+                }
+                Ok(())
+            })
+            .map_err(storage_error)?;
+        inner
+            .scene_mut(scene)
+            .expect("scene under lock")
+            .objects
+            .push(object.clone());
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::ObjectUpsert {
+                scene_id: scene.into(),
+                object,
+            },
+        ));
+        self.activate(&mut inner, true);
+        Ok(())
+    }
+
+    fn edit_chest(&self, id: &str, edit: impl FnOnce(&World, &mut Chest) -> R) -> R {
+        let mut inner = self.lock();
+        let (si, oi, mut object) = inner.chest_at(MASTER_ID, id)?;
+        let mut chest = chest_of(&object).expect("checked chest");
+        edit(&inner, &mut chest)?;
+        set_chest(&mut object, Some(&chest));
+        self.save_chest(&mut inner, si, oi, object, None)
+    }
+
+    fn open_chest(&self, actor: &str, id: &str) -> R {
+        let mut inner = self.lock();
+        let (si, oi, mut object) = inner.chest_at(actor, id)?;
+        if actor != MASTER_ID
+            && !inner
+                .all_heroes()
+                .iter()
+                .any(|hero| !hero.draft && hero.owner.as_deref() == Some(actor))
+        {
+            return Err("Выберите готового героя за столом.".into());
+        }
+        let mut chest = chest_of(&object).expect("checked chest");
+        if chest.locked {
+            return Err("Сундук заперт. Попросите мастера открыть замок.".into());
+        }
+        if chest.opened {
+            return Ok(());
+        }
+        chest.opened = true;
+        set_chest(&mut object, Some(&chest));
+        self.save_chest(&mut inner, si, oi, object, None)
+    }
+
+    fn loot(&self, actor: &str, id: &str, hero: &str, article: &str) -> R {
+        let mut inner = self.lock();
+        let (si, oi, mut object) = inner.chest_at(actor, id)?;
+        let (hi, mut hero) = inner.economy_hero(actor, hero)?;
+        let mut chest = chest_of(&object).expect("checked chest");
+        if chest.locked || !chest.opened {
+            return Err("Сначала откройте сундук.".into());
+        }
+        let stock = chest
+            .loot
+            .iter_mut()
+            .find(|s| s.article == article)
+            .ok_or("Предмета уже нет.")?;
+        stock.quantity = stock.quantity.checked_sub(1).ok_or("Предмета уже нет.")?;
+        inner.grant_article(MASTER_ID, article, 1, &mut hero.sheet.inventory)?;
+        chest.loot.retain(|s| s.quantity > 0);
+        set_chest(&mut object, Some(&chest));
+        hero.derived = derive(&hero.sheet);
+        self.save_chest(&mut inner, si, oi, object, Some((hi, hero)))
+    }
+
+    fn save_chest(
+        &self,
+        inner: &mut World,
+        si: usize,
+        oi: usize,
+        object: SceneObject,
+        hero: Option<(usize, Character)>,
+    ) -> R {
+        let scene_id = inner.scenes[si].scene.id.clone();
+        inner
+            .store
+            .transaction(|store| {
+                store.save_object(&scene_id, &object)?;
+                if let Some((_, hero)) = &hero {
+                    store.save_character(&hero.id, hero)?;
+                }
+                Ok(())
+            })
+            .map_err(storage_error)?;
+        inner.scenes[si].objects[oi] = object.clone();
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::ObjectUpsert { scene_id, object },
+        ));
+        if let Some((hi, hero)) = hero {
+            self.publish_hero(inner, hi, hero);
+        }
+        Ok(())
+    }
+
+    fn save_recipe(&self, id: Option<String>, mut draft: RecipeDraft) -> R {
+        let mut inner = self.lock();
+        draft.name = title(&draft.name)?;
+        let pos = id
+            .as_ref()
+            .and_then(|id| inner.dnd().recipes.iter().position(|r| &r.id == id));
+        if id.is_some() && pos.is_none() {
+            return Err("Такого рецепта мира нет.".into());
+        }
+        if pos.is_none() {
+            check_lines(inner.dnd().recipes.len())?;
+        }
+        if !(1..=MAX_STOCK).contains(&draft.quantity)
+            || !(1..=525_600).contains(&draft.minutes)
+            || !draft.dc.is_some_and(|dc| (1..=40).contains(&dc))
+            || draft.material_cost > MAX_PRICE
+            || draft.materials.len() > 20
+            || (draft.materials.is_empty() && draft.material_cost == 0)
+        {
+            return Err("Укажите материалы, количество, время и СЛ от 1 до 40.".into());
+        }
+        let mut seen = HashSet::new();
+        for material in &draft.materials {
+            if !(1..=MAX_STOCK).contains(&material.quantity) || !seen.insert(&material.article) {
+                return Err(
+                    "Материалы должны быть уникальными с положительным количеством.".into(),
+                );
+            }
+            inner.stock(&material.article, material.quantity)?;
+        }
+        inner.stock(&draft.output, draft.quantity)?;
+        if !tool_item(&draft.tool).is_some_and(|item| item.kind == ItemKind::Tool) {
+            return Err("Выберите инструмент из снаряжения SRD.".into());
+        }
+        let recipe = Recipe {
+            id: id.unwrap_or_else(new_id),
+            draft,
+        };
+        inner
+            .store
+            .transaction(|store| {
+                store.save_recipe(&recipe.id, &recipe)?;
+                if !inner.dnd().economy_active {
+                    store.set_meta(META_ECONOMY, "1")?;
+                }
+                Ok(())
+            })
+            .map_err(storage_error)?;
+        if let Some(pos) = pos {
+            inner.dnd_mut().recipes[pos] = recipe;
+        } else {
+            inner.dnd_mut().recipes.push(recipe);
+        }
+        inner.dnd_mut().economy_active = true;
+        self.publish_recipes(&inner);
+        Ok(())
+    }
+
+    fn craft(&self, actor: &str, hero: &str, id: &str) -> R {
+        let mut inner = self.lock();
+        let (hi, mut hero) = inner.economy_hero(actor, hero)?;
+        let recipe = inner
+            .recipes_for_play()
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or("Такого рецепта нет.")?
+            .draft;
+        let tool = tool_item(&recipe.tool).ok_or("Инструмент рецепта недоступен.")?;
+        if !hero
+            .sheet
+            .inventory
+            .iter()
+            .any(|item| item.item == tool.id && item.qty > 0)
+        {
+            return Err(format!("Нужен инструмент «{}».", tool.name));
+        }
+        let proficient = hero
+            .derived
+            .tool_prof
+            .to_lowercase()
+            .contains(&tool.name.to_lowercase());
+        if recipe.dc.is_none() && !proficient {
+            return Err(format!("Нужно владение инструментом «{}».", tool.name));
+        }
+        change_coins(&mut hero.sheet.coins, -i64::from(recipe.material_cost))?;
+        for material in &recipe.materials {
+            let mut remaining = material.quantity;
+            while remaining > 0 {
+                let slot = hero
+                    .sheet
+                    .inventory
+                    .iter()
+                    .find(|item| article_id(item).as_deref() == Some(&material.article))
+                    .ok_or("Не хватает материалов.")?;
+                let qty = slot.qty.min(remaining);
+                let slot = slot.id.clone();
+                take(&mut hero.sheet.inventory, &slot, qty)?;
+                remaining -= qty;
+            }
+        }
+        let mut result = None;
+        if let Some(dc) = recipe.dc {
+            let bonus = i32::from(hero.derived.mods[recipe.ability.index()])
+                + if proficient {
+                    i32::from(hero.derived.prof)
+                } else {
+                    0
+                };
+            let roll = Formula::parse(&format!("1d20{bonus:+}"))?.roll(&mut inner.rng);
+            result = Some((roll.total, dc));
+        }
+        let success = result.is_none_or(|(roll, dc)| roll >= i32::from(dc));
+        if success {
+            inner.grant_article(
+                MASTER_ID,
+                &recipe.output,
+                recipe.quantity,
+                &mut hero.sheet.inventory,
+            )?;
+            hero.derived = derive(&hero.sheet);
+        }
+        let result = result.map_or_else(String::new, |(roll, dc)| {
+            format!(" · {roll} против СЛ {dc}")
+        });
+        let entry = ChatEntry {
+            id: inner.next_chat,
+            at: now_ms(),
+            author: inner.author(actor),
+            audience: Audience::Public,
+            body: ChatBody::Text {
+                text: format!(
+                    "{} · {} · {} мин. работы{result} · {}",
+                    hero.sheet.name,
+                    recipe.name,
+                    recipe.minutes,
+                    if success {
+                        "изготовлено"
+                    } else {
+                        "не удалось, материалы сохранены"
+                    },
+                ),
+            },
+        };
+        let changed = if success {
+            std::slice::from_ref(&hero)
+        } else {
+            &[]
+        };
+        save_heroes(&inner.store, changed, Some(&entry)).map_err(storage_error)?;
+        if success {
+            self.publish_hero(&mut inner, hi, hero);
+        }
+        inner.remember_chat(&entry);
+        self.send(Outbound::Chat(entry));
+        Ok(())
+    }
+
+    fn publish_hero(&self, inner: &mut World, index: usize, hero: Character) {
+        inner.set_hero(index, hero.clone());
+        self.send(Outbound::to(
+            character_vis(&hero),
+            ServerMsg::CharacterUpsert {
+                character: Box::new(hero_record(&hero)),
+            },
+        ));
+    }
+
+    fn activate(&self, inner: &mut World, activate: bool) {
+        if activate && !inner.dnd().economy_active {
+            inner.dnd_mut().economy_active = true;
+            self.publish_recipes(inner);
+        }
+    }
+
+    fn publish_recipes(&self, inner: &World) {
+        self.send(Outbound::to(
+            Visibility::All,
+            Dnd5eEvent::Recipes {
+                recipes: inner.recipes_for_play(),
+                economy_active: inner.dnd().economy_active,
+            }
+            .into(),
+        ));
+    }
+}
+
+pub(crate) trait EconomyWorld {
+    fn article_in_economy(&self, id: &str) -> bool;
+    fn recipes_for_play(&self) -> Vec<Recipe>;
+    fn stock(&self, article: &str, quantity: u16) -> R<Stock>;
+    fn economy_hero(&self, actor: &str, id: &str) -> R<(usize, Character)>;
+    fn chest_at(&self, actor: &str, id: &str) -> R<(usize, usize, SceneObject)>;
+}
+
+impl EconomyWorld for World {
+    fn article_in_economy(&self, id: &str) -> bool {
+        self.dnd().recipes.iter().any(|recipe| {
+            recipe.draft.output == id
+                || recipe
+                    .draft
+                    .materials
+                    .iter()
+                    .any(|material| material.article == id)
+        }) || self.scenes.iter().any(|scene| {
+            scene.tokens.iter().any(|token| {
+                shop_of(token)
+                    .is_some_and(|shop| shop.offers.iter().any(|offer| offer.stock.article == id))
+            }) || scene.objects.iter().any(|object| {
+                chest_of(object)
+                    .is_some_and(|chest| chest.loot.iter().any(|stock| stock.article == id))
+            })
+        })
+    }
+
+    fn recipes_for_play(&self) -> Vec<Recipe> {
+        // SRD 5.2.1, Equipment: Herbalism Kit, Crafting, Brewing Potions of Healing.
+        [
+            (
+                "srd-healing-potion",
+                "Зелье лечения",
+                "magic/potions-of-healing",
+                2500,
+            ),
+            ("srd-healers-kit", "Набор целителя", "item/healers-kit", 250),
+        ]
+        .into_iter()
+        .map(|(id, name, output, material_cost)| Recipe {
+            id: id.into(),
+            draft: RecipeDraft {
+                name: name.into(),
+                output: output.into(),
+                quantity: 1,
+                materials: Vec::new(),
+                material_cost,
+                tool: "item/herbalism-kit".into(),
+                minutes: 480,
+                ability: Ability::Int,
+                dc: None,
+            },
+        })
+        .chain(self.dnd().recipes.iter().cloned())
+        .collect()
+    }
+
+    fn stock(&self, article: &str, quantity: u16) -> R<Stock> {
+        let item = self.item_from_article(MASTER_ID, article)?;
+        Ok(Stock {
+            article: article.into(),
+            name: item.name,
+            quantity,
+        })
+    }
+
+    fn economy_hero(&self, actor: &str, id: &str) -> R<(usize, Character)> {
+        let index = self.editable(actor, id)?;
+        let hero = self.hero(index);
+        if hero.draft {
+            return Err("Сначала закончите создание героя.".into());
+        }
+        Ok((index, hero))
+    }
+
+    fn chest_at(&self, actor: &str, id: &str) -> R<(usize, usize, SceneObject)> {
+        self.scenes
+            .iter()
+            .enumerate()
+            .filter(|(_, sd)| actor == MASTER_ID || sd.scene.id == self.active)
+            .find_map(|(si, sd)| {
+                sd.objects
+                    .iter()
+                    .enumerate()
+                    .find(|(_, object)| {
+                        object.id == id
+                            && chest_of(object).is_some()
+                            && (actor == MASTER_ID || self.player_sees_object(object))
+                    })
+                    .map(|(oi, object)| (si, oi, object.clone()))
+            })
+            .ok_or_else(|| "Сундук недоступен.".into())
+    }
+}
+
+fn used_count(offer: &Offer) -> usize {
+    offer.used.iter().map(|item| usize::from(item.qty)).sum()
+}
+
+fn article_id(item: &InventoryItem) -> Option<String> {
+    if item.item.is_empty() {
+        return None;
+    }
+    Some(if item.item.contains('/') {
+        item.item.clone()
+    } else {
+        format!("item/{}", item.item)
+    })
+}
+
+fn storable(mut item: InventoryItem) -> InventoryItem {
+    item.id = new_id();
+    item.equipped = false;
+    if let Some(instance) = &mut item.instance {
+        instance.attuned = false;
+    }
+    item
+}
+
+fn tool_item(article: &str) -> Option<&'static crate::srd::Item> {
+    rules::item(article.strip_prefix("item/")?)
+}
+
+fn change_coins(coins: &mut Coins, delta: i64) -> R {
+    let before = u64::from(coins.gp) * 100 + u64::from(coins.sp) * 10 + u64::from(coins.cp);
+    let total = before
+        .checked_add_signed(delta)
+        .ok_or("Недостаточно монет.")?;
+    if total > MAX_COPPER {
+        return Err("Слишком много монет у героя.".into());
+    }
+    if delta != 0 {
+        *coins = Coins {
+            gp: (total / 100) as u32,
+            sp: ((total / 10) % 10) as u32,
+            cp: (total % 10) as u32,
+        };
+    }
+    Ok(())
+}
+
+fn check_lines(count: usize) -> R {
+    if count >= MAX_LINES {
+        Err("Достигнут предел в 80 записей.".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn title(value: &str) -> R<String> {
+    let title: String = value.trim().chars().take(80).collect();
+    if title.is_empty() {
+        Err("Укажите название.".into())
+    } else {
+        Ok(title)
+    }
+}
+
+fn storage_error(error: anyhow::Error) -> String {
+    tracing::error!("не удалось сохранить операцию экономики: {error:#}");
+    "Не удалось сохранить операцию.".into()
+}

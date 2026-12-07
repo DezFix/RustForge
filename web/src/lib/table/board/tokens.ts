@@ -1,0 +1,178 @@
+// Слой токенов: рисунок фишки и шаги по клеткам.
+import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js'
+import { shopOf } from '../../economy/data'
+import type { Token } from '../../protocol/Token'
+import { conditionInfo } from '../conditions'
+import { lifeStatus, tokenConditions } from '../battle'
+import type { Pt } from '../grid'
+import { ACCENT, BRASS, CYAN, IRON, SANS, SERIF, clear, type BoardCtx, type View } from './views'
+
+export interface TokenLook {
+  selected: boolean
+  mine: boolean
+  turn: boolean
+  /** Моя цель. */
+  targeted: boolean
+}
+
+export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenLook, art: Promise<Texture | null> | null) {
+  clear(root)
+  const cell = ctx.cell()
+  const r = (t.size * cell) / 2 - Math.max(3, cell * 0.06)
+  const ring = t.owner ? BRASS : IRON
+  const g = new Graphics()
+  if (look.turn) {
+    // Чей ход: тёплое свечение и золотое кольцо.
+    g.circle(0, 0, r + 14).fill({ color: 0xf0a046, alpha: 0.22 })
+    g.circle(0, 0, r + 10).stroke({ width: 2.5, color: 0xf0d388 })
+  }
+  g.circle(2, 4, r + 2).fill({ color: 0x000000, alpha: 0.55 })
+  g.circle(0, 0, r + 2).fill({ color: ring })
+  g.circle(0, 0, r - 1.5).fill({ color: 0x0c0907 })
+  g.circle(0, 0, r - 3).fill({ color: t.color })
+  g.circle(-r * 0.3, -r * 0.35, r * 0.55).fill({ color: 0xffffff, alpha: 0.12 })
+  if (look.selected) g.circle(0, 0, r + 7).stroke({ width: 3, color: ctx.editing() ? CYAN : ACCENT })
+  if (look.mine && !look.selected) g.circle(0, 0, r + 5).stroke({ width: 1.5, color: 0xf0d388, alpha: 0.6 })
+  root.addChild(g)
+  const letter = new Text({
+    text: (t.name.trim()[0] ?? '?').toUpperCase(),
+    style: { fontFamily: SERIF, fontSize: Math.max(10, r * 0.95), fill: 0xffffff, stroke: { color: 0x000000, width: 3 } },
+  })
+  letter.anchor.set(0.5)
+  root.addChild(letter)
+  if (art) {
+    const inner = r - 3
+    const sprite = new Sprite()
+    sprite.anchor.set(0.5)
+    const mask = new Graphics().circle(0, 0, inner).fill({ color: 0xffffff })
+    sprite.mask = mask
+    root.addChild(mask, sprite)
+    void art.then((tex) => {
+      if (sprite.destroyed || !tex) return
+      sprite.texture = tex
+      sprite.scale.set(inner * 2 / Math.min(tex.width, tex.height))
+      letter.visible = false
+    }).catch(() => {})
+  }
+  const plate = new Text({
+    text: t.name,
+    style: { fontFamily: SANS, fontSize: Math.max(10, cell * 0.22), fill: 0xebe0cb, stroke: { color: 0x000000, width: 3 } },
+  })
+  plate.anchor.set(0.5, 0)
+  plate.position.set(0, r + 6)
+  root.addChild(plate)
+  if (shopOf(t)) {
+    const coin = new Graphics()
+      .circle(0, 0, r * 0.34).fill(0x342612)
+      .circle(0, 0, r * 0.29).stroke({ width: 1.5, color: 0xe7be63 })
+      .ellipse(0, 0, r * 0.10, r * 0.17).stroke({ width: 1, color: 0xe7be63 })
+    coin.position.set(-r * 0.64, -r * 0.7)
+    root.addChild(coin)
+  }
+  // Кольцо хитов (точные хиты — мастеру, игроку — у союзников).
+  if (t.hp && t.hp.max > 0) {
+    const hp = new Graphics()
+    const rr = r + 5.5
+    const frac = Math.max(0, Math.min(1, t.hp.current / t.hp.max))
+    hp.circle(0, 0, rr).stroke({ width: 3.5, color: 0x2a0f0b })
+    if (frac > 0) {
+      // Без moveTo дуга продолжает путь из центра — была линия от центра вверх.
+      hp.moveTo(0, -rr).arc(0, 0, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac).stroke({ width: 3.5, color: frac > 0.5 ? 0x6fbf7a : frac > 0.25 ? 0xe0a04a : 0xe0604a, cap: 'round' })
+    }
+    if (t.hp.temp > 0) hp.circle(0, 0, rr + 3.5).stroke({ width: 2, color: 0x8fb7ef, alpha: 0.9 })
+    root.addChild(hp)
+  }
+  // Значки состояний по дуге справа сверху.
+  tokenConditions(t).filter((id) => conditionInfo(id)).slice(0, 5).forEach((id, i) => {
+    const info = conditionInfo(id)
+    if (!info) return
+    const a = -Math.PI / 4 + (i * Math.PI) / 5
+    const bx = Math.cos(a - Math.PI / 4) * (r + 2)
+    const by = Math.sin(a - Math.PI / 4) * (r + 2)
+    const br = Math.max(8, cell * 0.15)
+    const badge = new Graphics()
+    badge.circle(0, 0, br).fill({ color: 0x1a120c }).stroke({ width: 1.5, color: info.color })
+    const icon = new Graphics().svg(`<svg viewBox="0 0 24 24"><path d="${info.path}" fill="none" stroke="#${info.color.toString(16).padStart(6, '0')}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`)
+    const k = (br * 1.3) / 24
+    icon.scale.set(k)
+    icon.position.set(-12 * k, -12 * k)
+    badge.addChild(icon)
+    badge.position.set(bx, by)
+    root.addChild(badge)
+  })
+  const life = lifeStatus(t)
+  if (life) {
+    const badge = new Text({
+      text: life === 'Без сознания' ? 'На колене' : life,
+      style: { fontFamily: SANS, fontSize: Math.max(11, cell * 0.2), fill: life === 'Мёртв' ? 0xff9992 : 0xffde9a, stroke: { color: 0x201510, width: 4 } },
+    })
+    badge.anchor.set(0.5, 0.5)
+    badge.position.set(0, r * 0.8)
+    root.addChild(badge)
+  }
+  if (look.targeted) {
+    // Прицел: четыре уголка снаружи фишки.
+    const tg = new Graphics()
+    const o = r + 9
+    const l = Math.max(6, r * 0.35)
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      tg.moveTo(sx * o, sy * (o - l)).lineTo(sx * o, sy * o).lineTo(sx * (o - l), sy * o)
+    }
+    tg.stroke({ width: 3, color: ACCENT })
+    root.addChild(tg)
+  }
+  root.alpha = t.hidden ? 0.5 : 1
+  if (t.hidden) {
+    const tag = new Text({
+      text: 'скрыт',
+      style: { fontFamily: SANS, fontSize: Math.max(9, cell * 0.15), fill: 0xcbb8ff, stroke: { color: 0x000000, width: 3 } },
+    })
+    tag.anchor.set(0.5, 1)
+    tag.position.set(0, -r - 6)
+    root.addChild(tag)
+  }
+}
+
+/** Ход токена по клеткам: точки пути и время одного шага. */
+export interface Walk { path: Pt[]; toCol: number; toRow: number; start: number; step: number }
+
+/** Шаги токенов и падение «на колено»: кадр приходит из общего цикла доски. */
+export class TokenMotion {
+  readonly walks = new Map<string, Walk>()
+  constructor(private readonly views: Map<string, View>) {}
+
+  tick(now: number) {
+    for (const v of this.views.values()) {
+      if (v.fallStarted === undefined) continue
+      const progress = Math.min(1, (now - v.fallStarted) / 260)
+      v.root.scale.y = 1 - 0.18 * progress
+      if (progress === 1) v.fallStarted = undefined
+    }
+    for (const [id, w] of this.walks) {
+      const v = this.views.get(id)
+      if (!v) {
+        this.walks.delete(id)
+        continue
+      }
+      // Шаг за шагом: в каждой клетке короткое замедление, как шаг фигуры.
+      const steps = w.path.length - 1
+      const f = Math.min(steps, (now - w.start) / w.step)
+      const i = Math.min(steps - 1, Math.floor(f))
+      const k = f - i
+      const e = k < 1 ? 1 - (1 - k) ** 2 : 1
+      const a = w.path[i]
+      const b = w.path[i + 1]
+      v.root.position.set(a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e)
+      if (f >= steps) this.walks.delete(id)
+    }
+  }
+}
+
+/** Промежуточные клетки по прямой между двумя (без начальной и конечной). */
+export function stepCells(c0: number, r0: number, c1: number, r1: number): [number, number][] {
+  const n = Math.max(Math.abs(c1 - c0), Math.abs(r1 - r0))
+  if (n > 40) return [] // через всю карту — без шагов, иначе слишком долго
+  const out: [number, number][] = []
+  for (let i = 1; i < n; i++) out.push([c0 + Math.round(((c1 - c0) * i) / n), r0 + Math.round(((r1 - r0) * i) / n)])
+  return out
+}

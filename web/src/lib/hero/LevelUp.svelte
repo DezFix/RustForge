@@ -1,7 +1,7 @@
 <!-- Повышение уровня: хиты — среднее или бросок (бросает сервер, видно в летописи). -->
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
-  import type { Character } from '../protocol/Character'
+  import type { Character } from './character'
   import type { TableLink } from '../table/state.svelte'
   import { findClass, signed } from './srd'
 

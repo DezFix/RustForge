@@ -1,0 +1,24 @@
+// Данные D&D на токенах, объектах и в снимке стола. Ядро присылает их как
+// JSON системы на одном уровне с полями ядра; формат задаёт система D&D.
+import type { SceneObject } from '../protocol/SceneObject'
+import type { TableView } from '../protocol/TableView'
+import type { Token } from '../protocol/Token'
+import type { Chest } from '../protocol/dnd5e/Chest'
+import type { Recipe } from '../protocol/dnd5e/Recipe'
+import type { Shop } from '../protocol/dnd5e/Shop'
+
+/** Магазин на токене. */
+export function shopOf(token: Token | null | undefined): Shop | undefined {
+  return (token as { shop?: Shop | null } | null | undefined)?.shop ?? undefined
+}
+
+/** Сундук на объекте сцены. */
+export function chestOf(object: SceneObject | null | undefined): Chest | undefined {
+  return (object as { chest?: Chest | null } | null | undefined)?.chest ?? undefined
+}
+
+/** Рецепты и экономика из снимка стола. */
+export function economyOf(table: TableView): { recipes: Recipe[]; economyActive: boolean } {
+  const data = table as TableView & { recipes?: Recipe[]; economyActive?: boolean }
+  return { recipes: data.recipes ?? [], economyActive: data.economyActive ?? false }
+}

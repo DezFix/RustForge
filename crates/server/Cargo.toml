@@ -19,6 +19,7 @@ axum = { version = "0.8.9", features = ["ws"] }
 rustforge-core = { version = "0.1.0", path = "../core" }
 rustforge-protocol = { version = "0.1.0", path = "../protocol" }
 rustforge-storage = { version = "0.1.0", path = "../storage" }
+rustforge-system-api = { version = "0.1.0", path = "../system-api" }
 rustforge-wiki = { version = "0.1.0", path = "../wiki" }
 fastrand = "2.5.0"
 futures-util = "0.3.34"
@@ -36,6 +37,8 @@ workspace = true
 
 [dev-dependencies]
 anyhow = "1.0.105"
+# Встроенная система нужна тестам стола и примеру; сам сервер правил не знает.
+rustforge-dnd5e = { version = "0.1.0", path = "../dnd5e" }
 imagesize = "0.15.0"
 serde_json = "1.0.154"
 tempfile = "3.27.0"
