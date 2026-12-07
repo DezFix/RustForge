@@ -6,14 +6,19 @@
 //! изменения на выход.
 
 pub mod grid;
+#[cfg(target_arch = "wasm32")]
+pub mod guest;
+pub mod rpc;
 mod system;
+pub mod tokens;
 
 pub use system::{GameSystem, HeroCard, Host, WorldGuard};
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(target_arch = "wasm32")]
+pub use guest::{Store, StoredPlayer, Wiki};
 use rustforge_protocol::{
     ActorRecord, Audience, Author, Campaign, ChatBody, ChatEntry, HeroSummary, MASTER_ID, Note,
     PlayerInfo, PlayerPublic, Scene, SceneObject, ServerMsg, Token, TokenTemplate,
@@ -21,7 +26,11 @@ use rustforge_protocol::{
     travel::Calendar,
     vision::{Light, Wall},
 };
-use rustforge_storage::{Store, StoredPlayer};
+#[cfg(not(target_arch = "wasm32"))]
+pub use rustforge_storage::{Store, StoredPlayer};
+/// Вики мира: статьи системы и мастера с поиском.
+#[cfg(not(target_arch = "wasm32"))]
+pub type Wiki = rustforge_wiki::Wiki;
 use serde::{Deserialize, Serialize};
 
 pub type R<T = ()> = Result<T, String>;
@@ -41,7 +50,7 @@ pub const META_COMBAT: &str = "combat";
 // ---------------------------------------------------------------------------
 
 /// Кому адресовано событие.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Visibility {
     All,
     Master,
@@ -51,7 +60,7 @@ pub enum Visibility {
 }
 
 /// Событие стола для рассылки.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Outbound {
     To {
         to: Visibility,
@@ -275,7 +284,7 @@ pub struct World {
     /// Состояние игровой системы в памяти (у D&D — рецепты и экономика).
     /// Заводит его [`GameSystem::prepare`]; ядро его не читает.
     pub system_state: Box<dyn std::any::Any + Send>,
-    pub wiki: rustforge_wiki::Wiki,
+    pub wiki: Wiki,
     pub combat: Option<CombatState>,
     pub players: Vec<Player>,
     pub chat: VecDeque<ChatEntry>,
@@ -388,7 +397,7 @@ impl World {
     }
 
     /// Записать изменение; ошибку диска — в журнал (состояние в памяти уже верное).
-    pub fn persist(&self, f: impl FnOnce(&rustforge_storage::Store) -> anyhow::Result<()>) {
+    pub fn persist(&self, f: impl FnOnce(&Store) -> anyhow::Result<()>) {
         if let Err(e) = f(&self.store) {
             tracing::error!("не удалось сохранить мир: {e:#}");
         }
@@ -634,7 +643,7 @@ impl Player {
 // ---------------------------------------------------------------------------
 
 /// Набор изменений, который ядро сохраняет одной транзакцией и рассылает.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Changes {
     pub tokens: HashMap<(usize, usize), Token>,
     pub heroes: HashMap<usize, ActorRecord>,
@@ -653,16 +662,22 @@ impl Changes {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn now_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
+
+#[cfg(target_arch = "wasm32")]
+pub use guest::{new_id, now_ms};
 
 /// Применить изменение к хитам.
 pub fn change_hp(hp: &mut TokenHp, c: HpChange) {

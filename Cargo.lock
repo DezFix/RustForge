@@ -3708,7 +3708,6 @@ dependencies = [
  "imagesize",
  "local-ip-address",
  "qrcode",
- "rustforge-dnd5e",
  "rustforge-protocol",
  "rustforge-server",
  "rustforge-storage",
@@ -3738,7 +3737,7 @@ dependencies = [
 
 [[package]]
 name = "rustforge-dnd5e"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "fastrand",

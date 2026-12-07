@@ -146,6 +146,28 @@ impl Ctx<'_> {
                 }
                 get_mut(bag, &item)?.image = asset;
             }
+            InventoryAction::ScrollSpell { item, spell } => {
+                if actor != MASTER_ID {
+                    return Err("Заклинание в свиток вписывает мастер.".into());
+                }
+                let sp = rules::spell(&spell).ok_or("Нет такого заклинания.")?;
+                let slot = get_mut(bag, &item)?;
+                if slot.item != crate::inventory::SPELL_SCROLL {
+                    return Err("Это не свиток заклинания.".into());
+                }
+                // Из пачки свитков вписывается один.
+                let mut one = slot.clone();
+                one.qty = 1;
+                instance(&mut one)?.spell = Some(sp.id.clone());
+                one.name = format!("Свиток заклинания «{}»", sp.name);
+                if slot.qty > 1 {
+                    slot.qty -= 1;
+                    one.id = new_id();
+                    add_to_bag(bag, one)?;
+                } else {
+                    *slot = one;
+                }
+            }
             InventoryAction::Recharge { item } => {
                 if actor != MASTER_ID {
                     return Err("Заряды восстанавливает мастер.".into());
@@ -163,7 +185,7 @@ impl Ctx<'_> {
                 }
                 let slot = get_mut(bag, &item)?;
                 let item_name = slot.name.clone();
-                let scroll = slot.item == "magic/spell-scroll";
+                let scroll = slot.item == crate::inventory::SPELL_SCROLL;
                 let instance = instance(slot)?;
                 let template = &instance.template;
                 if template.attunement && !instance.attuned {
@@ -179,11 +201,14 @@ impl Ctx<'_> {
                     }
                     instance.charges -= charges;
                 }
+                // Заклинание вписано в свиток; выбор клиента не учитывается.
+                let _ = spell;
                 let (label, description, formula, effect) = if scroll {
-                    let sp = spell
+                    let sp = instance
+                        .spell
                         .as_deref()
                         .and_then(rules::spell)
-                        .ok_or("Выберите заклинание свитка.")?;
+                        .ok_or("Мастер ещё не вписал заклинание в свиток.")?;
                     let text = if sp.text.is_empty() {
                         &sp.summary
                     } else {
@@ -337,6 +362,7 @@ impl InventoryWorld for World {
             instance: Some(ItemInstance {
                 charges: template.max_charges,
                 attuned: false,
+                spell: None,
                 description: clean(&article.body, MAX_ITEM_DESCRIPTION),
                 template,
             }),

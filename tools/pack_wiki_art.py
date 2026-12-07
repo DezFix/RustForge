@@ -41,7 +41,7 @@ if __name__ == "__main__":
     parser.add_argument("creatures", type=Path)
     parser.add_argument("magic", type=Path)
     args = parser.parse_args()
-    output = Path(__file__).resolve().parents[1] / "content" / "images"
+    output = Path(__file__).resolve().parents[1] / "systems" / "dnd5e" / "content" / "images"
     output.mkdir(exist_ok=True)
     pack(args.creatures, CREATURES, output)
     pack(args.magic, MAGIC, output)

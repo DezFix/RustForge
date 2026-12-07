@@ -27,7 +27,8 @@ struct Fixture {
 
 fn registry(packages: &Path) -> Registry {
     let mut r = Registry::new();
-    r.add_builtin(Arc::new(rustforge_dnd5e::Dnd5e));
+    // D&D 5e — тот же пакет с `rules.wasm`, что поставляется с приложением.
+    rustforge_systems::dev::dnd5e_package_dir(&packages.join("dnd5e"));
     r.scan(packages);
     r
 }

@@ -1,5 +1,5 @@
 //! Контент вики, которого нет в данных героев: главы правил, состояния,
-//! бестиарий, чудесные предметы (`content/srd`).
+//! бестиарий, чудесные предметы (`systems/dnd5e/content/srd`).
 
 use std::sync::OnceLock;
 
@@ -57,12 +57,12 @@ pub fn parse_chapters(src: &str) -> Vec<Chapter> {
 
 pub fn rules() -> &'static [Chapter] {
     static R: OnceLock<Vec<Chapter>> = OnceLock::new();
-    R.get_or_init(|| parse_chapters(include_str!("../../../content/srd/rules.md")))
+    R.get_or_init(|| parse_chapters(include_str!("../content/srd/rules.md")))
 }
 
 pub fn conditions() -> &'static [Chapter] {
     static R: OnceLock<Vec<Chapter>> = OnceLock::new();
-    R.get_or_init(|| parse_chapters(include_str!("../../../content/srd/conditions.md")))
+    R.get_or_init(|| parse_chapters(include_str!("../content/srd/conditions.md")))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -133,7 +133,7 @@ impl Monster {
 pub fn monsters() -> &'static [Monster] {
     static M: OnceLock<Vec<Monster>> = OnceLock::new();
     M.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../content/srd/monsters.json"))
+        serde_json::from_str(include_str!("../content/srd/monsters.json"))
             .unwrap_or_else(|e| panic!("content/srd/monsters.json: {e}"))
     })
 }
@@ -159,7 +159,7 @@ pub struct MagicItem {
 pub fn magic_items() -> &'static [MagicItem] {
     static M: OnceLock<Vec<MagicItem>> = OnceLock::new();
     M.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../content/srd/magic-items.json"))
+        serde_json::from_str(include_str!("../content/srd/magic-items.json"))
             .unwrap_or_else(|e| panic!("content/srd/magic-items.json: {e}"))
     })
 }

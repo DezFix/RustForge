@@ -76,6 +76,22 @@ pub enum Dnd5eMsg {
         roll: SheetRoll,
         audience: Audience,
     },
+    /// Действие героя из общего списка (`derived.actions`): атака,
+    /// заклинание или предмет. Цель — токен, область — шаблон на карте.
+    UseAction {
+        hero: String,
+        action: String,
+        #[serde(default)]
+        #[ts(optional)]
+        target: Option<String>,
+        #[serde(default)]
+        #[ts(optional)]
+        placement: Option<combat::PlacedArea>,
+    },
+    /// Узнать КЗ и скорость токена (ответ — событие `tokenDefense`).
+    TokenDefense {
+        token: String,
+    },
     /// Действие с инвентарём героя.
     Inventory {
         hero: String,
@@ -146,6 +162,11 @@ pub enum Dnd5eEvent {
         request: u32,
         area: combat::PlacedArea,
         targets: Vec<String>,
+    },
+    /// КЗ и скорость токена с причинами (ответ на `tokenDefense`).
+    TokenDefense {
+        token: String,
+        defense: crate::actions::TokenDefense,
     },
     /// Рецепты для игры и включена ли экономика мира.
     Recipes {

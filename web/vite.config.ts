@@ -8,7 +8,7 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    // Контент правил (content/srd) лежит рядом с web — его читают и сервер, и интерфейс.
+    // Контент правил (systems/dnd5e/content/srd) лежит рядом с web — его читают и сервер, и интерфейс.
     fs: { allow: ['..'] },
     proxy: {
       '/ws': { target: 'ws://127.0.0.1:7777', ws: true },

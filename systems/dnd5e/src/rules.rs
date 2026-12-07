@@ -1,4 +1,4 @@
-//! Контент правил SRD 5.2 из `content/srd/*.json`, вшитый в бинарник.
+//! Контент правил SRD 5.2 из `systems/dnd5e/content/srd/*.json`, вшитый в бинарник.
 //!
 //! Те же файлы читает веб-интерфейс (конструктор, вики), так что источник
 //! правды один. Загружаются один раз при первом обращении.
@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use crate::srd::{Background, Class, Feat, Item, Species, Spell, Srd, SrdMeta};
 use serde::Deserialize;
 
-/// Портрет встроенной галереи (`content/portraits.json`, картинки — `web/public/portraits`).
+/// Портрет встроенной галереи (`systems/dnd5e/content/portraits.json`, картинки — `web/public/portraits`).
 #[derive(Debug, Clone, Deserialize)]
 pub struct GalleryPortrait {
     pub id: String,
@@ -23,31 +23,16 @@ pub fn srd() -> &'static Srd {
             serde_json::from_str(src).unwrap_or_else(|e| panic!("content/srd/{name}: {e}"))
         }
         Srd {
-            meta: parse::<SrdMeta>("meta.json", include_str!("../../../content/srd/meta.json")),
-            species: parse(
-                "species.json",
-                include_str!("../../../content/srd/species.json"),
-            ),
-            classes: parse(
-                "classes.json",
-                include_str!("../../../content/srd/classes.json"),
-            ),
+            meta: parse::<SrdMeta>("meta.json", include_str!("../content/srd/meta.json")),
+            species: parse("species.json", include_str!("../content/srd/species.json")),
+            classes: parse("classes.json", include_str!("../content/srd/classes.json")),
             backgrounds: parse(
                 "backgrounds.json",
-                include_str!("../../../content/srd/backgrounds.json"),
+                include_str!("../content/srd/backgrounds.json"),
             ),
-            feats: parse(
-                "feats.json",
-                include_str!("../../../content/srd/feats.json"),
-            ),
-            items: parse(
-                "items.json",
-                include_str!("../../../content/srd/items.json"),
-            ),
-            spells: parse(
-                "spells.json",
-                include_str!("../../../content/srd/spells.json"),
-            ),
+            feats: parse("feats.json", include_str!("../content/srd/feats.json")),
+            items: parse("items.json", include_str!("../content/srd/items.json")),
+            spells: parse("spells.json", include_str!("../content/srd/spells.json")),
         }
     })
 }
@@ -56,7 +41,7 @@ pub fn srd() -> &'static Srd {
 pub fn gallery() -> &'static [GalleryPortrait] {
     static G: OnceLock<Vec<GalleryPortrait>> = OnceLock::new();
     G.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../content/portraits.json"))
+        serde_json::from_str(include_str!("../content/portraits.json"))
             .expect("content/portraits.json")
     })
 }

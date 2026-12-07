@@ -8,9 +8,10 @@
   import RestDialog from '../../hero/RestDialog.svelte'
   import Sheet from '../../hero/Sheet.svelte'
   import { srd } from '../../hero/srd'
+  import type { HeroAction } from '../../protocol/dnd5e/HeroAction'
   import type { TableLink, TableState } from '../state.svelte'
 
-  let { c, table, link, onBuilder }: { c: Character; table: TableState; link: TableLink; onBuilder: (step?: number) => void } = $props()
+  let { c, table, link, onBuilder, onAction }: { c: Character; table: TableState; link: TableLink; onBuilder: (step?: number) => void; onAction?: (a: HeroAction) => void } = $props()
 
   const actions = $derived(new HeroActions(table, link))
   const isMaster = $derived(table.me?.isMaster ?? false)
@@ -47,7 +48,7 @@
     {/if}
   </div>
   <div class="main">
-    <Sheet {c} {table} {link} {actions} onBuilder={(step) => (actions.edit(c, { step }), onBuilder(step))} />
+    <Sheet {c} {table} {link} {actions} {onAction} onBuilder={(step) => (actions.edit(c, { step }), onBuilder(step))} />
   </div>
 </div>
 

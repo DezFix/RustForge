@@ -2,16 +2,17 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use rustforge_protocol::GameSystemInfo;
 use rustforge_storage::Store;
 use rustforge_system_api::GameSystem;
 
 use crate::missing::MissingSystem;
 use crate::package::SystemPackage;
-use crate::sandbox::Limits;
+use crate::rpc_system::{RpcSystem, full_limits};
+use crate::sandbox::{Limits, abi_version, compile};
 use crate::wasm_system::WasmSystem;
 
 pub const META_SYSTEM_ID: &str = "system_id";
@@ -40,6 +41,8 @@ enum Kind {
 struct Entry {
     info: Installed,
     kind: Kind,
+    /// Скомпилированный `rules.wasm` (компилируется при первом открытии мира).
+    module: OnceLock<Result<wasmtime::Module, String>>,
 }
 
 /// Система, которой открыт мир.
@@ -78,6 +81,7 @@ impl Registry {
             Entry {
                 info,
                 kind: Kind::Builtin(system),
+                module: OnceLock::new(),
             },
         );
     }
@@ -103,6 +107,7 @@ impl Registry {
             Entry {
                 info: info.clone(),
                 kind: Kind::Package(Arc::new(package)),
+                module: OnceLock::new(),
             },
         );
         Ok(info)
@@ -139,6 +144,26 @@ impl Registry {
             Kind::Package(p) => Some(p.clone()),
             Kind::Builtin(_) => None,
         }
+    }
+
+    /// Правила пакета: система по листам (ABI v1) или полная система (ABI v2).
+    fn load(&self, entry: &Entry, package: &Arc<SystemPackage>) -> Result<Arc<dyn GameSystem>> {
+        let module = entry
+            .module
+            .get_or_init(|| compile(&package.rules).map_err(|e| format!("{e:#}")))
+            .clone()
+            .map_err(anyhow::Error::msg)?;
+        Ok(match abi_version(&module)? {
+            rustforge_system_sdk::ABI_VERSION => Arc::new(WasmSystem::from_module(
+                package.clone(),
+                &module,
+                self.limits,
+            )?),
+            rustforge_system_api::rpc::ABI_VERSION => {
+                Arc::new(RpcSystem::new(package.clone(), &module, full_limits())?)
+            }
+            v => bail!("модуль собран для интерфейса v{v}, ядро понимает v1 и v2"),
+        })
     }
 
     /// Записать в новый мир его систему.
@@ -203,8 +228,8 @@ impl Registry {
         }
         let system: Arc<dyn GameSystem> = match &entry.kind {
             Kind::Builtin(s) => s.clone(),
-            Kind::Package(p) => match WasmSystem::new(p.clone(), self.limits) {
-                Ok(s) => Arc::new(s),
+            Kind::Package(p) => match self.load(entry, p) {
+                Ok(s) => s,
                 Err(e) => {
                     return Ok(read_only(
                         format!(

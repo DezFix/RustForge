@@ -73,7 +73,7 @@ struct HostState {
 }
 
 /// Общий движок: часы песочницы тикают в отдельном потоке.
-fn engine() -> &'static Engine {
+pub(crate) fn engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
         let mut config = Config::new();
@@ -104,8 +104,12 @@ impl Rules {
     /// Скомпилировать модуль (байты `.wasm` или текст `.wat`) и проверить
     /// экспорты и версию интерфейса.
     pub fn new(wasm: &[u8], limits: Limits) -> Result<Self> {
-        let module = Module::new(engine(), wasm)
-            .map_err(|e| anyhow!("rules.wasm не компилируется: {e:#}"))?;
+        Self::from_module(&compile(wasm)?, limits)
+    }
+
+    /// То же для уже скомпилированного модуля.
+    pub fn from_module(module: &Module, limits: Limits) -> Result<Self> {
+        let module = module.clone();
         let mut linker = Linker::new(engine());
         linker
             .func_wrap("rustforge", "roll", host_roll)
@@ -198,8 +202,56 @@ impl Rules {
     }
 }
 
+/// Скомпилировать `rules.wasm`.
+pub fn compile(wasm: &[u8]) -> Result<Module> {
+    Module::new(engine(), wasm).map_err(|e| anyhow!("rules.wasm не компилируется: {e:#}"))
+}
+
+/// Версия интерфейса модуля (`rf_abi_version`): 1 — система по листам,
+/// 2 — полная система ([`crate::RpcSystem`]).
+pub fn abi_version(module: &Module) -> Result<u32> {
+    let mut linker = Linker::new(engine());
+    linker
+        .func_wrap("rustforge", "roll", host_roll)
+        .map_err(|e| anyhow!("{e:#}"))?;
+    let limits = StoreLimitsBuilder::new()
+        .memory_size(512 * 1024 * 1024)
+        .trap_on_grow_failure(true)
+        .build();
+    let mut store = Store::new(
+        engine(),
+        HostState {
+            limits,
+            rng: fastrand::Rng::with_seed(0),
+            rolls: Vec::new(),
+        },
+    );
+    store.limiter(|s| &mut s.limits);
+    store.set_epoch_deadline(1000);
+    store.epoch_deadline_trap();
+    let instance = linker.instantiate(&mut store, module).map_err(|e| {
+        let wanted: Vec<_> = module
+            .imports()
+            .filter(|i| (i.module(), i.name()) != ("rustforge", "roll"))
+            .map(|i| format!("{}.{}", i.module(), i.name()))
+            .collect();
+        if wanted.is_empty() {
+            anyhow!("{e:#}")
+        } else {
+            anyhow!(
+                "модуль просит недоступное ядру: {} (файлы, сеть и WASI запрещены)",
+                wanted.join(", ")
+            )
+        }
+    })?;
+    let version: TypedFunc<(), u32> = instance
+        .get_typed_func(&mut store, "rf_abi_version")
+        .map_err(|_| anyhow!("нет экспорта rf_abi_version"))?;
+    version.call(&mut store, ()).map_err(|e| anyhow!("{e:#}"))
+}
+
 /// Понятная причина сбоя модуля.
-fn describe(e: &wasmtime::Error) -> String {
+pub(crate) fn describe(e: &wasmtime::Error) -> String {
     if let Some(trap) = e.downcast_ref::<wasmtime::Trap>() {
         return match trap {
             wasmtime::Trap::Interrupt => "превышено время вызова".into(),
@@ -213,6 +265,23 @@ fn describe(e: &wasmtime::Error) -> String {
         return "превышен лимит памяти".into();
     }
     text
+}
+
+pub(crate) fn read_packed_max(
+    memory: &Memory,
+    store: impl wasmtime::AsContext,
+    packed: u64,
+    max: usize,
+) -> wasmtime::Result<Vec<u8>> {
+    let (ptr, len) = ((packed >> 32) as usize, (packed & 0xffff_ffff) as usize);
+    if len > max {
+        wasmtime::bail!("слишком длинный ответ");
+    }
+    let mut out = vec![0; len];
+    memory
+        .read(store, ptr, &mut out)
+        .map_err(|_| wasmtime::format_err!("ответ за пределами памяти"))?;
+    Ok(out)
 }
 
 fn read_packed(

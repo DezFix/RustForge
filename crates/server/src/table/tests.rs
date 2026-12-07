@@ -37,9 +37,9 @@ fn event(msg: &ServerMsg) -> Option<Dnd5eEvent> {
     }
 }
 
-/// Встроенная система D&D для тестов стола.
+/// D&D 5e из `rules.wasm` для тестов стола.
 fn dnd5e() -> Arc<dyn rustforge_system_api::GameSystem> {
-    Arc::new(rustforge_dnd5e::Dnd5e)
+    rustforge_systems::dev::dnd5e()
 }
 
 fn table() -> (Arc<Table>, tempfile::TempDir) {
@@ -85,7 +85,7 @@ fn create(t: &Table, scene: &str, d: TokenDraft) {
 fn seen(rx: &mut broadcast::Receiver<Arc<Outbound>>, viewer: &str) -> Vec<ServerMsg> {
     let mut out = Vec::new();
     while let Ok(o) = rx.try_recv() {
-        out.extend(o.for_viewer(viewer, &rustforge_dnd5e::Dnd5e));
+        out.extend(o.for_viewer(viewer, rustforge_systems::dev::shared_dnd5e()));
     }
     out
 }
@@ -1012,7 +1012,7 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
             ability: Ability::Int,
             dc: 30,
             attack: 6,
-            slots: [0; 9],
+            slots: [0, 1, 1, 0, 0, 0, 0, 0, 0],
             pact_level: 0,
             cantrips_max: 0,
             prepared_max: 2,
@@ -1112,8 +1112,20 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
     assert!(normal_damage >= 8);
     assert_eq!(hp("dragon"), 70);
     assert_eq!(70 - hp("resistant"), normal_damage / 2);
+    let used = || {
+        t.snapshot(MASTER_ID, None)
+            .characters
+            .hero(0)
+            .sheet
+            .slots_used
+    };
+    assert_eq!(used()[2], 1, "огненный шар тратит ячейку 3 круга");
+    let before = hp("target");
+    cast("fireball");
+    assert_eq!(hp("target"), before, "без ячейки заклинание не сотворить");
     t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
     cast("web");
+    assert_eq!(used()[1], 1, "паутина тратит ячейку 2 круга");
     assert!(
         tokens()
             .iter()
@@ -1216,11 +1228,10 @@ fn hidden_tokens_and_notes_never_reach_players() {
         },
     );
     let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-    assert!(
-        events
-            .iter()
-            .all(|o| o.for_viewer(&anya, &rustforge_dnd5e::Dnd5e).is_none())
-    );
+    assert!(events.iter().all(|o| {
+        o.for_viewer(&anya, rustforge_systems::dev::shared_dnd5e())
+            .is_none()
+    }));
     assert!(events.iter().any(|o| o.for_master().is_some()));
     let view = t.snapshot(&anya, None);
     assert!(view.content.tokens.is_empty());
@@ -1575,6 +1586,7 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
     let intent = |action| Dnd5eMsg::Economy {
         action: Box::new(action),
     };
+    t.act(MASTER_ID, intent(SetEconomy { enabled: true }));
     t.act(
         MASTER_ID,
         intent(SetShop {
@@ -1628,6 +1640,22 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
     let before = &t.snapshot(&owner, None).characters.hero(0).sheet;
     assert_eq!(before.coins.gp, 1);
     assert!(!before.inventory.iter().any(|item| item.item == article));
+
+    // Выключенная экономика: торговли нет, пока мастер её не включит.
+    t.act(MASTER_ID, intent(SetEconomy { enabled: false }));
+    t.act(&owner, buy());
+    assert!(denied(&seen(&mut rx, &owner)));
+    assert_eq!(
+        t.snapshot(&owner, None).characters.hero(0).sheet.coins.gp,
+        1
+    );
+    t.act(&owner, intent(SetEconomy { enabled: true }));
+    t.act(&owner, buy());
+    assert_eq!(
+        t.snapshot(&owner, None).characters.hero(0).sheet.coins.gp,
+        1
+    );
+    t.act(MASTER_ID, intent(SetEconomy { enabled: true }));
 
     std::thread::scope(|scope| {
         scope.spawn(|| t.act(&owner, buy()));
@@ -1826,6 +1854,7 @@ fn economy_craft_checks_tool_and_consumes_materials_only_on_success() {
     let intent = |action| Dnd5eMsg::Economy {
         action: Box::new(action),
     };
+    t.act(MASTER_ID, intent(SetEconomy { enabled: true }));
     let recipe = |id, dc| {
         intent(SaveRecipe {
             id,
@@ -3466,4 +3495,141 @@ fn drawings_are_shared_and_erased_by_their_author() {
         },
     );
     assert!(drawings(&t, MASTER_ID).is_empty(), "мастер стирает все");
+}
+
+#[test]
+fn hero_actions_scrolls_and_token_defense_follow_rules() {
+    use rustforge_dnd5e::actions::InventoryAction::*;
+    use rustforge_dnd5e::inventory::SPELL_SCROLL;
+
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let owner = t.join("Аня", "", "x").unwrap().player.id;
+    let stranger = t.join("Дима", "", "x").unwrap().player.id;
+    new_hero(&t, &owner, "hero", CharacterStart::Random);
+    t.act(&owner, Dnd5eMsg::FinishCharacter { id: "hero".into() });
+    let hero = || t.snapshot(&owner, None).characters.hero(0);
+    let mut rx = t.subscribe();
+
+    // Атаки и заклинания больше не бросаются с листа напрямую.
+    for roll in [
+        SheetRoll::Attack { index: 0 },
+        SheetRoll::Damage { index: 0 },
+        SheetRoll::SpellAttack,
+        SheetRoll::SpellEffect {
+            spell: "fire-bolt".into(),
+        },
+    ] {
+        t.act(
+            &owner,
+            Dnd5eMsg::SheetRoll {
+                id: "hero".into(),
+                roll,
+                audience: Audience::Public,
+            },
+        );
+        assert!(denied(&seen(&mut rx, &owner)));
+    }
+    // Список действий строит система; оружие есть у любого готового героя.
+    assert!(
+        hero()
+            .derived
+            .actions
+            .iter()
+            .any(|a| a.id.starts_with("weapon:"))
+    );
+
+    // Свиток: заклинание вписывает только мастер, игрок его не выбирает.
+    let intent = |action| Dnd5eMsg::Inventory {
+        hero: "hero".into(),
+        action,
+    };
+    t.act(
+        MASTER_ID,
+        intent(Add {
+            article: SPELL_SCROLL.into(),
+            quantity: 2,
+        }),
+    );
+    let blank = hero()
+        .sheet
+        .inventory
+        .iter()
+        .find(|i| i.item == SPELL_SCROLL)
+        .unwrap()
+        .id
+        .clone();
+    let scroll_spell = || {
+        intent(ScrollSpell {
+            item: blank.clone(),
+            spell: "fireball".into(),
+        })
+    };
+    t.act(&owner, scroll_spell());
+    assert!(denied(&seen(&mut rx, &owner)));
+    assert!(
+        hero()
+            .sheet
+            .inventory
+            .iter()
+            .all(|i| i.instance.as_ref().is_none_or(|x| x.spell.is_none()))
+    );
+    t.act(MASTER_ID, scroll_spell());
+    let scrolls: Vec<_> = hero()
+        .sheet
+        .inventory
+        .iter()
+        .filter(|i| i.item == SPELL_SCROLL)
+        .cloned()
+        .collect();
+    assert_eq!(scrolls.len(), 2, "из пачки вписан один свиток");
+    let written = scrolls
+        .iter()
+        .find(|i| {
+            i.instance
+                .as_ref()
+                .is_some_and(|x| x.spell.as_deref() == Some("fireball"))
+        })
+        .expect("заклинание хранится в свитке");
+    assert_eq!(written.qty, 1);
+    let action = format!("item:{}", written.id);
+    assert!(hero().derived.actions.iter().any(|a| a.id == action));
+
+    // КД героя видят все, кто видит его токен; КД монстра — только мастер.
+    let mut token = draft("Аня", Some(&owner), false);
+    token.character = Some("hero".into());
+    let mut monster = draft("Гоблин", None, false);
+    monster.col = 5;
+    monster.stat = Some("goblin-warrior".into());
+    for (id, token) in [("hero-token", token), ("monster", monster)] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token,
+            },
+        );
+    }
+    let ask = |token: &str| Dnd5eMsg::TokenDefense {
+        token: token.into(),
+    };
+    let defense = |viewer: &str, rx: &mut _| {
+        seen(rx, viewer)
+            .iter()
+            .filter_map(event)
+            .find_map(|e| match e {
+                Dnd5eEvent::TokenDefense { defense, .. } => Some(defense.ac),
+                _ => None,
+            })
+    };
+    let ac = Some(i32::from(hero().derived.ac));
+    t.act(&owner, ask("hero-token"));
+    assert_eq!(defense(&owner, &mut rx), ac);
+    t.act(&stranger, ask("hero-token"));
+    assert_eq!(defense(&stranger, &mut rx), ac);
+    t.act(&stranger, ask("monster"));
+    assert_eq!(defense(&stranger, &mut rx), None);
+    t.act(MASTER_ID, ask("monster"));
+    assert!(defense(MASTER_ID, &mut rx).is_some());
 }

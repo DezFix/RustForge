@@ -1,0 +1,10 @@
+{
+  "id": "dnd5e",
+  "title": "D&D 5e",
+  "version": "0.1.1",
+  "core": ">=0.1.0, <0.2.0",
+  "author": "RustForge",
+  "license": "Код — MIT, правила — SRD 5.2.1 (CC-BY-4.0)",
+  "description": "Пятая редакция по SRD 5.2.1: герои, бой, заклинания, опыт, отдых и экономика.",
+  "rules": "rules.wasm"
+}

@@ -134,6 +134,19 @@ pub struct BattleMark {
     pub hit: bool,
 }
 
+/// КЗ и скорость токена, как их считает сервер, с причинами.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct TokenDefense {
+    pub ac: i32,
+    /// «13 доспех, +5 «Щит», +2 укрытие наполовину».
+    pub ac_note: String,
+    pub speed: u16,
+    /// Почему скорость меньше обычной (пусто — обычная).
+    pub speed_note: String,
+}
+
 /// Награды за бой, отдых и траты ресурсов героя.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(
@@ -187,6 +200,10 @@ pub struct CombatReward {
 )]
 #[ts(export, export_to = "dnd5e/")]
 pub enum EconomyAction {
+    /// Включить или выключить экономику мира (настройка системы, только мастер).
+    SetEconomy {
+        enabled: bool,
+    },
     SetShop {
         token: String,
         enabled: bool,
@@ -300,7 +317,14 @@ pub enum InventoryAction {
     },
     Use {
         item: String,
+        /// Устарело: заклинание свитка хранится в самом свитке.
+        #[serde(default)]
         spell: Option<String>,
         charges: u16,
+    },
+    /// Мастер вписывает заклинание в свиток.
+    ScrollSpell {
+        item: String,
+        spell: String,
     },
 }

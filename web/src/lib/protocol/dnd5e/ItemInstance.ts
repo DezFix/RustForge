@@ -4,4 +4,8 @@ import type { ItemTemplate } from "./ItemTemplate";
 /**
  * Снимок свойств при выдаче предмета. Сохраняется вместе с героем.
  */
-export type ItemInstance = { template: ItemTemplate, description: string, charges: number, attuned: boolean, };
+export type ItemInstance = { template: ItemTemplate, description: string, charges: number, attuned: boolean, 
+/**
+ * Заклинание, вписанное в свиток (id SRD).
+ */
+spell?: string, };

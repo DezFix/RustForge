@@ -577,6 +577,7 @@ pub fn derive(sheet: &Sheet) -> Derived {
         saves,
         skills,
         attacks,
+        actions: Vec::new(),
         spellcasting,
         features,
         armor_prof: if armor_prof.is_empty() {
@@ -592,6 +593,7 @@ pub fn derive(sheet: &Sheet) -> Derived {
         issues: Vec::new(),
     };
     d.issues = issues(&ctx, &d);
+    d.actions = crate::casting::hero_actions(sheet, &d);
     d
 }
 

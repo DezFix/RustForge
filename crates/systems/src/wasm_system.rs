@@ -85,6 +85,19 @@ impl WasmSystem {
         })
     }
 
+    /// То же для уже скомпилированного `rules.wasm`.
+    pub fn from_module(
+        package: Arc<SystemPackage>,
+        module: &wasmtime::Module,
+        limits: Limits,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            rules: Rules::from_module(module, limits)?,
+            package,
+            seeds: Mutex::new(fastrand::Rng::new()),
+        })
+    }
+
     pub fn package(&self) -> &SystemPackage {
         &self.package
     }
@@ -802,7 +815,7 @@ impl GameSystem for WasmSystem {
     }
 
     fn search_facets(&self) -> rustforge_wiki::Facets {
-        search_facets
+        std::sync::Arc::new(search_facets)
     }
 
     fn world_article(&self, _items: &[ItemRecord], id: &str, draft: &WikiDraft) -> Article {

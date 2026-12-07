@@ -33,4 +33,11 @@ pub struct ItemInstance {
     pub description: String,
     pub charges: u16,
     pub attuned: bool,
+    /// Заклинание, вписанное в свиток (id SRD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub spell: Option<String>,
 }
+
+/// Свиток заклинания SRD.
+pub const SPELL_SCROLL: &str = "magic/spell-scroll";

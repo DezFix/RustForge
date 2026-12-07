@@ -949,7 +949,8 @@
       e.stopPropagation()
       if (pick.source !== id) {
         table.attackPick = null
-        link.send({ type: 'battle', action: { kind: 'attack', source: pick.source, target: id, attack: pick.attack } })
+        if (pick.hero && pick.action) link.send({ type: 'useAction', hero: pick.hero, action: pick.action, target: id })
+        else if (pick.attack) link.send({ type: 'battle', action: { kind: 'attack', source: pick.source, target: id, attack: pick.attack } })
       }
       return
     }

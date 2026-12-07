@@ -131,8 +131,8 @@ pub(crate) fn hero_record(hero: &Character) -> ActorRecord {
 }
 
 /// Состояние D&D в памяти мира ([`World::system_state`]).
-#[derive(Debug, Default)]
-pub(crate) struct Dnd5eState {
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Dnd5eState {
     /// Рецепты мира (SRD добавляется при выдаче).
     pub(crate) recipes: Vec<Recipe>,
     /// Экономика включена: игроки покупают и создают предметы по правилам.
@@ -224,7 +224,7 @@ pub(crate) fn token_hp(c: &Character) -> TokenHp {
 /// Сохранить героев и запись летописи одной транзакцией
 /// (передача и расход предмета публикуются только после общей записи).
 pub(crate) fn save_heroes(
-    store: &rustforge_storage::Store,
+    store: &rustforge_system_api::Store,
     heroes: &[crate::sheet::Character],
     chat: Option<&ChatEntry>,
 ) -> anyhow::Result<()> {

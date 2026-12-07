@@ -1,0 +1,29 @@
+[package]
+name = "rustforge-dnd5e"
+description = "Игровая система D&D 5e (SRD 5.2) для RustForge"
+version = "0.1.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# `rules.wasm` собирается как cdylib только под WASM:
+# cargo rustc -p rustforge-dnd5e --lib --release --target wasm32-unknown-unknown --crate-type cdylib
+
+[dependencies]
+rustforge-protocol = { version = "0.1.0", path = "../../crates/protocol" }
+rustforge-core = { version = "0.1.0", path = "../../crates/core" }
+rustforge-system-api = { version = "0.1.0", path = "../../crates/system-api" }
+rustforge-wiki = { version = "0.1.0", path = "../../crates/wiki", default-features = false }
+anyhow = "1.0.105"
+fastrand = "2.5.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tracing = "0.1.44"
+ts-rs = "12.0.1"
+
+[dev-dependencies]
+rustforge-storage = { version = "0.1.0", path = "../../crates/storage" }
+rustforge-wiki = { version = "0.1.0", path = "../../crates/wiki" }
+
+[lints]
+workspace = true

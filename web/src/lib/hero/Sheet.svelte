@@ -8,11 +8,17 @@
   import type { HeroActions } from './heroes'
   import Medallion from './Medallion.svelte'
   import Inventory from './Inventory.svelte'
+  import ActionList from './ActionList.svelte'
+  import type { HeroAction } from '../protocol/dnd5e/HeroAction'
   import TextField from './TextField.svelte'
   import { dragSlot } from '../table/shell/play.svelte'
-  import { ABILITIES, abilityName, abilityShort, findBackground, findClass, findSpecies, findSpell, signed, skillAbility, srd } from './srd'
+  import { ABILITIES, abilityName, abilityShort, findBackground, findClass, findSpecies, signed, skillAbility, srd } from './srd'
 
-  let { c, table, link, actions, onBuilder }: { c: Character; table: TableState; link: TableLink; actions: HeroActions; onBuilder: (step: number) => void } = $props()
+  let { c, table, link, actions, onBuilder, onAction }: {
+    c: Character; table: TableState; link: TableLink; actions: HeroActions; onBuilder: (step: number) => void
+    /** Сделать действие из списка (на столе); без него список только для просмотра. */
+    onAction?: (a: HeroAction) => void
+  } = $props()
   const readOnly = $derived(c.masterControlled && !table.me?.isMaster)
   const s = $derived(c.sheet)
   const d = $derived(c.derived)
@@ -63,19 +69,6 @@
     actions.edit(c, { slotsUsed: next })
   }
 
-  const knownSpells = $derived(
-    [
-      ...(lineage?.cantrips ?? []),
-      ...s.cantrips,
-      ...s.backgroundFeat.spells,
-      ...s.feats.flatMap((f) => f.spells),
-      ...s.spells,
-    ]
-      .filter((v, i, a) => a.indexOf(v) === i)
-      .map((id) => findSpell(id))
-      .filter((x) => !!x)
-      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)),
-  )
   const SAVE_ORDER = ABILITIES
 </script>
 
@@ -172,18 +165,7 @@
 
       <div>
         <div class="rub h">Атаки</div><div class="rule thin"></div>
-        <table class="atk">
-          <thead><tr><th>Оружие</th><th>Попад.</th><th>Урон</th></tr></thead>
-          <tbody>
-            {#each d.attacks as at, i (at.name)}
-              <tr title="{at.note ? `${at.note} · ` : ''}перетащите в хотбар" draggable="true" ondragstart={(e) => dragSlot(e, { kind: 'attack', hero: c.id, index: i, name: at.name })}>
-                <td>{at.name}</td>
-                <td><span class="clk" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'attack', index: i })} onkeydown={() => {}}>{signed(at.toHit)}</span></td>
-                <td><span class="clk" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'damage', index: i })} onkeydown={() => {}}>{at.damage}</span> <span class="dt">{at.damageType.slice(0, 4)}.</span></td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+        <ActionList {c} groups={['attack']} titles={false} {readOnly} onUse={onAction} />
         <div class="rub h" style="margin-top:18px">Умения</div><div class="rule thin"></div>
         <div class="feat">
           {#each d.features as f (f.source + f.name)}
@@ -199,7 +181,7 @@
       <div class="sheet-extra">
         {#if sc}
           <div class="sph"><span class="rub h">Заклинания</span><span class="sp"></span>
-            <span class="sdc">Сл {sc.dc} · атака <span class="clk" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'spellAttack' })} onkeydown={() => {}}>{signed(sc.attack)}</span></span></div>
+            <span class="sdc">Сл {sc.dc} · атака {signed(sc.attack)}</span></div>
           <div class="rule thin"></div>
           <div class="slots">
             {#each sc.slots as n, l (l)}
@@ -212,13 +194,7 @@
               {/if}
             {/each}
           </div>
-          {#each knownSpells as sp (sp.id)}
-            <div class="sk" title={sp.summary} draggable="true" ondragstart={(e) => dragSlot(e, { kind: 'spell', hero: c.id, spell: sp.id, name: sp.name })} role="group">
-              <button class="spn wiki-ref" onclick={() => (actions.table.wikiTarget = `spell/${sp.id}`)}>{sp.name}</button>
-              {#if sp.damage}<span class="clk dmg" role="button" tabindex={readOnly ? -1 : 0} aria-disabled={readOnly} onclick={(e) => roll(e, { kind: 'spellEffect', spell: sp.id })} onkeydown={() => {}}>{sp.damage}</span>{/if}
-              <span class="val lvl">{sp.level ? sp.level : 'загов.'}{sp.concentration ? ' · конц.' : ''}</span>
-            </div>
-          {/each}
+          <ActionList {c} groups={['spell']} titles={false} {readOnly} onUse={onAction} />
         {/if}
         <div class="rub h" style="margin-top:18px">Характер</div><div class="rule thin"></div>
         <div class="feat">
@@ -286,17 +262,10 @@
   .sk .p.ex { background: var(--rubric); border-color: var(--rubric); }
   .sk .a { font: 10.5px var(--sans); color: #8a6a48; }
   .sk .val { margin-left: auto; font-size: 16px; color: #2a1608; }
-  .sk .lvl { font-size: 13px; color: #7a6448; }
-  .spn { flex: 1; }
   .wiki-ref { background: none; border: 0; padding: 0; font: inherit; text-align: left; color: #2a4a8a; cursor: pointer; text-decoration: underline dashed; text-underline-offset: 3px; }
   .wiki-ref:hover { color: var(--rubric); }
-  .dmg { font-size: 13px; }
   .pp { font: italic 13px var(--serif); color: #7a6448; margin-top: 6px; }
   .clk:not([aria-disabled="true"]) { color: #7a1a12 !important; border-bottom: 1px dotted var(--rubric) !important; cursor: pointer; }
-  .atk { width: 100%; border-collapse: collapse; font: 14.5px var(--serif); }
-  .atk th { font-variant: small-caps; letter-spacing: .08em; font-weight: normal; color: #8a6a48; font-size: 12px; text-align: left; padding: 3px 4px; border-bottom: 1px solid #6a4a28; }
-  .atk td { padding: 6px 4px; border-bottom: 1px dotted rgba(106, 74, 40, .4); }
-  .dt { color: #7a6448; font-size: 12px; }
   .feat { font: 14.5px/1.55 var(--serif); }
   .feat b { font-weight: normal; font-style: italic; color: #7a1a12; }
   .fl { margin-bottom: 3px; }

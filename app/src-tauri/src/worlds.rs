@@ -190,11 +190,10 @@ fn open_table(root: &Path, systems: &rustforge_systems::Registry, id: &str) -> R
     rustforge_server::open_world(Store::open(&root.join(id))?, systems)
 }
 
-/// Встроенная D&D 5e, системы из поставки (`<ресурсы>/systems`) и
-/// установленные мастером (`<данные>/systems`).
+/// Системы из поставки (`<ресурсы>/systems`, среди них D&D 5e) и
+/// установленные мастером (`<данные>/systems`). Все они — WASM-модули.
 fn load_systems(app: &AppHandle, data: &Path) -> rustforge_systems::Registry {
     let mut registry = rustforge_systems::Registry::new();
-    registry.add_builtin(Arc::new(rustforge_dnd5e::Dnd5e));
     if let Ok(resources) = app.path().resource_dir() {
         registry.scan(&resources.join("systems"));
     }

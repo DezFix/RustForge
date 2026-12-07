@@ -21,12 +21,16 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(DEFAULT_PORT);
     let dir = args.next().unwrap_or_else(|| "target/debug-world".into());
-    // Системы: встроенная D&D 5e и папки из `systems/` (или $RUSTFORGE_SYSTEMS).
+    // Системы: папки из `systems/` (или $RUSTFORGE_SYSTEMS) и D&D 5e, чей
+    // `rules.wasm` собирается здесь же из исходников в `target/debug-systems`.
     // Новый мир получает систему из $RUSTFORGE_SYSTEM (по умолчанию dnd5e).
     let mut registry = Registry::new();
-    registry.add_builtin(std::sync::Arc::new(rustforge_dnd5e::Dnd5e));
     let systems = std::env::var("RUSTFORGE_SYSTEMS").unwrap_or_else(|_| "systems".into());
     registry.scan(systems.as_ref());
+    // В исходниках у D&D 5e нет `rules.wasm`: пакет собирается отдельно.
+    registry.broken.retain(|(path, _)| !path.ends_with("dnd5e"));
+    let dnd5e = rustforge_systems::dev::dnd5e_package_dir("target/debug-systems/dnd5e".as_ref());
+    registry.install(&dnd5e)?;
     for (path, reason) in &registry.broken {
         println!("система {} не загружена: {reason}", path.display());
     }

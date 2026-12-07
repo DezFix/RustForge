@@ -6,21 +6,38 @@
 //! «Огненный шар».
 
 mod markdown;
+#[cfg(feature = "index")]
 mod search;
 
+#[cfg(feature = "index")]
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
-use rustforge_protocol::wiki::{
-    Article, ArticleMeta, ArticleUse, WikiArt, WikiDraft, WikiFilter, WikiHit,
-};
+use rustforge_protocol::wiki::{Article, ArticleMeta, ArticleUse, WikiDraft, WikiHit};
+#[cfg(feature = "index")]
+use rustforge_protocol::wiki::{WikiArt, WikiFilter};
 
 pub use markdown::plain_text;
-pub use search::{Facets, Filters, SearchResult};
+#[cfg(feature = "index")]
+pub use search::SearchResult;
+
+/// Значения фильтров статьи для индекса (их считает игровая система).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Filters {
+    pub level: Option<u8>,
+    pub school: Option<String>,
+    pub classes: Vec<String>,
+    pub cr: Option<String>,
+}
+
+/// Как система считает фильтры статьи.
+pub type Facets = Arc<dyn Fn(&Article) -> Filters + Send + Sync>;
 
 /// Префикс id статей мира.
 pub const WORLD_PREFIX: &str = "world/";
 
 /// Вики одного мира: статьи системы + статьи мастера и поисковый индекс по ним.
+#[cfg(feature = "index")]
 pub struct Wiki {
     articles: HashMap<String, Article>,
     /// Иллюстрация статьи без замены мастером (картинка предмета системы).
@@ -28,6 +45,7 @@ pub struct Wiki {
     index: search::Index,
 }
 
+#[cfg(feature = "index")]
 impl Wiki {
     /// Собрать вики: статьи системы и статьи мира; `facets` — фильтры системы.
     pub fn new(system: Vec<Article>, world: Vec<Article>, facets: Facets) -> Self {

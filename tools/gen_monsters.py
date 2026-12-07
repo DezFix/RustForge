@@ -1,6 +1,6 @@
 """Стартовый бестиарий SRD 5.2: механики SRD, текст свой (CC-BY-4.0).
 
-Запуск: python tools/gen_monsters.py .  → content/srd/monsters.json
+Запуск: python tools/gen_monsters.py .  → systems/dnd5e/content/srd/monsters.json
 """
 import json, os, sys
 
@@ -294,7 +294,7 @@ m("adult-red-dragon", "Взрослый красный дракон", "Огро�
 root = sys.argv[1]
 ids = [x["id"] for x in OUT]
 assert len(ids) == len(set(ids))
-with open(os.path.join(root, "content", "srd", "monsters.json"), "w", encoding="utf-8") as f:
+with open(os.path.join(root, "systems", "dnd5e", "content", "srd", "monsters.json"), "w", encoding="utf-8") as f:
     json.dump(OUT, f, ensure_ascii=False, indent=1)
     f.write("\n")
 print(len(OUT), "monsters")

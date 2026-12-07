@@ -135,7 +135,7 @@ impl GameSystem for MissingSystem {
     }
 
     fn search_facets(&self) -> rustforge_wiki::Facets {
-        no_facets
+        std::sync::Arc::new(no_facets)
     }
 
     fn world_article(&self, _items: &[ItemRecord], id: &str, draft: &WikiDraft) -> Article {

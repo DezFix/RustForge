@@ -465,6 +465,17 @@ impl Ctx<'_> {
         if roll == SheetRoll::DeathSave {
             return self.death_save(&mut inner, actor, i, audience);
         }
+        // Атаки и заклинания идут через общий список действий: там сервер
+        // выбирает цель, тратит ячейку и применяет результат.
+        if matches!(
+            roll,
+            SheetRoll::Attack { .. }
+                | SheetRoll::Damage { .. }
+                | SheetRoll::SpellAttack
+                | SheetRoll::SpellEffect { .. }
+        ) {
+            return Err("Атаки и заклинания — из списка действий героя.".into());
+        }
         if c.derived.hp == 0 {
             return Err("Герой не может действовать при нуле хитов.".into());
         }

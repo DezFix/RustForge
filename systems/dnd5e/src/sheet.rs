@@ -292,6 +292,9 @@ pub struct Derived {
     pub saves: Vec<SaveLine>,
     pub skills: Vec<SkillLine>,
     pub attacks: Vec<Attack>,
+    /// Все действия героя одним списком: оружие, заклинания, расходники.
+    #[serde(default)]
+    pub actions: Vec<crate::casting::HeroAction>,
     pub spellcasting: Option<SpellStats>,
     pub features: Vec<FeatureLine>,
     pub armor_prof: String,

@@ -18,14 +18,14 @@ fn wiki() -> Wiki {
                 system: Default::default(),
             },
         )],
-        filters,
+        std::sync::Arc::new(filters),
     )
 }
 
 #[test]
 fn bundled_artwork_matches_srd_articles() {
     let wiki = wiki();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/images");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("content/images");
     let mut sections = Vec::new();
     for entry in path.read_dir().unwrap() {
         let path = entry.unwrap().path();

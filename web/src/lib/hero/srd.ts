@@ -1,13 +1,13 @@
-// Контент правил SRD 5.2 — те же файлы `content/srd`, что вшиты в сервер.
+// Контент правил SRD 5.2 — те же файлы `systems/dnd5e/content/srd`, что вшиты в сервер.
 // Сервер по ним проверяет выбор и считает лист; интерфейс — показывает варианты.
-import meta from '../../../../content/srd/meta.json'
-import species from '../../../../content/srd/species.json'
-import classes from '../../../../content/srd/classes.json'
-import backgrounds from '../../../../content/srd/backgrounds.json'
-import feats from '../../../../content/srd/feats.json'
-import items from '../../../../content/srd/items.json'
-import spells from '../../../../content/srd/spells.json'
-import portraits from '../../../../content/portraits.json'
+import meta from '../../../../systems/dnd5e/content/srd/meta.json'
+import species from '../../../../systems/dnd5e/content/srd/species.json'
+import classes from '../../../../systems/dnd5e/content/srd/classes.json'
+import backgrounds from '../../../../systems/dnd5e/content/srd/backgrounds.json'
+import feats from '../../../../systems/dnd5e/content/srd/feats.json'
+import items from '../../../../systems/dnd5e/content/srd/items.json'
+import spells from '../../../../systems/dnd5e/content/srd/spells.json'
+import portraits from '../../../../systems/dnd5e/content/portraits.json'
 import type { Ability } from '../protocol/dnd5e/Ability'
 import type { Skill } from '../protocol/dnd5e/Skill'
 import type { Srd } from '../protocol/dnd5e/Srd'

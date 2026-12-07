@@ -9,10 +9,10 @@
     python tools/import_srd_ru.py <путь к src/dnd/srd-5.2/ru>
 
 Скрипт перезаписывает:
-    content/srd/spells.json
-    content/srd/monsters.json
-    content/srd/magic-items.json
-и дополняет описания в content/srd/items.json.
+    systems/dnd5e/content/srd/spells.json
+    systems/dnd5e/content/srd/monsters.json
+    systems/dnd5e/content/srd/magic-items.json
+и дополняет описания в systems/dnd5e/content/srd/items.json.
 """
 
 import json
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRD = ROOT / "content" / "srd"
+SRD = ROOT / "systems" / "dnd5e" / "content" / "srd"
 
 SIZE = ["Крошечный", "Маленький", "Средний", "Большой", "Огромный", "Громадный"]
 SCHOOL = {

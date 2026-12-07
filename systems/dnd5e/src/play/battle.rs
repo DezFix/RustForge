@@ -3,13 +3,16 @@
 
 use std::collections::HashSet;
 
+use crate::casting::area_rule;
 use crate::hero;
 use crate::rules;
 use crate::{sheet::Character, srd::Ability};
 use rustforge_core::{dice::Formula, vision as geo};
 use rustforge_protocol::{
     Audience, ChatBody, ChatEntry, MASTER_ID, RollResult, RollTerm, Token,
-    combat::{Concentration, HpChange, PlacedArea, StrikeOutcome, TimedEffect, TokenHp},
+    combat::{
+        Concentration, HpChange, PlacedArea, RollEffect, StrikeOutcome, TimedEffect, TokenHp,
+    },
     wiki::AreaShape,
 };
 
@@ -109,6 +112,10 @@ impl Ctx<'_> {
             .filter(|t| actor == MASTER_ID || inner.player_sees(&t.id))
             .cloned()
             .ok_or("Цель недоступна.")?;
+        let slot = match &attack {
+            AttackChoice::Spell(id) => cast_slot(&inner, &caster, id)?,
+            _ => None,
+        };
         let rule = inner.attack_rule(&caster, attack)?;
         let grid = sd.scene.grid.clone();
         let from = center(&grid, &caster);
@@ -309,6 +316,7 @@ impl Ctx<'_> {
                 .into(),
             ));
         }
+        spend_cast_slot(&inner, &mut edits, slot);
         self.commit_battle(&mut inner, edits, &records, None)?;
         for visual in visuals {
             self.send(visual);
@@ -372,6 +380,7 @@ impl Ctx<'_> {
         let mut inner = self.lock();
         let (si, caster) = inner.battle_source(actor, source)?;
         let rule = area_rule(spell_id).ok_or("Для этого заклинания используйте ручной шаблон.")?;
+        let slot = cast_slot(&inner, &caster, spell_id)?;
         let spell = rules::spell(spell_id).ok_or("Нет такого заклинания.")?;
         let hero = inner
             .hero_on(&caster)
@@ -580,6 +589,7 @@ impl Ctx<'_> {
             report.id = inner.next_chat.saturating_add(records.len() as u32);
             records.push(report);
         }
+        spend_cast_slot(&inner, &mut edits, slot);
         self.commit_battle(&mut inner, edits, &records, None)?;
         let visual = BattleVisual {
             from: [from.0, from.1],
@@ -1097,19 +1107,34 @@ fn monster(t: &Token) -> Option<&'static crate::content::Monster> {
         .iter()
         .find(|m| t.stat.as_deref() == Some(&m.id))
 }
+/// Ячейка для заклинания героя на токене: (индекс героя, круг ячейки).
+/// Проверяется до бросков: без свободной ячейки заклинание недоступно.
+pub(crate) fn cast_slot(world: &World, caster: &Token, spell: &str) -> R<Option<(usize, u8)>> {
+    let Some(hero) = world.hero_on(caster) else {
+        return Ok(None);
+    };
+    let sp = rules::spell(spell).ok_or("Нет такого заклинания.")?;
+    let index = world.hero_index(&hero.id).ok_or("Героя нет.")?;
+    Ok(crate::casting::slot_for(&hero.sheet, &hero.derived, sp.level)?.map(|l| (index, l)))
+}
+
+/// Потратить ячейку в общих изменениях (поверх уже изменённого героя).
+pub(crate) fn spend_cast_slot(world: &World, edits: &mut Changes, slot: Option<(usize, u8)>) {
+    let Some((index, level)) = slot else { return };
+    let mut hero = edits
+        .heroes
+        .get(&index)
+        .map(parse_hero)
+        .unwrap_or_else(|| world.hero(index));
+    crate::casting::spend_slot(&mut hero.sheet, level);
+    hero.derived.actions = crate::casting::hero_actions(&hero.sheet, &hero.derived);
+    edits.heroes.insert(index, hero_record(&hero));
+}
+
 fn known_spell(hero: &Character, id: &str) -> bool {
-    let s = &hero.sheet;
-    s.cantrips
+    crate::casting::known_spells(&hero.sheet)
         .iter()
-        .chain(&s.spells)
-        .chain(&s.background_feat.spells)
         .any(|spell| spell == id)
-        || s.feats
-            .iter()
-            .any(|feat| feat.spells.iter().any(|spell| spell == id))
-        || rules::species(&s.species)
-            .and_then(|sp| sp.lineages.iter().find(|l| l.id == s.lineage))
-            .is_some_and(|l| l.cantrips.iter().any(|spell| spell == id))
 }
 
 pub(crate) fn has(t: &Token, id: &str) -> bool {
@@ -1346,46 +1371,6 @@ fn adjust_damage(inner: &World, t: &Token, base: u16, kind: &str) -> u16 {
     }
 }
 
-struct AreaRule {
-    shape: AreaShape,
-    feet: u16,
-    range: u16,
-    half: bool,
-    damage: &'static str,
-    condition: Option<&'static str>,
-    rounds: u32,
-}
-fn area_rule(id: &str) -> Option<AreaRule> {
-    use AreaShape::*;
-    let (shape, feet, range, damage) = match id {
-        "fireball" => (Sphere, 20, 150, "огн"),
-        "burning-hands" => (Cone, 15, 0, "огн"),
-        "cone-of-cold" => (Cone, 60, 0, "холод"),
-        "lightning-bolt" => (Line, 100, 0, "электр"),
-        "shatter" => (Sphere, 10, 60, "зву"),
-        "web" => {
-            return Some(AreaRule {
-                shape: Cube,
-                feet: 20,
-                range: 60,
-                half: false,
-                damage: "",
-                condition: Some("restrained"),
-                rounds: 600,
-            });
-        }
-        _ => return None,
-    };
-    Some(AreaRule {
-        shape,
-        feet,
-        range,
-        half: true,
-        damage,
-        condition: None,
-        rounds: 0,
-    })
-}
 fn includes(a: &PlacedArea, px: f32, point: geo::Pt) -> bool {
     let (x, y) = (point.0 - a.x, point.1 - a.y);
     let len = px * f32::from(a.feet);
@@ -1445,5 +1430,218 @@ pub(crate) fn walking_speed(world: &World, token: &Token) -> u16 {
         adjusted / 2
     } else {
         adjusted
+    }
+}
+
+/// Нет токена героя на активной сцене.
+const NO_TOKEN: &str = "Поставьте героя на активную сцену: действие идёт от его токена.";
+
+impl Ctx<'_> {
+    /// Действие героя из общего списка: атака, заклинание или предмет.
+    /// Цель и шаблон области присылает клиент, всё остальное решает сервер.
+    pub(crate) fn use_action(
+        &self,
+        actor: &str,
+        hero: &str,
+        action: &str,
+        target: Option<String>,
+        placement: Option<PlacedArea>,
+    ) -> R {
+        let (found, token) = {
+            let inner = self.lock();
+            let i = inner.editable(actor, hero)?;
+            let c = inner.hero(i);
+            if c.system.draft {
+                return Err("Сначала закончите создание героя.".into());
+            }
+            let found = crate::casting::hero_actions(&c.sheet, &c.derived)
+                .into_iter()
+                .find(|a| a.id == action)
+                .ok_or("У героя нет такого действия.")?;
+            let token = inner
+                .active_scene()
+                .tokens
+                .iter()
+                .filter(|t| t.character.as_deref() == Some(hero))
+                .find(|t| inner.controls_token(actor, t))
+                .map(|t| t.id.clone());
+            (found, token)
+        };
+        if let Some(why) = found.unavailable {
+            return Err(why);
+        }
+        let (kind, id) = action.split_once(':').ok_or("Неизвестное действие.")?;
+        let target = || target.clone().ok_or_else(|| "Выберите цель.".to_owned());
+        match (kind, found.aim) {
+            ("item", _) => self.inventory_act(
+                actor,
+                hero,
+                crate::actions::InventoryAction::Use {
+                    item: id.into(),
+                    spell: None,
+                    charges: 1,
+                },
+            ),
+            ("weapon", _) => self.battle_act(
+                actor,
+                BattleAction::Attack {
+                    source: token.ok_or(NO_TOKEN)?,
+                    target: target()?,
+                    attack: AttackChoice::Weapon(id.parse().map_err(|_| "Нет такой атаки.")?),
+                },
+            ),
+            ("spell", crate::casting::ActionAim::Area) => self.battle_act(
+                actor,
+                BattleAction::Area {
+                    source: token.ok_or(NO_TOKEN)?,
+                    spell: id.into(),
+                    placement: placement.ok_or("Поставьте шаблон области на карту.")?,
+                },
+            ),
+            ("spell", crate::casting::ActionAim::Token) => self.battle_act(
+                actor,
+                BattleAction::Attack {
+                    source: token.ok_or(NO_TOKEN)?,
+                    target: target()?,
+                    attack: AttackChoice::Spell(id.into()),
+                },
+            ),
+            ("spell", _) => self.cast_plain(actor, hero, id, token.as_deref()),
+            _ => Err("Неизвестное действие.".into()),
+        }
+    }
+
+    /// Заклинание без цели и области: тратит ячейку, бросает эффект в летопись.
+    /// «Щит» до следующего раунда даёт токену +5 к КЗ.
+    fn cast_plain(&self, actor: &str, hero: &str, spell: &str, token: Option<&str>) -> R {
+        let mut inner = self.lock();
+        let i = inner.editable(actor, hero)?;
+        let c = inner.hero(i);
+        let sp = rules::spell(spell).ok_or("Нет такого заклинания.")?;
+        if !known_spell(&c, spell) {
+            return Err("Герой не знает этого заклинания.".into());
+        }
+        if c.derived.hp == 0 {
+            return Err("Герой не может действовать при нуле хитов.".into());
+        }
+        let slot = crate::casting::slot_for(&c.sheet, &c.derived, sp.level)?;
+        let mut edits = Changes::default();
+        spend_cast_slot(&inner, &mut edits, slot.map(|l| (i, l)));
+        let pos = token.and_then(|t| inner.find_token(t));
+        if spell == "shield"
+            && let Some(pos) = pos
+        {
+            let scene = inner.scenes[pos.0].scene.id.clone();
+            if let Some(round) = inner
+                .combat
+                .as_ref()
+                .filter(|c| c.scene_id == scene)
+                .map(|c| c.round)
+            {
+                let t = edits.token(&inner, pos);
+                t.effects.retain(|e| e.condition != "shield");
+                t.effects.push(TimedEffect {
+                    condition: "shield".into(),
+                    until_round: round.saturating_add(1),
+                    source: None,
+                });
+            }
+        }
+        let slot_note = slot.map_or(String::new(), |l| format!(" · ячейка {l} круга"));
+        let body = if sp.damage.is_some() {
+            let (formula, label) = hero::sheet_formula(
+                &c.sheet,
+                &c.derived,
+                &SheetRoll::SpellEffect {
+                    spell: spell.into(),
+                },
+            )?;
+            let effect = if sp.summary.contains("восстанавлива") {
+                RollEffect::Healing
+            } else {
+                RollEffect::Damage
+            };
+            ChatBody::Roll {
+                label: Some(format!("{label}{slot_note}")),
+                roll: Formula::parse(&formula)?.roll(&mut inner.rng),
+                effect: Some(effect),
+            }
+        } else {
+            ChatBody::Text {
+                text: format!("{} творит «{}»{slot_note}.", c.sheet.name, sp.name),
+            }
+        };
+        let record = entry(&inner, actor, Audience::Public, body, 0);
+        self.commit_battle(&mut inner, edits, &[record], None)
+    }
+}
+
+impl Ctx<'_> {
+    /// КЗ и скорость токена с причинами — только тому, кто спросил.
+    pub(crate) fn token_defense(&self, actor: &str, id: &str) -> R {
+        let inner = self.lock();
+        let t = inner.token(id).cloned().ok_or("Такого токена нет.")?;
+        let allowed = actor == MASTER_ID
+            || inner.controls_token(actor, &t)
+            || (t.character.is_some() && !t.hidden && inner.player_sees(&t.id));
+        if !allowed {
+            return Err("Токен недоступен.".into());
+        }
+        let base = inner.armor(&t) - cover(&t) - if has(&t, "shield") { 5 } else { 0 };
+        let mut parts = vec![if inner.hero_on(&t).is_some() {
+            format!("{base} лист героя")
+        } else if monster(&t).is_some() {
+            format!("{base} бестиарий")
+        } else {
+            format!("{base} без доспеха")
+        }];
+        if has(&t, "shield") {
+            parts.push("+5 «Щит»".into());
+        }
+        match cover(&t) {
+            5 => parts.push("+5 укрытие на три четверти".into()),
+            2 => parts.push("+2 укрытие наполовину".into()),
+            _ => {}
+        }
+        let stopped: Vec<_> = [
+            ("grappled", "схвачен"),
+            ("restrained", "опутан"),
+            ("paralyzed", "парализован"),
+            ("stunned", "ошеломлён"),
+            ("unconscious", "без сознания"),
+            ("petrified", "окаменел"),
+        ]
+        .into_iter()
+        .filter(|(c, _)| has(&t, c))
+        .map(|(_, name)| name)
+        .collect();
+        let speed_note = if !stopped.is_empty() {
+            format!("скорость 0: {}", stopped.join(", "))
+        } else {
+            let mut notes = Vec::new();
+            if has(&t, "exhaustion") {
+                notes.push("истощение −5 фт");
+            }
+            if has(&t, "prone") {
+                notes.push("ползком — вдвое медленнее");
+            }
+            notes.join(", ")
+        };
+        let defense = crate::actions::TokenDefense {
+            ac: inner.armor(&t),
+            ac_note: parts.join(", "),
+            speed: walking_speed(&inner, &t),
+            speed_note,
+        };
+        drop(inner);
+        self.send(Outbound::to(
+            Visibility::Only(vec![actor.to_owned()]),
+            Dnd5eEvent::TokenDefense {
+                token: id.to_owned(),
+                defense,
+            }
+            .into(),
+        ));
+        Ok(())
     }
 }

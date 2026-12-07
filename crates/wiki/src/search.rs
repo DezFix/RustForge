@@ -43,17 +43,7 @@ struct Fields {
     visible: Field,
 }
 
-/// Значения фильтров статьи для индекса (их считает игровая система).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Filters {
-    pub level: Option<u8>,
-    pub school: Option<String>,
-    pub classes: Vec<String>,
-    pub cr: Option<String>,
-}
-
-/// Как система считает фильтры статьи.
-pub type Facets = fn(&Article) -> Filters;
+use crate::Facets;
 
 pub struct Index {
     _index: tantivy::Index,

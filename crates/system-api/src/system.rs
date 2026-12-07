@@ -18,7 +18,7 @@ use rustforge_protocol::{
 use crate::{Changes, CombatState, Outbound, R, World};
 
 /// Что ядро знает о герое. Лист читает только система, ядру хватает этого.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HeroCard {
     /// Строка героя в общем списке (видят все).
     pub summary: HeroSummary,

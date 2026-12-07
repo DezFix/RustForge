@@ -4,7 +4,7 @@
 <script lang="ts">
   import Icon, { type IconName } from '../../ui/Icon.svelte'
   import type { TableState } from '../state.svelte'
-  import { ACTION_MIME, type HotSlot, type Play } from './play.svelte'
+  import { ACTION_MIME, slotAction, type HotSlot, type Play } from './play.svelte'
 
   let { table, play }: { table: TableState; play: Play } = $props()
 
@@ -43,12 +43,17 @@
 
   const visible = $derived(slots.slice(page * SIZE, page * SIZE + SIZE))
 
+  /** Действие системы за ячейкой (с доступностью от сервера). */
+  const actionOf = (s: HotSlot) => table.character(s.hero)?.derived.actions?.find((a) => a.id === slotAction(s))
+
   function icon(s: HotSlot): IconName {
-    if (s.kind === 'attack') return 'sword'
-    if (s.kind === 'spell') return 'sparkle'
-    if (s.kind === 'item') return 'bag'
-    return 'dice'
+    const a = actionOf(s)
+    if (a) return a.group === 'attack' ? (a.ranged ? 'bow' : 'sword') : a.group === 'spell' ? 'sparkle' : 'bag'
+    return s.kind === 'roll' ? 'dice' : 'sword'
   }
+
+  /** Почему ячейка сейчас не сработает. */
+  const blocked = (s: HotSlot) => (s.kind === 'roll' ? undefined : actionOf(s)?.unavailable ?? (actionOf(s) ? undefined : 'Действия больше нет'))
 
   /** Ячейка, герой которой исчез, ещё видна, но тусклая. */
   const alive = (s: HotSlot) => !!table.character(s.hero)
@@ -113,8 +118,8 @@
 <div class="hotbar" role="toolbar" aria-label="Хотбар">
   {#each visible as s, i (i)}
     {@const at = page * SIZE + i}
-    <button class="slot" class:empty={!s} class:dead={s && !alive(s)} class:over={over === i}
-      title={s ? `${s.name} (${i === 9 ? 0 : i + 1}) · правый щелчок — убрать` : 'Перетащите сюда действие с листа или из окна «Действия»'}
+    <button class="slot" class:empty={!s} class:dead={s && (!alive(s) || !!blocked(s))} class:over={over === i}
+      title={s ? `${s.name} (${i === 9 ? 0 : i + 1})${blocked(s) ? ` · ${blocked(s)}` : ''} · правый щелчок — убрать` : 'Перетащите сюда действие с листа или из окна «Действия»'}
       draggable={!!s}
       ondragstart={(e) => { if (s) { e.dataTransfer?.setData(ACTION_MIME, JSON.stringify(s)); e.dataTransfer?.setData('text/x-hotbar-from', String(at)) } }}
       ondragover={(e) => { if (e.dataTransfer?.types.includes(ACTION_MIME)) { e.preventDefault(); over = i } }}

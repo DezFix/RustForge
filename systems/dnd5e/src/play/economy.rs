@@ -30,6 +30,7 @@ impl Ctx<'_> {
     pub(crate) fn economy_act(&self, actor: &str, action: EconomyAction) -> R {
         use EconomyAction::*;
         match action {
+            SetEconomy { enabled } => self.set_economy(actor, enabled),
             Buy {
                 token,
                 hero,
@@ -58,7 +59,7 @@ impl Ctx<'_> {
                 } else {
                     set_shop(&mut token, None);
                 }
-                self.save_shop(&mut inner, si, ti, token, None, enabled)
+                self.save_shop(&mut inner, si, ti, token, None)
             }
             SetOffer {
                 token,
@@ -161,7 +162,7 @@ impl Ctx<'_> {
         let mut shop = shop_of(&token).ok_or("У токена нет магазина.")?;
         edit(&inner, &mut shop)?;
         set_shop(&mut token, Some(&shop));
-        self.save_shop(&mut inner, si, ti, token, None, false)
+        self.save_shop(&mut inner, si, ti, token, None)
     }
 
     fn save_shop(
@@ -171,7 +172,6 @@ impl Ctx<'_> {
         ti: usize,
         token: Token,
         hero: Option<(usize, Character)>,
-        activate: bool,
     ) -> R {
         let scene_id = inner.scenes[si].scene.id.clone();
         inner
@@ -180,9 +180,6 @@ impl Ctx<'_> {
                 store.save_token(&scene_id, &token)?;
                 if let Some((_, hero)) = &hero {
                     store.save_character(&hero.id, hero)?;
-                }
-                if activate && !inner.dnd().economy_active {
-                    store.set_meta(META_ECONOMY, "1")?;
                 }
                 Ok(())
             })
@@ -195,12 +192,16 @@ impl Ctx<'_> {
         if let Some((hi, hero)) = hero {
             self.publish_hero(inner, hi, hero);
         }
-        self.activate(inner, activate);
         Ok(())
     }
 
     fn trade(&self, actor: &str, id: &str, hero: &str, choice: &str, sell: bool) -> R {
         let mut inner = self.lock();
+        if !inner.dnd().economy_active {
+            return Err(
+                "Экономика мира выключена: мастер включает её в настройках системы.".into(),
+            );
+        }
         let (si, ti) = inner.find_token(id).ok_or("Магазин недоступен.")?;
         if actor != MASTER_ID && !inner.player_sees(id) {
             return Err("Магазин недоступен.".into());
@@ -245,7 +246,7 @@ impl Ctx<'_> {
         }
         hero.derived = derive(&hero.sheet);
         set_shop(&mut token, Some(&shop));
-        self.save_shop(&mut inner, si, ti, token, Some((hi, hero)), false)
+        self.save_shop(&mut inner, si, ti, token, Some((hi, hero)))
     }
 
     fn create_chest(&self, id: Option<String>, scene: &str, x: f32, y: f32) -> R {
@@ -278,9 +279,6 @@ impl Ctx<'_> {
             .store
             .transaction(|store| {
                 store.save_object(scene, &object)?;
-                if !inner.dnd().economy_active {
-                    store.set_meta(META_ECONOMY, "1")?;
-                }
                 Ok(())
             })
             .map_err(storage_error)?;
@@ -296,7 +294,6 @@ impl Ctx<'_> {
                 object,
             },
         ));
-        self.activate(&mut inner, true);
         Ok(())
     }
 
@@ -425,9 +422,6 @@ impl Ctx<'_> {
             .store
             .transaction(|store| {
                 store.save_recipe(&recipe.id, &recipe)?;
-                if !inner.dnd().economy_active {
-                    store.set_meta(META_ECONOMY, "1")?;
-                }
                 Ok(())
             })
             .map_err(storage_error)?;
@@ -436,13 +430,17 @@ impl Ctx<'_> {
         } else {
             inner.dnd_mut().recipes.push(recipe);
         }
-        inner.dnd_mut().economy_active = true;
         self.publish_recipes(&inner);
         Ok(())
     }
 
     fn craft(&self, actor: &str, hero: &str, id: &str) -> R {
         let mut inner = self.lock();
+        if !inner.dnd().economy_active {
+            return Err(
+                "Экономика мира выключена: мастер включает её в настройках системы.".into(),
+            );
+        }
         let (hi, mut hero) = inner.economy_hero(actor, hero)?;
         let recipe = inner
             .recipes_for_play()
@@ -550,11 +548,19 @@ impl Ctx<'_> {
         ));
     }
 
-    fn activate(&self, inner: &mut World, activate: bool) {
-        if activate && !inner.dnd().economy_active {
-            inner.dnd_mut().economy_active = true;
-            self.publish_recipes(inner);
+    /// Мастер включает или выключает экономику мира в настройках системы.
+    fn set_economy(&self, actor: &str, enabled: bool) -> R {
+        if actor != MASTER_ID {
+            return Err("Это может только мастер.".into());
         }
+        let mut inner = self.lock();
+        inner
+            .store
+            .set_meta(META_ECONOMY, if enabled { "1" } else { "0" })
+            .map_err(storage_error)?;
+        inner.dnd_mut().economy_active = enabled;
+        self.publish_recipes(&inner);
+        Ok(())
     }
 
     fn publish_recipes(&self, inner: &World) {

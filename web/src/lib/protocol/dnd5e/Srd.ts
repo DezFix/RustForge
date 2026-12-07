@@ -8,6 +8,6 @@ import type { Spell } from "./Spell";
 import type { SrdMeta } from "./SrdMeta";
 
 /**
- * Весь контент правил одним целым (собирается из файлов `content/srd`).
+ * Весь контент правил одним целым (собирается из файлов `systems/dnd5e/content/srd`).
  */
 export type Srd = { meta: SrdMeta, species: Array<Species>, classes: Array<Class>, backgrounds: Array<Background>, feats: Array<Feat>, items: Array<Item>, spells: Array<Spell>, };

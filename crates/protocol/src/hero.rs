@@ -25,7 +25,7 @@ pub struct HeroSummary {
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
 pub enum Portrait {
-    /// Из встроенной галереи (`content/portraits.json`); закрепляется за героем.
+    /// Из встроенной галереи (`systems/dnd5e/content/portraits.json`); закрепляется за героем.
     Gallery { id: String },
     /// Своя картинка, уже обрезанная в круг (ассет мира).
     Upload { asset: String },

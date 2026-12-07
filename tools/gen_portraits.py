@@ -1,6 +1,6 @@
 """Галерея портретов в духе старых RPG: бюст на тёмном фоне, свет сбоку.
 
-Генерирует web/public/portraits/<id>.svg и content/portraits.json.
+Генерирует web/public/portraits/<id>.svg и systems/dnd5e/content/portraits.json.
 """
 import json, os, sys
 
@@ -245,7 +245,7 @@ P = [
 for p in P:
     with open(os.path.join(OUT, p["id"] + ".svg"), "w", encoding="utf-8") as f:
         f.write(portrait(p))
-with open(os.path.join(ROOT, "content", "portraits.json"), "w", encoding="utf-8") as f:
+with open(os.path.join(ROOT, "systems", "dnd5e", "content", "portraits.json"), "w", encoding="utf-8") as f:
     json.dump([{"id": p["id"], "name": p["name"]} for p in P], f, ensure_ascii=False, indent=1)
     f.write("\n")
 print(len(P), "portraits")

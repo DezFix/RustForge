@@ -187,7 +187,6 @@
   })
   // Заклинание из «Действий» ждало статью с формой области.
   $effect(() => {
-    if (play.pending && table.wikiCache[`spell/${play.pending.spell}`]) play.resolve()
   })
   // Ссылка на статью (лист, инвентарь) — в окне, если полная вики закрыта.
   $effect(() => {
@@ -225,7 +224,9 @@
     const hero = table.character(t.character)
     return table.canMove(t) && hero?.derived.spellcasting && knownSpells(hero).has(areaSpell!)
   }) : [])
-  const areaCaster = $derived(casters.find((t) => t.id === caster) ?? casters[0])
+  // Шаблон из списка действий героя: заклинатель — его токен.
+  const areaAction = $derived(table.areaTemplate?.action && table.areaTemplate.hero ? { hero: table.areaTemplate.hero, action: table.areaTemplate.action } : null)
+  const areaCaster = $derived(areaAction ? play.tokenOf(areaAction.hero) : casters.find((t) => t.id === caster) ?? casters[0])
   const impacted = $derived(table.areaPreview?.targets.flatMap((id) => table.tokens.find((token) => token.id === id)?.name ?? []) ?? [])
 
   let previewRequest = 0
@@ -241,7 +242,8 @@
 
   function castArea() {
     if (!areaSpell || !table.placedArea || !areaCaster || !table.areaPreview) return
-    link.send({ type: 'battle', action: { kind: 'area', source: areaCaster.id, spell: areaSpell, placement: table.placedArea } })
+    if (areaAction) link.send({ type: 'useAction', hero: areaAction.hero, action: areaAction.action, placement: table.placedArea })
+    else link.send({ type: 'battle', action: { kind: 'area', source: areaCaster.id, spell: areaSpell, placement: table.placedArea } })
     clearArea()
   }
 
@@ -638,14 +640,14 @@
       <div class="hint tpl">
         {#if table.placedArea}
           <span>Шаблон «{table.areaTemplate.label}»</span>
-          {#if castable && areaCaster}
-            {#if casters.length > 1}
+          {#if (castable || areaAction) && areaCaster}
+            {#if !areaAction && casters.length > 1}
               <select class="f" aria-label="Заклинатель" value={areaCaster.id} onchange={(e) => (caster = e.currentTarget.value)}>
                 {#each casters as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
               </select>
             {/if}
             {#if table.areaPreview}<span>Под угрозой {impacted.length ? impacted.join(', ') : 'нет видимых целей'}</span>{/if}
-            <button class="b sm primary" disabled={!table.areaPreview} onclick={castArea}>Применить область</button>
+            <button class="b sm primary" disabled={!table.areaPreview} onclick={castArea}>{areaAction ? 'Сотворить' : 'Применить область'}</button>
           {:else if castable}
             <span>На сцене нет доступного героя с этим заклинанием.</span>
           {/if}
@@ -722,7 +724,7 @@
     <AppWindow {win} wm={ui.windows}>
       {#if win.kind === 'sheet'}
         {@const c = table.character(win.data?.hero as string)}
-        {#if c}<SheetWindow {c} {table} {link} onBuilder={() => { ui.windows.close(win.id); desk = { screen: 'builder', id: c.id } }} />
+        {#if c}<SheetWindow {c} {table} {link} onAction={(a) => play.use(c, a)} onBuilder={() => { ui.windows.close(win.id); desk = { screen: 'builder', id: c.id } }} />
         {:else}<p class="gone">Лист недоступен.</p>{/if}
       {:else if win.kind === 'actions'}
         {@const c = table.character(win.data?.hero as string | undefined)}
@@ -788,6 +790,17 @@
                 <p class="warn">{table.gameSystem.readOnly}</p>
               {:else if table.gameSystem.id === 'dnd5e'}
                 <p>Лист героя, бой, заклинания, инвентарь, отдых. Правила — SRD 5.2, CC‑BY‑4.0.</p>
+                {#if isMaster}
+                  <div class="setting">
+                    <b>Настройки системы</b>
+                    <label class="toggle">
+                      <input type="checkbox" checked={table.economyActive}
+                        onchange={(e) => link.send({ type: 'economy', action: { kind: 'setEconomy', enabled: e.currentTarget.checked } })} />
+                      Экономика мира
+                    </label>
+                    <p>Цены, покупки в лавках и создание предметов по рецептам. Пока выключена, игроки берут снаряжение свободно, а лавки не торгуют.</p>
+                  </div>
+                {/if}
               {:else}
                 <p>Правила системы работают в песочнице на сервере стола.</p>
               {/if}
@@ -882,6 +895,8 @@
   .mods .mod { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .mods p { margin: 2px 0 0; color: var(--dim); font-size: 12.5px; }
   .mods p.warn { color: #ffb09c; }
+  .mods .setting { margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: #0003; }
+  .mods .toggle { display: flex; align-items: center; gap: 6px; margin-top: 4px; cursor: pointer; }
   .dim { color: var(--dim); }
   .shown { position: absolute; inset: 0; z-index: 80; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 30px; }
   .shown-box { position: relative; width: min(860px, 100%); max-height: 100%; overflow-y: auto; border-radius: 4px; }

@@ -1,6 +1,6 @@
 const byId = (id) => document.getElementById(id)
 const portrait = '../../web/public/portraits/'
-const art = '../../content/images/'
+const art = '../../systems/dnd5e/content/images/'
 const tokens = {
   hero: { name: 'Искра', image: portrait + 'young-mage.svg', info: 'Волшебница · 3 уровень', hp: 18, max: 24, ac: 13 },
   goblin: { name: 'Гоблин', image: art + 'monster__goblin-warrior.webp', info: 'Противник', hp: 12, max: 12, ac: 15 },

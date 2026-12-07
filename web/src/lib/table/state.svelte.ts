@@ -36,6 +36,7 @@ import type { Wall } from '../protocol/Wall'
 import type { AudibleTrack } from '../protocol/AudibleTrack'
 import type { BattleVisual } from '../protocol/dnd5e/BattleVisual'
 import type { AttackChoice } from '../protocol/dnd5e/AttackChoice'
+import type { TokenDefense } from '../protocol/dnd5e/TokenDefense'
 
 /** Канал к серверу: у игрока — WebSocket, у мастера — Tauri. */
 export interface TableLink {
@@ -103,11 +104,15 @@ export class TableState {
   /** Статьи вики, уже приходившие (монстры для карточек токенов). */
   wikiCache = $state<Record<string, Article>>({})
   /** Шаблон области заклинания, который ставят на карту (только у себя). */
-  areaTemplate = $state<{ area: Area; label: string; spell?: string } | null>(null)
+  /** `action` — действие героя из списка системы (сотворить по шаблону). */
+  areaTemplate = $state<{ area: Area; label: string; spell?: string; hero?: string; action?: string } | null>(null)
   placedArea = $state<PlacedArea | null>(null)
   areaPreviewRequest = $state(0)
   areaPreview = $state<{ request: number; area: PlacedArea; targets: string[] } | null>(null)
-  attackPick = $state<{ source: string; attack: AttackChoice } | null>(null)
+  /** Ждём щелчка по цели: действие героя (`hero` + `action`) или атака монстра. */
+  attackPick = $state<{ source: string; attack?: AttackChoice; hero?: string; action?: string } | null>(null)
+  /** КЗ и скорость токенов, как их посчитал сервер. */
+  defense = $state<Record<string, TokenDefense>>({})
   battleVisuals = $state<{ id: number; at: number; visual: BattleVisual }[]>([])
   #visualId = 0
   /** Сцена на экране удалена — мастеру нужно перейти на другую. */
@@ -268,6 +273,9 @@ export class TableState {
         break
       case 'combatReward':
         if (this.#here(msg.reward.sceneId)) this.combatReward = msg.reward
+        break
+      case 'tokenDefense':
+        this.defense[msg.token] = msg.defense
         break
       case 'battleAreaPreview':
         if (this.#here(msg.sceneId) && this.placedArea && this.areaPreviewRequest === msg.request) {

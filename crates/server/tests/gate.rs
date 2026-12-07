@@ -55,11 +55,7 @@ async fn hear_until(ws: &mut Ws, f: impl Fn(&ServerMsg) -> bool) -> ServerMsg {
 
 fn open_table(dir: &std::path::Path) -> Arc<Table> {
     {
-        let t = Table::open(
-            Store::open(dir).unwrap(),
-            std::sync::Arc::new(rustforge_dnd5e::Dnd5e),
-        )
-        .unwrap();
+        let t = Table::open(Store::open(dir).unwrap(), rustforge_systems::dev::dnd5e()).unwrap();
         t.act(
             MASTER_ID,
             ClientMsg::RenameWorld {

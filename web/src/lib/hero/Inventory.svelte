@@ -83,7 +83,7 @@
     spell = ''
   }
   function useItem(id: string) {
-    send({ kind: 'use', item: id, spell: spell || null, charges: spend || 1 })
+    send({ kind: 'use', item: id, spell: null, charges: spend || 1 })
     spend = 1
   }
   function addCustom() {
@@ -189,18 +189,25 @@
         <button class="eq" disabled={meta.charges >= meta.template.maxCharges}
           onclick={() => send({ kind: 'recharge', item: item.id })}>Восстановить заряды</button>
       {/if}
+      {#if item.item === 'magic/spell-scroll' && master}
+        <!-- Заклинание свитка выбирает мастер: из пачки вписывается один свиток. -->
+        <div class="row">
+          <select class="f" aria-label="Заклинание свитка" bind:value={spell}>
+            <option value="">{meta?.spell ? 'Вписать другое заклинание' : 'Вписать заклинание'}</option>
+            {#each srd.spells as sp (sp.id)}<option value={sp.id}>{sp.name} · {sp.level === 0 ? 'заговор' : `${sp.level} круг`}</option>{/each}
+          </select>
+          <button class="eq" disabled={!spell} onclick={() => { send({ kind: 'scrollSpell', item: item.id, spell }); spell = '' }}>Вписать</button>
+        </div>
+      {/if}
       {#if canUse(item)}
         <div class="row">
-          {#if item.item === 'magic/spell-scroll'}
-            <select class="f" aria-label="Заклинание свитка" bind:value={spell}>
-              <option value="">Заклинание свитка</option>
-              {#each srd.spells as sp (sp.id)}<option value={sp.id}>{sp.name} · {sp.level === 0 ? 'заговор' : `${sp.level} круг`}</option>{/each}
-            </select>
+          {#if item.item === 'magic/spell-scroll' && !meta?.spell}
+            <span class="dim">Заклинание ещё не вписано — это делает мастер.</span>
           {/if}
           {#if meta?.template.maxCharges && meta.charges > 1}
             <label>Потратить зарядов <input class="f number" type="number" min="1" max={meta.charges} bind:value={spend} /></label>
           {/if}
-          <button class="b" disabled={(item.item === 'magic/spell-scroll' && !spell) || (!!meta?.template.attunement && !meta.attuned) || (!!meta?.template.maxCharges && (!spend || spend > meta.charges))}
+          <button class="b" disabled={(item.item === 'magic/spell-scroll' && !meta?.spell) || (!!meta?.template.attunement && !meta.attuned) || (!!meta?.template.maxCharges && (!spend || spend > meta.charges))}
             onclick={() => useItem(item.id)}>Использовать</button>
         </div>
       {/if}
@@ -304,4 +311,5 @@
   .file input { position: absolute; opacity: 0; inset: 0; width: 100%; cursor: pointer; }
   .file:focus-within { outline: 1px solid currentColor; }
   @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .dim { color: var(--dim); font-size: 12px; }
 </style>

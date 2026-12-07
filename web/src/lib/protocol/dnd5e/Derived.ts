@@ -2,6 +2,7 @@
 import type { Attack } from "./Attack";
 import type { Explain } from "./Explain";
 import type { FeatureLine } from "./FeatureLine";
+import type { HeroAction } from "./HeroAction";
 import type { Issue } from "./Issue";
 import type { ResourcePool } from "./ResourcePool";
 import type { SaveLine } from "./SaveLine";
@@ -23,7 +24,11 @@ carried: number,
 /**
  * Переносимый вес: Сила × 15, фнт.
  */
-capacity: number, saves: Array<SaveLine>, skills: Array<SkillLine>, attacks: Array<Attack>, spellcasting: SpellStats | null, features: Array<FeatureLine>, armorProf: string, weaponProf: string, toolProf: string, 
+capacity: number, saves: Array<SaveLine>, skills: Array<SkillLine>, attacks: Array<Attack>, 
+/**
+ * Все действия героя одним списком: оружие, заклинания, расходники.
+ */
+actions: Array<HeroAction>, spellcasting: SpellStats | null, features: Array<FeatureLine>, armorProf: string, weaponProf: string, toolProf: string, 
 /**
  * «Откуда цифры»: как получено каждое важное число.
  */

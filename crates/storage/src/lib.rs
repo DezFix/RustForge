@@ -244,6 +244,15 @@ impl Store {
             .optional()?)
     }
 
+    /// Все настройки мира: (ключ, значение).
+    pub fn metas(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT key, value FROM meta ORDER BY key")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO meta (key, value) VALUES (?1, ?2)
@@ -594,6 +603,22 @@ impl Store {
     pub fn asset_path(&self, name: &str) -> Option<PathBuf> {
         let path = self.assets.join(name);
         (is_safe_asset_name(name) && path.is_file()).then_some(path)
+    }
+
+    /// Имена всех файлов медиатеки.
+    pub fn asset_names(&self) -> Result<Vec<String>> {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(&self.assets)? {
+            let entry = entry?;
+            if entry.file_type()?.is_file()
+                && let Some(name) = entry.file_name().to_str()
+                && is_safe_asset_name(name)
+            {
+                names.push(name.to_owned());
+            }
+        }
+        names.sort();
+        Ok(names)
     }
 
     /// Целостная копия базы в файл (для архива), без журнала WAL.

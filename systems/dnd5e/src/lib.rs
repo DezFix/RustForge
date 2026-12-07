@@ -5,6 +5,7 @@ pub use rustforge_core::dice;
 
 pub mod actions;
 mod articles;
+pub mod casting;
 mod content;
 pub mod economy;
 pub mod hero;
@@ -19,6 +20,12 @@ pub use sheet::{Character, HeroData, Sheet};
 
 pub use msg::{Dnd5eEvent, Dnd5eMsg};
 mod play;
+#[doc(hidden)]
+pub use play::Dnd5eState;
+
+// Модуль правил `rules.wasm`: ядро вызывает эту же систему через ABI v2.
+#[cfg(target_arch = "wasm32")]
+rustforge_system_api::export_game_system!(Dnd5e, Dnd5eState);
 
 use rustforge_protocol::{
     ActorRecord, Campaign, ChatEntry, ClientMsg, ItemRecord, MASTER_ID, SceneObject, SystemData,
@@ -116,7 +123,7 @@ impl GameSystem for Dnd5e {
         }
         world.system_state = Box::new(play::Dnd5eState {
             recipes: world.store.recipes()?,
-            economy_active: world.store.meta(META_ECONOMY)?.is_some(),
+            economy_active: world.store.meta(META_ECONOMY)?.as_deref() == Some("1"),
         });
         Ok(())
     }
@@ -127,6 +134,13 @@ impl GameSystem for Dnd5e {
         let ctx = Ctx { host };
         match msg {
             Dnd5eMsg::Inventory { hero, action } => ctx.inventory_act(actor, &hero, action),
+            Dnd5eMsg::TokenDefense { token } => ctx.token_defense(actor, &token),
+            Dnd5eMsg::UseAction {
+                hero,
+                action,
+                target,
+                placement,
+            } => ctx.use_action(actor, &hero, &action, target, placement),
             Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
             Dnd5eMsg::Battle { action } => ctx.battle_act(actor, *action),
             Dnd5eMsg::Progress { action } => ctx.progress_act(actor, action),
@@ -250,7 +264,7 @@ impl GameSystem for Dnd5e {
     }
 
     fn search_facets(&self) -> rustforge_wiki::Facets {
-        articles::filters
+        std::sync::Arc::new(articles::filters)
     }
 
     fn world_article(&self, items: &[ItemRecord], id: &str, draft: &WikiDraft) -> Article {

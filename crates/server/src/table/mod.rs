@@ -808,7 +808,7 @@ impl Host for Table {
         draft: rustforge_protocol::TokenDraft,
         grid: &Grid,
     ) -> Result<rustforge_protocol::Token, String> {
-        scenes::make_token(world, &*self.system, id, draft, grid)
+        rustforge_system_api::tokens::make_token(world, &*self.system, id, draft, grid)
     }
 }
 
