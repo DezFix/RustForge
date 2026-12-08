@@ -59,7 +59,7 @@ export const srd: Srd = {
   spells: (spells as Raw[]).map((s) => fill(s, { concentration: false, ritual: false, text: '', attack: false, save: null, damage: null })),
 }
 
-/** Встроенная галерея портретов (картинки — `/portraits/<id>.svg`). */
+/** Встроенная галерея портретов (картинки — `/portraits/<id>.webp`). */
 export const gallery = portraits as { id: string; name: string }[]
 
 export const ABILITIES: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha']

@@ -61,12 +61,12 @@
   .ready { display: flex; align-items: center; gap: 8px; color: #a8e0b0; font: 17px var(--serif); }
   .sum { margin-top: 18px; }
   .abil { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; max-width: 620px; }
-  .abil div { display: flex; flex-direction: column; align-items: center; padding: 8px 0; border: 1px solid var(--seam2); border-radius: 4px; background: #120d0a; }
-  .rub2 { font: 12px var(--serif); font-variant: small-caps; letter-spacing: .1em; color: var(--muted); }
+  .abil div { display: flex; flex-direction: column; align-items: center; padding: 8px 0; border: 1px solid var(--seam2); border-radius: 4px; background: #0f0e0d; }
+  .rub2 { font: 12px var(--serif); letter-spacing: .1em; color: var(--muted); }
   .abil b { font: 26px var(--serif); font-weight: normal; }
   .m { color: var(--brass-hi); font: 14px var(--serif); }
   dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 16px; font: 15px/1.5 var(--serif); margin: 18px 0 0; }
-  dt { color: var(--brass-hi); font-variant: small-caps; letter-spacing: .06em; }
+  dt { color: var(--brass-hi); letter-spacing: .06em; }
   dd { margin: 0; }
   .acts { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
   .big { height: 42px; padding: 0 24px; font-size: 16px; }

@@ -4,9 +4,18 @@
       "id": "main",
       "label": "SD6.tabMain",
       "fields": [
-        { "path": "bonus", "kind": "number" },
-        { "path": "notes", "kind": "text" }
+        {
+          "path": "bonus",
+          "kind": "number",
+          "label": "SD6.bonus"
+        },
+        {
+          "path": "notes",
+          "kind": "text",
+          "label": "SD6.notes"
+        }
       ]
     }
-  ]
+  ],
+  "data": "data"
 }

@@ -164,10 +164,10 @@
   .economy { display: grid; gap: 8px; min-width: 0; }
   header, h3, .row, .balance { display: flex; align-items: center; gap: 7px; }
   header h3 { flex: 1; }
-  h3 { font: small-caps 19px var(--serif); color: var(--brass-hi); overflow-wrap: anywhere; }
-  h4 { color: var(--brass-hi); margin-top: 6px; font: 15px var(--serif); }
+  h3 { font: 600 19px var(--serif); color: var(--brass-hi); overflow-wrap: anywhere; }
+  h4 { color: var(--brass); margin-top: 8px; font: 600 12px var(--sans); text-transform: uppercase; letter-spacing: .5px; }
   .row { flex-wrap: wrap; font-size: 13px; }
-  .line, .sale { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 6px 0; border-bottom: 1px solid var(--seam); font: 15px var(--serif); }
+  .line, .sale { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 6px 0; border-bottom: 1px solid #ffffff10; font-size: 13px; }
   .sale { grid-template-columns: auto minmax(0, 1fr) auto; }
   small { display: block; color: var(--muted); font: 11px var(--sans); margin-top: 2px; }
   .balance { justify-content: space-between; color: var(--muted); font: 13px var(--sans); }

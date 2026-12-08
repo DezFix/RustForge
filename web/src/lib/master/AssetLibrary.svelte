@@ -7,11 +7,13 @@
   import type { TokenDraft } from '../protocol/TokenDraft'
   import { wikiArtUrl } from '../wiki/art'
 
-  let { table, link, master, center, close }: {
+  // `inline` — вкладка «Медиатека» на главной: без окна, без карточек героев и без «на сцену».
+  let { table, link, master, center, close, inline = false }: {
     table: TableState; link: TableLink; master: MasterCtl; close: () => void
     center: () => { at: { x: number; y: number }; cell: { col: number; row: number } } | undefined
+    inline?: boolean
   } = $props()
-  let dialog: HTMLDialogElement
+  let dialog = $state<HTMLDialogElement>()
   let folderInput: HTMLInputElement
   let list = $state<Entry[]>([])
   let sources = $state<Folder[]>([])
@@ -22,7 +24,7 @@
   let message = $state('')
   const found = $derived(list.filter(e => [e.name, e.tags, e.kind, e.path].join(' ').toLowerCase().includes(query.trim().toLowerCase())).sort((a,b) => a.name.localeCompare(b.name, 'ru')))
   async function reload() { list = await entries(); sources = await folders() }
-  onMount(() => { dialog.showModal(); void run(reload) })
+  onMount(() => { if (!inline) dialog?.showModal(); void run(reload) })
   async function run(fn: () => Promise<void>) {
     if (busy) return
     busy = true
@@ -80,7 +82,7 @@
     token.character = null
     const portrait = sheet?.portrait
     const asset = token.image ?? (token.stat ? table.monsterArt[token.stat] : undefined)
-    const url = portrait?.kind === 'gallery' ? '/portraits/' + portrait.id + '.svg' : portrait?.kind === 'upload' ? await link.mediaUrl(portrait.asset) : asset ? await link.mediaUrl(asset) : token.stat ? wikiArtUrl('monster/' + token.stat) : undefined
+    const url = portrait?.kind === 'gallery' ? `/portraits/${portrait.id}.webp` : portrait?.kind === 'upload' ? await link.mediaUrl(portrait.asset) : asset ? await link.mediaUrl(asset) : token.stat ? wikiArtUrl('monster/' + token.stat) : undefined
     const details = hero && `${hero.derived.line} · КЗ ${hero.derived.ac} · Хиты ${hero.derived.hp}/${hero.derived.hpMax}`
     await saveCard(kind, token, sheet, url, link, details)
     await reload()
@@ -111,8 +113,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} onclose={close} aria-label="Библиотека мастера">
-  <header><h2>Библиотека мастера</h2><button class="b" onclick={close}>Закрыть</button></header>
+{#snippet content()}
   <input hidden type="file" webkitdirectory bind:this={folderInput} onchange={chooseFiles} />
   <fieldset disabled={busy}>
     <div class="inputs">
@@ -120,7 +121,7 @@
       <button class="b" onclick={() => run(connect)}>Подключить папку</button>
       {#each sources as folder (folder.id)}<button class="b" onclick={() => run(() => scan(folder))}>Обновить · {folder.handle.name}</button>{/each}
     </div>
-    <div class="inputs">
+    {#if !inline}<div class="inputs">
       <select class="f" aria-label="Источник карточки" bind:value={source}>
         <option value="">Выберите персонажа</option>
         <optgroup label="Готовые герои">{#each table.characters.filter(h => !h.draft) as h (h.id)}<option value={'h:' + h.id}>{h.sheet.name}</option>{/each}</optgroup>
@@ -128,7 +129,7 @@
       </select>
       <select class="f" aria-label="Тип карточки" bind:value={kind}><option>Герой</option><option>NPC</option><option>Злодей</option></select>
       <button class="b" disabled={!source} onclick={() => run(capture)}>Сохранить карточку</button>
-    </div>
+    </div>{/if}
     <input class="f search" type="search" aria-label="Поиск в библиотеке мастера" placeholder="Название, тег или папка" bind:value={query} />
     <div class="cards">
       {#each found as e (e.id)}
@@ -138,23 +139,35 @@
             {#if e.details}<small>{e.details}</small>{/if}
             <input class="f" value={e.tags} aria-label={'Теги ' + e.name} placeholder="Теги через запятую" onchange={(ev) => { const tags = ev.currentTarget.value.trim(); void run(async () => { await setTags(e, tags); await reload() }) }} />
           </div>
-          <div class="actions">
+          {#if !inline}<div class="actions">
             <button class="b" disabled={table.scene?.mapKind === 'world'} onclick={() => run(() => place(e))}>{e.kind === 'Изображение' ? 'Объект на сцену' : 'Копию на сцену'}</button>
             {#if e.kind === 'Изображение'}<button class="b" onclick={() => run(() => place(e, true))}>Фон сцены</button>{/if}
-          </div>
+          </div>{/if}
         </article>
       {:else}<p>{query ? 'Совпадений нет.' : 'В библиотеке пока нет изображений и карточек.'}</p>{/each}
     </div>
   </fieldset>
   {#if busy || message}<p role="status">{busy ? 'Обработка…' : message}</p>{/if}
-</dialog>
+{/snippet}
+
+{#if inline}
+  <div class="inline" aria-label="Медиатека">{@render content()}</div>
+{:else}
+  <dialog bind:this={dialog} onclose={close} aria-label="Библиотека мастера">
+    <header><h2>Библиотека мастера</h2><button class="b" onclick={close}>Закрыть</button></header>
+    {@render content()}
+  </dialog>
+{/if}
 
 <style>
-  dialog { margin: auto; width: min(760px, 94vw); max-height: 85vh; overflow: auto; padding: 20px; background: var(--panel, #201a16); color: var(--text); border: 1px solid var(--seam2); border-radius: 6px; }
-  dialog::backdrop { background: #100d0ad9; }
+  dialog { margin: auto; width: min(760px, 94vw); max-height: 85vh; overflow: auto; padding: 20px; background: var(--panel, #1f1e1d); color: var(--text); border: 1px solid var(--seam2); border-radius: 6px; }
+  dialog::backdrop { background: #000a; }
+  .inline { padding: 0; }
   header,.inputs,.actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   header { justify-content: space-between; margin-bottom: 14px; }
-  h2,strong,.letter { font-family: var(--serif); color: var(--brass-hi); }
+  h2 { font: 600 15px var(--sans); color: var(--text); }
+  strong { color: var(--text); font-weight: 600; }
+  .letter { font-family: var(--serif); color: var(--brass); }
   fieldset { min-width: 0; padding: 0; border: 0; display: grid; gap: 12px; }
   .file { position: relative; overflow: hidden; }
   .file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
@@ -162,8 +175,8 @@
   .inputs .f { max-width: 100%; width: auto; }
   .search { width: 100%; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 8px; }
-  article { padding: 10px; border: 1px solid var(--seam2); display: grid; grid-template-columns: 64px minmax(0,1fr); align-items: center; gap: 8px; }
-  img,.letter { width: 64px; height: 64px; object-fit: contain; background: #15100c; }
+  article { padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #0003; display: grid; grid-template-columns: 64px minmax(0,1fr); align-items: center; gap: 8px; }
+  img,.letter { width: 64px; height: 64px; object-fit: contain; background: #0006; border-radius: 4px; }
   .letter { display: grid; place-items: center; font-size: 30px; }
   strong,small { display: block; overflow-wrap: anywhere; }
   small,p { color: var(--muted); margin: 4px 0; }

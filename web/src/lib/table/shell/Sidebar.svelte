@@ -14,12 +14,17 @@
   import type { AudioTrack } from '../../protocol/AudioTrack'
   import type { AudioAction } from '../../protocol/AudioAction'
   import type { ArticleMeta } from '../../protocol/ArticleMeta'
-  import type { WikiSection } from '../../protocol/WikiSection'
-  import { SECTIONS, WORLD_SECTIONS } from '../../wiki/sections'
+  import { WORLD_SECTIONS } from '../../wiki/sections'
   import type { TableLink, TableState } from '../state.svelte'
   import type { MasterCtl } from '../TableScreen.svelte'
   import type { SideTab, TableUi } from '../ui.svelte'
   import CombatTab from './CombatTab.svelte'
+  import Catalog from './Catalog.svelte'
+  import Compendium from './Compendium.svelte'
+  import RollTables from './RollTables.svelte'
+  import ScenesTab from './ScenesTab.svelte'
+  import { dragActor, dragItem, type CatalogEntry } from './catalog'
+  import { TEMPLATE_MIME } from '../Board.svelte'
 
   let {
     table,
@@ -36,6 +41,7 @@
     onTemplate,
     onSelectToken,
     onModules,
+    onRecipes,
     onHelp,
     settings,
     selectedSource = $bindable(''),
@@ -66,6 +72,8 @@
     onTemplate: (id: string) => void
     onSelectToken: (id: string) => void
     onModules: () => void
+    /** Книга рецептов (системы с ремеслом). */
+    onRecipes?: () => void
     onHelp: () => void
     /** Кнопки приложения во вкладке настроек (врата, выход). */
     settings?: Snippet
@@ -99,20 +107,51 @@
   })
 
   let query = $state('')
-  let section = $state<WikiSection | null>(null)
   $effect(() => {
     void current.id
     query = ''
-    section = null
   })
   const norm = (s: string) => s.toLowerCase().replaceAll('ё', 'е')
   const match = (a: ArticleMeta) => !query || norm(`${a.title} ${a.subtitle}`).includes(norm(query))
   const catalog = $derived(table.wikiCatalog ?? [])
-  const items = $derived(catalog.filter((a) => a.inventoryItem && match(a)).slice(0, 200))
+  /** Предметы мира — в папках мастера, справочник системы — в своих папках. */
+  const items = $derived<CatalogEntry[]>(catalog.filter((a) => a.inventoryItem).map((a) => ({
+    id: a.id, name: a.title, sub: a.subtitle, folder: a.folder ?? null,
+    group: a.id.startsWith('world/') ? undefined : a.id.startsWith('magic/') ? 'Магические предметы SRD' : 'Снаряжение SRD',
+  })))
+
+  type ActorEntry = CatalogEntry & { kind: 'hero' | 'template'; ref: string; color: string }
+  let bestiary = $state(false)
+  /** Герои (видят все) и заготовки токенов мастера; id с приставкой — они из разных каталогов. */
+  const actors = $derived<ActorEntry[]>([
+    ...table.heroes.map((h) => ({
+      id: `hero:${h.id}`, ref: h.id, kind: 'hero' as const, name: h.name, color: h.color, folder: h.folder ?? null,
+      sub: `${h.line || '—'} · ${h.owner ? table.playerName(h.owner) : 'у мастера'}${h.draft ? ' · черновик' : ''}`,
+    })),
+    ...(isMaster ? table.templates.map((t) => ({
+      id: `tpl:${t.id}`, ref: t.id, kind: 'template' as const, name: t.name, color: t.color, folder: t.folder ?? null,
+      sub: t.note || `заготовка ${t.size}×${t.size}`,
+    })) : []),
+  ])
+
+  function file(id: string, folder: string | null) {
+    const e = actors.find((x) => x.id === id)
+    if (e) link.send({ type: 'setFolder', catalog: e.kind === 'hero' ? 'actors' : 'templates', id: e.ref, folder })
+  }
+
+  function openActor(e: ActorEntry) {
+    if (e.kind === 'template') return onTemplate(e.ref)
+    const full = table.character(e.ref)
+    if (!full) return table.flash('Лист видит владелец и мастер.')
+    onSheet(e.ref)
+  }
+
+  function dragActorEntry(ev: DragEvent, e: ActorEntry) {
+    if (e.kind === 'template') ev.dataTransfer?.setData(TEMPLATE_MIME, e.ref)
+    else dragActor(ev, e.ref)
+  }
   const worldIds = new Set(WORLD_SECTIONS.map((s) => s.id))
-  const journal = $derived(catalog.filter((a) => worldIds.has(a.section) && match(a)))
-  const compendium = $derived(section ? catalog.filter((a) => a.section === section && match(a)).slice(0, 300) : [])
-  const count = (id: WikiSection) => catalog.filter((a) => a.section === id).length
+  const journal = $derived(catalog.filter((a) => !a.pack && worldIds.has(a.section) && match(a)))
 
   const lib = $derived(table.library)
   const unread = $state({ n: 0, seen: 0 })
@@ -152,55 +191,44 @@
         <CombatTab {table} {link} {isMaster} onSelect={onSelectToken} />
 
       {:else if current.id === 'scenes' && isMaster && lib && master}
-        <div class="scroll">
-          <button class="b sm wide" onclick={onScene}><Icon name="gear" size={14} />Настройки этой сцены</button>
-          {#each lib.campaigns as c (c.id)}
-            <div class="folder"><Icon name="map" size={14} />{c.name}</div>
-            {#each lib.scenes.filter((s) => s.campaignId === c.id) as s (s.id)}
-              <div class="item" class:cur={s.id === table.scene?.id}>
-                <button class="lnk" onclick={() => master.view(s.id)}>
-                  <span class="av"><Icon name={s.mapKind === 'world' ? 'map' : 'grid'} size={16} /></span>
-                  <span class="nm">{s.name}<small>{s.mapKind === 'world' ? 'карта мира' : `${s.tokens} ток.`}{s.id === lib.activeSceneId ? ' · игроки здесь' : ''}</small></span>
-                </button>
-                {#if s.id !== lib.activeSceneId}
-                  <button class="b sm ghost sq" onclick={() => link.send({ type: 'setActiveScene', sceneId: s.id })} title="Перевести игроков сюда" aria-label="Перевести игроков сюда"><Icon name="broadcast" size={14} /></button>
-                {:else}<span class="badge sys">у игроков</span>{/if}
-              </div>
-            {/each}
-          {/each}
-        </div>
+        <ScenesTab {table} {link} {master} {lib} {onScene} />
 
       {:else if current.id === 'actors'}
-        <div class="scroll">
-          <div class="folder"><Icon name="users" size={14} />Герои<span class="sp"></span><button class="b sm" onclick={onHeroes}>{isMaster ? 'Все герои' : 'Мои герои'}</button></div>
-          {#each table.heroes as h (h.id)}
-            {@const full = table.character(h.id)}
-            <button class="item lnk" disabled={!full || full.draft} onclick={() => onSheet(h.id)} title={full ? 'Открыть лист' : 'Лист видит владелец и мастер'}>
-              <Medallion portrait={h.portrait} color={h.color} name={h.name} {link} size={32} />
-              <span class="nm">{h.name}<small>{h.line || '—'} · {h.owner ? table.playerName(h.owner) : 'у мастера'}{h.draft ? ' · черновик' : ''}</small></span>
-            </button>
-          {:else}
-            <p class="empty">Героев пока нет.</p>
-          {/each}
-          {#if isMaster}
-            <div class="folder"><Icon name="token" size={14} />Заготовки токенов</div>
-            <p class="hint">Перетащите заготовку на карту.</p>
-            <LibraryPanel {table} {link} onPlace={onTemplate} />
-          {/if}
-        </div>
+        <Catalog entries={actors} label="Поиск персонажа" filing={isMaster} empty="Персонажей пока нет."
+          onFile={(id, folder) => file(id, folder)} onOpen={openActor} onDrag={dragActorEntry}>
+          {#snippet tools()}
+            <button class="b sm" onclick={onHeroes} title={isMaster ? 'Все герои, конструктор' : 'Мои герои, конструктор'}>+ Создать</button>
+            {#if isMaster}<button class="b sm" class:on={bestiary} onclick={() => (bestiary = !bestiary)} title="Заготовки токенов: новые и удаление">Бестиарий</button>{/if}
+          {/snippet}
+          {#snippet row(e)}
+            {#if e.kind === 'hero'}
+              {@const h = table.heroes.find((x) => x.id === e.ref)}
+              {#if h}<Medallion portrait={h.portrait} color={h.color} name={h.name} {link} size={32} />{/if}
+            {:else}
+              <span class="av tpl" style="background:{e.color}">{(e.name.trim()[0] ?? '?').toUpperCase()}</span>
+            {/if}
+            <span class="nm">{e.name}<small>{e.sub}</small></span>
+          {/snippet}
+        </Catalog>
+        {#if isMaster && bestiary}
+          <div class="lib"><LibraryPanel {table} {link} onPlace={onTemplate} /></div>
+        {/if}
+        <p class="hint pad">{isMaster ? 'Перетащите героя или заготовку на карту, героя — в хотбар; на папку — разложить.' : 'Перетащите героя в хотбар, чтобы открывать лист одной клавишей.'}</p>
 
       {:else if current.id === 'items'}
-        <div class="search"><input class="f" placeholder="Поиск предмета" bind:value={query} aria-label="Поиск предмета" /></div>
-        <div class="scroll">
-          {#each items as a (a.id)}
-            <button class="item lnk" onclick={() => onArticle(a.id, 'item')}>
-              <span class="av"><Icon name="bag" size={16} /></span>
-              <span class="nm">{a.title}<small>{a.subtitle}</small></span>
-            </button>
-          {:else}
-            <p class="empty">{table.wikiCatalog ? 'Ничего не нашлось.' : 'Загружаем…'}</p>
-          {/each}
-        </div>
+        <Catalog entries={items} label="Поиск предмета" filing={isMaster} empty={table.wikiCatalog ? 'Предметов пока нет.' : 'Загружаем…'}
+          onFile={(id, folder) => link.send({ type: 'setFolder', catalog: 'items', id, folder })}
+          onOpen={(e) => onArticle(e.id, 'item')} onDrag={(ev, e) => dragItem(ev, e.id)}>
+          {#snippet tools()}
+            {#if isMaster}<button class="b sm" onclick={onWiki} title="Новый предмет — статьёй в вики">+ Создать</button>{/if}
+            {#if onRecipes}<button class="b sm" onclick={onRecipes} title="Книга рецептов">Рецепты</button>{/if}
+          {/snippet}
+          {#snippet row(e)}
+            <span class="av"><Icon name="bag" size={16} /></span>
+            <span class="nm">{e.name}<small>{e.sub}</small></span>
+          {/snippet}
+        </Catalog>
+        <p class="hint pad">Перетащите предмет на лист персонажа или в хотбар.</p>
 
       {:else if current.id === 'journal'}
         <div class="search">
@@ -224,15 +252,7 @@
         </div>
 
       {:else if current.id === 'tables' && isMaster}
-        <div class="scroll">
-          <p class="hint">Таблицы случайных событий (бросок по таблице в чат) придут на этапе 20 плана. Пока случайные встречи настраиваются на карте мира, а броски — в чате.</p>
-          <div class="folder"><Icon name="dice" size={14} />Быстрые броски</div>
-          {#each [['d20', '1d20'], ['d100', '1d100'], ['Погода, d8', '1d8'], ['Встреча, d12', '1d12']] as [label, f] (label)}
-            <button class="item lnk" onclick={() => link.send({ type: 'roll', formula: f, label, audience: { kind: 'master' } })}>
-              <span class="av"><Icon name="dice" size={16} /></span><span class="nm">{label}<small>тайно, только мастеру</small></span>
-            </button>
-          {/each}
-        </div>
+        <RollTables {table} {link} />
 
       {:else if current.id === 'sound'}
         <div class="scroll">
@@ -257,29 +277,7 @@
         </div>
 
       {:else if current.id === 'compendium'}
-        <div class="search">
-          {#if section}<button class="b sm ghost" onclick={() => (section = null)}><Icon name="back" size={14} /></button>{/if}
-          <input class="f" placeholder="Поиск" bind:value={query} aria-label="Поиск в компендиуме" />
-          <button class="b sm" onclick={onWiki} title="Полная вики: поиск со словоформами, фильтры (K)">Вики</button>
-        </div>
-        <div class="scroll">
-          {#if !section}
-            <div class="folder"><Icon name="box" size={14} />SRD 5.2 (CC‑BY‑4.0)</div>
-            {#each SECTIONS as s (s.id)}
-              <button class="item lnk" onclick={() => (section = s.id)}>
-                <span class="av"><Icon name={s.icon} size={16} /></span><span class="nm">{s.name}</span><span class="badge">{count(s.id)}</span>
-              </button>
-            {/each}
-          {:else}
-            {#each compendium as a (a.id)}
-              <button class="item lnk" onclick={() => onArticle(a.id, a.inventoryItem ? 'item' : 'article')}>
-                <span class="nm">{a.title}<small>{a.subtitle}</small></span>
-              </button>
-            {:else}
-              <p class="empty">Ничего не нашлось.</p>
-            {/each}
-          {/if}
-        </div>
+        <Compendium {table} {link} {isMaster} {onArticle} {onWiki} />
 
       {:else if current.id === 'settings'}
         <div class="scroll">
@@ -317,21 +315,20 @@
   .search { display: flex; gap: 4px; padding: 6px 8px; }
   .search .f { flex: 1; min-width: 0; }
   .folder { margin: 8px 0 2px; padding: 3px 6px; background: #ffffff0d; border-left: 3px solid var(--brass); font-weight: 600; display: flex; gap: 6px; align-items: center; }
-  .folder .sp { flex: 1; }
   .item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 4px; width: 100%; }
-  .item.cur { background: #ff640012; }
   .lnk { background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 4px 6px; font: inherit; }
-  .item.lnk:hover, .item .lnk:hover { background: #ffffff10; }
-  .item .lnk { padding: 0; }
+  .item.lnk:hover { background: #ffffff10; }
   .lnk:disabled { cursor: default; opacity: .7; }
   .av { width: 32px; height: 32px; border-radius: 4px; border: 1px solid var(--line); background: #333; display: grid; place-items: center; flex: none; color: var(--brass); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .nm small { display: block; color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .badge { font-size: 11px; padding: 0 6px; border-radius: 9px; background: #ffffff14; color: var(--dim); white-space: nowrap; }
-  .badge.sys { background: #ff640022; color: #ffb27a; }
   .empty { color: var(--dim); text-align: center; margin: 20px 0; }
   .hint { color: var(--dim); font-size: 12px; margin: 4px 2px; }
-  .wide { width: 100%; }
+  .hint.pad { padding: 0 10px 6px; margin: 0; }
+  .tpl { color: #f3e5c8; font: 700 15px var(--serif); border-radius: 50%; }
+  .lib { max-height: 45%; display: flex; flex-direction: column; border-top: 1px solid var(--seam); overflow: auto; }
+  .b.on { border-color: var(--brass); }
   .row { display: flex; gap: 4px; margin-bottom: 6px; }
   .col { display: flex; flex-direction: column; gap: 6px; padding: 6px 2px; }
   @media (max-width: 900px) { .sidebar:not(.collapsed) { width: min(310px, 80vw); } }

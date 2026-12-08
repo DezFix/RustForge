@@ -40,7 +40,7 @@
 
 <style>
   .facts { margin: 22px 0 0; display: grid; grid-template-columns: 160px 1fr; gap: 8px 16px; font: 14.5px/1.5 var(--serif); }
-  dt { color: var(--brass-hi); font-variant: small-caps; letter-spacing: .06em; }
+  dt { color: var(--brass-hi); letter-spacing: .06em; }
   dd { margin: 0; }
   dd b { font-weight: normal; color: var(--brass-hi); }
 </style>

@@ -8,4 +8,8 @@ export type HeroSummary = { id: string, name: string, color: string, portrait: P
 /**
  * «Эльф · Следопыт 5».
  */
-line: string, level: number, owner: string | null, draft: boolean, };
+line: string, level: number, owner: string | null, draft: boolean, 
+/**
+ * Папка в каталоге «Персонажи» (её задаёт ядро, не система).
+ */
+folder?: string, };

@@ -5,6 +5,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use rustforge_protocol::sheet::{SheetLayout, SheetOption};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -43,6 +44,9 @@ pub struct Manifest {
     pub languages: Vec<LanguageRef>,
     #[serde(default)]
     pub conditions: Vec<ConditionRef>,
+    /// Списки для выбора на листе: имя → файл.
+    #[serde(default)]
+    pub lists: BTreeMap<String, String>,
 }
 
 fn default_rules() -> String {
@@ -56,6 +60,9 @@ pub struct Kinds {
     pub actor: Option<String>,
     #[serde(default)]
     pub item: Option<String>,
+    /// Шаги конструктора персонажа (только у `sheets`).
+    #[serde(default)]
+    pub builder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,11 +134,14 @@ pub struct SystemPackage {
     pub manifest: Manifest,
     pub actor_schema: Schema,
     pub item_schema: Schema,
-    pub actor_sheet: Value,
-    pub item_sheet: Value,
+    pub actor_sheet: Option<SheetLayout>,
+    pub item_sheet: Option<SheetLayout>,
+    pub builder: Option<rustforge_protocol::sheet::BuilderLayout>,
     pub packs: Vec<Pack>,
     /// Переводы: язык → ключ → строка.
     pub languages: BTreeMap<String, BTreeMap<String, String>>,
+    /// Списки выбора для листа.
+    pub lists: BTreeMap<String, Vec<SheetOption>>,
     /// Байты `rules.wasm`.
     pub rules: Vec<u8>,
     /// Откуда загружен пакет.
@@ -219,15 +229,27 @@ impl SystemPackage {
             path.as_deref()
                 .map_or(Ok(Schema::default()), |p| json(files, p))
         };
-        let sheet = |files: &mut dyn Files, path: &Option<String>| -> Result<Value> {
-            path.as_deref().map_or(Ok(Value::Null), |p| json(files, p))
+        let sheet = |files: &mut dyn Files, path: &Option<String>| -> Result<Option<SheetLayout>> {
+            path.as_deref().map(|p| json(files, p)).transpose()
         };
         let actor_schema = schema(files, &manifest.schemas.actor)?;
         let item_schema = schema(files, &manifest.schemas.item)?;
         let actor_sheet = sheet(files, &manifest.sheets.actor)?;
         let item_sheet = sheet(files, &manifest.sheets.item)?;
-        check_sheet(&actor_sheet, &actor_schema).context("лист персонажа")?;
-        check_sheet(&item_sheet, &item_schema).context("лист предмета")?;
+        check_sheet(actor_sheet.as_ref(), &actor_schema).context("лист персонажа")?;
+        check_sheet(item_sheet.as_ref(), &item_schema).context("лист предмета")?;
+        let builder: Option<rustforge_protocol::sheet::BuilderLayout> =
+            match &manifest.sheets.builder {
+                Some(path) => Some(json(files, path).context("шаги конструктора")?),
+                None => None,
+            };
+        if let Some(b) = &builder {
+            let mut ids = std::collections::HashSet::new();
+            ensure!(
+                !b.steps.is_empty() && b.steps.iter().all(|s| ids.insert(s.id.as_str())),
+                "у конструктора должны быть шаги с разными id"
+            );
+        }
         let mut packs = Vec::new();
         for meta in &manifest.packs {
             ensure!(
@@ -253,6 +275,10 @@ impl SystemPackage {
         for lang in &manifest.languages {
             languages.insert(lang.lang.clone(), json(files, &lang.path)?);
         }
+        let mut lists = BTreeMap::new();
+        for (name, path) in &manifest.lists {
+            lists.insert(name.clone(), json(files, path)?);
+        }
         let rules = files.read(&manifest.rules)?;
         Ok(Self {
             manifest,
@@ -260,11 +286,86 @@ impl SystemPackage {
             item_schema,
             actor_sheet,
             item_sheet,
+            builder,
             packs,
             languages,
+            lists,
             rules,
             source: source.to_path_buf(),
         })
+    }
+
+    /// Компендиумы пакета для вики: запись персонажа или предмета целиком
+    /// лежит в данных системы под ключом `actor` или `item`.
+    pub fn pack_files(&self) -> Vec<rustforge_protocol::wiki::PackFile> {
+        use rustforge_protocol::wiki::{PackEntry, PackFile, WikiSection};
+        let lang = self.languages.get("ru");
+        let label = |key: &str| {
+            lang.and_then(|l| l.get(key))
+                .cloned()
+                .unwrap_or_else(|| key.to_owned())
+        };
+        self.packs
+            .iter()
+            .map(|pack| PackFile {
+                id: pack.meta.id.clone(),
+                label: pack.meta.title.clone(),
+                source: format!(
+                    "{} {} · {}",
+                    self.manifest.title, self.manifest.version, self.manifest.license
+                ),
+                entries: pack
+                    .entries
+                    .iter()
+                    .map(|e| {
+                        let text = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or_default();
+                        let fields = e
+                            .get("data")
+                            .and_then(Value::as_object)
+                            .map(|data| {
+                                data.iter()
+                                    .filter(|(_, v)| v.is_number() || v.is_string())
+                                    .map(|(k, v)| {
+                                        let v =
+                                            v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+                                        format!("- **{}:** {v}", label(k))
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(
+                                        "
+",
+                                    )
+                            })
+                            .unwrap_or_default();
+                        let mut system = rustforge_protocol::SystemData::default();
+                        system.set(&pack.meta.kind, Some(e));
+                        PackEntry {
+                            id: text("id").to_owned(),
+                            section: if pack.meta.kind == "actor" {
+                                WikiSection::Monsters
+                            } else {
+                                WikiSection::Equipment
+                            },
+                            title: text("name").to_owned(),
+                            summary: String::new(),
+                            body: fields,
+                            system,
+                        }
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// Листы и русские переводы для клиента.
+    pub fn sheets(&self) -> rustforge_protocol::sheet::SystemSheets {
+        rustforge_protocol::sheet::SystemSheets {
+            actor: self.actor_sheet.clone(),
+            item: self.item_sheet.clone(),
+            builder: self.builder.clone(),
+            lang: self.languages.get("ru").cloned().unwrap_or_default(),
+            lists: self.lists.clone(),
+        }
     }
 
     /// Строка перевода (русский, затем ключ как есть).
@@ -305,23 +406,17 @@ fn check_manifest(m: &Manifest) -> Result<()> {
 }
 
 /// Поля листа ссылаются на поля схемы (`derived.*` — на производные значения).
-fn check_sheet(sheet: &Value, schema: &Schema) -> Result<()> {
-    let Some(tabs) = sheet.get("tabs") else {
-        ensure!(sheet.is_null(), "у листа нет вкладок");
+fn check_sheet(sheet: Option<&SheetLayout>, schema: &Schema) -> Result<()> {
+    let Some(sheet) = sheet else { return Ok(()) };
+    // Без схемы данные описывает сама система (D&D 5e): проверять не по чему.
+    if schema.fields.is_empty() {
         return Ok(());
-    };
-    for tab in tabs.as_array().ok_or_else(|| anyhow!("tabs — не список"))? {
-        let fields = tab.get("fields").and_then(Value::as_array);
-        for field in fields.into_iter().flatten() {
-            let path = field
-                .get("path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| anyhow!("у поля листа нет path"))?;
-            ensure!(
-                schema.fields.contains_key(path),
-                "поле листа {path} нет в схеме"
-            );
-        }
+    }
+    for path in sheet.edit_paths() {
+        ensure!(
+            schema.fields.contains_key(path),
+            "поле листа {path} нет в схеме"
+        );
     }
     Ok(())
 }

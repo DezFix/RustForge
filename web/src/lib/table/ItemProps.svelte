@@ -85,7 +85,7 @@
 
 <style>
   .head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--accent); }
-  .head .serif { font-size: 17px; font-variant: small-caps; letter-spacing: .06em; }
+  .head .serif { font-size: 17px; letter-spacing: .06em; }
   .sp { flex: 1; }
   .pin { width: 14px; height: 14px; border-radius: 50%; background: #1f1a2c; box-shadow: 0 0 0 2px #9b7fe0; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }

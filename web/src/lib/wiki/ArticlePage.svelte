@@ -23,6 +23,7 @@
     onEdit,
     onTemplate,
     onToken,
+    onSheet,
   }: {
     article: Article
     table: TableState
@@ -32,9 +33,15 @@
     onEdit?: () => void
     onTemplate?: (area: Area, label: string, spell?: string) => void
     onToken?: (t: MonsterToken) => void
+    /** Ссылка на персонажа — открыть его лист. */
+    onSheet?: (id: string) => void
   } = $props()
 
-  const html = $derived(renderMarkdown(article.body))
+  /** Страница записи журнала; у статей без страниц — весь текст. */
+  let pageId = $state('')
+  const pages = $derived(article.pages ?? [])
+  const current = $derived(pages.find((p) => p.id === pageId) ?? pages[0])
+  const html = $derived(renderMarkdown(current ? current.body : article.body))
   const emblem = $derived([...SECTIONS, ...WORLD_SECTIONS].find((s) => s.id === article.meta.section)?.icon ?? 'book')
   const u = $derived(article.use)
   const heroes = $derived(table.characters.filter((c) => article.meta.inventoryItem || !c.draft))
@@ -55,10 +62,17 @@
     return table.wikiCatalog?.find((m) => norm(m.title) === t)
   }
 
+  /** Статья по ссылке: по id (`[[@item:…]]`) или по названию. */
+  function target(a: HTMLElement): ArticleMeta | undefined {
+    if (a.dataset.kind === 'actor') return undefined
+    if (a.dataset.id) return table.wikiCatalog?.find((m) => m.id === a.dataset.id)
+    return byTitle(a.dataset.wiki ?? '')
+  }
+
   function over(e: MouseEvent | FocusEvent) {
     const a = (e.target as HTMLElement).closest('a.wl') as HTMLElement | null
     if (!a) { note = null; return }
-    const meta = byTitle(a.dataset.wiki ?? '')
+    const meta = target(a)
     if (!meta) return
     const r = a.getBoundingClientRect()
     const box = page.getBoundingClientRect()
@@ -69,9 +83,15 @@
     if (!a) return
     e.preventDefault()
     note = null
-    const meta = byTitle(a.dataset.wiki ?? '')
+    if (a.dataset.kind === 'actor') {
+      const id = a.dataset.id ?? ''
+      if (table.character(id) && onSheet) onSheet(id)
+      else table.flash(table.heroes.some((h) => h.id === id) ? 'Лист этого персонажа видят владелец и мастер.' : 'Такого персонажа нет.')
+      return
+    }
+    const meta = target(a)
     if (meta) onOpen(meta.id)
-    else table.flash(`Статьи «${a.dataset.wiki}» пока нет.`)
+    else table.flash(`Статьи «${a.textContent}» пока нет.`)
   }
 
   function toHero(id: string) {
@@ -129,6 +149,7 @@
     {#if u.area && onTemplate}<button class="pb2" onclick={() => onTemplate(u.area!, article.meta.title, u.spell ?? undefined)}><Icon name="ping" size={15} />Шаблон на карту</button>{/if}
     {#if u.token && isMaster && onToken}<button class="pb2" onclick={() => onToken(u.token!)}><Icon name="token" size={15} />Токен на карту</button>{/if}
     {#if isMaster}<button class="pb2" onclick={() => link.send({ type: 'wikiShow', id: article.meta.id })}><Icon name="broadcast" size={15} />Показать игрокам</button>{/if}
+    {#if isMaster && article.meta.pack}<button class="pb2" onclick={() => link.send({ type: 'wikiImport', id: article.meta.id })} title="Скопировать в «Мой мир»: статью можно будет править"><Icon name="download" size={15} />В мой мир</button>{/if}
     {#if isMaster && article.editable && onEdit}<button class="pb2" onclick={onEdit}><Icon name="quill" size={15} />Править</button>{/if}
     {#if isMaster}
       <label class="pb2 upload">
@@ -152,6 +173,15 @@
     </div>
     <div class="rule"></div>
   {/if}
+  {#if pages.length > 1}
+    <nav class="pages" aria-label="Страницы записи">
+      {#each pages as p, i (p.id)}
+        <button class:on={current?.id === p.id} class:secret={p.secret} onclick={() => (pageId = p.id)}>{p.title || `Страница ${i + 1}`}{#if p.secret} · секрет{/if}</button>
+      {/each}
+    </nav>
+  {/if}
+  {#if current?.secret}<div class="secret-tag">Секрет мастера — игроки эту страницу не получают.</div>{/if}
+  {#if current?.title && pages.length === 1}<h2 class="ptitle">{current.title}</h2>{/if}
   <div class="text">{@html html}</div>
   {#if article.source}<div class="attr">Источник: {article.source}</div>{/if}
 
@@ -200,6 +230,12 @@
   .text :global(td) { padding: 4px 10px 4px 4px; border-bottom: 1px dotted rgba(106, 74, 40, .4); vertical-align: top; }
   .text :global(blockquote) { margin: 0 0 12px; padding-left: 12px; border-left: 3px solid var(--rubric); font: italic 16px var(--serif); color: #4a2e16; }
   .text :global(a.wl) { color: #2a4a8a; border-bottom: 1px dashed #2a4a8a; cursor: pointer; text-decoration: none; }
+  .pages { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 12px; border-bottom: 1px solid rgba(106, 74, 40, .4); }
+  .pages button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 4px 10px; font: 15px var(--serif); font-variant: small-caps; color: #5a4128; cursor: pointer; }
+  .pages button.on { color: var(--rubric); border-bottom-color: var(--rubric); }
+  .pages button.secret { font-style: italic; }
+  .secret-tag { font: italic 13px var(--serif); color: var(--rubric); border: 1px dashed var(--rubric); padding: 4px 10px; margin-bottom: 10px; border-radius: 3px; }
+  .ptitle { color: var(--rubric); font-variant: small-caps; font-size: 22px; margin: 10px 0 6px; }
   .attr { margin-top: 26px; font: italic 11.5px var(--serif); color: #7a6448; border-top: 1px solid rgba(106, 74, 40, .4); padding-top: 8px; }
   .note { position: absolute; z-index: 5; width: 310px; padding: 14px 16px; border-radius: 2px; transform: rotate(.8deg); font: 14px/1.5 var(--serif); color: #2a1a0e; pointer-events: none; }
   .note h4 { font-size: 18px; color: #2a4a8a; font-variant: small-caps; letter-spacing: .05em; }

@@ -1,6 +1,7 @@
 <!-- Повышение уровня: хиты — среднее или бросок (бросает сервер, видно в летописи). -->
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
+  import Modal from '../ui/Modal.svelte'
   import type { Character } from './character'
   import type { TableLink } from '../table/state.svelte'
   import { findClass, signed } from './srd'
@@ -20,10 +21,8 @@
   }
 </script>
 
-<div class="veil" role="dialog" aria-modal="true" aria-label="Повышение уровня">
-  <div class="box">
-    <div class="ph">Новый уровень</div>
-    <h2 class="sc">{c.sheet.name}: {cl?.name} {c.sheet.level} → {next}</h2>
+<Modal title="Повышение уровня" width={520} {onClose}>
+    <h2>{c.sheet.name}: {cl?.name} {c.sheet.level} → {next}</h2>
     {#if newFeatures.length || subFeatures.length || next === 3}
       <ul>
         {#if next === 3 && !sub}<li><b>{cl?.subclassLabel}</b> — выбор подкласса</li>{/if}
@@ -31,20 +30,17 @@
       </ul>
     {/if}
     <p class="muted">Хиты: кость к{c.derived.hitDie} {signed(con)} Тел.</p>
-    <div class="btns">
-      <button class="b gold" onclick={() => go(false)}><Icon name="up" size={16} />Среднее: {avg} {signed(con)}</button>
-      <button class="b" onclick={() => go(true)}><Icon name="dice" size={16} />Бросить к{c.derived.hitDie}</button>
-      <button class="b ghost" onclick={onClose}>Отмена</button>
-    </div>
-    <p class="dim small">Новые черты, подкласс и заклинания выбираются потом в конструкторе — лист подскажет.</p>
-  </div>
-</div>
+    <p class="note">Новые черты, подкласс и заклинания выбираются потом в конструкторе — лист подскажет.</p>
+    {#snippet foot()}
+      <button class="b" onclick={onClose}>Отмена</button>
+      <button class="b" onclick={() => go(true)}><Icon name="dice" size={14} />Бросить к{c.derived.hitDie}</button>
+      <button class="b primary" onclick={() => go(false)}><Icon name="up" size={14} />Среднее: {avg} {signed(con)}</button>
+    {/snippet}
+</Modal>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .7); display: grid; place-items: center; }
-  .box { width: min(560px, 94vw); background: var(--noise), linear-gradient(#251b14, #15100c); border: 1px solid var(--seam2); border-radius: 6px; padding: 8px 26px 20px; box-shadow: 0 20px 50px #000; }
-  h2 { font-size: 26px; color: var(--brass-hi); text-align: center; }
-  ul { font: 14.5px/1.5 var(--serif); padding-left: 20px; }
-  b { font-weight: normal; color: var(--brass-hi); }
-  .btns { display: flex; gap: 10px; flex-wrap: wrap; }
+  h2 { font: 600 19px var(--serif); color: var(--text); margin: 0; }
+  ul { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.5; }
+  b { color: var(--brass-hi); }
+  p { margin: 0; }
 </style>

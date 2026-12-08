@@ -10,6 +10,7 @@ import type { Me } from "./Me";
 import type { MovementView } from "./MovementView";
 import type { Note } from "./Note";
 import type { PlayerPublic } from "./PlayerPublic";
+import type { RollTable } from "./RollTable";
 import type { SceneContent } from "./SceneContent";
 import type { SystemData } from "./SystemData";
 import type { TemplateData } from "./TemplateData";
@@ -33,7 +34,11 @@ library: Library | null,
 /**
  * Библиотека токенов (игрокам — пусто).
  */
-templates: Array<Actor<TemplateData>>, roster: Array<PlayerPublic>, 
+templates: Array<Actor<TemplateData>>, 
+/**
+ * Таблицы случайных результатов (игрокам — пусто).
+ */
+rollTables: Array<RollTable>, roster: Array<PlayerPublic>, 
 /**
  * Все герои мира кратко.
  */

@@ -66,11 +66,11 @@
 
 <style>
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; margin-top: 12px; }
-  .sk { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 4px; border: 1px solid var(--seam); background: #120d0a; color: var(--muted); cursor: pointer; text-align: left; font: 15px var(--serif); }
+  .sk { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 4px; border: 1px solid var(--seam); background: #0f0e0d; color: var(--muted); cursor: pointer; text-align: left; font: 15px var(--serif); }
   .sk.class { color: var(--text); }
   .sk:disabled { cursor: default; opacity: .55; }
   .sk.fixed { opacity: 1; }
-  .sk.on { border-color: var(--brass-lo); color: var(--brass-hi); background: #21180f; }
+  .sk.on { border-color: var(--brass-lo); color: var(--brass-hi); background: #232120; }
   .p { width: 11px; height: 11px; transform: rotate(45deg); border: 1.5px solid currentColor; flex: none; }
   .sk.on .p { background: currentColor; }
   .p.ex { background: var(--blood-hi) !important; border-color: var(--blood-hi); }

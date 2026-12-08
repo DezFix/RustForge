@@ -1,6 +1,8 @@
 // Состояние стола на клиенте: применяет события сервера. Источник правды — сервер.
+import type { RollTable } from '../protocol/RollTable'
 import { economyOf, shopOf } from '../economy/data'
 import { asHero, type Character } from '../hero/character'
+import type { CompendiumPack } from '../protocol/CompendiumPack'
 import type { GameSystemInfo } from '../protocol/GameSystemInfo'
 import type { ChatEntry } from '../protocol/ChatEntry'
 import type { HeroSummary } from '../protocol/HeroSummary'
@@ -74,6 +76,8 @@ export class TableState {
   vision = $state<VisionView>({ revealed: [], eyes: [], lights: [], doors: [] })
   library = $state<Library | null>(null)
   templates = $state<TokenTemplate[]>([])
+  /** Таблицы случайных результатов (только у мастера). */
+  rollTables = $state<RollTable[]>([])
   roster = $state<PlayerPublic[]>([])
   /** Все герои мира кратко (видят все). */
   heroes = $state<HeroSummary[]>([])
@@ -86,6 +90,8 @@ export class TableState {
   notice = $state<string | null>(null)
   /** Вики: оглавление (null — ещё не запрошено), результаты поиска, открытая статья. */
   wikiCatalog = $state<ArticleMeta[] | null>(null)
+  /** Пакеты компендиумов (системы, плагинов, мира). */
+  wikiPacks = $state<CompendiumPack[]>([])
   wikiHits = $state<{ req: number; hits: WikiHit[]; total: number; micros: number } | null>(null)
   wikiTarget = $state<string | null>(null)
   monsterArt = $state<Record<string, string>>({})
@@ -105,14 +111,16 @@ export class TableState {
   wikiCache = $state<Record<string, Article>>({})
   /** Шаблон области заклинания, который ставят на карту (только у себя). */
   /** `action` — действие героя из списка системы (сотворить по шаблону). */
-  areaTemplate = $state<{ area: Area; label: string; spell?: string; hero?: string; action?: string } | null>(null)
+  areaTemplate = $state<{ area: Area; label: string; spell?: string; hero?: string; run?: unknown } | null>(null)
   placedArea = $state<PlacedArea | null>(null)
   areaPreviewRequest = $state(0)
   areaPreview = $state<{ request: number; area: PlacedArea; targets: string[] } | null>(null)
   /** Ждём щелчка по цели: действие героя (`hero` + `action`) или атака монстра. */
-  attackPick = $state<{ source: string; attack?: AttackChoice; hero?: string; action?: string } | null>(null)
+  attackPick = $state<{ source: string; attack?: AttackChoice; hero?: string; run?: unknown } | null>(null)
   /** КЗ и скорость токенов, как их посчитал сервер. */
   defense = $state<Record<string, TokenDefense>>({})
+  /** Действия персонажей, присланные системой по запросу листа. */
+  systemActions = $state<Record<string, unknown[]>>({})
   battleVisuals = $state<{ id: number; at: number; visual: BattleVisual }[]>([])
   #visualId = 0
   /** Сцена на экране удалена — мастеру нужно перейти на другую. */
@@ -152,6 +160,12 @@ export class TableState {
 
   /** Сообщения, которые к столу не относятся (вход, ping), игнорируются. */
   apply(msg: Incoming) {
+    // Ответ системы на запрос действий персонажа (системы из пакета).
+    const raw = msg as unknown as { event?: string; actor?: string; actions?: unknown[] }
+    if (raw.event === 'actions' && raw.actor && Array.isArray(raw.actions)) {
+      this.systemActions = { ...this.systemActions, [raw.actor]: raw.actions }
+      return
+    }
     switch (msg.type) {
       case 'snapshot':
         this.me = msg.table.me
@@ -159,6 +173,7 @@ export class TableState {
         this.notes = msg.table.notes
         this.library = msg.table.library
         this.templates = msg.table.templates
+        this.rollTables = msg.table.rollTables ?? []
         this.roster = msg.table.roster
         this.heroes = msg.table.heroes
         this.characters = msg.table.characters.map(asHero)
@@ -252,6 +267,9 @@ export class TableState {
       case 'library':
         this.library = msg.library
         break
+      case 'rollTables':
+        this.rollTables = msg.tables
+        break
       case 'templates':
         this.templates = msg.templates
         break
@@ -299,6 +317,7 @@ export class TableState {
         break
       case 'wikiCatalog':
         this.wikiCatalog = msg.articles
+        this.wikiPacks = msg.packs
         break
       case 'recipes':
         this.recipes = msg.recipes

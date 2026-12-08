@@ -1,5 +1,5 @@
 // Маленький Markdown для статей вики: заголовки, абзацы, списки, таблицы,
-// **жирный**, *курсив*, ссылки [[Статья|подпись]]. Весь текст экранируется —
+// **жирный**, *курсив*, ссылки [[Статья|подпись]] и [[@actor:id|Имя]]. Весь текст экранируется —
 // HTML из статей не исполняется (статьи пишет мастер, читают игроки).
 
 function esc(s: string): string {
@@ -9,9 +9,12 @@ function esc(s: string): string {
 /** Строка: экранирование, выделение и ссылки. */
 function inline(src: string): string {
   let s = esc(src)
-  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target: string, label?: string) =>
-    `<a class="wl" href="#" data-wiki="${target.trim()}">${(label ?? target).trim()}</a>`,
-  )
+  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target: string, label?: string) => {
+    // [[@actor:id|Имя]], [[@item:id|Предмет]] — ссылка по id, а не по названию.
+    const ref = /^@(actor|item|article):([\w/.-]+)$/.exec(target.trim())
+    if (ref) return `<a class="wl" href="#" data-kind="${ref[1]}" data-id="${ref[2]}">${(label ?? ref[2]).trim()}</a>`
+    return `<a class="wl" href="#" data-wiki="${target.trim()}">${(label ?? target).trim()}</a>`
+  })
   s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
   s = s.replace(/\*([^*]+)\*/g, '<i>$1</i>')
   return s

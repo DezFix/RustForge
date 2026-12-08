@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Modal from '../ui/Modal.svelte'
   import type { CombatReward } from '../protocol/dnd5e/CombatReward'
   import type { TableLink, TableState } from './state.svelte'
 
@@ -16,9 +17,8 @@
   }
 </script>
 
-<div class="veil" role="dialog" aria-modal="true" aria-label="Награда за бой">
-  <form class="box" onsubmit={(e) => { e.preventDefault(); finish() }}>
-    <h2>Награда за бой</h2>
+<Modal title="Награда за бой" width={460} onClose={() => (table.combatReward = null)}>
+  <form id="reward-form" onsubmit={(e) => { e.preventDefault(); finish() }}>
     {#if reward.foes.length}
       <ul>
         {#each reward.foes as foe}<li>{foe.name} · {foe.xp.toLocaleString('ru')} опыта</li>{/each}
@@ -28,7 +28,7 @@
       <p class="muted">Нет побеждённых противников с наградой.</p>
     {/if}
     {#each reward.awards as award (award.hero)}
-      {@const name = table.character(award.hero)?.sheet.name || 'Безымянный герой'}
+      {@const name = (table.character(award.hero)?.sheet?.name || table.character(award.hero)?.name) || 'Безымянный герой'}
       <label class="share"><span>{name}</span>
         <input class="f" type="number" min="0" max="999999" value={xp[award.hero] ?? award.xp} aria-label="Опыт · {name}"
           oninput={(e) => (xp[award.hero] = e.currentTarget.valueAsNumber)} />
@@ -36,19 +36,16 @@
     {:else}
       <p class="muted">В бою нет героев, которым можно начислить опыт.</p>
     {/each}
-    <div class="btns">
-      <button class="b gold">Завершить бой</button>
-      <button class="b ghost" type="button" onclick={() => (table.combatReward = null)}>Отмена</button>
-    </div>
   </form>
-</div>
+  {#snippet foot()}
+    <button class="b" type="button" onclick={() => (table.combatReward = null)}>Отмена</button>
+    <button class="b primary" form="reward-form">Завершить бой</button>
+  {/snippet}
+</Modal>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: #000b; }
-  .box { width: min(460px, 94vw); max-height: 85vh; overflow: auto; padding: 20px; border: 1px solid var(--seam2); border-radius: 6px; background: #221910; }
-  h2 { margin: 0 0 12px; color: var(--brass-hi); }
-  ul { padding-left: 19px; }
-  .share { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--seam2); }
+  ul { padding-left: 19px; margin: 0 0 6px; }
+  p { margin: 6px 0; }
+  .share { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
   .share input { width: 105px; }
-  .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
 </style>

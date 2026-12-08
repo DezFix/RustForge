@@ -1,0 +1,39 @@
+{
+  "steps": [
+    {
+      "id": "traits",
+      "label": "SD6.stepTraits",
+      "subtitle": "SD6.stepTraitsHint",
+      "value": "{data.might}/{data.agility}/{data.wits}",
+      "fields": [
+        {
+          "path": "might",
+          "kind": "number",
+          "label": "SD6.might"
+        },
+        {
+          "path": "agility",
+          "kind": "number",
+          "label": "SD6.agility"
+        },
+        {
+          "path": "wits",
+          "kind": "number",
+          "label": "SD6.wits"
+        }
+      ]
+    },
+    {
+      "id": "story",
+      "label": "SD6.stepStory",
+      "subtitle": "SD6.stepStoryHint",
+      "fields": [
+        {
+          "path": "notes",
+          "kind": "text",
+          "label": "SD6.notes"
+        }
+      ]
+    }
+  ]
+}

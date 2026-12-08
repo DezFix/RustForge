@@ -16,6 +16,7 @@ export default defineConfig({
       '/dev': { target: 'http://127.0.0.1:7777', ws: true },
       '/media': 'http://127.0.0.1:7777',
       '/upload': 'http://127.0.0.1:7777',
+      '/room': 'http://127.0.0.1:7777',
     },
   },
 })

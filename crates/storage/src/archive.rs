@@ -164,6 +164,12 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
         mentioned_assets(store, &serde_json::to_value(&item)?, &mut assets);
         copy.save_item(&item)?;
     }
+    for pack in store.packs()? {
+        copy.save_pack(&pack)?;
+    }
+    for table in store.roll_tables()? {
+        copy.save_roll_table(&table)?;
+    }
     for recipe in store.recipes::<Value>()? {
         if let Some(id) = recipe.get("id").and_then(Value::as_str) {
             copy.save_recipe(id, &recipe)?;
@@ -414,6 +420,7 @@ mod tests {
                 summary: String::new(),
                 body: "Первая глава".into(),
                 visible: false,
+                pages: Vec::new(),
                 system: Default::default(),
             },
         };

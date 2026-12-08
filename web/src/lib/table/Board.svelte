@@ -15,6 +15,9 @@
 <!-- Доска: собирает слои из ./board (токены, сцена, свет и туман, пометки, рисунки)
      и ведёт ввод. Все анимации идут через один общий цикл BoardLoop. -->
 <script lang="ts">
+  import { fill } from '../sheet/layout'
+  import { ACTOR_MIME } from './shell/catalog'
+  import type { Intent } from '../intent'
   import { chestOf, shopOf } from '../economy/data'
   import { onMount } from 'svelte'
   import type { PlacedArea } from '../protocol/PlacedArea'
@@ -56,6 +59,7 @@
     onMoveNote,
     onPlace,
     onDropTemplate,
+    onDropActor,
     onCalibrate,
     fogBrush = { reveal: true, size: 1 },
     wallBlocks = { movement: true, sight: true, light: true, sound: true },
@@ -88,6 +92,8 @@
     /** Щелчок инструментом token/object/note/…: клетка и точка. */
     onPlace?: (tool: Tool, cell: Cell, at: Pt) => void
     onDropTemplate?: (templateId: string, cell: Cell) => void
+    /** Персонаж из каталога брошен на карту (мастер ставит его токен). */
+    onDropActor?: (actorId: string, cell: Cell) => void
     onCalibrate?: (rect: { x: number; y: number; w: number; h: number }) => void
     fogBrush?: FogBrush
     /** Что задерживают новые стены. */
@@ -763,7 +769,7 @@
     const others = Object.entries(table.rulers)
     const mine = myRuler
     const c = calib
-    const color = table.me?.color ?? '#f0d388'
+    const color = table.me?.color ?? '#e6cf9c'
     void table.scene?.grid
     if (!app || !table.scene) return
     const keep = overlay.getChildByLabel('sketch')
@@ -949,7 +955,7 @@
       e.stopPropagation()
       if (pick.source !== id) {
         table.attackPick = null
-        if (pick.hero && pick.action) link.send({ type: 'useAction', hero: pick.hero, action: pick.action, target: id })
+        if (pick.run !== undefined) link.send(fill(pick.run, { record: null, lang: {}, vars: { target: id } }) as Intent)
         else if (pick.attack) link.send({ type: 'battle', action: { kind: 'attack', source: pick.source, target: id, attack: pick.attack } })
       }
       return
@@ -1199,19 +1205,22 @@
 
   // ---------- перетаскивание из каталога ----------
   function onDragOver(e: DragEvent) {
-    if (e.dataTransfer?.types.includes(TEMPLATE_MIME)) {
+    const types = e.dataTransfer?.types ?? []
+    if (types.includes(TEMPLATE_MIME) || (onDropActor && types.includes(ACTOR_MIME))) {
       e.preventDefault()
-      e.dataTransfer.dropEffect = 'copy'
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
     }
   }
 
   function onDrop(e: DragEvent) {
     const id = e.dataTransfer?.getData(TEMPLATE_MIME)
-    if (!id || !app || !table.scene) return
+    const actor = e.dataTransfer?.getData(ACTOR_MIME)
+    if ((!id && !actor) || !app || !table.scene) return
     e.preventDefault()
     const rect = app.canvas.getBoundingClientRect()
     const p = world.toLocal({ x: e.clientX - rect.left, y: e.clientY - rect.top })
-    onDropTemplate?.(id, cellAt(grid(), p))
+    if (id) onDropTemplate?.(id, cellAt(grid(), p))
+    else if (actor) onDropActor?.(actor, cellAt(grid(), p))
   }
 
   // ---------- для панелей ----------

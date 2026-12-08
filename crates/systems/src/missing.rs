@@ -93,6 +93,7 @@ impl GameSystem for MissingSystem {
                 level: 0,
                 owner: hero.owner.clone(),
                 draft: false,
+                folder: None,
             },
             darkvision: 0,
             hp: None,

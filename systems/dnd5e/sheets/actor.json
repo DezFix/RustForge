@@ -1,0 +1,541 @@
+{
+ "data": "sheet",
+ "edit": {
+  "type": "updateCharacter",
+  "id": "$actor",
+  "sheet": "$data"
+ },
+ "header": {
+  "portrait": "sheet.portrait",
+  "subtitle": "{derived.line}",
+  "stats": [
+   {
+    "label": "Хиты",
+    "value": "{derived.hp}/{derived.hpMax}",
+    "sub": "врем. {sheet.hp.temp}"
+   },
+   {
+    "label": "КД",
+    "value": "{derived.ac}"
+   },
+   {
+    "label": "Инициатива",
+    "value": "{derived.initiative|signed}",
+    "click": {
+     "type": "sheetRoll",
+     "id": "$actor",
+     "roll": {
+      "kind": "initiative"
+     },
+     "audience": {
+      "kind": "public"
+     }
+    }
+   },
+   {
+    "label": "Скорость",
+    "value": "{derived.speed}"
+   },
+   {
+    "label": "Мастерство",
+    "value": "{derived.prof|signed}"
+   }
+  ]
+ },
+ "actions": {
+  "items": "derived.actions",
+  "use": {
+   "type": "useAction",
+   "hero": "$actor",
+   "action": "$action",
+   "target": "$target",
+   "placement": "$placement"
+  },
+  "groups": [
+   {
+    "id": "attack",
+    "label": "Атаки"
+   },
+   {
+    "id": "spell",
+    "label": "Заклинания"
+   },
+   {
+    "id": "item",
+    "label": "Предметы"
+   }
+  ]
+ },
+ "tabs": [
+  {
+   "id": "main",
+   "label": "Характеристики",
+   "fields": [
+    {
+     "kind": "grid",
+     "cells": [
+      {
+       "label": "Сила",
+       "value": "{derived.mods.0|signed}",
+       "sub": "{derived.scores.0}",
+       "click": {
+        "type": "sheetRoll",
+        "id": "$actor",
+        "roll": {
+         "kind": "ability",
+         "ability": "str"
+        },
+        "audience": {
+         "kind": "public"
+        }
+       }
+      },
+      {
+       "label": "Ловкость",
+       "value": "{derived.mods.1|signed}",
+       "sub": "{derived.scores.1}",
+       "click": {
+        "type": "sheetRoll",
+        "id": "$actor",
+        "roll": {
+         "kind": "ability",
+         "ability": "dex"
+        },
+        "audience": {
+         "kind": "public"
+        }
+       }
+      },
+      {
+       "label": "Телосложение",
+       "value": "{derived.mods.2|signed}",
+       "sub": "{derived.scores.2}",
+       "click": {
+        "type": "sheetRoll",
+        "id": "$actor",
+        "roll": {
+         "kind": "ability",
+         "ability": "con"
+        },
+        "audience": {
+         "kind": "public"
+        }
+       }
+      },
+      {
+       "label": "Интеллект",
+       "value": "{derived.mods.3|signed}",
+       "sub": "{derived.scores.3}",
+       "click": {
+        "type": "sheetRoll",
+        "id": "$actor",
+        "roll": {
+         "kind": "ability",
+         "ability": "int"
+        },
+        "audience": {
+         "kind": "public"
+        }
+       }
+      },
+      {
+       "label": "Мудрость",
+       "value": "{derived.mods.4|signed}",
+       "sub": "{derived.scores.4}",
+       "click": {
+        "type": "sheetRoll",
+        "id": "$actor",
+        "roll": {
+         "kind": "ability",
+         "ability": "wis"
+        },
+        "audience": {
+         "kind": "public"
+        }
+       }
+      },
+      {
+       "label": "Харизма",
+       "value": "{derived.mods.5|signed}",
+       "sub": "{derived.scores.5}",
+       "click": {
+        "type": "sheetRoll",
+        "id": "$actor",
+        "roll": {
+         "kind": "ability",
+         "ability": "cha"
+        },
+        "audience": {
+         "kind": "public"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "kind": "counter",
+     "path": "hp.current",
+     "label": "Хиты",
+     "max": "derived.hpMax"
+    },
+    {
+     "kind": "number",
+     "path": "hp.temp",
+     "label": "Временные хиты"
+    },
+    {
+     "kind": "toggle",
+     "path": "inspiration",
+     "label": "Вдохновение"
+    },
+    {
+     "kind": "number",
+     "path": "xp",
+     "label": "Опыт",
+     "master": true
+    },
+    {
+     "kind": "value",
+     "label": "Кости хитов",
+     "value": "потрачено {sheet.hp.diceUsed} из {sheet.level} · к{derived.hitDie}"
+    },
+    {
+     "kind": "value",
+     "label": "Спасброски от смерти",
+     "value": "успехи {sheet.hp.deathSuccesses}/3 · провалы {sheet.hp.deathFailures}/3",
+     "when": "!derived.hp",
+     "click": {
+      "type": "sheetRoll",
+      "id": "$actor",
+      "roll": {
+       "kind": "deathSave"
+      },
+      "audience": {
+       "kind": "public"
+      }
+     }
+    },
+    {
+     "kind": "list",
+     "label": "Спасброски",
+     "items": "derived.saves",
+     "title": "{row.proficient|t:yes.} {row.ability|t:ability.}",
+     "value": "{row.bonus|signed}",
+     "click": {
+      "type": "sheetRoll",
+      "id": "$actor",
+      "roll": {
+       "kind": "save",
+       "ability": "$row.ability"
+      },
+      "audience": {
+       "kind": "public"
+      }
+     }
+    },
+    {
+     "kind": "list",
+     "label": "Навыки",
+     "items": "derived.skills",
+     "title": "{row.prof|t:prof.} {row.skill|t:skill.}",
+     "detail": "{row.skill|t:skillAbility.}",
+     "value": "{row.bonus|signed}",
+     "click": {
+      "type": "sheetRoll",
+      "id": "$actor",
+      "roll": {
+       "kind": "skill",
+       "skill": "$row.skill"
+      },
+      "audience": {
+       "kind": "public"
+      }
+     }
+    },
+    {
+     "kind": "value",
+     "label": "Пассивное восприятие",
+     "value": "{derived.passivePerception}"
+    },
+    {
+     "kind": "value",
+     "label": "Тёмное зрение",
+     "value": "{derived.darkvision} фт",
+     "when": "derived.darkvision"
+    }
+   ]
+  },
+  {
+   "id": "actions",
+   "label": "Действия",
+   "actions": false,
+   "fields": [
+    {
+     "kind": "actions",
+     "groups": [
+      "attack",
+      "item"
+     ]
+    },
+    {
+     "kind": "list",
+     "label": "Ресурсы",
+     "items": "derived.resources",
+     "title": "{row.name}",
+     "value": "{row.remaining} / {row.max}",
+     "when": "derived.resources",
+     "buttons": [
+      {
+       "label": "Потратить",
+       "when": "row.remaining",
+       "click": {
+        "type": "progress",
+        "action": {
+         "kind": "spendResource",
+         "hero": "$actor",
+         "resource": "$row.id"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "spells",
+   "label": "Заклинания",
+   "fields": [
+    {
+     "kind": "heading",
+     "label": "Магия",
+     "hint": "СЛ {derived.spellcasting.dc} · атака {derived.spellcasting.attack|signed}",
+     "when": "derived.spellcasting"
+    },
+    {
+     "kind": "pips",
+     "label": "1 круг",
+     "used": "slotsUsed.0",
+     "max": "derived.spellcasting.slots.0"
+    },
+    {
+     "kind": "pips",
+     "label": "2 круг",
+     "used": "slotsUsed.1",
+     "max": "derived.spellcasting.slots.1"
+    },
+    {
+     "kind": "pips",
+     "label": "3 круг",
+     "used": "slotsUsed.2",
+     "max": "derived.spellcasting.slots.2"
+    },
+    {
+     "kind": "pips",
+     "label": "4 круг",
+     "used": "slotsUsed.3",
+     "max": "derived.spellcasting.slots.3"
+    },
+    {
+     "kind": "pips",
+     "label": "5 круг",
+     "used": "slotsUsed.4",
+     "max": "derived.spellcasting.slots.4"
+    },
+    {
+     "kind": "pips",
+     "label": "6 круг",
+     "used": "slotsUsed.5",
+     "max": "derived.spellcasting.slots.5"
+    },
+    {
+     "kind": "pips",
+     "label": "7 круг",
+     "used": "slotsUsed.6",
+     "max": "derived.spellcasting.slots.6"
+    },
+    {
+     "kind": "pips",
+     "label": "8 круг",
+     "used": "slotsUsed.7",
+     "max": "derived.spellcasting.slots.7"
+    },
+    {
+     "kind": "pips",
+     "label": "9 круг",
+     "used": "slotsUsed.8",
+     "max": "derived.spellcasting.slots.8"
+    },
+    {
+     "kind": "actions",
+     "groups": [
+      "spell"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "inventory",
+   "label": "Инвентарь",
+   "fields": [
+    {
+     "kind": "value",
+     "label": "Монеты",
+     "value": "{sheet.coins.gp} зм · {sheet.coins.sp} см · {sheet.coins.cp} мм"
+    },
+    {
+     "kind": "value",
+     "label": "Вес",
+     "value": "{derived.carried} / {derived.capacity} фнт"
+    },
+    {
+     "kind": "list",
+     "label": "Снаряжение",
+     "items": "sheet.inventory",
+     "title": "{row.name}",
+     "detail": "{row.kind}",
+     "value": "×{row.qty}",
+     "empty": "Сумка пуста.",
+     "buttons": [
+      {
+       "label": "Надеть",
+       "when": "!row.equipped",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "equip",
+         "item": "$row.id",
+         "equipped": true
+        }
+       }
+      },
+      {
+       "label": "Снять",
+       "when": "row.equipped",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "equip",
+         "item": "$row.id",
+         "equipped": false
+        }
+       }
+      }
+     ],
+     "open": true
+    },
+    {
+     "kind": "buttons",
+     "buttons": [
+      {
+       "label": "Свой предмет",
+       "input": {
+        "kind": "text",
+        "label": "Название"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "addCustom",
+         "name": "$input",
+         "weight": 0,
+         "cost": ""
+        }
+       }
+      },
+      {
+       "label": "Выдать предмет",
+       "master": true,
+       "input": {
+        "kind": "choice",
+        "label": "Предмет",
+        "options": "list:items"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "add",
+         "article": "$input",
+         "quantity": 1
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "features",
+   "label": "Умения",
+   "fields": [
+    {
+     "kind": "list",
+     "label": "Умения",
+     "items": "derived.features",
+     "title": "{row.name}",
+     "detail": "{row.source}",
+     "value": "",
+     "empty": "Пока нет."
+    },
+    {
+     "kind": "value",
+     "label": "Доспехи",
+     "value": "{derived.armorProf}"
+    },
+    {
+     "kind": "value",
+     "label": "Оружие",
+     "value": "{derived.weaponProf}"
+    },
+    {
+     "kind": "value",
+     "label": "Инструменты",
+     "value": "{derived.toolProf}"
+    }
+   ]
+  },
+  {
+   "id": "bio",
+   "label": "Биография",
+   "fields": [
+    {
+     "kind": "text",
+     "path": "details.ideal",
+     "label": "Идеал"
+    },
+    {
+     "kind": "text",
+     "path": "details.bond",
+     "label": "Привязанность"
+    },
+    {
+     "kind": "text",
+     "path": "details.flaw",
+     "label": "Слабость"
+    },
+    {
+     "kind": "text",
+     "path": "details.backstory",
+     "label": "Предыстория"
+    },
+    {
+     "kind": "text",
+     "path": "details.notes",
+     "label": "Заметки"
+    }
+   ]
+  }
+ ],
+ "drop": {
+  "type": "inventory",
+  "hero": "$actor",
+  "action": {
+   "kind": "add",
+   "article": "$item",
+   "quantity": 1
+  }
+ }
+}

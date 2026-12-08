@@ -5,7 +5,7 @@
   import type { Area } from '../protocol/Area'
   import type { MonsterToken } from '../protocol/MonsterToken'
   import type { SnippetPart } from '../protocol/SnippetPart'
-  import { itemOf, type ItemDraft } from './item'
+  import { blankPage, itemOf, type ItemDraft } from './item'
   import type { WikiFilter } from '../protocol/WikiFilter'
   import type { WikiSection } from '../protocol/WikiSection'
   import { newId, type TableLink, type TableState } from '../table/state.svelte'
@@ -23,6 +23,7 @@
     onClose,
     onTemplate,
     onToken,
+    onSheet,
   }: {
     table: TableState
     link: TableLink
@@ -30,6 +31,7 @@
     onClose: () => void
     onTemplate: (area: Area, label: string, spell?: string) => void
     onToken?: (t: MonsterToken) => void
+    onSheet?: (hero: string) => void
   } = $props()
 
   let section = $state<WikiSection | null>(null)
@@ -98,18 +100,18 @@
   }
   function newArticle() {
     const s: WikiSection = section && WORLD_SECTIONS.some((w) => w.id === section) ? section : 'places'
-    editing = { id: `world/${newId()}`, isNew: true, draft: { section: s, title: '', summary: '', body: '', visible: false } }
+    editing = { id: `world/${newId()}`, isNew: true, draft: { section: s, title: '', summary: '', body: '', visible: false, pages: [blankPage()] } }
   }
   function newItem() {
     section = 'homebrew'
     editing = { id: `world/${newId()}`, isNew: true, draft: {
-      section: 'homebrew', title: '', summary: '', body: '', visible: false, item: newItemTemplate(),
+      section: 'homebrew', title: '', summary: '', body: '', visible: false, pages: [blankPage()], item: newItemTemplate(),
     } }
   }
   function edit() {
     const a = article
     if (!a) return
-    editing = { id: a.meta.id, isNew: false, draft: { section: a.meta.section, title: a.meta.title, summary: a.meta.summary, body: a.body, visible: a.meta.visible, item: itemOf(a.use) } }
+    editing = { id: a.meta.id, isNew: false, draft: { section: a.meta.section, title: a.meta.title, summary: a.meta.summary, body: '', visible: a.meta.visible, pages: a.pages.length ? a.pages.map((p) => ({ ...p })) : [{ ...blankPage(), body: a.body }], item: itemOf(a.use) } }
   }
   function save(d: ItemDraft) {
     if (!editing) return
@@ -208,7 +210,8 @@
         <div class="scroll">
           {#key article.meta.id}
             <ArticlePage {article} {table} {link} {isMaster} onOpen={open} onEdit={edit} onTemplate={(a, l, spell) => (onTemplate(a, l, spell), onClose())}
-              onToken={onToken ? (t) => (onToken(t), onClose()) : undefined} />
+              onToken={onToken ? (t) => (onToken(t), onClose()) : undefined}
+              onSheet={onSheet ? (h) => (onSheet(h), onClose()) : undefined} />
           {/key}
         </div>
       {:else}
@@ -223,9 +226,9 @@
 </div>
 
 <style>
-  .wiki { position: absolute; inset: 0; z-index: 9; display: flex; flex-direction: column; background: var(--noise), var(--leather); }
-  .bar { height: 54px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: linear-gradient(#2a2019, #19130f); box-shadow: 0 2px 10px rgba(0, 0, 0, .6); position: relative; z-index: 2; }
-  .logo { display: flex; align-items: center; gap: 8px; color: var(--brass-hi); font: 19px var(--serif); font-variant: small-caps; letter-spacing: .1em; }
+  .wiki { position: absolute; inset: 0; z-index: 9; display: flex; flex-direction: column; background: var(--ink); }
+  .bar { height: 54px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: #000a; box-shadow: 0 2px 10px rgba(0, 0, 0, .6); position: relative; z-index: 2; }
+  .logo { display: flex; align-items: center; gap: 8px; color: var(--brass-hi); font: 19px var(--serif); letter-spacing: .1em; }
   .crumb { font: 16px var(--serif); color: var(--muted); }
   .crumb i { font-style: normal; color: var(--dim); margin: 0 6px; }
   .crumb b { font-weight: normal; color: var(--text); }
@@ -238,12 +241,12 @@
   .c :global(svg) { color: var(--brass-lo); }
   .c .n { margin-left: auto; font: 11px var(--sans); color: var(--dim); }
   .c:hover { color: var(--text); }
-  .c.on { background: linear-gradient(90deg, rgba(240, 211, 136, .12), transparent); color: var(--brass-hi); }
+  .c.on { background: #ff640014; color: var(--brass-hi); }
   .c.on :global(svg) { color: var(--brass-hi); }
   .sub .c { padding-left: 18px; font-size: 14px; color: var(--muted); width: 100%; }
-  .world { margin: 14px 10px 4px; font: 14px var(--serif); font-variant: small-caps; letter-spacing: .12em; color: var(--brass-hi); border-top: 1px solid var(--seam); padding-top: 10px; }
+  .world { margin: 14px 10px 4px; font: 14px var(--serif); letter-spacing: .12em; color: var(--brass-hi); border-top: 1px solid var(--seam); padding-top: 10px; }
   .mid { width: 380px; flex: none; box-shadow: 1px 0 0 #000, 2px 0 0 var(--seam); }
-  .srch { display: flex; align-items: center; gap: 10px; margin: 14px; padding: 0 14px; height: 44px; border-radius: 22px; background: #0d0a08; box-shadow: inset 0 1px 5px #000, 0 0 0 1px var(--seam2); color: var(--brass); }
+  .srch { display: flex; align-items: center; gap: 10px; margin: 14px; padding: 0 14px; height: 44px; border-radius: 22px; background: #0006; box-shadow: inset 0 1px 5px #000, 0 0 0 1px var(--seam2); color: var(--brass); }
   .srch input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: 18px var(--serif); }
   .chips { padding: 0 14px 8px; }
   .mini { height: 28px; font-size: 12.5px; width: auto; flex: 1; }
@@ -257,7 +260,7 @@
   .hit .m { font-size: 11.5px; color: var(--muted); }
   .hit .q { font: italic 12.5px var(--serif); color: #a8977c; margin-top: 2px; }
   .hit :global(mark) { background: none; color: var(--brass-hi); border-bottom: 1px solid var(--brass); }
-  .hit.on { background: linear-gradient(90deg, rgba(240, 211, 136, .12), transparent); }
+  .hit.on { background: #ff640014; }
   .hit.on::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; background: var(--brass-hi); box-shadow: 0 0 8px var(--brass); }
   .lvl { position: absolute; right: 16px; top: 12px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 14px var(--serif); color: var(--brass-hi); box-shadow: 0 0 0 1px var(--brass-lo); }
   .empty { text-align: center; font: italic 15px var(--serif); color: var(--muted); margin-top: 30px; }

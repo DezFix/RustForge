@@ -1,0 +1,1692 @@
+[
+ {
+  "id": "magic/adamantine-armor",
+  "name": "Адамантиновый доспех",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/halberd",
+  "name": "Алебарда",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/amulet-of-proof-against-detection-and-location",
+  "name": "Амулет защиты от обнаружения и локации",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/amulet-of-health",
+  "name": "Амулет здоровья",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/amulet-of-the-planes",
+  "name": "Амулет планов",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/animated-shield",
+  "name": "Анимированный щит",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/apparatus-of-the-crab",
+  "name": "Аппарат краба",
+  "hint": "легендарный"
+ },
+ {
+  "id": "item/bolts",
+  "name": "Арбалетные болты",
+  "hint": "ammo"
+ },
+ {
+  "id": "item/war-pick",
+  "name": "Боевая кирка",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/ioun-stone",
+  "name": "Боевой камень Иуна",
+  "hint": "редкость варьируется"
+ },
+ {
+  "id": "item/warhammer",
+  "name": "Боевой молот",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/quarterstaff",
+  "name": "Боевой посох",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/quarterstaff-of-the-acrobat",
+  "name": "Боевой посох акробата",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/battleaxe",
+  "name": "Боевой топор",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/ammunition-of-slaying",
+  "name": "Боеприпасы убийства",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/ammunition-1-2-or-3",
+  "name": "Боеприпасы, +1, +2 или +3",
+  "hint": "необычный, редкий или очень редкий"
+ },
+ {
+  "id": "magic/brooch-of-shielding",
+  "name": "Брошь защиты",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/mace",
+  "name": "Булава",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/mace-of-smiting",
+  "name": "Булава крушения",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/mace-of-disruption",
+  "name": "Булава разрушения",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/mace-of-terror",
+  "name": "Булава ужаса",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/bead-of-nourishment",
+  "name": "Бусина питания",
+  "hint": "обычный"
+ },
+ {
+  "id": "magic/bead-of-force",
+  "name": "Бусина силы",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/efreeti-bottle",
+  "name": "Бутылка ифрита",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/rope-of-climbing",
+  "name": "Верёвка лазания",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/rope-of-entanglement",
+  "name": "Верёвка опутывания",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/wind-fan",
+  "name": "Ветряной веер",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/wand-of-the-war-mage-1-2-or-3",
+  "name": "Волшебная палочка боевого мага, +1, +2 или +3",
+  "hint": "необычный, редкий или очень редкий"
+ },
+ {
+  "id": "magic/wand-of-magic-missiles",
+  "name": "Волшебная палочка волшебных стрел",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/wand-of-lightning-bolts",
+  "name": "Волшебная палочка молний",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/wand-of-enemy-detection",
+  "name": "Волшебная палочка обнаружения врагов",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/wand-of-magic-detection",
+  "name": "Волшебная палочка обнаружения магии",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/wand-of-fireballs",
+  "name": "Волшебная палочка огненных шаров",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/wand-of-paralysis",
+  "name": "Волшебная палочка паралича",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/wand-of-web",
+  "name": "Волшебная палочка паутины",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/wand-of-polymorph",
+  "name": "Волшебная палочка превращения",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/wand-of-binding",
+  "name": "Волшебная палочка связывания",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/wand-of-secrets",
+  "name": "Волшебная палочка секретов",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/wand-of-fear",
+  "name": "Волшебная палочка страха",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/wand-of-wonder",
+  "name": "Волшебная палочка чудес",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/marvelous-pigments",
+  "name": "Волшебные краски",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/thieves-tools",
+  "name": "Воровские инструменты",
+  "hint": "tool"
+ },
+ {
+  "id": "magic/gloves-of-thievery",
+  "name": "Воровские перчатки",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/vorpal-sword",
+  "name": "Ворпальный меч",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/eyes-of-the-eagle",
+  "name": "Глаза орла",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/eyes-of-charming",
+  "name": "Глаза очарования",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/glamoured-studded-leather",
+  "name": "Гламурная клёпаная кожа",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/glaive",
+  "name": "Глефа",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/decanter-of-endless-water",
+  "name": "Графин бесконечной воды",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/thunderous-greatclub",
+  "name": "Громовая дубина",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/dwarven-plate",
+  "name": "Дварфийский латный доспех",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/dwarven-thrower",
+  "name": "Дварфийский метатель",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/greatsword",
+  "name": "Двуручный меч",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/nine-lives-stealer",
+  "name": "Девятижизненный похититель",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/demon-armor",
+  "name": "Демонический доспех",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/lance",
+  "name": "Длинное копьё",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/longbow",
+  "name": "Длинный лук",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/longsword",
+  "name": "Длинный меч",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/travelers-clothes",
+  "name": "Дорожная одежда",
+  "hint": "gear"
+ },
+ {
+  "id": "magic/armor-of-invulnerability",
+  "name": "Доспех неуязвимости",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/armor-of-resistance",
+  "name": "Доспех сопротивления",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/armor-of-vulnerability",
+  "name": "Доспех уязвимости",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/armor-1-2-or-3",
+  "name": "Доспех, +1, +2 или +3",
+  "hint": "редкий, очень редкий или легендарный"
+ },
+ {
+  "id": "magic/dragon-slayer",
+  "name": "Дракоборческое оружие",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/dragon-scale-mail",
+  "name": "Драконья чешуйчатая кольчуга",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/dart",
+  "name": "Дротик",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/druidic-focus",
+  "name": "Друидическая фокусировка",
+  "hint": "focus"
+ },
+ {
+  "id": "item/club",
+  "name": "Дубинка",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/blowgun",
+  "name": "Духовая трубка",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/rod-of-alertness",
+  "name": "Жезл бдительности",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/rod-of-security",
+  "name": "Жезл безопасности",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/rod-of-lordly-might",
+  "name": "Жезл владычества",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/rod-of-resurrection",
+  "name": "Жезл воскрешения",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/rod-of-rulership",
+  "name": "Жезл повелителя",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/rod-of-absorption",
+  "name": "Жезл поглощения",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/iron-flask",
+  "name": "Железная фляга",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/iron-bands",
+  "name": "Железные оковы",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/pearl-of-power",
+  "name": "Жемчужина силы",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/vicious-weapon",
+  "name": "Жестокое оружие",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/defender",
+  "name": "Защитник",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/potion-of-water-breathing",
+  "name": "Зелье водного дыхания",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/potion-of-gaseous-form",
+  "name": "Зелье газообразной формы",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/potion-of-heroism",
+  "name": "Зелье героизма",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/potion-of-longevity",
+  "name": "Зелье долголетия",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/potion-of-animal-friendship",
+  "name": "Зелье дружбы с животными",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/potion-of-vitality",
+  "name": "Зелье жизненной силы",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/potion-of-climbing",
+  "name": "Зелье лазания",
+  "hint": "обычный"
+ },
+ {
+  "id": "magic/potion-of-invisibility",
+  "name": "Зелье невидимости",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/potion-of-invulnerability",
+  "name": "Зелье неуязвимости",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/potion-of-flying",
+  "name": "Зелье полёта",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/potion-of-growth",
+  "name": "Зелье роста",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/potion-of-giant-strength",
+  "name": "Зелье силы великана",
+  "hint": "редкость варьируется"
+ },
+ {
+  "id": "magic/potion-of-speed",
+  "name": "Зелье скорости",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/potion-of-resistance",
+  "name": "Зелье сопротивления",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/potion-of-diminution",
+  "name": "Зелье уменьшения",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/potion-of-mind-reading",
+  "name": "Зелье чтения мыслей",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/potion-of-poison",
+  "name": "Зелье яда",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/potion-of-clairvoyance",
+  "name": "Зелье ясновидения",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/potions-of-healing",
+  "name": "Зелья лечения",
+  "hint": "редкость варьируется"
+ },
+ {
+  "id": "magic/mirror-of-life-trapping",
+  "name": "Зеркало заточения",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/gaming-set",
+  "name": "Игровой набор",
+  "hint": "tool"
+ },
+ {
+  "id": "item/calligraphers-supplies",
+  "name": "Каллиграфические принадлежности",
+  "hint": "tool"
+ },
+ {
+  "id": "magic/stone-of-good-luck-luckstone",
+  "name": "Камень удачи",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/stone-of-controlling-earth-elementals",
+  "name": "Камень управления земными элементалями",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/sending-stones",
+  "name": "Камни послания",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/dagger",
+  "name": "Кинжал",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/dagger-of-venom",
+  "name": "Кинжал яда",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/breastplate",
+  "name": "Кираса",
+  "hint": "armor"
+ },
+ {
+  "id": "magic/oathbow",
+  "name": "Клятвенный лук",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/book",
+  "name": "Книга",
+  "hint": "gear"
+ },
+ {
+  "id": "item/spellbook",
+  "name": "Книга заклинаний",
+  "hint": "gear"
+ },
+ {
+  "id": "item/whip",
+  "name": "Кнут",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/carpet-of-flying",
+  "name": "Ковёр-самолёт",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/leather-armor",
+  "name": "Кожаный доспех",
+  "hint": "armor"
+ },
+ {
+  "id": "magic/eversmoking-bottle",
+  "name": "Колба вечного дыма",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/ring-mail",
+  "name": "Колечный доспех",
+  "hint": "armor"
+ },
+ {
+  "id": "magic/deck-of-illusions",
+  "name": "Колода иллюзий",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/well-of-many-worlds",
+  "name": "Колодец многих миров",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/chime-of-opening",
+  "name": "Колокольчик открывания",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/quiver",
+  "name": "Колчан",
+  "hint": "gear"
+ },
+ {
+  "id": "magic/ring-of-animal-influence",
+  "name": "Кольцо власти над животными",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/ring-of-protection",
+  "name": "Кольцо защиты",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/ring-of-mind-shielding",
+  "name": "Кольцо защиты разума",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/ring-of-invisibility",
+  "name": "Кольцо невидимости",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/ring-of-spell-turning",
+  "name": "Кольцо отражения заклинаний",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/ring-of-feather-falling",
+  "name": "Кольцо падения пёрышком",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/ring-of-swimming",
+  "name": "Кольцо плавания",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/ring-of-elemental-command",
+  "name": "Кольцо повеления стихиями",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/ring-of-djinni-summoning",
+  "name": "Кольцо призыва джинна",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/ring-of-jumping",
+  "name": "Кольцо прыжков",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/ring-of-regeneration",
+  "name": "Кольцо регенерации",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/ring-of-x-ray-vision",
+  "name": "Кольцо рентгеновского зрения",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/ring-of-free-action",
+  "name": "Кольцо свободного действия",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/ring-of-resistance",
+  "name": "Кольцо сопротивления",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/ring-of-shooting-stars",
+  "name": "Кольцо стрельбы звёздами",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/ring-of-the-ram",
+  "name": "Кольцо тарана",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/ring-of-telekinesis",
+  "name": "Кольцо телекинеза",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/ring-of-warmth",
+  "name": "Кольцо тепла",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/ring-of-three-wishes",
+  "name": "Кольцо трёх желаний",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/ring-of-evasion",
+  "name": "Кольцо уклонения",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/ring-of-water-walking",
+  "name": "Кольцо хождения по воде",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/ring-of-spell-storing",
+  "name": "Кольцо хранения заклинаний",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/chain-mail",
+  "name": "Кольчуга",
+  "hint": "armor"
+ },
+ {
+  "id": "item/chain-shirt",
+  "name": "Кольчужная рубаха",
+  "hint": "armor"
+ },
+ {
+  "id": "item/spear",
+  "name": "Копьё",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/javelin-of-lightning",
+  "name": "Копьё молнии",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/shortbow",
+  "name": "Короткий лук",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/shortsword",
+  "name": "Короткий меч",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/pouch",
+  "name": "Кошель",
+  "hint": "gear"
+ },
+ {
+  "id": "magic/crystal-ball",
+  "name": "Кристальный шар",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/crystal-ball-of-true-seeing",
+  "name": "Кристальный шар истинного зрения",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/crystal-ball-of-telepathy",
+  "name": "Кристальный шар телепатии",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/crystal-ball-of-mind-reading",
+  "name": "Кристальный шар чтения мыслей",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/winged-boots",
+  "name": "Крылатые сапоги",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/wings-of-flying",
+  "name": "Крылья полёта",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/cubic-gate",
+  "name": "Кубический портал",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/periapt-of-wound-closure",
+  "name": "Кулон заживления ран",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/periapt-of-proof-against-poison",
+  "name": "Кулон защиты от яда",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/periapt-of-health",
+  "name": "Кулон здоровья",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/plate-armor-of-etherealness",
+  "name": "Латный доспех эфирности",
+  "hint": "легендарный"
+ },
+ {
+  "id": "item/plate-armor",
+  "name": "Латы",
+  "hint": "armor"
+ },
+ {
+  "id": "item/crowbar",
+  "name": "Ломик",
+  "hint": "gear"
+ },
+ {
+  "id": "item/light-crossbow",
+  "name": "Лёгкий арбалет",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/light-hammer",
+  "name": "Лёгкий молот",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/arcane-focus",
+  "name": "Магическая фокусировка",
+  "hint": "focus"
+ },
+ {
+  "id": "magic/robe-of-the-archmagi",
+  "name": "Мантия архимага",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/robe-of-eyes",
+  "name": "Мантия глаз",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/robe-of-stars",
+  "name": "Мантия звёзд",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/robe-of-scintillating-colors",
+  "name": "Мантия мерцающих цветов",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/cloak-of-arachnida",
+  "name": "Мантия паучьего лазания",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/robe-of-useful-items",
+  "name": "Мантия полезных вещей",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/cloak-of-displacement",
+  "name": "Мантия смещения",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/mantle-of-spell-resistance",
+  "name": "Мантия сопротивления заклинаниям",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/manual-of-bodily-health",
+  "name": "Мануал Бодрого Здоровья",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/manual-of-quickness-of-action",
+  "name": "Мануал Быстроты Действий",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/manual-of-golems",
+  "name": "Мануал Големов",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/manual-of-gainful-exercise",
+  "name": "Мануал Полезных Упражнений",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/oil-of-sharpness",
+  "name": "Масло остроты",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/oil-of-slipperiness",
+  "name": "Масло скольжения",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/oil-of-etherealness",
+  "name": "Масло эфирности",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/instant-fortress",
+  "name": "Мгновенная крепость",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/medallion-of-thoughts",
+  "name": "Медальон мыслей",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/dimensional-shackles",
+  "name": "Межпространственные кандалы",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/javelin",
+  "name": "Метательное копьё",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/broom-of-flying",
+  "name": "Метла полёта",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/sword-of-sharpness",
+  "name": "Меч остроты",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/sword-of-life-stealing",
+  "name": "Меч похищения жизни",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/sword-of-wounding",
+  "name": "Меч ран",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/component-pouch",
+  "name": "Мешочек с компонентами",
+  "hint": "focus"
+ },
+ {
+  "id": "magic/mithral-armor",
+  "name": "Мифриловый доспех",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/maul",
+  "name": "Молот",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/hammer-of-thunderbolts",
+  "name": "Молот громовержца",
+  "hint": "легендарный"
+ },
+ {
+  "id": "item/morningstar",
+  "name": "Моргенштерн",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/frost-brand",
+  "name": "Морозный клинок",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/musical-instrument",
+  "name": "Музыкальный инструмент",
+  "hint": "tool"
+ },
+ {
+  "id": "item/musket",
+  "name": "Мушкет",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/entertainers-pack",
+  "name": "Набор артиста",
+  "hint": "pack"
+ },
+ {
+  "id": "item/burglars-pack",
+  "name": "Набор взломщика",
+  "hint": "pack"
+ },
+ {
+  "id": "item/diplomats-pack",
+  "name": "Набор дипломата",
+  "hint": "pack"
+ },
+ {
+  "id": "item/dungeoneers-pack",
+  "name": "Набор исследователя подземелий",
+  "hint": "pack"
+ },
+ {
+  "id": "item/explorers-pack",
+  "name": "Набор путешественника",
+  "hint": "pack"
+ },
+ {
+  "id": "item/priests-pack",
+  "name": "Набор священника",
+  "hint": "pack"
+ },
+ {
+  "id": "item/herbalism-kit",
+  "name": "Набор травника",
+  "hint": "tool"
+ },
+ {
+  "id": "item/scholars-pack",
+  "name": "Набор учёного",
+  "hint": "pack"
+ },
+ {
+  "id": "item/healers-kit",
+  "name": "Набор целителя",
+  "hint": "gear"
+ },
+ {
+  "id": "item/splint-armor",
+  "name": "Наборный доспех",
+  "hint": "armor"
+ },
+ {
+  "id": "magic/bracers-of-defense",
+  "name": "Наручи защиты",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/bracers-of-archery",
+  "name": "Наручи стрельбы",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/immovable-rod",
+  "name": "Недвижимый жезл",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/figurine-of-wondrous-power",
+  "name": "Образная фигурка чудесной силы",
+  "hint": "редкость варьируется"
+ },
+ {
+  "id": "magic/circlet-of-blasting",
+  "name": "Обруч излучения",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/headband-of-intellect",
+  "name": "Обруч интеллекта",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/necklace-of-adaptation",
+  "name": "Ожерелье адаптации",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/necklace-of-prayer-beads",
+  "name": "Ожерелье молитвенных бусин",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/necklace-of-fireballs",
+  "name": "Ожерелье огненных шаров",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/weapon-of-warning",
+  "name": "Оружие предупреждения",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/weapon-1-2-or-3",
+  "name": "Оружие, +1, +2 или +3",
+  "hint": "необычный, редкий или очень редкий"
+ },
+ {
+  "id": "magic/eyes-of-minute-seeing",
+  "name": "Очки мелкого зрения",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/goggles-of-night",
+  "name": "Очки ночного видения",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/greatclub",
+  "name": "Палица",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/parchment",
+  "name": "Пергамент (лист)",
+  "hint": "gear"
+ },
+ {
+  "id": "magic/portable-hole",
+  "name": "Переносная дыра",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/feather-token",
+  "name": "Перо-талисман",
+  "hint": "редкость варьируется"
+ },
+ {
+  "id": "magic/gloves-of-swimming-and-climbing",
+  "name": "Перчатки плавания и лазания",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/gloves-of-missile-snaring",
+  "name": "Перчатки похищения снарядов",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/gauntlets-of-ogre-power",
+  "name": "Перчатки силы огра",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/pike",
+  "name": "Пика",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/pistol",
+  "name": "Пистоль",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/flame-tongue",
+  "name": "Пламенный язык",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/cloak-of-protection",
+  "name": "Плащ защиты",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/cloak-of-the-bat",
+  "name": "Плащ летучей мыши",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/cloak-of-the-manta-ray",
+  "name": "Плащ манты",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/cloak-of-invisibility",
+  "name": "Плащ невидимости",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/cape-of-the-mountebank",
+  "name": "Плащ шарлатана",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/cloak-of-elvenkind",
+  "name": "Плащ эльфа",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/horseshoes-of-a-zephyr",
+  "name": "Подковы зефира",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/horseshoes-of-speed",
+  "name": "Подковы скорости",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/half-plate-armor",
+  "name": "Полулаты",
+  "hint": "armor"
+ },
+ {
+  "id": "magic/staff-of-thunder-and-lightning",
+  "name": "Посох грома и молнии",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/staff-of-healing",
+  "name": "Посох исцеления",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/staff-of-the-woodlands",
+  "name": "Посох леса",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/staff-of-the-magi",
+  "name": "Посох мага",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/staff-of-frost",
+  "name": "Посох мороза",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/staff-of-fire",
+  "name": "Посох огня",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/staff-of-charming",
+  "name": "Посох очарования",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/staff-of-the-python",
+  "name": "Посох питона",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/staff-of-striking",
+  "name": "Посох поражения",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/staff-of-swarming-insects",
+  "name": "Посох роя насекомых",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/staff-of-power",
+  "name": "Посох силы",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/staff-of-withering",
+  "name": "Посох увядания",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/belt-of-dwarvenkind",
+  "name": "Пояс дварфов",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/belt-of-giant-strength",
+  "name": "Пояс силы великана",
+  "hint": "редкость варьируется"
+ },
+ {
+  "id": "magic/handy-haversack",
+  "name": "Практичный рюкзак",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/sling",
+  "name": "Праща",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/philter-of-love",
+  "name": "Приворотное зелье",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/studded-leather-armor",
+  "name": "Проклёпанная кожа",
+  "hint": "armor"
+ },
+ {
+  "id": "magic/dust-of-disappearance",
+  "name": "Пыль исчезновения",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/dust-of-dryness",
+  "name": "Пыль сухости",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/dust-of-sneezing-and-choking",
+  "name": "Пыль чихания и удушья",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/rapier",
+  "name": "Рапира",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/artisans-tools",
+  "name": "Ремесленные инструменты",
+  "hint": "tool"
+ },
+ {
+  "id": "magic/horn-of-valhalla",
+  "name": "Рог Валгаллы",
+  "hint": "редкий, очень редкий или легендарный"
+ },
+ {
+  "id": "magic/horn-of-blasting",
+  "name": "Рог взрыва",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/hand-crossbow",
+  "name": "Ручной арбалет",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/handaxe",
+  "name": "Ручной топор",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/robe",
+  "name": "Ряса",
+  "hint": "gear"
+ },
+ {
+  "id": "magic/gem-of-seeing",
+  "name": "Самоцвет видения",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/gem-of-brightness",
+  "name": "Самоцвет сияния",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/boots-of-the-winterlands",
+  "name": "Сапоги зимних земель",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/boots-of-levitation",
+  "name": "Сапоги левитации",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/boots-of-speed",
+  "name": "Сапоги скорости",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/boots-of-striding-and-springing",
+  "name": "Сапоги шага и прыжка",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/boots-of-elvenkind",
+  "name": "Сапоги эльфа",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/candle-of-invocation",
+  "name": "Свеча призыва",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/pipes-of-the-sewers",
+  "name": "Свирель канализации",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/spell-scroll",
+  "name": "Свиток заклинания",
+  "hint": "редкость варьируется"
+ },
+ {
+  "id": "magic/holy-avenger",
+  "name": "Святой заступник",
+  "hint": "легендарный"
+ },
+ {
+  "id": "item/holy-symbol",
+  "name": "Священный символ",
+  "hint": "focus"
+ },
+ {
+  "id": "item/greataxe",
+  "name": "Секира",
+  "hint": "weapon"
+ },
+ {
+  "id": "item/sickle",
+  "name": "Серп",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/cube-of-force",
+  "name": "Силовой куб",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/scarab-of-protection",
+  "name": "Скарабей защиты",
+  "hint": "легендарный"
+ },
+ {
+  "id": "item/scimitar",
+  "name": "Скимитар",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/scimitar-of-speed",
+  "name": "Скимитар скорости",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/folding-boat",
+  "name": "Складная лодка",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/sling-bullets",
+  "name": "Снаряды для пращи",
+  "hint": "ammo"
+ },
+ {
+  "id": "magic/sun-blade",
+  "name": "Солнечный клинок",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/sentinel-shield",
+  "name": "Страж-щит",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/arrows",
+  "name": "Стрелы",
+  "hint": "ammo"
+ },
+ {
+  "id": "item/padded-armor",
+  "name": "Стёганый доспех",
+  "hint": "armor"
+ },
+ {
+  "id": "magic/sovereign-glue",
+  "name": "Суверенный клей",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/bag-of-holding",
+  "name": "Сумка вместимости",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/bag-of-devouring",
+  "name": "Сумка пожирания",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/bag-of-beans",
+  "name": "Сумка фасоли",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/bag-of-tricks",
+  "name": "Сумка фокусов",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/sphere-of-annihilation",
+  "name": "Сфера уничтожения",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/dragon-orb",
+  "name": "Сферы драконов",
+  "hint": "артефакт"
+ },
+ {
+  "id": "magic/elemental-gem",
+  "name": "Сферы стихий",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/mysterious-deck",
+  "name": "Таинственная колода",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/talisman-of-ultimate-evil",
+  "name": "Талисман абсолютного зла",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/talisman-of-the-sphere",
+  "name": "Талисман сферы",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/talisman-of-pure-good",
+  "name": "Талисман чистого добра",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/dancing-sword",
+  "name": "Танцующий меч",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/slippers-of-spider-climbing",
+  "name": "Тапочки паучьего лазания",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/tome-of-leadership-and-influence",
+  "name": "Том лидерства и влияния",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/tome-of-understanding",
+  "name": "Том понимания",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/tome-of-clear-thought",
+  "name": "Том ясной мысли",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/berserker-axe",
+  "name": "Топор берсерка",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/trident",
+  "name": "Трезубец",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/trident-of-fish-command",
+  "name": "Трезубец повелителя рыб",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/heavy-crossbow",
+  "name": "Тяжёлый арбалет",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/giant-slayer",
+  "name": "Убийца великанов",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/luck-blade",
+  "name": "Удача",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/universal-solvent",
+  "name": "Универсальный растворитель",
+  "hint": "легендарный"
+ },
+ {
+  "id": "magic/pipes-of-haunting",
+  "name": "Флейта преследования",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/lantern-of-revealing",
+  "name": "Фонарь раскрытия",
+  "hint": "необычный"
+ },
+ {
+  "id": "item/flail",
+  "name": "Цеп",
+  "hint": "weapon"
+ },
+ {
+  "id": "magic/bowl-of-commanding-water-elementals",
+  "name": "Чаша призыва водных элементалей",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/brazier-of-commanding-fire-elementals",
+  "name": "Чаша призыва огненных элементалей",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/censer-of-controlling-air-elementals",
+  "name": "Чаша управления воздушными элементалями",
+  "hint": "редкий"
+ },
+ {
+  "id": "item/scale-mail",
+  "name": "Чешуйчатый доспех",
+  "hint": "armor"
+ },
+ {
+  "id": "item/hide-armor",
+  "name": "Шкурный доспех",
+  "hint": "armor"
+ },
+ {
+  "id": "magic/helm-of-comprehending-languages",
+  "name": "Шлем понимания языков",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/helm-of-brilliance",
+  "name": "Шлем сияния",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/helm-of-telepathy",
+  "name": "Шлем телепатии",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/helm-of-teleportation",
+  "name": "Шлем телепортации",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/hat-of-disguise",
+  "name": "Шляпа маскировки",
+  "hint": "необычный"
+ },
+ {
+  "id": "magic/hat-of-many-spells",
+  "name": "Шляпа множества заклинаний",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "item/shield",
+  "name": "Щит",
+  "hint": "armor"
+ },
+ {
+  "id": "magic/spellguard-shield",
+  "name": "Щит защиты от заклинаний",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/shield-of-the-cavalier",
+  "name": "Щит кавалериста",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/shield-of-missile-attraction",
+  "name": "Щит ловли стрел",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/arrow-catching-shield",
+  "name": "Щит притяжения снарядов",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/shield-1-2-or-3",
+  "name": "Щит, +1, +2 или +3",
+  "hint": "необычный, редкий или очень редкий"
+ },
+ {
+  "id": "magic/elixir-of-health",
+  "name": "Эликсир здоровья",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/elven-chain",
+  "name": "Эльфийская кольчуга",
+  "hint": "редкий"
+ },
+ {
+  "id": "magic/energy-bow",
+  "name": "Энергетический лук",
+  "hint": "очень редкий"
+ },
+ {
+  "id": "magic/efficient-quiver",
+  "name": "Эффективный колчан",
+  "hint": "необычный"
+ }
+]

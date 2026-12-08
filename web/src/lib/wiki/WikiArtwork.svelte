@@ -35,6 +35,6 @@
 {/if}
 
 <style>
-  .art { display: inline-grid; position: relative; place-items: center; overflow: hidden; width: var(--size); height: var(--size); flex: none; background: #211711; color: var(--brass-hi); border: 1px solid #856747; border-radius: 4px; }
+  .art { display: inline-grid; position: relative; place-items: center; overflow: hidden; width: var(--size); height: var(--size); flex: none; background: #232120; color: var(--brass-hi); border: 1px solid #856747; border-radius: 4px; }
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 </style>

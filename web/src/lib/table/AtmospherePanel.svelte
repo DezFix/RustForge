@@ -200,7 +200,7 @@
   .atmo { display: grid; gap: 9px; max-height: min(68vh, 650px); overflow: auto; padding: 14px; }
   header, h4, .switch, .row, .line, .field { display: flex; align-items: center; gap: 7px; }
   header, h4, .field { justify-content: space-between; }
-  h3 { font: small-caps 23px var(--serif); color: var(--brass-hi); }
+  h3 { font: 600 23px var(--serif); color: var(--brass-hi); }
   h4 { font: 16px var(--serif); color: var(--brass-hi); margin-top: 6px; }
   .switch, .row { flex-wrap: wrap; }
   .switch .b { flex: 1; }

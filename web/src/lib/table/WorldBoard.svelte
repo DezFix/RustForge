@@ -9,7 +9,7 @@
   import { calendarLabel, duration } from './travel'
   import WorldEditor from './WorldEditor.svelte'
 
-  let { scene, table, link, editing, isMaster, onEdit }: { scene: Scene; table: TableState; link: TableLink; editing: boolean; isMaster: boolean; onEdit: () => void } = $props()
+  let { scene, table, link, editing, isMaster, onEdit, onDone }: { scene: Scene; table: TableState; link: TableLink; editing: boolean; isMaster: boolean; onEdit: () => void; onDone: () => void } = $props()
   const world = $derived(scene.worldMap)
   let draft = $state<WorldMapConfig>({ points: [], routes: [], regions: [], party: [], start: null })
   let editorTab = $state<'points' | 'routes' | 'regions' | 'party'>('points')
@@ -47,6 +47,11 @@
   function send(action: TravelAction) {
     link.send({ type: 'travel', action })
   }
+  /** Промотать время кампании (календарь из настроек карты мира). */
+  function shift(minutes: number) {
+    const c = table.calendar
+    if (c) send({ kind: 'setCalendar', scene: scene.id, calendar: { date: c.date, minute: c.minute + minutes } })
+  }
 
   function pointLabel(point: TravelPoint) {
     return !destination && here?.id === point.id ? `${point.name} · позиция группы` : point.name
@@ -80,12 +85,15 @@
 </script>
 
 <div class="world">
-  <div class="head">
-    <div class="position">
-      <small>{editing ? 'Редактор карты мира' : destination ? 'Группа в пути' : 'Местоположение группы'}</small>
-      <strong>{here?.name ?? 'Начальная точка не задана'}{destination ? ' → ' + destination.name : ''}</strong>
-    </div>
-    {#if table.calendar}<span class="clock">{calendarLabel(table.calendar)}</span>{/if}
+  <div class="calendar glass">
+    <b>{editing && isMaster ? 'Правка карты мира' : here ? (destination ? `${here.name} → ${destination.name}` : here.name) : 'Начальная точка не задана'}</b>
+    {#if table.calendar}<small>{calendarLabel(table.calendar)}</small>{/if}
+    {#if isMaster && table.calendar && !editing}
+      <button class="b sm" disabled={blocked} onclick={() => shift(60)} title="Промотать время">+1 ч</button>
+      <button class="b sm" disabled={blocked} onclick={() => shift(480)}>+8 ч</button>
+    {/if}
+    {#if isMaster && !editing}<button class="b sm" onclick={onEdit}>Карта мира…</button>
+    {:else if isMaster}<button class="b sm" onclick={onDone} title="Несохранённые правки пропадут">Готово</button>{/if}
   </div>
   <div class="layout" class:edit={editing && isMaster}>
     <div class="canvas">
@@ -113,9 +121,14 @@
       </div>
     </div>
     {#if editing && isMaster}
-      <WorldEditor {table} {scene} {link} bind:draft bind:selected bind:tab={editorTab} {placing} onPlace={() => (placing = !placing)} />
+      <aside class="win editor">
+        <div class="hdr"><h2>Карта мира: правка</h2></div>
+        <div class="wbody"><WorldEditor {table} {scene} {link} bind:draft bind:selected bind:tab={editorTab} {placing} onPlace={() => (placing = !placing)} /></div>
+      </aside>
     {:else}
-      <section class="route-panel glass">
+      <section class="win travel">
+        <div class="hdr"><h2>Путешествие</h2></div>
+        <div class="wbody">
         {#if world?.encounter && isMaster}
           <h3>Случайная встреча</h3>
         {:else if pending}
@@ -167,6 +180,7 @@
             <button class="b ghost" onclick={() => { editorTab = 'regions'; onEdit() }}>Таблицы встреч</button>
           </div>
         {/if}
+        </div>
       </section>
     {/if}
   </div>
@@ -177,37 +191,50 @@
 {/if}
 
 <style>
-  .world { position: absolute; inset: 0; display: flex; flex-direction: column; z-index: 2; color: var(--text); background: #15100c; }
-  .head { padding: 12px 18px; display: flex; align-items: center; flex-wrap: wrap; gap: 12px; background: #21170f; border-bottom: 1px solid var(--seam2); }
-  .head span { display: inline-flex; align-items: center; gap: 8px; color: var(--brass-hi); }
-  .position { display: grid; gap: 3px; }
-  .position small { color: var(--muted); }
-  .position strong { color: var(--brass-hi); font: 20px var(--serif); }
-  .settings { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--seam2); padding-top: 7px; }
-  .route.chosen { border-color: var(--brass-hi); }
-  .route-panel h3 { flex-basis: 100%; }
-  .head .clock { color: var(--text); margin-left: auto; }
-  .layout { display: grid; grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-height: 0; }
-  .layout.edit { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(230px, 33%); }
-  .canvas { display: grid; place-items: center; overflow: auto; padding: 18px; min-height: 0; container-type: size; }
-  .map { position: relative; width: min(100cqw, calc(100cqh * var(--ratio)), 980px); aspect-ratio: var(--ratio); border: 1px solid #806542; border-radius: 4px; background: radial-gradient(ellipse at 25% 30%, #5f644b, transparent 48%), radial-gradient(ellipse at 80% 70%, #556267, transparent 65%), #887657; box-shadow: 0 0 20px #0009; }
+  .world { position: absolute; inset: 0; right: var(--side, 0px); z-index: 2; color: var(--text); background: #0b0a09; }
+  .calendar {
+    position: absolute; z-index: 21; top: 52px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center;
+    padding: 4px 10px; width: max-content; max-width: calc(100% - 20px); flex-wrap: wrap; justify-content: center;
+  }
+  .calendar b { font: 600 15px var(--serif); letter-spacing: .5px; }
+  .calendar small { color: var(--dim); }
+  .layout { position: absolute; inset: 0; }
+  .canvas { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; padding: 96px 18px 70px; container-type: size; }
+  .layout.edit .canvas { right: min(380px, 45%); }
+  .map { position: relative; width: min(100cqw, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio); border: 1px solid var(--line-hi); border-radius: 4px; background: radial-gradient(ellipse at 25% 30%, #5f644b, transparent 48%), radial-gradient(ellipse at 80% 70%, #556267, transparent 65%), #6b6457; box-shadow: 0 0 20px #0009; }
   .map-image, svg, .place { position: absolute; inset: 0; width: 100%; height: 100%; }
   .map-image { object-fit: fill; border-radius: inherit; }
   svg { pointer-events: none; }
   line { stroke: #f3db98; stroke-width: 2px; stroke-dasharray: 6 4; opacity: .9; }
-  line.edgeActive { stroke: #ffad73; stroke-width: 4px; }
+  line.edgeActive { stroke: var(--accent); stroke-width: 4px; }
   .place { z-index: 3; cursor: crosshair; border: 0; background: transparent; }
-  .point { position: absolute; background: none; border: 0; padding: 0; transform: translate(-50%, -50%); color: #f6e9c8; cursor: pointer; }
-  .pin { display: block; width: 13px; height: 13px; border: 2px solid #f0d08d; background: #292018; border-radius: 50%; }
-  .point.chosen .pin, .point:focus-visible .pin { outline: 3px solid #a8ddec; }
-  .point.here .pin { background: #f0d08d; }
-  .place-name { position: absolute; z-index: 1; top: 18px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 2px 4px; border-radius: 4px; background: #18120fdf; }
-  .party { position: absolute; z-index: 2; transform: translate(-125%, -120%); border: 1px solid #ffe0a1; padding: 4px; display: grid; place-items: center; border-radius: 50%; color: #ffe0a1; background: #703925; pointer-events: none; }
-  .route-panel { padding: 12px 18px; border-top: 1px solid var(--seam2); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-height: 40vh; overflow: auto; }
+  .point { position: absolute; background: none; border: 0; padding: 0; transform: translate(-50%, -50%); color: var(--text); cursor: pointer; }
+  .pin { display: block; width: 13px; height: 13px; border: 2px solid var(--brass-hi); background: #232120; border-radius: 50%; }
+  .point.chosen .pin, .point:focus-visible .pin { outline: 3px solid var(--accent); }
+  .point.here .pin { background: var(--brass-hi); }
+  .place-name { position: absolute; z-index: 1; top: 18px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 1px 5px; border-radius: 3px; background: #000c; font-size: 12px; }
+  .party { position: absolute; z-index: 2; transform: translate(-125%, -120%); border: 1px solid var(--accent); padding: 4px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: #8a3a0a; pointer-events: none; }
+
+  .win {
+    position: absolute; z-index: 22; display: flex; flex-direction: column; background: var(--panel-solid);
+    border: 1px solid var(--line-hi); border-radius: 6px; box-shadow: 0 6px 30px #000c; overflow: hidden;
+  }
+  .hdr { display: flex; align-items: center; padding: 4px 10px; background: #000a; border-bottom: 1px solid var(--line); min-height: 30px; flex: none; }
+  .hdr h2 { margin: 0; font: 600 14px var(--sans); }
+  .wbody { overflow: auto; min-height: 0; }
+  .travel { left: 8px; top: 96px; width: min(360px, calc(100% - 16px)); max-height: calc(100% - 180px); }
+  .travel .wbody { padding: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .editor { right: 8px; top: 96px; bottom: 8px; width: min(370px, 44%); }
   h3, p { margin: 0; }
-  h3 { color: var(--brass-hi); margin-right: 8px; }
-  .route { margin-right: 4px; }
+  h3 { flex-basis: 100%; font: 600 12px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; }
+  .route.chosen { border-color: var(--accent); }
   .encounter { color: #ffae8d; }
-  .actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  @media (max-width: 780px) { .layout.edit { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(150px, 1fr) minmax(0, 1fr); } }
+  .actions, .settings { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+  .settings { border-top: 1px solid var(--line); padding-top: 7px; }
+  small { color: var(--dim); }
+  @media (max-width: 780px) {
+    .layout.edit .canvas { right: 0; bottom: 50%; }
+    .editor { left: 8px; right: 8px; top: 50%; width: auto; }
+    .travel { left: 8px; right: 8px; width: auto; bottom: 8px; }
+  }
 </style>

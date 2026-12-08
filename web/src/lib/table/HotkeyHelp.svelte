@@ -71,12 +71,12 @@
   .back { position: absolute; inset: 0; z-index: 25; background: rgba(0, 0, 0, .55); display: grid; place-items: center; padding: 30px; }
   .box { width: min(720px, 100%); max-height: 100%; overflow-y: auto; padding: 14px 18px 18px; }
   .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-  .tt { font: 20px var(--serif); font-variant: small-caps; letter-spacing: .08em; color: var(--accent); }
+  .tt { font: 20px var(--serif); letter-spacing: .08em; color: var(--accent); }
   .cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 22px; }
-  h4 { margin: 10px 0 6px; font: 14px var(--serif); font-variant: small-caps; letter-spacing: .08em; color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--seam); padding-bottom: 3px; }
+  h4 { margin: 10px 0 6px; font: 14px var(--serif); letter-spacing: .08em; color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--seam); padding-bottom: 3px; }
   .row { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; font-size: 13px; color: var(--text); }
   kbd {
     flex: none; min-width: 26px; text-align: center; padding: 1px 6px; border-radius: 3px; font: 12px var(--sans); color: var(--accent);
-    background: #0c0907; box-shadow: inset 0 -1px 0 #000, 0 0 0 1px var(--seam);
+    background: #0006; box-shadow: inset 0 -1px 0 #000, 0 0 0 1px var(--seam);
   }
 </style>

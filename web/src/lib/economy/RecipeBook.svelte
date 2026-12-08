@@ -133,10 +133,10 @@
 <style>
   .book { display: grid; gap: 9px; padding-top: 10px; }
   .row, .fields { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-  .fields label { flex: 1; min-width: 100px; font: 13px var(--serif); }
+  .fields label { flex: 1; min-width: 100px; font-size: 12px; color: var(--muted); }
   .fields :is(input, select) { width: 100%; }
   .qty { width: 70px; }
-  .requirements { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 3px 10px; font-family: var(--serif); }
-  .requirements b { color: var(--rubric); font-weight: normal; margin-right: 4px; }
-  .reason { font-size: 13px; color: #70271c; }
+  .requirements { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 3px 10px; font-size: 13px; }
+  .requirements b { color: var(--brass); font-weight: 600; margin-right: 4px; }
+  .reason { font-size: 13px; color: #f0a8a0; }
 </style>

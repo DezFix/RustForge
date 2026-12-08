@@ -20,7 +20,9 @@ use tokio::net::TcpListener;
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
-pub use table::{Admitted, MASTER_COLOR, MASTER_NAME, Outbound, Table, Visibility, view_entry};
+pub use table::{
+    Admitted, MASTER_COLOR, MASTER_NAME, META_PICTURE, Outbound, Table, Visibility, view_entry,
+};
 
 pub use rustforge_systems::Registry;
 
@@ -99,6 +101,7 @@ pub async fn start(config: ServerConfig, table: Arc<Table>) -> std::io::Result<S
 
     let app = Router::new()
         .route("/ws", get(ws_route))
+        .route("/room", get(room_route))
         .route("/media/{name}", get(web::media))
         .route("/upload", axum::routing::post(web::upload_portrait));
     #[cfg(feature = "dev-master")]
@@ -129,6 +132,13 @@ pub async fn start(config: ServerConfig, table: Arc<Table>) -> std::io::Result<S
         shutdown,
         task,
     })
+}
+
+/// Название мира, система и сцена для экрана входа (до того, как игрок назовётся).
+async fn room_route(
+    axum::extract::State(state): axum::extract::State<AppState>,
+) -> axum::Json<rustforge_protocol::RoomInfo> {
+    axum::Json(state.table.room_info())
 }
 
 async fn ws_route(

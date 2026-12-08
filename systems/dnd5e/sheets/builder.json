@@ -1,0 +1,59 @@
+{
+ "step": "step",
+ "steps": [
+  {
+   "id": "species",
+   "label": "Вид",
+   "subtitle": "Кровь и наследие: от вида зависят чувства, скорость и врождённые дары.",
+   "component": "dnd5e.species"
+  },
+  {
+   "id": "class",
+   "label": "Класс",
+   "subtitle": "Призвание героя: чем он сражается и как растёт.",
+   "component": "dnd5e.class"
+  },
+  {
+   "id": "background",
+   "label": "Предыстория",
+   "subtitle": "Кем герой был до приключений — отсюда навыки, черта и бонусы.",
+   "component": "dnd5e.background"
+  },
+  {
+   "id": "abilities",
+   "label": "Характеристики",
+   "subtitle": "Из чего сделан ваш герой: сила рук, точность глаза, крепость духа.",
+   "component": "dnd5e.abilities"
+  },
+  {
+   "id": "skills",
+   "label": "Навыки",
+   "subtitle": "Чему герой научился за свою жизнь.",
+   "component": "dnd5e.skills"
+  },
+  {
+   "id": "gear",
+   "label": "Снаряжение",
+   "subtitle": "С чем герой выходит в путь.",
+   "component": "dnd5e.gear"
+  },
+  {
+   "id": "spells",
+   "label": "Заклинания",
+   "subtitle": "Магия, которую герой держит наготове.",
+   "component": "dnd5e.spells"
+  },
+  {
+   "id": "look",
+   "label": "Облик и история",
+   "subtitle": "Имя, лицо и то, что ведёт героя вперёд.",
+   "component": "dnd5e.look"
+  },
+  {
+   "id": "summary",
+   "label": "Итог",
+   "subtitle": "Всё ли на месте? Проверьте и отправляйтесь в путь.",
+   "component": "dnd5e.summary"
+  }
+ ]
+}

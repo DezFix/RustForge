@@ -59,7 +59,7 @@
     <legend>Кто бросает</legend>
     <label class="chk"><input type="checkbox" checked={picked.length === 0} onchange={() => (picked = [])} />Вся группа на сцене игроков</label>
     {#each group as c (c.id)}
-      <label class="chk"><input type="checkbox" checked={picked.includes(c.id)} onchange={() => toggle(c.id)} />{c.sheet.name}</label>
+      <label class="chk"><input type="checkbox" checked={picked.includes(c.id)} onchange={() => toggle(c.id)} />{c.sheet?.name || c.name}</label>
     {:else}
       <p class="dim">На сцене нет героев.</p>
     {/each}

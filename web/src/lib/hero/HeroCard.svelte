@@ -1,58 +1,54 @@
-<!-- Карточка героя на пергаменте: считается на сервере на лету («Откуда цифры»). -->
+<!-- Карточка героя в правой колонке «Героев»: портрет, главные числа и
+     «Откуда цифры» (считается на сервере). Для систем без этих чисел —
+     только портрет, имя и строка из каталога. -->
 <script lang="ts">
   import type { Character } from './character'
   import type { TableLink } from '../table/state.svelte'
   import Medallion from './Medallion.svelte'
   import { abilityName, signed } from './srd'
 
-  let { c, link }: { c: Character; link: TableLink } = $props()
-  const d = $derived(c.derived)
-  const perception = $derived(d.passivePerception)
+  let { c, line = '', link, onPortrait }: { c: Character; line?: string; link: TableLink; onPortrait?: () => void } = $props()
+  // Числа D&D (у других систем в записи их нет).
+  const d = $derived(c.derived?.explain ? c.derived : undefined)
+  const sheet = $derived(c.sheet)
 </script>
 
-<div class="parch card">
-  <div class="center">
-    <Medallion portrait={c.sheet.portrait} color={c.sheet.color} name={c.sheet.name} {link} size={78} ring="#8a6a38" />
-  </div>
-  <h2 class="sc name">{c.sheet.name || 'Безымянный'}</h2>
-  <div class="line">{d.line || 'вид, класс и предыстория ещё не выбраны'}</div>
-  <div class="rule"></div>
-  <div class="stats">
-    <div><span class="rub">КЗ</span><b>{d.ac}</b></div>
-    <div><span class="rub">Хиты</span><b>{d.hpMax}</b></div>
-    <div><span class="rub">Мастерство</span><b>{signed(d.prof)}</b></div>
-    <div><span class="rub">Иниц.</span><b>{signed(d.initiative)}</b></div>
-    <div><span class="rub">Скорость</span><b>{d.speed}</b></div>
-    <div><span class="rub">Внимат.</span><b>{perception}</b></div>
-  </div>
-  <div class="rule"></div>
-  <div class="rub head">Откуда цифры</div>
-  <div class="txt">
-    {#each d.explain as e (e.label)}
-      <div>{e.label} <em>{e.value}</em> = {e.formula}</div>
-    {/each}
-  </div>
-  <div class="rub head">Спасброски</div>
-  <div class="txt">
-    {#each d.saves.filter((s) => s.proficient) as s (s.ability)}
-      <span class="save">◆ {abilityName(s.ability)} {signed(s.bonus)}</span>
-    {:else}
-      <span class="none">класс ещё не выбран</span>
-    {/each}
-  </div>
+<div class="hcard">
+  <button class="portrait" onclick={onPortrait} disabled={!onPortrait} title={onPortrait ? 'Сменить портрет' : ''}>
+    <Medallion portrait={sheet?.portrait} color={sheet?.color ?? '#555'} name={sheet?.name || c.name} {link} size={96} />
+  </button>
+  <h2>{sheet?.name || c.name || 'Безымянный'}</h2>
+  <div class="sub">{d?.line || line || 'вид, класс и предыстория ещё не выбраны'}</div>
+  {#if d}
+    <div class="kv">
+      <div><b>{d.ac}</b><small>КЗ</small></div>
+      <div><b>{d.hpMax}</b><small>Хиты</small></div>
+      <div><b>{signed(d.prof)}</b><small>Мастер.</small></div>
+      <div><b>{signed(d.initiative)}</b><small>Иниц.</small></div>
+      <div><b>{d.speed}</b><small>Скорость</small></div>
+      <div><b>{d.passivePerception}</b><small>Внимат.</small></div>
+    </div>
+    {#if d.explain.length}
+      <div class="why"><b>Откуда цифры:</b>
+        {#each d.explain as e, i (e.label)}{i ? ' · ' : ' '}{e.label} {e.value} = {e.formula}{/each}
+      </div>
+    {/if}
+    <div class="why"><b>Спасброски:</b>
+      {#each d.saves.filter((s) => s.proficient) as s, i (s.ability)}{i ? ', ' : ' '}{abilityName(s.ability)} {signed(s.bonus)}{:else} класс ещё не выбран{/each}
+    </div>
+  {/if}
 </div>
 
 <style>
-  .card { border-radius: 3px; padding: 20px 18px; min-height: 100%; }
-  .center { display: flex; justify-content: center; }
-  .name { text-align: center; font-size: 26px; margin-top: 12px; color: #2a1608; }
-  .line { text-align: center; font-family: var(--serif); font-style: italic; color: #5a4128; }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; font-family: var(--serif); margin: 12px 0; }
-  .stats span { display: block; font-size: 11px; }
-  .stats b { font-size: 26px; font-weight: normal; }
-  .head { font-size: 13px; margin: 10px 0 4px; }
-  .txt { font-family: var(--serif); font-size: 14px; line-height: 1.65; color: #3a2412; }
-  .txt em { font-style: normal; color: #7a1a12; }
-  .save { margin-right: 12px; white-space: nowrap; }
-  .none { font-style: italic; color: #7a6448; }
+  .portrait { display: block; margin: 4px auto 8px; background: none; border: 0; padding: 0; border-radius: 50%; cursor: pointer; }
+  .portrait:disabled { cursor: default; }
+  .portrait:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--accent); }
+  h2 { text-align: center; margin: 0; font: 600 22px var(--serif); }
+  .sub { text-align: center; color: var(--dim); font-size: 12.5px; margin-bottom: 10px; }
+  .kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .kv div { border: 1px solid var(--line); border-radius: 4px; text-align: center; padding: 3px; background: #0004; }
+  .kv b { display: block; font-size: 18px; }
+  .kv small { color: var(--dim); font-size: 10.5px; text-transform: uppercase; }
+  .why { margin-top: 10px; font-size: 12.5px; color: var(--dim); line-height: 1.5; }
+  .why b { color: var(--text); }
 </style>

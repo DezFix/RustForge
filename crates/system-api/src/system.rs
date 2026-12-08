@@ -104,6 +104,16 @@ pub trait GameSystem: Send + Sync {
     /// Что ядро знает о герое: строка в списке героев, зрение, хиты для токена.
     fn hero_card(&self, hero: &ActorRecord) -> HeroCard;
 
+    /// Компендиумы из пакета системы (у «Простой к6» — противники).
+    fn packs(&self) -> Vec<rustforge_protocol::wiki::PackFile> {
+        Vec::new()
+    }
+
+    /// Разметка листов и переводы подписей для клиента (из пакета системы).
+    fn sheets(&self) -> Option<rustforge_protocol::sheet::SystemSheets> {
+        None
+    }
+
     /// Листы героев, которые видит `viewer`.
     fn characters_for(&self, world: &World, viewer: &str) -> Vec<ActorRecord>;
 

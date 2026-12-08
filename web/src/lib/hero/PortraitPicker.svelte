@@ -58,7 +58,7 @@
     {@const on = current?.kind === 'gallery' && current.id === g.id}
     <button class="pt" class:on class:taken={!!taken} disabled={!!taken} onclick={() => onPick({ kind: 'gallery', id: g.id })}
       title={taken ? `Занят: ${taken}` : g.name}>
-      <img src="/portraits/{g.id}.svg" alt="" draggable="false" />
+      <img src="/portraits/{g.id}.webp" alt="" draggable="false" />
       <span class="cap">{taken ? `занят · ${taken}` : g.name}</span>
     </button>
   {/each}
@@ -73,7 +73,7 @@
   .row { display: flex; align-items: center; gap: 22px; margin-bottom: 14px; }
   .col { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
   .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
-  .pt { position: relative; padding: 0; border: 2px solid #0c0907; border-radius: 4px; overflow: hidden; cursor: pointer; background: #0c0907; aspect-ratio: 1; box-shadow: 0 0 0 1px var(--seam2); }
+  .pt { position: relative; padding: 0; border: 2px solid #0006; border-radius: 4px; overflow: hidden; cursor: pointer; background: #0006; aspect-ratio: 1; box-shadow: 0 0 0 1px var(--seam2); }
   .pt img { width: 100%; height: 100%; display: block; }
   .pt .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 4px; font: 11px var(--serif); color: #e8dcc0; background: linear-gradient(transparent, rgba(0, 0, 0, .85)); text-align: center; }
   .pt:hover { box-shadow: 0 0 0 1px var(--brass); }

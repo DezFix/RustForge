@@ -6,5 +6,20 @@
   "author": "RustForge",
   "license": "Код — MIT, правила — SRD 5.2.1 (CC-BY-4.0)",
   "description": "Пятая редакция по SRD 5.2.1: герои, бой, заклинания, опыт, отдых и экономика.",
-  "rules": "rules.wasm"
+  "rules": "rules.wasm",
+  "sheets": {
+    "actor": "sheets/actor.json",
+    "item": "sheets/item.json",
+    "builder": "sheets/builder.json"
+  },
+  "languages": [
+    {
+      "lang": "ru",
+      "path": "lang/ru.json"
+    }
+  ],
+  "lists": {
+    "spells": "lists/spells.json",
+    "items": "lists/items.json"
+  }
 }

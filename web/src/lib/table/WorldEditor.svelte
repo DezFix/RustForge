@@ -105,7 +105,7 @@
         </div>
       {/each}
     {:else if tab === 'regions'}
-      <button class="b" onclick={() => draft.regions.push({ id: newId(), name: `Регион ${draft.regions.length + 1}`, travelEvery: 60, restEvery: 120, chance: 25, encounters: [] })}>Добавить регион</button>
+      <button class="b" onclick={() => draft.regions.push({ id: newId(), name: `Регион ${draft.regions.length + 1}`, travelEvery: 60, restEvery: 120, chance: 25, encounters: [], table: null })}>Добавить регион</button>
       {#each draft.regions as region (region.id)}
         <div class="item">
           <label>Название региона<input class="f" maxlength="80" bind:value={region.name} /></label>
@@ -115,6 +115,11 @@
           </div>
           <small>Интервал 15–1440 минут, 0 отключает проверку.</small>
           <label>Вероятность встречи, %<input class="f" type="number" min="0" max="100" bind:value={region.chance} /></label>
+          <label>Таблица встреч<select class="f" bind:value={region.table}>
+            <option value={null}>Список встреч ниже</option>
+            {#each table.rollTables as rt (rt.id)}<option value={rt.id}>{rt.name} ({rt.formula})</option>{/each}
+          </select></label>
+          {#if region.table}<small>Встреча — бросок этой таблицы (вкладка «Таблицы»); список ниже не используется.</small>{/if}
           {#each region.encounters as encounter, i}
             <div class="encounter">
               <label>Встреча {i + 1}<input class="f" maxlength="80" bind:value={encounter.name} /></label>
@@ -135,7 +140,7 @@
         <label class="check"><input type="checkbox" checked={draft.party.includes(hero.id)} onchange={(e) => {
           if (e.currentTarget.checked) draft.party.push(hero.id)
           else draft.party = draft.party.filter((id) => id !== hero.id)
-        }} />{hero.sheet.name || 'Безымянный герой'}</label>
+        }} />{hero.sheet?.name || hero.name || 'Безымянный герой'}</label>
       {:else}<small>Сначала завершите создание героев.</small>{/each}
       <div class="item">
         <label>Первый день кампании<input class="f" type="date" bind:value={date} /></label>
@@ -153,7 +158,7 @@
 </aside>
 
 <style>
-  .editor { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--seam2); background: #24190f; }
+  .editor { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--seam2); background: #232120; }
   .tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; }
   .b { padding-inline: 8px; }
   .body { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; overflow: auto; padding: 0 10px 10px; }

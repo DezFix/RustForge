@@ -75,6 +75,11 @@ export class PlayerConnection {
   #retry: ReturnType<typeof setTimeout> | null = null
 
   constructor() {
+    // Экран входа: мир, система и сцена ещё до того, как игрок назовётся.
+    fetch('/room')
+      .then((r) => (r.ok ? (r.json() as Promise<RoomInfo>) : null))
+      .then((room) => room && !this.room && (this.room = room))
+      .catch(() => {})
     const token = localStorage.getItem(TOKEN_KEY)
     if (token) {
       this.phase = 'connecting'

@@ -4,17 +4,73 @@
       "id": "main",
       "label": "SD6.tabMain",
       "fields": [
-        { "path": "might", "kind": "number" },
-        { "path": "agility", "kind": "number" },
-        { "path": "wits", "kind": "number" },
-        { "path": "hp", "kind": "counter", "max": "derived.maxHp" }
+        {
+          "path": "might",
+          "kind": "number",
+          "label": "SD6.might"
+        },
+        {
+          "path": "agility",
+          "kind": "number",
+          "label": "SD6.agility"
+        },
+        {
+          "path": "wits",
+          "kind": "number",
+          "label": "SD6.wits"
+        },
+        {
+          "path": "hp",
+          "kind": "counter",
+          "max": "derived.maxHp",
+          "label": "SD6.hp"
+        }
       ],
       "actions": true
     },
     {
       "id": "notes",
       "label": "SD6.tabNotes",
-      "fields": [{ "path": "notes", "kind": "text" }]
+      "fields": [
+        {
+          "path": "notes",
+          "kind": "text",
+          "label": "SD6.notes"
+        }
+      ]
     }
-  ]
+  ],
+  "data": "data",
+  "edit": {
+    "op": "edit",
+    "actor": "$actor",
+    "data": "$data"
+  },
+  "header": {
+    "subtitle": "",
+    "stats": [
+      {
+        "label": "SD6.hp",
+        "value": "{data.hp}/{derived.maxHp}"
+      },
+      {
+        "label": "SD6.defense",
+        "value": "{derived.defense}"
+      }
+    ]
+  },
+  "actions": {
+    "request": {
+      "op": "actions",
+      "actor": "$actor"
+    },
+    "use": {
+      "op": "use",
+      "actor": "$actor",
+      "action": "$action",
+      "targets": [
+        "$target"
+      ]
+    }
+  }
 }

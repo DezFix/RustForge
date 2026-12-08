@@ -4,7 +4,7 @@
 «RustForge» — название проекта (раньше — рабочее «DnD-Fan»).
 
 - План и критерии этапов: [PLAN.md](PLAN.md)
-- Макет интерфейса: [docs/mockup/index.html](docs/mockup/index.html)
+- Макет интерфейса: [docs/mockup/foundry.html](docs/mockup/foundry.html)
 - Правила работы над проектом: [CLAUDE.md](CLAUDE.md)
 
 ## Что нужно

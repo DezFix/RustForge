@@ -143,10 +143,13 @@ fn article(
             summary: summary.to_owned(),
             visible: true,
             art: None,
+            folder: None,
+            pack: None,
             inventory_item: matches!(section, WikiSection::Equipment | WikiSection::MagicItems)
                 .then_some(true),
         },
         body,
+        pages: Vec::new(),
         facts,
         source: Some(SRD_SOURCE.to_owned()),
         editable: false,

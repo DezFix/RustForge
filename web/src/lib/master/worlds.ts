@@ -3,12 +3,39 @@ import { backend } from './backend'
 import { ask, open, save } from '@tauri-apps/plugin-dialog'
 import type { WorldInfo } from '../protocol/WorldInfo'
 import type { LanOffer } from '../protocol/LanOffer'
+import type { SystemEntry } from '../protocol/SystemEntry'
 import { isDevMaster } from '../env'
 
 export const worldsList = () => backend.invoke<WorldInfo[]>('worlds_list')
-export const worldCreate = (name: string) => backend.invoke<WorldInfo>('world_create', { name })
+export const worldCreate = (name: string, system: string, campaign: string) =>
+  backend.invoke<WorldInfo>('world_create', { name, system, campaign })
 export const worldOpen = (id: string) => backend.invoke<WorldInfo>('world_open', { id })
 export const worldDelete = (id: string) => backend.invoke<void>('world_delete', { id })
+
+export const systemsList = () => backend.invoke<SystemEntry[]>('systems_list')
+export const systemRemove = (id: string) => backend.invoke<void>('system_remove', { id })
+
+/** Установить систему из папки (`folder`) или ZIP. `null` — пользователь передумал. */
+export async function installSystem(folder: boolean): Promise<SystemEntry | null> {
+  const path = await open(folder
+    ? { title: 'Папка системы (с system.json)', directory: true, multiple: false }
+    : { title: 'Архив системы', directory: false, multiple: false, filters: [{ name: 'Пакет системы', extensions: ['zip'] }] })
+  if (!path || Array.isArray(path)) return null
+  return backend.invoke<SystemEntry>('system_install', { path })
+}
+
+const pictures = new Map<string, string>()
+/** Картинка карточки мира (URL в памяти окна). */
+export async function worldPicture(w: WorldInfo): Promise<string | null> {
+  if (!w.picture) return null
+  const key = `${w.id}/${w.picture}`
+  const cached = pictures.get(key)
+  if (cached) return cached
+  const bytes = await backend.invoke<ArrayBuffer>('world_picture', { id: w.id, name: w.picture })
+  const url = URL.createObjectURL(new Blob([bytes]))
+  pictures.set(key, url)
+  return url
+}
 
 const ARCHIVE = [{ name: 'Архив RustForge', extensions: ['zip'] }]
 

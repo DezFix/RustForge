@@ -17,4 +17,12 @@ summary: string,
 /**
  * Видна игрокам (статьи SRD — всегда).
  */
-visible: boolean, inventoryItem?: boolean, art?: WikiArt, };
+visible: boolean, inventoryItem?: boolean, art?: WikiArt, 
+/**
+ * Папка предмета мира в каталоге «Предметы».
+ */
+folder?: string, 
+/**
+ * Пакет компендиума, откуда запись (`None` — статья мира).
+ */
+pack?: string, };

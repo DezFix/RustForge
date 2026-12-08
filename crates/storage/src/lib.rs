@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use rustforge_protocol::drawing::Drawing;
+use rustforge_protocol::tables::RollTable;
 use rustforge_protocol::vision::{Light, Wall};
+use rustforge_protocol::wiki::PackFile;
 use rustforge_protocol::{
     Campaign, ChatEntry, ItemRecord, Note, Scene, SceneObject, Token, TokenTemplate,
 };
@@ -22,7 +24,7 @@ pub use archive::{
     MAX_ARCHIVE_SIZE, export_campaign, export_shared_world, export_world, import_world,
 };
 
-const SCHEMA_VERSION: i32 = 9;
+const SCHEMA_VERSION: i32 = 10;
 pub const DB_FILE: &str = "world.sqlite";
 pub const ASSETS_DIR: &str = "assets";
 
@@ -59,6 +61,8 @@ enum Kind {
     Recipes,
     Items,
     Drawings,
+    Packs,
+    RollTables,
 }
 
 impl Kind {
@@ -78,6 +82,8 @@ impl Kind {
             Self::Recipes => "recipes",
             Self::Items => "items",
             Self::Drawings => "drawings",
+            Self::Packs => "packs",
+            Self::RollTables => "roll_tables",
         }
     }
 }
@@ -232,6 +238,14 @@ impl Store {
                  PRAGMA user_version = 9;",
             )?;
         }
+        if version < 10 {
+            // Пакеты компендиумов мира и таблицы случайных результатов.
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS packs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS roll_tables (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 PRAGMA user_version = 10;",
+            )?;
+        }
         Ok(Self { conn, dir, assets })
     }
 
@@ -379,6 +393,34 @@ impl Store {
 
     pub fn delete_item(&self, id: &str) -> Result<()> {
         self.remove(Kind::Items, id)
+    }
+
+    // --- пакеты компендиумов мира ---
+
+    pub fn packs(&self) -> Result<Vec<PackFile>> {
+        self.all(Kind::Packs)
+    }
+
+    pub fn save_pack(&self, pack: &PackFile) -> Result<()> {
+        self.put(Kind::Packs, &pack.id, None, pack)
+    }
+
+    pub fn delete_pack(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Packs, id)
+    }
+
+    // --- таблицы случайных результатов ---
+
+    pub fn roll_tables(&self) -> Result<Vec<RollTable>> {
+        self.all(Kind::RollTables)
+    }
+
+    pub fn save_roll_table(&self, table: &RollTable) -> Result<()> {
+        self.put(Kind::RollTables, &table.id, None, table)
+    }
+
+    pub fn delete_roll_table(&self, id: &str) -> Result<()> {
+        self.remove(Kind::RollTables, id)
     }
 
     pub fn transaction(&self, save: impl FnOnce(&Self) -> Result<()>) -> Result<()> {

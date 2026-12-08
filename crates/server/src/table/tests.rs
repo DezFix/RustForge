@@ -269,6 +269,7 @@ fn travel_resumes_a_saved_route_after_a_tactical_encounter_without_leaking_detai
                 name: "Засада".into(),
                 tactical: Some("ambush".into()),
             }],
+            table: None,
         }],
         start: Some("village".into()),
         party: Vec::new(),
@@ -456,6 +457,7 @@ fn travel_interrupted_short_rest_changes_time_without_healing_and_completed_rest
                 name: "Волки".into(),
                 tactical: None,
             }],
+            table: None,
         }],
         party: vec!["hero".into()],
         ..Default::default()
@@ -1380,6 +1382,8 @@ fn campaigns_and_world_structure() {
     let lib = t.snapshot(MASTER_ID, None).library.unwrap();
     assert_eq!(lib.world_name, "Тени Серого Предела");
     assert_eq!(t.room_info().title, "Тени Серого Предела");
+    assert!(!t.room_info().scene.is_empty());
+    assert!(!t.room_info().system.is_empty());
     assert_eq!(lib.campaigns.len(), 2);
     assert_eq!(lib.scenes.len(), 2, "в новой кампании сразу есть сцена");
     let second = lib.campaigns[1].id.clone();
@@ -2322,6 +2326,7 @@ fn draft_article(title: &str, visible: bool) -> rustforge_protocol::wiki::WikiDr
         summary: String::new(),
         body: "Тайный склад контрабандистов под мельницей.".into(),
         visible,
+        pages: Vec::new(),
         system: Default::default(),
     }
 }
@@ -2362,7 +2367,7 @@ fn hidden_world_articles_never_reach_players() {
             .any(|m| matches!(m, ServerMsg::WikiResults { req: 7, hits, .. } if hits.is_empty()))
     );
     assert!(denied(&msgs), "прямой запрос скрытой статьи отклонён");
-    assert!(msgs.iter().any(|m| matches!(m, ServerMsg::WikiCatalog { articles } if articles.iter().all(|a| a.id != "world/mill") && articles.len() > 500)));
+    assert!(msgs.iter().any(|m| matches!(m, ServerMsg::WikiCatalog { articles, .. } if articles.iter().all(|a| a.id != "world/mill") && articles.len() > 500)));
     // Игрок не может писать статьи.
     let mut rx = t.subscribe();
     t.act(
@@ -2675,6 +2680,7 @@ fn magical_templates_require_authority_and_keep_instance_charges() {
                 summary: String::new(),
                 body: "Пускает россыпь искр.".into(),
                 visible: false,
+                pages: Vec::new(),
                 system: rustforge_dnd5e::item_data(&ItemTemplate {
                     kind: "Талисман".into(),
                     rarity: "редкий".into(),
@@ -3232,6 +3238,7 @@ fn world_items_are_records_and_old_articles_migrate() {
                     summary: String::new(),
                     body: "Кольцо из старого мира.".into(),
                     visible: false,
+                    pages: Vec::new(),
                     system: rustforge_dnd5e::item_data(&ItemTemplate {
                         kind: "Кольцо".into(),
                         ..Default::default()
@@ -3269,6 +3276,7 @@ fn world_items_are_records_and_old_articles_migrate() {
                 summary: String::new(),
                 body: "Тёплый на ощупь.".into(),
                 visible: false,
+                pages: Vec::new(),
                 system: rustforge_dnd5e::item_data(&ItemTemplate {
                     kind: "Амулет".into(),
                     ..Default::default()
@@ -3632,4 +3640,473 @@ fn hero_actions_scrolls_and_token_defense_follow_rules() {
     assert_eq!(defense(&stranger, &mut rx), None);
     t.act(MASTER_ID, ask("monster"));
     assert!(defense(MASTER_ID, &mut rx).is_some());
+}
+
+/// Папки каталогов: мастер раскладывает персонажей, заготовки и предметы мира,
+/// папки переживают перезапуск и правку статьи; игроку нельзя.
+#[test]
+fn catalog_folders_survive_edits_and_restart() {
+    use rustforge_dnd5e::inventory::ItemTemplate;
+    use rustforge_protocol::Catalog;
+    use rustforge_protocol::wiki::{WikiDraft, WikiSection};
+
+    let dir = tempfile::tempdir().unwrap();
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    new_hero(&t, &anya, "hero", CharacterStart::Random);
+    let amulet = || WikiDraft {
+        section: WikiSection::Homebrew,
+        title: "Амулет".into(),
+        summary: String::new(),
+        body: "Тёплый на ощупь.".into(),
+        visible: true,
+        pages: Vec::new(),
+        system: rustforge_dnd5e::item_data(&ItemTemplate {
+            kind: "Амулет".into(),
+            ..Default::default()
+        }),
+    };
+    t.act(
+        MASTER_ID,
+        ClientMsg::WikiSave {
+            id: Some("world/amulet".into()),
+            draft: amulet(),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::SaveTemplate {
+            id: Some("goblin".into()),
+            template: rustforge_protocol::TemplateDraft {
+                name: "Гоблин".into(),
+                size: 1,
+                color: "#336633".into(),
+                note: String::new(),
+            },
+        },
+    );
+    let folder = |catalog, id: &str, name: &str| ClientMsg::SetFolder {
+        catalog,
+        id: id.into(),
+        folder: Some(format!("  {name}  ")),
+    };
+    let mut rx = t.subscribe();
+    t.act(&anya, folder(Catalog::Actors, "hero", "Мои"));
+    assert!(denied(&seen(&mut rx, &anya)), "папки раскладывает мастер");
+    t.act(MASTER_ID, folder(Catalog::Actors, "hero", "Отряд"));
+    t.act(MASTER_ID, folder(Catalog::Templates, "goblin", "Гоблины"));
+    t.act(
+        MASTER_ID,
+        folder(Catalog::Items, "world/amulet", "Сокровища"),
+    );
+    let msgs = seen(&mut rx, &anya);
+    assert!(msgs.iter().any(|m| matches!(m,
+        ServerMsg::CharacterUpsert { character } if character.folder.as_deref() == Some("Отряд"))));
+    assert!(msgs.iter().any(|m| matches!(m,
+        ServerMsg::WikiChanged { meta } if meta.folder.as_deref() == Some("Сокровища"))));
+    assert!(
+        msgs.iter().any(|m| matches!(m,
+        ServerMsg::Heroes { heroes } if heroes[0].folder.as_deref() == Some("Отряд"))),
+        "игроки видят папки героев"
+    );
+    t.act(MASTER_ID, folder(Catalog::Items, "srd/nope", "X"));
+    assert!(denied(&seen(&mut rx, MASTER_ID)));
+    // Правка статьи и заготовки не выкладывает их из папок.
+    t.act(
+        MASTER_ID,
+        ClientMsg::WikiSave {
+            id: Some("world/amulet".into()),
+            draft: amulet(),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::SaveTemplate {
+            id: Some("goblin".into()),
+            template: rustforge_protocol::TemplateDraft {
+                name: "Гоблин-лучник".into(),
+                size: 1,
+                color: "#336633".into(),
+                note: String::new(),
+            },
+        },
+    );
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    let inner = t.lock();
+    assert_eq!(inner.characters[0].folder.as_deref(), Some("Отряд"));
+    assert_eq!(inner.templates[0].folder.as_deref(), Some("Гоблины"));
+    assert_eq!(inner.items[0].folder.as_deref(), Some("Сокровища"));
+    let catalog = inner.wiki.catalog(true);
+    let meta = catalog.iter().find(|a| a.id == "world/amulet").unwrap();
+    assert_eq!(meta.folder.as_deref(), Some("Сокровища"));
+    drop(inner);
+    // Пустое имя — обратно в корень.
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetFolder {
+            catalog: Catalog::Actors,
+            id: "hero".into(),
+            folder: Some("   ".into()),
+        },
+    );
+    assert_eq!(t.lock().characters[0].folder, None);
+}
+
+/// Компендиумы: пакеты системы по разделам, пакет мира от мастера и пакет
+/// плагина; поиск по всем пакетам со стеммером; импорт записи в мир.
+#[test]
+fn compendium_packs_search_and_import() {
+    use rustforge_protocol::wiki::{PackEntry, PackFile, PackSource, WikiFilter, WikiSection};
+
+    let dir = tempfile::tempdir().unwrap();
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let pack = PackFile {
+        id: "swamp".into(),
+        label: "Болотные истории".into(),
+        source: "Своё, CC-BY-4.0".into(),
+        entries: vec![PackEntry {
+            id: "hag".into(),
+            section: WikiSection::People,
+            title: "Болотная ведьма".into(),
+            summary: String::new(),
+            body: "Ведьма варит зелья из тины у старой мельницы.".into(),
+            system: Default::default(),
+        }],
+    };
+    let mut rx = t.subscribe();
+    t.act(
+        &anya,
+        ClientMsg::PackSave {
+            pack: Box::new(pack.clone()),
+        },
+    );
+    assert!(denied(&seen(&mut rx, &anya)), "пакеты загружает мастер");
+    t.act(
+        MASTER_ID,
+        ClientMsg::PackSave {
+            pack: Box::new(pack.clone()),
+        },
+    );
+    let errors = t.add_plugin_packs(&[PackFile {
+        id: "relics".into(),
+        label: "Реликвии".into(),
+        source: String::new(),
+        entries: vec![PackEntry {
+            id: "lamp".into(),
+            section: WikiSection::Homebrew,
+            title: "Лампа зелий".into(),
+            summary: String::new(),
+            body: "Светит зелёным.".into(),
+            system: Default::default(),
+        }],
+    }]);
+    assert!(errors.is_empty());
+    {
+        let inner = t.lock();
+        let packs = inner.wiki.packs();
+        let src = |s| packs.iter().filter(|p| p.source == s).count();
+        assert!(
+            src(PackSource::System) >= 3,
+            "заклинания, бестиарий, предметы"
+        );
+        assert!(
+            packs
+                .iter()
+                .any(|p| p.id == "system-spells" && p.count > 100)
+        );
+        assert_eq!((src(PackSource::Plugin), src(PackSource::World)), (1, 1));
+        // Поиск по всем пакетам с русским стеммером: «зелье» → «зелья», «Лампа зелий».
+        let all = inner.wiki.search("зелье", &WikiFilter::default(), true);
+        let found = rustforge_wiki::titles(&all.hits);
+        assert!(found.contains(&"Болотная ведьма".to_owned()), "{found:?}");
+        assert!(found.contains(&"Лампа зелий".to_owned()), "{found:?}");
+        let only = inner.wiki.search(
+            "зелье",
+            &WikiFilter {
+                pack: Some("world-swamp".into()),
+                ..Default::default()
+            },
+            true,
+        );
+        assert_eq!(rustforge_wiki::titles(&only.hits), ["Болотная ведьма"]);
+    }
+    // Импорт: запись пакета — статья мира с источником; монстр — ещё и заготовка.
+    t.act(
+        &anya,
+        ClientMsg::WikiImport {
+            id: "pack/world-swamp/hag".into(),
+        },
+    );
+    assert!(denied(&seen(&mut rx, &anya)));
+    t.act(
+        MASTER_ID,
+        ClientMsg::WikiImport {
+            id: "pack/world-swamp/hag".into(),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::WikiImport {
+            id: "monster/goblin-warrior".into(),
+        },
+    );
+    {
+        let inner = t.lock();
+        let world: Vec<_> = inner
+            .wiki
+            .catalog(false)
+            .into_iter()
+            .filter(|a| a.id.starts_with("world/"))
+            .collect();
+        let hag = world.iter().find(|a| a.title == "Болотная ведьма").unwrap();
+        assert_eq!(hag.section, WikiSection::People);
+        assert!(
+            !hag.visible,
+            "импорт скрыт от игроков, пока мастер не покажет"
+        );
+        let body = &inner.wiki.get(&hag.id).unwrap().body;
+        assert!(body.contains("Источник: Своё, CC-BY-4.0"), "{body}");
+        let goblin = world
+            .iter()
+            .find(|a| a.section == WikiSection::Homebrew)
+            .unwrap();
+        let gb = &inner.wiki.get(&goblin.id).unwrap().body;
+        assert!(gb.contains("Источник: "), "{gb}");
+        assert_eq!(inner.templates.len(), 1, "монстр стал заготовкой токена");
+    }
+    // Пакет мира переживает перезапуск, а удалять его может только мастер.
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    assert!(t.lock().wiki.get("pack/world-swamp/hag").is_some());
+    t.act(MASTER_ID, ClientMsg::PackDelete { id: "swamp".into() });
+    assert!(t.lock().wiki.get("pack/world-swamp/hag").is_none());
+    assert!(t.lock().store.packs().unwrap().is_empty());
+}
+
+/// Журнал: страницы, секреты мастера не уходят игрокам (открытие, показ,
+/// поиск), старые статьи становятся записью с одной страницей.
+#[test]
+fn journal_pages_hide_secrets_and_old_articles_migrate() {
+    use rustforge_protocol::wiki::{JournalPage, WikiDraft, WikiFilter, WikiSection};
+    use rustforge_storage::WorldArticle;
+
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let store = Store::open(dir.path()).unwrap();
+        store
+            .save_article(&WorldArticle {
+                id: "world/old".into(),
+                draft: WikiDraft {
+                    section: WikiSection::Places,
+                    title: "Старая мельница".into(),
+                    summary: String::new(),
+                    body: "Мельница скрипит по ночам.".into(),
+                    visible: true,
+                    pages: Vec::new(),
+                    system: Default::default(),
+                },
+            })
+            .unwrap();
+    }
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    {
+        let inner = t.lock();
+        let old = &inner.store.articles().unwrap()[0].draft;
+        assert!(old.body.is_empty());
+        assert_eq!(old.pages.len(), 1);
+        assert_eq!(old.pages[0].body, "Мельница скрипит по ночам.");
+        assert_eq!(old.pages[0].id, "p1");
+        assert!(
+            inner
+                .wiki
+                .get("world/old")
+                .unwrap()
+                .body
+                .contains("скрипит")
+        );
+    }
+    let page = |title: &str, body: &str, secret| JournalPage {
+        id: String::new(),
+        title: title.into(),
+        body: body.into(),
+        secret,
+    };
+    t.act(
+        MASTER_ID,
+        ClientMsg::WikiSave {
+            id: Some("world/crypt".into()),
+            draft: WikiDraft {
+                section: WikiSection::Plot,
+                title: "Затопленный склеп".into(),
+                summary: String::new(),
+                body: String::new(),
+                visible: true,
+                pages: vec![
+                    page(
+                        "Вход",
+                        "Вода по колено. Там ждёт [[@actor:hero|Кира]].",
+                        false,
+                    ),
+                    page("Тайна", "Культист Мара прячет идола.", true),
+                ],
+                system: Default::default(),
+            },
+        },
+    );
+    {
+        let inner = t.lock();
+        let a = inner.wiki.get("world/crypt").unwrap();
+        assert_eq!(a.pages.len(), 2, "мастеру — все страницы");
+        assert_eq!(
+            (a.pages[0].id.as_str(), a.pages[1].id.as_str()),
+            ("p1", "p2")
+        );
+        assert!(!a.body.contains("идола"), "секрет не в тексте для поиска");
+        assert!(a.meta.summary.contains("Вход") || a.meta.summary.contains("Вода"));
+        let hits = inner.wiki.search("идол", &WikiFilter::default(), true);
+        assert!(hits.hits.is_empty(), "игрок не найдёт секрет поиском");
+    }
+    let mut rx = t.subscribe();
+    t.act(
+        &anya,
+        ClientMsg::WikiOpen {
+            id: "world/crypt".into(),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::WikiShow {
+            id: "world/crypt".into(),
+        },
+    );
+    let msgs = seen(&mut rx, &anya);
+    let pages: Vec<_> = msgs
+        .iter()
+        .filter_map(|m| match m {
+            ServerMsg::WikiArticle { article } | ServerMsg::WikiShown { article } => {
+                Some(article.pages.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pages.len(), 2, "открыл сам и показал мастер");
+    for p in pages {
+        assert_eq!(p.len(), 1);
+        assert!(!p[0].secret && !p[0].body.contains("идола"));
+    }
+    let raw = format!("{msgs:?}");
+    assert!(
+        !raw.contains("идола"),
+        "секрет не уходит игроку ни в каком виде"
+    );
+}
+
+/// Таблицы случайных результатов: мастер создаёт и бросает в чат, игроку
+/// нельзя; встреча карты мира бросает таблицу региона.
+#[test]
+fn roll_tables_post_results_and_drive_world_encounters() {
+    use rustforge_protocol::tables::{RollTableDraft, TableRow};
+    use rustforge_protocol::travel::*;
+
+    let (t, dir) = table();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let row = |from, to, text: &str| TableRow {
+        from,
+        to,
+        text: text.into(),
+    };
+    let draft = |rows| RollTableDraft {
+        name: "Болота".into(),
+        formula: "1d1".into(),
+        rows,
+    };
+    let save = |actor: &str, rows| {
+        t.act(
+            actor,
+            ClientMsg::SaveRollTable {
+                id: Some("swamp".into()),
+                table: draft(rows),
+            },
+        )
+    };
+    let mut rx = t.subscribe();
+    save(&anya, vec![row(1, 1, "Туман")]);
+    assert!(denied(&seen(&mut rx, &anya)), "таблицы — у мастера");
+    save(MASTER_ID, vec![row(1, 3, "Туман"), row(3, 4, "Лягушки")]);
+    assert!(denied(&seen(&mut rx, MASTER_ID)), "пересечение диапазонов");
+    save(MASTER_ID, vec![row(1, 1, "Болотные огни")]);
+    assert_eq!(t.snapshot(MASTER_ID, None).roll_tables.len(), 1);
+    assert!(t.snapshot(&anya, None).roll_tables.is_empty());
+    t.act(
+        MASTER_ID,
+        ClientMsg::RollOnTable {
+            id: "swamp".into(),
+            audience: Audience::Public,
+        },
+    );
+    let msgs = seen(&mut rx, &anya);
+    assert!(
+        format!("{msgs:?}").contains("Болота → Болотные огни"),
+        "результат в чате"
+    );
+
+    // Встреча на карте мира — бросок таблицы региона.
+    let world = active(&t);
+    let send = |action| {
+        t.act(
+            MASTER_ID,
+            ClientMsg::Travel {
+                action: Box::new(action),
+            },
+        )
+    };
+    send(TravelAction::SetMapKind {
+        scene: world.clone(),
+        map_kind: MapKind::World,
+    });
+    let point = |id: &str, x| TravelPoint {
+        id: id.into(),
+        name: id.into(),
+        x,
+        y: 0.5,
+        region: None,
+        tactical: None,
+    };
+    send(TravelAction::SaveMap {
+        scene: world.clone(),
+        config: WorldMapConfig {
+            points: vec![point("village", 0.2), point("ford", 0.8)],
+            routes: vec![TravelRoute {
+                id: "path".into(),
+                from: "village".into(),
+                to: "ford".into(),
+                minutes: 90,
+                region: Some("marsh".into()),
+            }],
+            regions: vec![TravelRegion {
+                id: "marsh".into(),
+                name: "Топи".into(),
+                travel_every: 60,
+                rest_every: 0,
+                chance: 100,
+                encounters: Vec::new(),
+                table: Some("swamp".into()),
+            }],
+            start: Some("village".into()),
+            party: Vec::new(),
+        },
+    });
+    send(TravelAction::Move {
+        scene: world.clone(),
+        route: "path".into(),
+        origin: "village".into(),
+    });
+    let map = t.snapshot(MASTER_ID, None).content.scene.world_map.unwrap();
+    assert_eq!(map.encounter.unwrap().entry.name, "Болота: Болотные огни");
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    assert_eq!(t.lock().roll_tables[0].rows[0].text, "Болотные огни");
 }

@@ -24,7 +24,7 @@
 <form class="tray glass" onsubmit={submit}>
   {#each DICE as d (d)}
     <button type="button" class="die" class:d20={d === 20} onclick={() => roll(`1d${d}`)} title="Бросить 1d{d}">
-      <Die sides={d} size={30} color={d === 20 ? '#f0d388' : '#9c8a70'} />
+      <Die sides={d} size={30} color={d === 20 ? '#e6cf9c' : '#9d958d'} />
       <span>d{d}</span>
     </button>
   {/each}

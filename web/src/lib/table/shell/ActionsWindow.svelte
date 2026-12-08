@@ -5,7 +5,7 @@
   import Icon from '../../ui/Icon.svelte'
   import type { Character } from '../../hero/character'
   import { signed } from '../../hero/srd'
-  import ActionList from '../../hero/ActionList.svelte'
+  import ActionList from '../../sheet/ActionList.svelte'
   import type { TableLink, TableState } from '../state.svelte'
   import { dragSlot, type HotSlot, type Play } from './play.svelte'
 
@@ -32,7 +32,7 @@
   </div>
 
   {#if sc}<p class="sc dim">Заклинания: СЛ {sc.dc} · атака {signed(sc.attack)}</p>{/if}
-  <ActionList {c} groups={['attack', 'spell', 'item']} {readOnly} onUse={(a) => play.use(c, a)} />
+  <ActionList actor={c.id} acts={play.acts(c.id)} groups={play.layout?.actions?.groups ?? []} {readOnly} onUse={(a) => play.act(c.id, a)} />
 
   <h5>Ход</h5>
   <div class="row">

@@ -49,7 +49,7 @@ fn simple_d6_package_loads_with_schemas_sheets_packs_and_language() {
     assert_eq!(p.manifest.license, "MIT");
     assert!(p.actor_schema.fields.contains_key("might"));
     assert_eq!(p.actor_schema.defaults()["hp"], 8);
-    assert!(p.actor_sheet["tabs"].is_array());
+    assert!(!p.actor_sheet.as_ref().unwrap().tabs.is_empty());
     assert_eq!(p.packs[0].entries.len(), 3);
     assert_eq!(p.text("SD6.might"), "Сила");
     assert!(!p.rules.is_empty());
@@ -69,6 +69,7 @@ fn package_loads_from_zip() {
         "schemas/item.json",
         "sheets/actor.json",
         "sheets/item.json",
+        "sheets/builder.json",
         "packs/foes.json",
         "lang/ru.json",
     ] {

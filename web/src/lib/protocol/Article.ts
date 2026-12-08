@@ -2,6 +2,7 @@
 import type { ArticleMeta } from "./ArticleMeta";
 import type { ArticleUse } from "./ArticleUse";
 import type { Fact } from "./Fact";
+import type { JournalPage } from "./JournalPage";
 
 /**
  * Статья целиком.
@@ -10,7 +11,11 @@ export type Article = { meta: ArticleMeta,
 /**
  * Текст в Markdown; ссылки на другие статьи — `[[Название]]`.
  */
-body: string, facts: Array<Fact>, 
+body: string, 
+/**
+ * Страницы записи журнала (у статей мира). Секретные игрокам не уходят.
+ */
+pages: Array<JournalPage>, facts: Array<Fact>, 
 /**
  * Указание источника (для статей SRD — CC‑BY‑4.0).
  */

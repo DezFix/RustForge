@@ -1,8 +1,8 @@
 //! Намерения мастера: содержимое сцен, сцены, кампании, библиотека токенов.
 
 use rustforge_protocol::{
-    Campaign, ClientMsg, Grid, GridKind, MASTER_ID, MapImage, Note, NoteDraft, ObjectDraft,
-    SceneObject, ServerMsg, TemplateDraft, Token, TokenDraft, TokenTemplate,
+    Campaign, Catalog, ClientMsg, Grid, GridKind, MASTER_ID, MapImage, Note, NoteDraft,
+    ObjectDraft, SceneObject, ServerMsg, TemplateDraft, Token, TokenDraft, TokenTemplate,
 };
 
 use super::movement::TrapScene;
@@ -10,9 +10,11 @@ use super::{
     Inner, META_ACTIVE, META_NAME, Outbound, SceneData, Table, Visibility, new_id, new_scene,
 };
 
+use rustforge_system_api::character_vis;
 use rustforge_system_api::tokens::{MAX_TOKEN_NAME, check_size_color, clamp_cell, make_token};
 const MAX_TITLE: usize = 60;
 const MAX_NOTE: usize = 4000;
+const MAX_FOLDER: usize = 40;
 
 type R = Result<(), String>;
 
@@ -66,8 +68,14 @@ impl Table {
             ClientMsg::RenameCampaign { id, name } => self.rename_campaign(&id, &name),
             ClientMsg::DeleteCampaign { id } => self.delete_campaign(&id),
             ClientMsg::RenameWorld { name } => self.rename_world(&name),
+            ClientMsg::SetWorldPicture { asset } => self.set_world_picture(asset),
             ClientMsg::SaveTemplate { id, template } => self.save_template(id, template),
             ClientMsg::DeleteTemplate { id } => self.delete_template(&id),
+            ClientMsg::SetFolder {
+                catalog,
+                id,
+                folder,
+            } => self.set_folder(catalog, &id, folder),
             // Общие намерения разбираются в `act`.
             _ => Ok(()),
         }
@@ -730,6 +738,20 @@ impl Table {
         Ok(())
     }
 
+    fn set_world_picture(&self, asset: Option<String>) -> R {
+        let asset = asset.filter(|a| !a.is_empty());
+        let inner = self.lock();
+        if let Some(a) = &asset
+            && inner.store.asset_path(a).is_none()
+        {
+            return Err("Такой картинки в мире нет.".into());
+        }
+        inner.persist(|s| s.set_meta(super::META_PICTURE, asset.as_deref().unwrap_or("")));
+        drop(inner);
+        self.send_library();
+        Ok(())
+    }
+
     fn rename_world(&self, name: &str) -> R {
         let name = title(name)?;
         let mut inner = self.lock();
@@ -744,7 +766,7 @@ impl Table {
     // Библиотека токенов
     // ------------------------------------------------------------------
 
-    fn save_template(&self, id: Option<String>, d: TemplateDraft) -> R {
+    pub(super) fn save_template(&self, id: Option<String>, d: TemplateDraft) -> R {
         let mut inner = self.lock();
         let name = d
             .name
@@ -760,6 +782,11 @@ impl Table {
             Some(id) if inner.templates.iter().any(|t| t.id == id) => id,
             other => inner.fresh_id(other)?,
         };
+        let folder = inner
+            .templates
+            .iter()
+            .find(|x| x.id == id)
+            .and_then(|x| x.folder.clone());
         let t = TokenTemplate {
             id,
             kind: rustforge_protocol::NPC_KIND.into(),
@@ -769,6 +796,8 @@ impl Table {
                 color: d.color,
                 note: d.note.trim().chars().take(60).collect(),
             },
+            // Правка заготовки не выкладывает её из папки.
+            folder,
             ..Default::default()
         };
         inner.persist(|s| s.save_template(&t));
@@ -795,6 +824,87 @@ impl Table {
             Visibility::Master,
             ServerMsg::Templates { templates },
         ));
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------
+    // Папки каталогов
+    // ------------------------------------------------------------------
+
+    fn set_folder(&self, catalog: Catalog, id: &str, folder: Option<String>) -> R {
+        let folder = folder
+            .map(|f| f.trim().chars().take(MAX_FOLDER).collect::<String>())
+            .filter(|f| !f.is_empty());
+        let mut inner = self.lock();
+        match catalog {
+            Catalog::Actors => {
+                let Some(c) = inner.characters.iter_mut().find(|c| c.id == id) else {
+                    return Err("Такого персонажа нет.".into());
+                };
+                c.folder = folder;
+                let c = c.clone();
+                inner.persist(|s| s.save_character(&c.id, &c));
+                let heroes = inner.heroes();
+                drop(inner);
+                self.send(Outbound::to(
+                    character_vis(&c),
+                    ServerMsg::CharacterUpsert {
+                        character: Box::new(c),
+                    },
+                ));
+                self.send(Outbound::to(Visibility::All, ServerMsg::Heroes { heroes }));
+            }
+            Catalog::Templates => {
+                let Some(t) = inner.templates.iter_mut().find(|t| t.id == id) else {
+                    return Err("Такой заготовки нет.".into());
+                };
+                t.folder = folder;
+                let t = t.clone();
+                inner.persist(|s| s.save_template(&t));
+                let templates = inner.templates.clone();
+                drop(inner);
+                self.send(Outbound::to(
+                    Visibility::Master,
+                    ServerMsg::Templates { templates },
+                ));
+            }
+            Catalog::RollTables => {
+                let Some(t) = inner.roll_tables.iter_mut().find(|t| t.id == id) else {
+                    return Err("Такой таблицы нет.".into());
+                };
+                t.folder = folder;
+                let t = t.clone();
+                inner.persist(|s| s.save_roll_table(&t));
+                drop(inner);
+                self.send_roll_tables();
+            }
+            Catalog::Items => {
+                let Some(item) = inner.items.iter_mut().find(|i| i.id == id) else {
+                    return Err("Такого предмета мира нет.".into());
+                };
+                item.folder = folder.clone();
+                let item = item.clone();
+                inner.persist(|s| s.save_item(&item));
+                let Some(article) = inner.wiki.get(id).cloned() else {
+                    return Ok(());
+                };
+                let mut article = article;
+                article.meta.folder = folder;
+                inner.wiki.put_world(article.clone());
+                drop(inner);
+                let meta = article.meta;
+                if meta.visible {
+                    self.send(Outbound::to(
+                        Visibility::Players,
+                        ServerMsg::WikiChanged { meta: meta.clone() },
+                    ));
+                }
+                self.send(Outbound::to(
+                    Visibility::Master,
+                    ServerMsg::WikiChanged { meta },
+                ));
+            }
+        }
         Ok(())
     }
 

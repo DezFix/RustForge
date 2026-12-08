@@ -371,6 +371,8 @@ fn build_world(data: WorldData, system: &Arc<dyn GameSystem>, codec: &StateCodec
         templates: data.templates,
         characters: data.characters,
         items: data.items,
+        // Таблицы случайных результатов — забота ядра, системе не передаются.
+        roll_tables: Vec::new(),
         system_state: state,
         wiki: Wiki {
             world: world_articles,

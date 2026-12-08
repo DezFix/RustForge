@@ -5,4 +5,8 @@ export type TravelRegion = { id: string, name: string,
 /**
  * 0 отключает проверки. Частота отдельно в пути и на привале.
  */
-travelEvery: number, restEvery: number, chance: number, encounters: Array<EncounterOption>, };
+travelEvery: number, restEvery: number, chance: number, encounters: Array<EncounterOption>, 
+/**
+ * Таблица случайных результатов мира: если задана, встреча — её бросок.
+ */
+table: string | null, };

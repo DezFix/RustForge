@@ -168,13 +168,13 @@
   .maxrow { display: flex; align-items: center; gap: 8px; }
   .lab { margin: 4px 0 0; }
   .conds { display: flex; flex-wrap: wrap; gap: 4px; }
-  .cond { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--seam2); background: #120d09; display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--dim); }
+  .cond { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--seam2); background: #0006; display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--dim); }
   .cond svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .cond.on { border-color: var(--c); color: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 50%, transparent); }
   .names { font: italic 12.5px var(--serif); color: var(--muted); }
   .initrow { display: flex; align-items: center; gap: 8px; }
   .effects select { flex: 1; min-width: 0; }
-  .orn { height: 1px; background: linear-gradient(90deg, transparent, var(--brass-lo), transparent); margin: 4px 0; }
+  .orn { height: 1px; background: var(--line); margin: 4px 0; }
   .atks { display: flex; flex-direction: column; gap: 2px; }
   .atk { display: flex; align-items: baseline; gap: 8px; background: none; border: 0; padding: 3px 0; cursor: pointer; text-align: left; color: var(--text); }
   .an { font: 14px var(--serif); color: var(--brass-hi); border-bottom: 1px dotted var(--brass); }

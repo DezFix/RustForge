@@ -1,0 +1,1697 @@
+[
+ {
+  "id": "true-strike",
+  "name": "Верный удар",
+  "hint": "заговор"
+ },
+ {
+  "id": "elementalism",
+  "name": "Власть над стихиями",
+  "hint": "заговор"
+ },
+ {
+  "id": "mage-hand",
+  "name": "Волшебная рука",
+  "hint": "заговор"
+ },
+ {
+  "id": "shillelagh",
+  "name": "Дубинка",
+  "hint": "заговор"
+ },
+ {
+  "id": "starry-wisp",
+  "name": "Звёздный огонёк",
+  "hint": "заговор"
+ },
+ {
+  "id": "druidcraft",
+  "name": "Искусство друидов",
+  "hint": "заговор"
+ },
+ {
+  "id": "acid-splash",
+  "name": "Кислотные брызги",
+  "hint": "заговор"
+ },
+ {
+  "id": "ray-of-frost",
+  "name": "Луч холода",
+  "hint": "заговор"
+ },
+ {
+  "id": "sorcerous-burst",
+  "name": "Магический взрыв",
+  "hint": "заговор"
+ },
+ {
+  "id": "minor-illusion",
+  "name": "Малая иллюзия",
+  "hint": "заговор"
+ },
+ {
+  "id": "eldritch-blast",
+  "name": "Мистический заряд",
+  "hint": "заговор"
+ },
+ {
+  "id": "chill-touch",
+  "name": "Могильный холод",
+  "hint": "заговор"
+ },
+ {
+  "id": "fire-bolt",
+  "name": "Огненный снаряд",
+  "hint": "заговор"
+ },
+ {
+  "id": "mending",
+  "name": "Починка",
+  "hint": "заговор"
+ },
+ {
+  "id": "light",
+  "name": "Свет",
+  "hint": "заговор"
+ },
+ {
+  "id": "sacred-flame",
+  "name": "Священное пламя",
+  "hint": "заговор"
+ },
+ {
+  "id": "message",
+  "name": "Сообщение",
+  "hint": "заговор"
+ },
+ {
+  "id": "spare-the-dying",
+  "name": "Сопровождение умирающего",
+  "hint": "заговор"
+ },
+ {
+  "id": "resistance",
+  "name": "Сопротивление",
+  "hint": "заговор"
+ },
+ {
+  "id": "produce-flame",
+  "name": "Сотворение пламени",
+  "hint": "заговор"
+ },
+ {
+  "id": "dancing-lights",
+  "name": "Танцующие огоньки",
+  "hint": "заговор"
+ },
+ {
+  "id": "thaumaturgy",
+  "name": "Тауматургия",
+  "hint": "заговор"
+ },
+ {
+  "id": "guidance",
+  "name": "Указание",
+  "hint": "заговор"
+ },
+ {
+  "id": "prestidigitation",
+  "name": "Фокусы",
+  "hint": "заговор"
+ },
+ {
+  "id": "shocking-grasp",
+  "name": "Шоковый захват",
+  "hint": "заговор"
+ },
+ {
+  "id": "poison-spray",
+  "name": "Ядовитые брызги",
+  "hint": "заговор"
+ },
+ {
+  "id": "vicious-mockery",
+  "name": "Язвительная насмешка",
+  "hint": "заговор"
+ },
+ {
+  "id": "hellish-rebuke",
+  "name": "Адское возмездие",
+  "hint": "1 круг"
+ },
+ {
+  "id": "bless",
+  "name": "Благословение",
+  "hint": "1 круг"
+ },
+ {
+  "id": "divine-smite",
+  "name": "Божественная кара",
+  "hint": "1 круг"
+ },
+ {
+  "id": "divine-favor",
+  "name": "Божественное благоволение",
+  "hint": "1 круг"
+ },
+ {
+  "id": "thunderwave",
+  "name": "Волна грома",
+  "hint": "1 круг"
+ },
+ {
+  "id": "heroism",
+  "name": "Героизм",
+  "hint": "1 круг"
+ },
+ {
+  "id": "dissonant-whispers",
+  "name": "Диссонирующий шёпот",
+  "hint": "1 круг"
+ },
+ {
+  "id": "mage-armor",
+  "name": "Доспехи мага",
+  "hint": "1 круг"
+ },
+ {
+  "id": "animal-friendship",
+  "name": "Дружба с животными",
+  "hint": "1 круг"
+ },
+ {
+  "id": "searing-smite",
+  "name": "Жгучая кара",
+  "hint": "1 круг"
+ },
+ {
+  "id": "hideous-laughter",
+  "name": "Жуткий смех",
+  "hint": "1 круг"
+ },
+ {
+  "id": "protection-from-evil-and-good",
+  "name": "Защита от добра и зла",
+  "hint": "1 круг"
+ },
+ {
+  "id": "illusory-script",
+  "name": "Иллюзорный текст",
+  "hint": "1 круг"
+ },
+ {
+  "id": "ice-knife",
+  "name": "Ледяной нож",
+  "hint": "1 круг"
+ },
+ {
+  "id": "cure-wounds",
+  "name": "Лечение ран",
+  "hint": "1 круг"
+ },
+ {
+  "id": "ray-of-sickness",
+  "name": "Луч болезни",
+  "hint": "1 круг"
+ },
+ {
+  "id": "magic-missile",
+  "name": "Магическая стрела",
+  "hint": "1 круг"
+ },
+ {
+  "id": "disguise-self",
+  "name": "Маскировка",
+  "hint": "1 круг"
+ },
+ {
+  "id": "hunters-mark",
+  "name": "Метка охотника",
+  "hint": "1 круг"
+ },
+ {
+  "id": "inflict-wounds",
+  "name": "Нанесение ран",
+  "hint": "1 круг"
+ },
+ {
+  "id": "guiding-bolt",
+  "name": "Направляющий снаряд",
+  "hint": "1 круг"
+ },
+ {
+  "id": "unseen-servant",
+  "name": "Невидимый слуга",
+  "hint": "1 круг"
+ },
+ {
+  "id": "silent-image",
+  "name": "Немой образ",
+  "hint": "1 круг"
+ },
+ {
+  "id": "detect-evil-and-good",
+  "name": "Обнаружение добра и зла",
+  "hint": "1 круг"
+ },
+ {
+  "id": "detect-magic",
+  "name": "Обнаружение магии",
+  "hint": "1 круг"
+ },
+ {
+  "id": "detect-poison-and-disease",
+  "name": "Обнаружение яда и болезни",
+  "hint": "1 круг"
+ },
+ {
+  "id": "burning-hands",
+  "name": "Огненные руки",
+  "hint": "1 круг"
+ },
+ {
+  "id": "faerie-fire",
+  "name": "Огонь фей",
+  "hint": "1 круг"
+ },
+ {
+  "id": "identify",
+  "name": "Опознание",
+  "hint": "1 круг"
+ },
+ {
+  "id": "entangle",
+  "name": "Опутывание",
+  "hint": "1 круг"
+ },
+ {
+  "id": "ensnaring-strike",
+  "name": "Опутывающий удар",
+  "hint": "1 круг"
+ },
+ {
+  "id": "charm-person",
+  "name": "Очарование личности",
+  "hint": "1 круг"
+ },
+ {
+  "id": "purify-food-and-drink",
+  "name": "Очистить пищу и питьё",
+  "hint": "1 круг"
+ },
+ {
+  "id": "feather-fall",
+  "name": "Падение пёрышком",
+  "hint": "1 круг"
+ },
+ {
+  "id": "floating-disk",
+  "name": "Парящий диск",
+  "hint": "1 круг"
+ },
+ {
+  "id": "find-familiar",
+  "name": "Поиск фамильяра",
+  "hint": "1 круг"
+ },
+ {
+  "id": "comprehend-languages",
+  "name": "Понимание языков",
+  "hint": "1 круг"
+ },
+ {
+  "id": "bane",
+  "name": "Порча",
+  "hint": "1 круг"
+ },
+ {
+  "id": "expeditious-retreat",
+  "name": "Поспешное отступление",
+  "hint": "1 круг"
+ },
+ {
+  "id": "command",
+  "name": "Приказ",
+  "hint": "1 круг"
+ },
+ {
+  "id": "jump",
+  "name": "Прыжок",
+  "hint": "1 круг"
+ },
+ {
+  "id": "false-life",
+  "name": "Псевдожизнь",
+  "hint": "1 круг"
+ },
+ {
+  "id": "speak-with-animals",
+  "name": "Разговор с животными",
+  "hint": "1 круг"
+ },
+ {
+  "id": "sanctuary",
+  "name": "Святилище",
+  "hint": "1 круг"
+ },
+ {
+  "id": "hex",
+  "name": "Сглаз",
+  "hint": "1 круг"
+ },
+ {
+  "id": "grease",
+  "name": "Скольжение",
+  "hint": "1 круг"
+ },
+ {
+  "id": "longstrider",
+  "name": "Скороход",
+  "hint": "1 круг"
+ },
+ {
+  "id": "create-or-destroy-water",
+  "name": "Сотворение или уничтожение воды",
+  "hint": "1 круг"
+ },
+ {
+  "id": "alarm",
+  "name": "Тревога",
+  "hint": "1 круг"
+ },
+ {
+  "id": "fog-cloud",
+  "name": "Туманное облако",
+  "hint": "1 круг"
+ },
+ {
+  "id": "sleep",
+  "name": "Усыпление",
+  "hint": "1 круг"
+ },
+ {
+  "id": "chromatic-orb",
+  "name": "Хроматическая сфера",
+  "hint": "1 круг"
+ },
+ {
+  "id": "color-spray",
+  "name": "Цветные брызги",
+  "hint": "1 круг"
+ },
+ {
+  "id": "healing-word",
+  "name": "Целебное слово",
+  "hint": "1 круг"
+ },
+ {
+  "id": "goodberry",
+  "name": "Чудо-ягоды",
+  "hint": "1 круг"
+ },
+ {
+  "id": "shield",
+  "name": "Щит",
+  "hint": "1 круг"
+ },
+ {
+  "id": "shield-of-faith",
+  "name": "Щит веры",
+  "hint": "1 круг"
+ },
+ {
+  "id": "arcane-lock",
+  "name": "Арканный замок",
+  "hint": "2 круг"
+ },
+ {
+  "id": "arcanists-magic-aura",
+  "name": "Аура арканиста",
+  "hint": "2 круг"
+ },
+ {
+  "id": "gentle-repose",
+  "name": "Бальзамирование",
+  "hint": "2 круг"
+ },
+ {
+  "id": "pass-without-trace",
+  "name": "Бесследное передвижение",
+  "hint": "2 круг"
+ },
+ {
+  "id": "rope-trick",
+  "name": "Верёвочный фокус",
+  "hint": "2 круг"
+ },
+ {
+  "id": "continual-flame",
+  "name": "Вечный огонь",
+  "hint": "2 круг"
+ },
+ {
+  "id": "see-invisibility",
+  "name": "Видение невидимого",
+  "hint": "2 круг"
+ },
+ {
+  "id": "suggestion",
+  "name": "Внушение",
+  "hint": "2 круг"
+ },
+ {
+  "id": "magic-weapon",
+  "name": "Волшебное оружие",
+  "hint": "2 круг"
+ },
+ {
+  "id": "magic-mouth",
+  "name": "Волшебные уста",
+  "hint": "2 круг"
+ },
+ {
+  "id": "dragons-breath",
+  "name": "Драконье дыхание",
+  "hint": "2 круг"
+ },
+ {
+  "id": "shatter",
+  "name": "Дребезги",
+  "hint": "2 круг"
+ },
+ {
+  "id": "spiritual-weapon",
+  "name": "Духовное оружие",
+  "hint": "2 круг"
+ },
+ {
+  "id": "animal-messenger",
+  "name": "Животный посланник",
+  "hint": "2 круг"
+ },
+ {
+  "id": "enthrall",
+  "name": "Завораживание",
+  "hint": "2 круг"
+ },
+ {
+  "id": "protection-from-poison",
+  "name": "Защита от яда",
+  "hint": "2 круг"
+ },
+ {
+  "id": "warding-bond",
+  "name": "Защитные узы",
+  "hint": "2 круг"
+ },
+ {
+  "id": "zone-of-truth",
+  "name": "Зона правды",
+  "hint": "2 круг"
+ },
+ {
+  "id": "acid-arrow",
+  "name": "Кислотная стрела",
+  "hint": "2 круг"
+ },
+ {
+  "id": "barkskin",
+  "name": "Кора",
+  "hint": "2 круг"
+ },
+ {
+  "id": "levitate",
+  "name": "Левитация",
+  "hint": "2 круг"
+ },
+ {
+  "id": "moonbeam",
+  "name": "Лунный луч",
+  "hint": "2 круг"
+ },
+ {
+  "id": "ray-of-enfeeblement",
+  "name": "Луч ослабления",
+  "hint": "2 круг"
+ },
+ {
+  "id": "lesser-restoration",
+  "name": "Малое восстановление",
+  "hint": "2 круг"
+ },
+ {
+  "id": "mind-spike",
+  "name": "Ментальный шип",
+  "hint": "2 круг"
+ },
+ {
+  "id": "prayer-of-healing",
+  "name": "Молитва исцеления",
+  "hint": "2 круг"
+ },
+ {
+  "id": "invisibility",
+  "name": "Невидимость",
+  "hint": "2 круг"
+ },
+ {
+  "id": "detect-thoughts",
+  "name": "Обнаружение мыслей",
+  "hint": "2 круг"
+ },
+ {
+  "id": "knock",
+  "name": "Открывание",
+  "hint": "2 круг"
+ },
+ {
+  "id": "mirror-image",
+  "name": "Отражения",
+  "hint": "2 круг"
+ },
+ {
+  "id": "scorching-ray",
+  "name": "Палящий луч",
+  "hint": "2 круг"
+ },
+ {
+  "id": "web",
+  "name": "Паутина",
+  "hint": "2 круг"
+ },
+ {
+  "id": "spider-climb",
+  "name": "Паучье лазание",
+  "hint": "2 круг"
+ },
+ {
+  "id": "locate-animals-or-plants",
+  "name": "Поиск животных или растений",
+  "hint": "2 круг"
+ },
+ {
+  "id": "find-traps",
+  "name": "Поиск ловушек",
+  "hint": "2 круг"
+ },
+ {
+  "id": "locate-object",
+  "name": "Поиск объекта",
+  "hint": "2 круг"
+ },
+ {
+  "id": "find-steed",
+  "name": "Поиск скакуна",
+  "hint": "2 круг"
+ },
+ {
+  "id": "aid",
+  "name": "Помощь",
+  "hint": "2 круг"
+ },
+ {
+  "id": "gust-of-wind",
+  "name": "Порыв ветра",
+  "hint": "2 круг"
+ },
+ {
+  "id": "augury",
+  "name": "Предсказание",
+  "hint": "2 круг"
+ },
+ {
+  "id": "phantasmal-force",
+  "name": "Призрачная сила",
+  "hint": "2 круг"
+ },
+ {
+  "id": "flaming-sphere",
+  "name": "Пылающая сфера",
+  "hint": "2 круг"
+ },
+ {
+  "id": "flame-blade",
+  "name": "Пылающий клинок",
+  "hint": "2 круг"
+ },
+ {
+  "id": "blur",
+  "name": "Размытость",
+  "hint": "2 круг"
+ },
+ {
+  "id": "heat-metal",
+  "name": "Раскалённый металл",
+  "hint": "2 круг"
+ },
+ {
+  "id": "shining-smite",
+  "name": "Сияющая кара",
+  "hint": "2 круг"
+ },
+ {
+  "id": "blindness-deafness",
+  "name": "Слепота/Глухота",
+  "hint": "2 круг"
+ },
+ {
+  "id": "alter-self",
+  "name": "Смена обличья",
+  "hint": "2 круг"
+ },
+ {
+  "id": "silence",
+  "name": "Тишина",
+  "hint": "2 круг"
+ },
+ {
+  "id": "misty-step",
+  "name": "Туманный шаг",
+  "hint": "2 круг"
+ },
+ {
+  "id": "darkness",
+  "name": "Тьма",
+  "hint": "2 круг"
+ },
+ {
+  "id": "darkvision",
+  "name": "Тёмное зрение",
+  "hint": "2 круг"
+ },
+ {
+  "id": "enlarge-reduce",
+  "name": "Увеличение/уменьшение",
+  "hint": "2 круг"
+ },
+ {
+  "id": "hold-person",
+  "name": "Удержание личности",
+  "hint": "2 круг"
+ },
+ {
+  "id": "enhance-ability",
+  "name": "Улучшение характеристики",
+  "hint": "2 круг"
+ },
+ {
+  "id": "calm-emotions",
+  "name": "Успокоение эмоций",
+  "hint": "2 круг"
+ },
+ {
+  "id": "spike-growth",
+  "name": "Шипы",
+  "hint": "2 круг"
+ },
+ {
+  "id": "revivify",
+  "name": "Возвращение к жизни",
+  "hint": "3 круг"
+ },
+ {
+  "id": "major-image",
+  "name": "Высший образ",
+  "hint": "3 круг"
+ },
+ {
+  "id": "gaseous-form",
+  "name": "Газообразная форма",
+  "hint": "3 круг"
+ },
+ {
+  "id": "hypnotic-pattern",
+  "name": "Гипнотический узор",
+  "hint": "3 круг"
+ },
+ {
+  "id": "daylight",
+  "name": "Дневной свет",
+  "hint": "3 круг"
+ },
+ {
+  "id": "spirit-guardians",
+  "name": "Духовные стражи",
+  "hint": "3 круг"
+ },
+ {
+  "id": "water-breathing",
+  "name": "Дыхание под водой",
+  "hint": "3 круг"
+ },
+ {
+  "id": "slow",
+  "name": "Замедление",
+  "hint": "3 круг"
+ },
+ {
+  "id": "protection-from-energy",
+  "name": "Защита от энергии",
+  "hint": "3 круг"
+ },
+ {
+  "id": "counterspell",
+  "name": "Контрзаклинание",
+  "hint": "3 круг"
+ },
+ {
+  "id": "tiny-hut",
+  "name": "Крошечная хижина",
+  "hint": "3 круг"
+ },
+ {
+  "id": "magic-circle",
+  "name": "Магический круг",
+  "hint": "3 круг"
+ },
+ {
+  "id": "mass-healing-word",
+  "name": "Массовое целебное слово",
+  "hint": "3 круг"
+ },
+ {
+  "id": "beacon-of-hope",
+  "name": "Маяк надежды",
+  "hint": "3 круг"
+ },
+ {
+  "id": "blink",
+  "name": "Мерцание",
+  "hint": "3 круг"
+ },
+ {
+  "id": "lightning-bolt",
+  "name": "Молния",
+  "hint": "3 круг"
+ },
+ {
+  "id": "call-lightning",
+  "name": "Молния с небес",
+  "hint": "3 круг"
+ },
+ {
+  "id": "bestow-curse",
+  "name": "Наложение проклятия",
+  "hint": "3 круг"
+ },
+ {
+  "id": "nondetection",
+  "name": "Необнаружимость",
+  "hint": "3 круг"
+ },
+ {
+  "id": "fireball",
+  "name": "Огненный шар",
+  "hint": "3 круг"
+ },
+ {
+  "id": "animate-dead",
+  "name": "Оживление мёртвых",
+  "hint": "3 круг"
+ },
+ {
+  "id": "glyph-of-warding",
+  "name": "Охранные руны",
+  "hint": "3 круг"
+ },
+ {
+  "id": "fly",
+  "name": "Полёт",
+  "hint": "3 круг"
+ },
+ {
+  "id": "sending",
+  "name": "Послание",
+  "hint": "3 круг"
+ },
+ {
+  "id": "phantom-steed",
+  "name": "Призрачный скакун",
+  "hint": "3 круг"
+ },
+ {
+  "id": "conjure-animals",
+  "name": "Призыв животных",
+  "hint": "3 круг"
+ },
+ {
+  "id": "vampiric-touch",
+  "name": "Прикосновение вампира",
+  "hint": "3 круг"
+ },
+ {
+  "id": "speak-with-dead",
+  "name": "Разговор с мёртвыми",
+  "hint": "3 круг"
+ },
+ {
+  "id": "speak-with-plants",
+  "name": "Разговор с растениями",
+  "hint": "3 круг"
+ },
+ {
+  "id": "dispel-magic",
+  "name": "Рассеивание магии",
+  "hint": "3 круг"
+ },
+ {
+  "id": "plant-growth",
+  "name": "Рост растений",
+  "hint": "3 круг"
+ },
+ {
+  "id": "meld-into-stone",
+  "name": "Слияние с камнем",
+  "hint": "3 круг"
+ },
+ {
+  "id": "sleet-storm",
+  "name": "Слякотный дождь",
+  "hint": "3 круг"
+ },
+ {
+  "id": "remove-curse",
+  "name": "Снятие проклятия",
+  "hint": "3 круг"
+ },
+ {
+  "id": "create-food-and-water",
+  "name": "Сотворение пищи и воды",
+  "hint": "3 круг"
+ },
+ {
+  "id": "wind-wall",
+  "name": "Стена ветра",
+  "hint": "3 круг"
+ },
+ {
+  "id": "fear",
+  "name": "Страх",
+  "hint": "3 круг"
+ },
+ {
+  "id": "stinking-cloud",
+  "name": "Удушающее облако",
+  "hint": "3 круг"
+ },
+ {
+  "id": "haste",
+  "name": "Ускорение",
+  "hint": "3 круг"
+ },
+ {
+  "id": "water-walk",
+  "name": "Хождение по воде",
+  "hint": "3 круг"
+ },
+ {
+  "id": "tongues",
+  "name": "Языки",
+  "hint": "3 круг"
+ },
+ {
+  "id": "clairvoyance",
+  "name": "Ясновидение",
+  "hint": "3 круг"
+ },
+ {
+  "id": "arcane-eye",
+  "name": "Арканный глаз",
+  "hint": "4 круг"
+ },
+ {
+  "id": "aura-of-life",
+  "name": "Аура жизни",
+  "hint": "4 круг"
+ },
+ {
+  "id": "faithful-hound",
+  "name": "Верный пёс",
+  "hint": "4 круг"
+ },
+ {
+  "id": "control-water",
+  "name": "Власть над водой",
+  "hint": "4 круг"
+ },
+ {
+  "id": "greater-invisibility",
+  "name": "Высшая невидимость",
+  "hint": "4 круг"
+ },
+ {
+  "id": "divination",
+  "name": "Гадание",
+  "hint": "4 круг"
+ },
+ {
+  "id": "giant-insect",
+  "name": "Гигантское насекомое",
+  "hint": "4 круг"
+ },
+ {
+  "id": "blight",
+  "name": "Гниль",
+  "hint": "4 круг"
+ },
+ {
+  "id": "ice-storm",
+  "name": "Град",
+  "hint": "4 круг"
+ },
+ {
+  "id": "dimension-door",
+  "name": "Дверь измерений",
+  "hint": "4 круг"
+ },
+ {
+  "id": "confusion",
+  "name": "Замешательство",
+  "hint": "4 круг"
+ },
+ {
+  "id": "death-ward",
+  "name": "Защита от смерти",
+  "hint": "4 круг"
+ },
+ {
+  "id": "banishment",
+  "name": "Изгнание",
+  "hint": "4 круг"
+ },
+ {
+  "id": "stone-shape",
+  "name": "Изменение формы камня",
+  "hint": "4 круг"
+ },
+ {
+  "id": "hallucinatory-terrain",
+  "name": "Иллюзорная местность",
+  "hint": "4 круг"
+ },
+ {
+  "id": "stoneskin",
+  "name": "Каменная кожа",
+  "hint": "4 круг"
+ },
+ {
+  "id": "private-sanctum",
+  "name": "Личное убежище",
+  "hint": "4 круг"
+ },
+ {
+  "id": "fire-shield",
+  "name": "Огненный щит",
+  "hint": "4 круг"
+ },
+ {
+  "id": "dominate-beast",
+  "name": "Подчинение зверя",
+  "hint": "4 круг"
+ },
+ {
+  "id": "locate-creature",
+  "name": "Поиск существа",
+  "hint": "4 круг"
+ },
+ {
+  "id": "polymorph",
+  "name": "Превращение",
+  "hint": "4 круг"
+ },
+ {
+  "id": "phantasmal-killer",
+  "name": "Призрачный убийца",
+  "hint": "4 круг"
+ },
+ {
+  "id": "conjure-woodland-beings",
+  "name": "Призыв лесных существ",
+  "hint": "4 круг"
+ },
+ {
+  "id": "conjure-minor-elementals",
+  "name": "Призыв малых элементалей",
+  "hint": "4 круг"
+ },
+ {
+  "id": "compulsion",
+  "name": "Принуждение",
+  "hint": "4 круг"
+ },
+ {
+  "id": "freedom-of-movement",
+  "name": "Свобода перемещения",
+  "hint": "4 круг"
+ },
+ {
+  "id": "wall-of-fire",
+  "name": "Стена огня",
+  "hint": "4 круг"
+ },
+ {
+  "id": "guardian-of-faith",
+  "name": "Страж веры",
+  "hint": "4 круг"
+ },
+ {
+  "id": "vitriolic-sphere",
+  "name": "Сфера кислоты",
+  "hint": "4 круг"
+ },
+ {
+  "id": "secret-chest",
+  "name": "Тайный сундук",
+  "hint": "4 круг"
+ },
+ {
+  "id": "resilient-sphere",
+  "name": "Упругая сфера",
+  "hint": "4 круг"
+ },
+ {
+  "id": "fabricate",
+  "name": "Фабрикация",
+  "hint": "4 круг"
+ },
+ {
+  "id": "charm-monster",
+  "name": "Чары чудовища",
+  "hint": "4 круг"
+ },
+ {
+  "id": "black-tentacles",
+  "name": "Чёрные щупальца",
+  "hint": "4 круг"
+ },
+ {
+  "id": "arcane-hand",
+  "name": "Арканная рука",
+  "hint": "5 круг"
+ },
+ {
+  "id": "antilife-shell",
+  "name": "Барьер жизни",
+  "hint": "5 круг"
+ },
+ {
+  "id": "mislead",
+  "name": "Введение в заблуждение",
+  "hint": "5 круг"
+ },
+ {
+  "id": "raise-dead",
+  "name": "Воскрешение мёртвых",
+  "hint": "5 круг"
+ },
+ {
+  "id": "greater-restoration",
+  "name": "Высшее восстановление",
+  "hint": "5 круг"
+ },
+ {
+  "id": "contagion",
+  "name": "Заражение",
+  "hint": "5 круг"
+ },
+ {
+  "id": "legend-lore",
+  "name": "Знание легенд",
+  "hint": "5 круг"
+ },
+ {
+  "id": "modify-memory",
+  "name": "Изменение памяти",
+  "hint": "5 круг"
+ },
+ {
+  "id": "wall-of-stone",
+  "name": "Каменная стена",
+  "hint": "5 круг"
+ },
+ {
+  "id": "cone-of-cold",
+  "name": "Конус холода",
+  "hint": "5 круг"
+ },
+ {
+  "id": "teleportation-circle",
+  "name": "Круг телепортации",
+  "hint": "5 круг"
+ },
+ {
+  "id": "seeming",
+  "name": "Ложный облик",
+  "hint": "5 круг"
+ },
+ {
+  "id": "mass-cure-wounds",
+  "name": "Массовое исцеление ран",
+  "hint": "5 круг"
+ },
+ {
+  "id": "scrying",
+  "name": "Наблюдение",
+  "hint": "5 круг"
+ },
+ {
+  "id": "insect-plague",
+  "name": "Нашествие насекомых",
+  "hint": "5 круг"
+ },
+ {
+  "id": "flame-strike",
+  "name": "Небесный огонь",
+  "hint": "5 круг"
+ },
+ {
+  "id": "geas",
+  "name": "Обет",
+  "hint": "5 круг"
+ },
+ {
+  "id": "cloudkill",
+  "name": "Облако убийства",
+  "hint": "5 круг"
+ },
+ {
+  "id": "animate-objects",
+  "name": "Оживление предметов",
+  "hint": "5 круг"
+ },
+ {
+  "id": "hallow",
+  "name": "Освящение",
+  "hint": "5 круг"
+ },
+ {
+  "id": "planar-binding",
+  "name": "Планарные узы",
+  "hint": "5 круг"
+ },
+ {
+  "id": "dominate-person",
+  "name": "Подчинение личности",
+  "hint": "5 круг"
+ },
+ {
+  "id": "summon-dragon",
+  "name": "Призыв дракона",
+  "hint": "5 круг"
+ },
+ {
+  "id": "commune",
+  "name": "Причастие",
+  "hint": "5 круг"
+ },
+ {
+  "id": "awaken",
+  "name": "Пробуждение",
+  "hint": "5 круг"
+ },
+ {
+  "id": "passwall",
+  "name": "Проход",
+  "hint": "5 круг"
+ },
+ {
+  "id": "dispel-evil-and-good",
+  "name": "Рассеивание добра и зла",
+  "hint": "5 круг"
+ },
+ {
+  "id": "reincarnate",
+  "name": "Реинкарнация",
+  "hint": "5 круг"
+ },
+ {
+  "id": "contact-other-plane",
+  "name": "Связь с иным планом",
+  "hint": "5 круг"
+ },
+ {
+  "id": "commune-with-nature",
+  "name": "Связь с природой",
+  "hint": "5 круг"
+ },
+ {
+  "id": "dream",
+  "name": "Сон",
+  "hint": "5 круг"
+ },
+ {
+  "id": "creation",
+  "name": "Сотворение",
+  "hint": "5 круг"
+ },
+ {
+  "id": "conjure-elemental",
+  "name": "Сотворение элементаля",
+  "hint": "5 круг"
+ },
+ {
+  "id": "wall-of-force",
+  "name": "Стена силы",
+  "hint": "5 круг"
+ },
+ {
+  "id": "telekinesis",
+  "name": "Телекинез",
+  "hint": "5 круг"
+ },
+ {
+  "id": "telepathic-bond",
+  "name": "Телепатическая связь",
+  "hint": "5 круг"
+ },
+ {
+  "id": "hold-monster",
+  "name": "Удержание чудовища",
+  "hint": "5 круг"
+ },
+ {
+  "id": "tree-stride",
+  "name": "Шаг сквозь деревья",
+  "hint": "5 круг"
+ },
+ {
+  "id": "true-seeing",
+  "name": "Видение истины",
+  "hint": "6 круг"
+ },
+ {
+  "id": "magic-jar",
+  "name": "Волшебный сосуд",
+  "hint": "6 круг"
+ },
+ {
+  "id": "move-earth",
+  "name": "Движение земли",
+  "hint": "6 круг"
+ },
+ {
+  "id": "forbiddance",
+  "name": "Запрет",
+  "hint": "6 круг"
+ },
+ {
+  "id": "programmed-illusion",
+  "name": "Запрограммированная иллюзия",
+  "hint": "6 круг"
+ },
+ {
+  "id": "eyebite",
+  "name": "Зловещий взгляд",
+  "hint": "6 круг"
+ },
+ {
+  "id": "heal",
+  "name": "Исцеление",
+  "hint": "6 круг"
+ },
+ {
+  "id": "circle-of-death",
+  "name": "Круг смерти",
+  "hint": "6 круг"
+ },
+ {
+  "id": "mass-suggestion",
+  "name": "Массовое внушение",
+  "hint": "6 круг"
+ },
+ {
+  "id": "instant-summons",
+  "name": "Мгновенный призыв",
+  "hint": "6 круг"
+ },
+ {
+  "id": "freezing-sphere",
+  "name": "Морозная сфера",
+  "hint": "6 круг"
+ },
+ {
+  "id": "harm",
+  "name": "Нанесение вреда",
+  "hint": "6 круг"
+ },
+ {
+  "id": "irresistible-dance",
+  "name": "Непреодолимый танец",
+  "hint": "6 круг"
+ },
+ {
+  "id": "flesh-to-stone",
+  "name": "Окаменение",
+  "hint": "6 круг"
+ },
+ {
+  "id": "transport-via-plants",
+  "name": "Перемещение растениями",
+  "hint": "6 круг"
+ },
+ {
+  "id": "heroes-feast",
+  "name": "Пир героев",
+  "hint": "6 круг"
+ },
+ {
+  "id": "planar-ally",
+  "name": "Планарный союзник",
+  "hint": "6 круг"
+ },
+ {
+  "id": "find-the-path",
+  "name": "Поиск пути",
+  "hint": "6 круг"
+ },
+ {
+  "id": "contingency",
+  "name": "Предусмотрительность",
+  "hint": "6 круг"
+ },
+ {
+  "id": "disintegrate",
+  "name": "Распыление",
+  "hint": "6 круг"
+ },
+ {
+  "id": "word-of-recall",
+  "name": "Слово возврата",
+  "hint": "6 круг"
+ },
+ {
+  "id": "create-undead",
+  "name": "Создание нежити",
+  "hint": "6 круг"
+ },
+ {
+  "id": "sunbeam",
+  "name": "Солнечный луч",
+  "hint": "6 круг"
+ },
+ {
+  "id": "conjure-fey",
+  "name": "Сотворение феи",
+  "hint": "6 круг"
+ },
+ {
+  "id": "blade-barrier",
+  "name": "Стена клинков",
+  "hint": "6 круг"
+ },
+ {
+  "id": "wall-of-ice",
+  "name": "Стена льда",
+  "hint": "6 круг"
+ },
+ {
+  "id": "wall-of-thorns",
+  "name": "Стена тернов",
+  "hint": "6 круг"
+ },
+ {
+  "id": "guards-and-wards",
+  "name": "Стражи и обереги",
+  "hint": "6 круг"
+ },
+ {
+  "id": "globe-of-invulnerability",
+  "name": "Сфера неуязвимости",
+  "hint": "6 круг"
+ },
+ {
+  "id": "wind-walk",
+  "name": "Хождение по ветру",
+  "hint": "6 круг"
+ },
+ {
+  "id": "chain-lightning",
+  "name": "Цепная молния",
+  "hint": "6 круг"
+ },
+ {
+  "id": "arcane-sword",
+  "name": "Арканный меч",
+  "hint": "7 круг"
+ },
+ {
+  "id": "divine-word",
+  "name": "Божественное слово",
+  "hint": "7 круг"
+ },
+ {
+  "id": "magnificent-mansion",
+  "name": "Великолепный особняк",
+  "hint": "7 круг"
+ },
+ {
+  "id": "resurrection",
+  "name": "Воскрешение",
+  "hint": "7 круг"
+ },
+ {
+  "id": "delayed-blast-fireball",
+  "name": "Замедленный огненный шар",
+  "hint": "7 круг"
+ },
+ {
+  "id": "sequester",
+  "name": "Изоляция",
+  "hint": "7 круг"
+ },
+ {
+  "id": "mirage-arcane",
+  "name": "Мираж",
+  "hint": "7 круг"
+ },
+ {
+  "id": "fire-storm",
+  "name": "Огненная буря",
+  "hint": "7 круг"
+ },
+ {
+  "id": "plane-shift",
+  "name": "Переход между планами",
+  "hint": "7 круг"
+ },
+ {
+  "id": "finger-of-death",
+  "name": "Перст смерти",
+  "hint": "7 круг"
+ },
+ {
+  "id": "conjure-celestial",
+  "name": "Призыв небожителя",
+  "hint": "7 круг"
+ },
+ {
+  "id": "project-image",
+  "name": "Проецирование образа",
+  "hint": "7 круг"
+ },
+ {
+  "id": "prismatic-spray",
+  "name": "Радужные брызги",
+  "hint": "7 круг"
+ },
+ {
+  "id": "reverse-gravity",
+  "name": "Разворот гравитации",
+  "hint": "7 круг"
+ },
+ {
+  "id": "regenerate",
+  "name": "Регенерация",
+  "hint": "7 круг"
+ },
+ {
+  "id": "forcecage",
+  "name": "Силовая клетка",
+  "hint": "7 круг"
+ },
+ {
+  "id": "symbol",
+  "name": "Символ",
+  "hint": "7 круг"
+ },
+ {
+  "id": "simulacrum",
+  "name": "Симулякр",
+  "hint": "7 круг"
+ },
+ {
+  "id": "teleport",
+  "name": "Телепорт",
+  "hint": "7 круг"
+ },
+ {
+  "id": "etherealness",
+  "name": "Эфирность",
+  "hint": "7 круг"
+ },
+ {
+  "id": "antimagic-field",
+  "name": "Антимагическое поле",
+  "hint": "8 круг"
+ },
+ {
+  "id": "antipathy-sympathy",
+  "name": "Антипатия/Симпатия",
+  "hint": "8 круг"
+ },
+ {
+  "id": "holy-aura",
+  "name": "Аура святости",
+  "hint": "8 круг"
+ },
+ {
+  "id": "control-weather",
+  "name": "Власть над погодой",
+  "hint": "8 круг"
+ },
+ {
+  "id": "glibness",
+  "name": "Дар красноречия",
+  "hint": "8 круг"
+ },
+ {
+  "id": "animal-shapes",
+  "name": "Животные формы",
+  "hint": "8 круг"
+ },
+ {
+  "id": "earthquake",
+  "name": "Землетрясение",
+  "hint": "8 круг"
+ },
+ {
+  "id": "clone",
+  "name": "Клон",
+  "hint": "8 круг"
+ },
+ {
+  "id": "maze",
+  "name": "Лабиринт",
+  "hint": "8 круг"
+ },
+ {
+  "id": "incendiary-cloud",
+  "name": "Огненное облако",
+  "hint": "8 круг"
+ },
+ {
+  "id": "dominate-monster",
+  "name": "Подчинение чудовища",
+  "hint": "8 круг"
+ },
+ {
+  "id": "demiplane",
+  "name": "Полуплан",
+  "hint": "8 круг"
+ },
+ {
+  "id": "befuddlement",
+  "name": "Помрачение",
+  "hint": "8 круг"
+ },
+ {
+  "id": "mind-blank",
+  "name": "Пустой разум",
+  "hint": "8 круг"
+ },
+ {
+  "id": "power-word-stun",
+  "name": "Слово силы: оглушение",
+  "hint": "8 круг"
+ },
+ {
+  "id": "sunburst",
+  "name": "Солнечный удар",
+  "hint": "8 круг"
+ },
+ {
+  "id": "tsunami",
+  "name": "Цунами",
+  "hint": "8 круг"
+ },
+ {
+  "id": "astral-projection",
+  "name": "Астральная проекция",
+  "hint": "9 круг"
+ },
+ {
+  "id": "storm-of-vengeance",
+  "name": "Буря возмездия",
+  "hint": "9 круг"
+ },
+ {
+  "id": "gate",
+  "name": "Врата",
+  "hint": "9 круг"
+ },
+ {
+  "id": "imprisonment",
+  "name": "Заточение",
+  "hint": "9 круг"
+ },
+ {
+  "id": "shapechange",
+  "name": "Изменение формы",
+  "hint": "9 круг"
+ },
+ {
+  "id": "wish",
+  "name": "Исполнение желаний",
+  "hint": "9 круг"
+ },
+ {
+  "id": "true-resurrection",
+  "name": "Истинное воскрешение",
+  "hint": "9 круг"
+ },
+ {
+  "id": "true-polymorph",
+  "name": "Истинный полиморф",
+  "hint": "9 круг"
+ },
+ {
+  "id": "weird",
+  "name": "Кошмар",
+  "hint": "9 круг"
+ },
+ {
+  "id": "mass-heal",
+  "name": "Массовое исцеление",
+  "hint": "9 круг"
+ },
+ {
+  "id": "meteor-swarm",
+  "name": "Метеоритный дождь",
+  "hint": "9 круг"
+ },
+ {
+  "id": "time-stop",
+  "name": "Остановка времени",
+  "hint": "9 круг"
+ },
+ {
+  "id": "foresight",
+  "name": "Предвидение",
+  "hint": "9 круг"
+ },
+ {
+  "id": "prismatic-wall",
+  "name": "Радужная стена",
+  "hint": "9 круг"
+ },
+ {
+  "id": "power-word-heal",
+  "name": "Слово силы: исцеление",
+  "hint": "9 круг"
+ },
+ {
+  "id": "power-word-kill",
+  "name": "Слово силы: смерть",
+  "hint": "9 круг"
+ }
+]

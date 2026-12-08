@@ -29,7 +29,7 @@
 </span>
 
 <style>
-  .art { display: inline-block; position: relative; overflow: hidden; inline-size: var(--size); block-size: var(--size); background: #231910; border: 1px solid #80603c; border-radius: 4px; flex: none; }
+  .art { display: inline-block; position: relative; overflow: hidden; inline-size: var(--size); block-size: var(--size); background: #232120; border: 1px solid #80603c; border-radius: 4px; flex: none; }
   canvas, img { width: 100%; height: 100%; display: block; }
-  img { position: absolute; inset: 0; object-fit: cover; background: #231910; }
+  img { position: absolute; inset: 0; object-fit: cover; background: #232120; }
 </style>

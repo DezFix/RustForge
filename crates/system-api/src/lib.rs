@@ -281,6 +281,8 @@ pub struct World {
     pub characters: Vec<ActorRecord>,
     /// Предметы мира (данные системы — JSON).
     pub items: Vec<rustforge_protocol::ItemRecord>,
+    /// Таблицы случайных результатов мира.
+    pub roll_tables: Vec<rustforge_protocol::tables::RollTable>,
     /// Состояние игровой системы в памяти (у D&D — рецепты и экономика).
     /// Заводит его [`GameSystem::prepare`]; ядро его не читает.
     pub system_state: Box<dyn std::any::Any + Send>,
@@ -463,7 +465,10 @@ impl World {
     pub fn heroes(&self) -> Vec<HeroSummary> {
         self.characters
             .iter()
-            .map(|c| self.system.hero_card(c).summary)
+            .map(|c| HeroSummary {
+                folder: c.folder.clone(),
+                ..self.system.hero_card(c).summary
+            })
             .collect()
     }
 

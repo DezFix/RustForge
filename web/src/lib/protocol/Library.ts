@@ -5,4 +5,8 @@ import type { SceneSummary } from "./SceneSummary";
 /**
  * Структура мира для мастера.
  */
-export type Library = { worldName: string, campaigns: Array<Campaign>, scenes: Array<SceneSummary>, activeSceneId: string, };
+export type Library = { worldName: string, 
+/**
+ * Картинка мира, выбранная мастером.
+ */
+worldPicture?: string, campaigns: Array<Campaign>, scenes: Array<SceneSummary>, activeSceneId: string, };

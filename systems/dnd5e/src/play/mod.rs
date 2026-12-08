@@ -204,6 +204,7 @@ pub(crate) fn hero_card(c: &Character) -> HeroCard {
             level: c.sheet.level,
             owner: c.owner.clone(),
             draft: c.draft,
+            folder: None,
         },
         darkvision: c.derived.darkvision,
         hp: Some(token_hp(c)),

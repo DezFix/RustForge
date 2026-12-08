@@ -83,6 +83,9 @@ pub struct TravelRegion {
     pub rest_every: u16,
     pub chance: u8,
     pub encounters: Vec<EncounterOption>,
+    /// Таблица случайных результатов мира: если задана, встреча — её бросок.
+    #[serde(default)]
+    pub table: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]

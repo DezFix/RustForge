@@ -4,6 +4,9 @@
 import { invoke as tauriInvoke, type InvokeOptions } from '@tauri-apps/api/core'
 import { listen as tauriListen } from '@tauri-apps/api/event'
 import { isDevMaster } from '../env'
+import type { SystemEntry } from '../protocol/SystemEntry'
+import type { TableView } from '../protocol/TableView'
+import type { WorldInfo } from '../protocol/WorldInfo'
 
 type Unlisten = () => void
 
@@ -90,8 +93,26 @@ function dev(): Backend {
           return status() as T
         case 'qr_svg':
           return '' as T
-        case 'worlds_list':
-          return [] as T
+        // Один мир — тот, что открыт во вратах отладки.
+        case 'worlds_list': {
+          const v = await this.invoke<TableView>('table_snapshot', {})
+          const lib = v.library
+          if (!lib) return [] as T
+          const picture = lib.worldPicture ?? lib.scenes.find((s) => s.map)?.map?.asset ?? null
+          const info: WorldInfo = {
+            id: 'dev', name: lib.worldName, campaigns: lib.campaigns.length, scenes: lib.scenes.length, modified: Date.now(), open: true,
+            systemId: v.gameSystem.id, system: v.gameSystem.title, picture,
+          }
+          return [info] as T
+        }
+        case 'world_picture':
+          return (await (await fetch(`/media/${encodeURIComponent(String(a.name))}`)).arrayBuffer()) as T
+        case 'systems_list': {
+          const v = await this.invoke<TableView>('table_snapshot', {})
+          const s = v.gameSystem
+          const list: SystemEntry[] = [{ id: s.id, title: s.title, version: s.version, description: 'Система отладочного мира.', author: '', builtin: true, problem: s.readOnly ?? null }]
+          return list as T
+        }
         default:
           throw `В отладке в браузере «${cmd}» недоступно — проверьте в приложении.`
       }

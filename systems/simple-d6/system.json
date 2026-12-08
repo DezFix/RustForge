@@ -13,7 +13,8 @@
   },
   "sheets": {
     "actor": "sheets/actor.json",
-    "item": "sheets/item.json"
+    "item": "sheets/item.json",
+    "builder": "sheets/builder.json"
   },
   "packs": [
     { "id": "foes", "title": "Противники", "kind": "actor", "path": "packs/foes.json" }

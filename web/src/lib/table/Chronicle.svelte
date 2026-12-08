@@ -134,7 +134,7 @@
           {@const r = e.body.roll}
           {@const face = d20Face(r)}
           <div class="roll" class:crit={face === 'crit'} class:fumble={face === 'fumble'} class:secret={e.audience.kind !== 'public'}>
-            <span class="dz"><Die sides={mainSides(r)} color={face === 'crit' ? '#b8f0c0' : face === 'fumble' ? '#f0a8a0' : '#c99a45'} /></span>
+            <span class="dz"><Die sides={mainSides(r)} color={face === 'crit' ? '#b8f0c0' : face === 'fumble' ? '#f0a8a0' : '#c9aa71'} /></span>
             <div class="fx">{r.formula}{#if face === 'crit'} <span class="tag ok">крит!</span>{:else if face === 'fumble'} <span class="tag no">провал</span>{/if}</div>
             <div class="dice">
               {#each r.terms as t, i}
@@ -199,22 +199,22 @@
   .txt { font-family: var(--serif); font-size: 15px; color: #e0d3ba; padding-left: 27px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .roll {
     margin-left: 27px; position: relative; border-radius: 5px; padding: 8px 56px 8px 52px; min-height: 52px;
-    background: linear-gradient(#271d16, #1a140f); border: 1px solid var(--seam2); box-shadow: inset 0 1px 0 rgba(255, 230, 180, .06);
+    background: var(--panel-2); border: 1px solid var(--seam2); 
   }
   .roll .dz { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); display: flex; }
   .roll .lbl { font-size: 12px; color: var(--muted); padding-top: 8px; }
   .roll .fx { font: 12px var(--mono); color: var(--muted); }
   .roll .dice { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
-  .dc { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 4px; border-radius: 3px; background: #0c0907; border: 1px solid var(--seam2); font-size: 12px; }
+  .dc { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 4px; border-radius: 3px; background: #0006; border: 1px solid var(--seam2); font-size: 12px; }
   .dc.max { border-color: var(--brass); color: var(--brass-hi); }
   .dc.drop { opacity: .35; text-decoration: line-through; }
   .op { color: var(--dim); padding: 0 2px; }
   .flat { font-size: 13px; }
   .tot { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font: 30px var(--serif); color: var(--brass-hi); text-shadow: 0 0 12px rgba(240, 180, 80, .35); }
-  .roll.crit { border-color: #3e6a44; background: linear-gradient(#1f2a1c, #151a12); }
+  .roll.crit { border-color: #3e6a44; background: #5fae5f14; }
   .roll.crit .tot { color: #b8f0c0; }
   .roll.fumble { border-color: #6a2a24; }
-  .roll.secret { border: 1px dashed #5a4a8a; background: linear-gradient(#1f1a2c, #15111d); }
+  .roll.secret { border: 1px dashed #5a4a8a; background: #5a8fd614; }
   .roll.secret .tot { color: #cbb8ff; text-shadow: 0 0 12px rgba(155, 127, 224, .5); }
   .empty { font-family: var(--serif); font-style: italic; color: var(--muted); text-align: center; margin-top: 30px; }
   .say { padding: 10px 12px 12px; border-top: 1px solid var(--seam); display: flex; flex-direction: column; gap: 6px; }
@@ -222,8 +222,8 @@
   .aud .f { height: 30px; font-size: 13px; }
   .row { display: flex; gap: 8px; }
   .acts { display: flex; align-items: center; gap: 6px; margin: 4px 0 0 27px; flex-wrap: wrap; }
-  .acts button { padding: 2px 10px; border-radius: 3px; border: 1px solid var(--brass-lo); background: #1d1611; color: var(--brass-hi); font: 13px var(--serif); font-variant: small-caps; cursor: pointer; }
-  .acts button:hover { background: #2e2418; }
+  .acts button { padding: 2px 10px; border-radius: 3px; border: 1px solid var(--brass-lo); background: var(--panel-2); color: var(--brass-hi); font: 13px var(--serif); cursor: pointer; }
+  .acts button:hover { background: #2c2a28; }
   .tgt { font: italic 12px var(--serif); color: var(--muted); }
   .req { margin-top: 4px; border: 1px solid var(--line, #4a4542); border-radius: 4px; padding: 4px 6px; background: #0003; }
   .rq-h { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin-bottom: 2px; }
@@ -232,5 +232,5 @@
   .rq-a .sum { font-size: 16px; }
   .rq-a .sum.ok { color: #8fd18f; }
   .rq-a .sum.no { color: #e08a7a; }
-  .rq-a button { padding: 2px 12px; border-radius: 3px; border: 1px solid var(--accent, #ff6400); background: #1d1611; color: #ffd9a8; cursor: pointer; }
+  .rq-a button { padding: 2px 12px; border-radius: 3px; border: 1px solid var(--accent, #ff6400); background: var(--panel-2); color: #ffd9a8; cursor: pointer; }
 </style>

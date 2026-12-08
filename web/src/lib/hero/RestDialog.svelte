@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Modal from '../ui/Modal.svelte'
   import type { Character } from './character'
   import type { RestKind } from '../protocol/RestKind'
   import type { RestTarget } from '../protocol/RestTarget'
@@ -27,10 +28,9 @@
   }
 </script>
 
-<div class="veil" role="dialog" aria-modal="true" aria-label="Отдых">
-  <form class="box" onsubmit={(e) => { e.preventDefault(); rest() }}>
-    <h2>Отдых</h2>
-    <div class="btns">
+<Modal title="Отдых" width={490} {onClose}>
+  <form id="rest-form" onsubmit={(e) => { e.preventDefault(); rest() }}>
+    <div class="kind">
       <button class="b" type="button" aria-pressed={kind === 'short'} onclick={() => (kind = 'short')}>Короткий</button>
       <button class="b" type="button" aria-pressed={kind === 'long'} onclick={() => (kind = 'long')}>Долгий</button>
     </div>
@@ -54,21 +54,18 @@
     {:else}
       <p class="muted">На сцене нет героев для отдыха.</p>
     {/each}
-    <div class="btns">
-      <button class="b gold" disabled={!selected.length}>{onRest ? 'Начать привал' : 'Завершить отдых'}</button>
-      <button class="b ghost" type="button" onclick={onClose}>Отмена</button>
-    </div>
   </form>
-</div>
+  {#snippet foot()}
+    <button class="b" type="button" onclick={onClose}>Отмена</button>
+    <button class="b primary" form="rest-form" disabled={!selected.length}>{onRest ? 'Начать привал' : 'Завершить отдых'}</button>
+  {/snippet}
+</Modal>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: #000b; }
-  .box { width: min(490px, 94vw); max-height: 85vh; overflow: auto; padding: 20px; border: 1px solid var(--seam2); border-radius: 6px; background: #221910; }
-  h2 { margin: 0 0 12px; color: var(--brass-hi); }
-  .row, .btns, .dice { display: flex; align-items: center; gap: 8px; }
-  .row { justify-content: space-between; border-top: 1px solid var(--seam2); padding: 9px 0; }
+  .kind, .dice { display: flex; align-items: center; gap: 8px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 8px 0; }
   .row small { color: var(--muted); display: block; }
-  .dice input { width: 55px; padding: 4px; }
-  .btns { justify-content: flex-end; margin-top: 10px; }
-  .b[aria-pressed="true"] { border-color: var(--brass); color: var(--brass-hi); }
+  .dice input { width: 55px; }
+  .b[aria-pressed="true"] { border-color: var(--accent); color: #fff; background: #ff640018; }
+  p { margin: 8px 0; }
 </style>

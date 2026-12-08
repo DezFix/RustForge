@@ -507,6 +507,14 @@ impl GameSystem for RpcSystem {
             .unwrap_or(30)
     }
 
+    fn packs(&self) -> Vec<rustforge_protocol::wiki::PackFile> {
+        self.inner.package.pack_files()
+    }
+
+    fn sheets(&self) -> Option<rustforge_protocol::sheet::SystemSheets> {
+        Some(self.inner.package.sheets())
+    }
+
     fn hero_card(&self, hero: &ActorRecord) -> HeroCard {
         let key = hash_of(hero);
         if let Some(card) = self
@@ -722,6 +730,7 @@ fn fallback_card(hero: &ActorRecord) -> HeroCard {
             level: 0,
             owner: hero.owner.clone(),
             draft: false,
+            folder: None,
         },
         darkvision: 0,
         hp: None,

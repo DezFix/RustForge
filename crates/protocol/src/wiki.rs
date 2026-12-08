@@ -99,6 +99,76 @@ pub struct ArticleMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub art: Option<WikiArt>,
+    /// Папка предмета мира в каталоге «Предметы».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folder: Option<String>,
+    /// Пакет компендиума, откуда запись (`None` — статья мира).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pack: Option<String>,
+}
+
+/// Откуда пакет компендиума.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PackSource {
+    /// Поставляет игровая система (у D&D — разделы SRD).
+    System,
+    /// Поставляет плагин.
+    Plugin,
+    /// Загружен мастером в этот мир.
+    World,
+}
+
+/// Пакет компендиума в списке.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompendiumPack {
+    pub id: String,
+    pub label: String,
+    pub source: PackSource,
+    /// Сколько в пакете записей.
+    pub count: u32,
+}
+
+/// Файл пакета компендиума (так его поставляет плагин или загружает мастер).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PackFile {
+    /// Латиница, цифры, `-` и `_`.
+    pub id: String,
+    pub label: String,
+    /// Указание источника и лицензии для всех записей пакета.
+    #[serde(default)]
+    pub source: String,
+    pub entries: Vec<PackEntry>,
+}
+
+/// Запись пакета: статья, как её пишет мастер, с id внутри пакета.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PackEntry {
+    pub id: String,
+    #[serde(default = "homebrew")]
+    pub section: WikiSection,
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub body: String,
+    /// Данные игровой системы (у D&D — шаблон предмета `item`).
+    #[serde(flatten)]
+    #[ts(skip)]
+    pub system: crate::SystemData,
+}
+
+fn homebrew() -> WikiSection {
+    WikiSection::Homebrew
 }
 
 /// Иллюстрация из медиатеки мира.
@@ -200,6 +270,9 @@ pub struct Article {
     pub meta: ArticleMeta,
     /// Текст в Markdown; ссылки на другие статьи — `[[Название]]`.
     pub body: String,
+    /// Страницы записи журнала (у статей мира). Секретные игрокам не уходят.
+    #[serde(default)]
+    pub pages: Vec<JournalPage>,
     pub facts: Vec<Fact>,
     /// Указание источника (для статей SRD — CC‑BY‑4.0).
     pub source: Option<String>,
@@ -210,6 +283,24 @@ pub struct Article {
     pub usage: ArticleUse,
 }
 
+/// Страница записи журнала.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct JournalPage {
+    /// id страницы внутри записи (назначает сервер, если пусто).
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    /// Текст в Markdown: `[[Статья]]`, `[[@actor:id|Имя]]`, `[[@item:id|Предмет]]`.
+    #[serde(default)]
+    pub body: String,
+    /// Секрет мастера: игроки страницу не получают.
+    #[serde(default)]
+    pub secret: bool,
+}
+
 /// Статья мира, как её присылает мастер.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -218,8 +309,13 @@ pub struct WikiDraft {
     pub section: WikiSection,
     pub title: String,
     pub summary: String,
+    /// Текст статьи до журнала; при сохранении становится первой страницей.
+    #[serde(default)]
     pub body: String,
     pub visible: bool,
+    /// Страницы записи журнала.
+    #[serde(default)]
+    pub pages: Vec<JournalPage>,
     /// Данные игровой системы (у D&D — шаблон предмета `item`), как у статьи.
     #[serde(flatten)]
     #[ts(skip)]
@@ -240,6 +336,9 @@ pub struct WikiFilter {
     pub class: Option<String>,
     /// Показатель опасности монстра («1/2», «5»).
     pub cr: Option<String>,
+    /// Только записи этого пакета компендиума.
+    #[ts(optional)]
+    pub pack: Option<String>,
 }
 
 /// Кусок фрагмента текста; `hit` — совпадение с запросом (подсветить).

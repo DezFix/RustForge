@@ -1,6 +1,5 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
-  import Vista from '../ui/Vista.svelte'
   import { APP_NAME } from '../brand'
   import TableScreen from '../table/TableScreen.svelte'
   import { HeroActions, type HeroView } from '../hero/heroes'
@@ -15,14 +14,19 @@
   let password = $state('')
 
   // Герой, которым играет игрок; выбор запоминается — второй раз не спрашиваем.
-  let heroId = $state<string | null>(localStorage.getItem(HERO_KEY))
+  let chosen = $state<string | null>(localStorage.getItem(HERO_KEY))
   let picked = $state(localStorage.getItem(PICKED_KEY) === '1')
   let desk = $state<HeroView | null>(null)
+  // Запомненный герой мог остаться от другого мира — тогда берём героя, которого
+  // мастер отдал этому игроку.
+  const heroId = $derived(
+    conn.table.character(chosen) ? chosen : (conn.table.heroes.find((h) => h.owner === conn.table.me?.id && !h.draft)?.id ?? chosen),
+  )
   const hero = $derived(conn.table.character(heroId))
   const heroActions = new HeroActions(conn.table, conn.link)
 
   function choose(id: string | null) {
-    heroId = id
+    chosen = id
     picked = true
     if (id) localStorage.setItem(HERO_KEY, id)
     else localStorage.removeItem(HERO_KEY)
@@ -52,7 +56,7 @@
     {#snippet settings()}
       <button class="b sm" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={14} />Герои</button>
       {#if hero}
-        <button class="b sm" onclick={() => (desk = { screen: hero.draft ? 'builder' : 'sheet', id: hero.id })}><Icon name="scroll" size={14} />Мой герой: {hero.sheet.name || 'без имени'}</button>
+        <button class="b sm" onclick={() => (desk = { screen: hero.draft ? 'builder' : 'sheet', id: hero.id })}><Icon name="scroll" size={14} />Мой герой: {hero.sheet?.name || hero.name || 'без имени'}</button>
       {/if}
       <button class="b sm" onclick={() => conn.leave()} title="Встать из-за стола">Выйти из игры</button>
     {/snippet}
@@ -62,99 +66,75 @@
       {/if}
     {/snippet}
   </TableScreen>
-{:else}
-<main class="scene">
-  <Vista />
-  <div class="ground"></div>
-  <svg class="arch" viewBox="0 0 560 520" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-    <path d="M0 520 V280 Q280 -10 560 280 V520z" fill="#16110d" />
-    <path d="M70 520 V300 Q280 60 490 300 V520z" fill="#ffb24a" opacity=".12" />
-    <path d="M90 520 V310 Q280 90 470 310 V520z" fill="#1a0f08" />
-  </svg>
-  <div class="torch l"></div>
-  <div class="torch r"></div>
-
-  {#if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me && !picked}
-    <section class="letter parch">
-      <div class="emblem"><Icon name="d20" size={34} /></div>
-      <h1 class="sc">{conn.room?.title ?? 'Приглашение к столу'}</h1>
-      <p class="lead">Добро пожаловать, {conn.table.me.name}. Мастер ждёт вас за столом.</p>
-      <div class="rule"></div>
+{:else if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me}
+  <div class="screen">
+    <div class="topbar">
+      <span class="logo">{APP_NAME}</span>
+      <span class="crumbs">{conn.room?.title ?? 'Стол'} › <b>Кем вы придёте?</b></span>
+      <span class="sp"></span>
+      <button class="b sm" onclick={() => conn.leave()}>Выйти</button>
+    </div>
+    <div class="stage">
       <HeroPick table={conn.table} link={conn.link} onPick={pick} />
-    </section>
-  {:else if conn.phase === 'online' || conn.phase === 'reconnecting'}
-    <section class="letter parch"><p class="lead">Садимся за стол…</p></section>
-  {:else}
-    <form class="letter parch" onsubmit={submit}>
-      <div class="emblem"><Icon name="d20" size={34} /></div>
-      <h1 class="sc">{conn.room?.title ?? 'Приглашение к столу'}</h1>
-      <p class="lead">Мастер зовёт вас в игру. Назовитесь и скажите слово-пропуск.</p>
-      <div class="rule"></div>
-      <label class="ink">
-        <span>Ваше имя</span>
+    </div>
+  </div>
+{:else}
+  <main class="join">
+    <div class="about">
+      {#if conn.room?.system}<span class="tag sys">{conn.room.system}</span>{/if}
+      <h1>{conn.room?.title ?? 'Приглашение к столу'}</h1>
+      <p>Мастер зовёт вас в игру.{#if conn.room?.scene}{' '}Сегодня: «{conn.room.scene}».{/if}</p>
+    </div>
+    <form class="card" onsubmit={submit}>
+      <h2>Войти в игру</h2>
+      <label class="lbl">Ваше имя
         <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={name} maxlength="32" autocomplete="nickname" autofocus required />
+        <input class="f" bind:value={name} maxlength="32" autocomplete="nickname" autofocus required />
       </label>
-      <label class="ink">
-        <span>Слово-пропуск</span>
-        <input bind:value={password} autocomplete="off" placeholder="если мастер его задал" />
+      <label class="lbl">Слово-пропуск
+        <input class="f" type="password" bind:value={password} autocomplete="off" placeholder={conn.room && !conn.room.hasPassword ? 'мастер его не задал' : 'если мастер его задал'} />
       </label>
-      {#if conn.error}
-        <p class="err" role="alert">{REJECT_TEXT[conn.error]}</p>
-      {/if}
-      <div class="center">
-        <button class="b gold big" disabled={conn.phase === 'connecting' || !name.trim()}>
-          {conn.phase === 'connecting' ? 'Стучимся…' : 'Войти в игру'}
-        </button>
-      </div>
-      <svg class="seal" viewBox="0 0 110 110" aria-hidden="true">
-        <path d="M55 6 C70 4 78 14 90 18 C100 30 104 40 104 55 C106 70 96 80 90 92 C78 100 68 106 55 104 C40 106 30 98 20 92 C10 80 4 70 6 55 C4 40 12 28 20 18 C32 10 42 4 55 6z" fill="#8e1f17" />
-        <circle cx="55" cy="55" r="34" fill="#a8261c" stroke="#6a1610" stroke-width="3" />
-        <g transform="translate(37 37) scale(1.5)" fill="none" stroke="#5a100a" stroke-width="1.8">
-          <path d="M12 2l8.7 5v10L12 22l-8.7-5V7z" /><path d="M12 2L7.5 9.5h9zM7.5 9.5L12 17l4.5-7.5" />
-        </g>
-      </svg>
+      {#if conn.error}<p class="err" role="alert">{REJECT_TEXT[conn.error]}</p>{/if}
+      <button class="b primary big" disabled={conn.phase === 'connecting' || !name.trim()}>
+        {conn.phase === 'connecting' ? 'Стучимся…' : 'Войти'}
+      </button>
+      <p class="note">Имя запоминается на этом устройстве: в следующий раз вход в один щелчок.</p>
     </form>
-  {/if}
-</main>
+  </main>
 {/if}
 
 <style>
   .lost {
-    position: absolute; top: 0; left: 0; right: 0; z-index: 7; padding: 8px; text-align: center;
-    background: linear-gradient(#5a1d10, #3a1008); border-bottom: 1px solid #c0583a; color: #ffe0c8; font: 15px var(--serif);
+    position: absolute; top: 0; left: 0; right: 0; z-index: 7; padding: 6px; text-align: center;
+    background: #4a1c10; border-bottom: 1px solid var(--bad); color: #ffe0d6; font-size: 13px;
   }
-  .scene { position: relative; height: 100%; min-height: 560px; overflow: hidden; background: #0b0809; display: grid; place-items: center; padding: 24px; }
-  .ground { position: absolute; left: 0; right: 0; bottom: 0; height: 32%; background: #0b0809; }
-  .arch { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: min(560px, 90vw); height: 75%; }
-  .torch { position: absolute; bottom: 30%; width: 180px; height: 180px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 176, 74, .55), rgba(255, 138, 42, .12) 45%, transparent 70%); animation: glow 3s infinite alternate; }
-  .torch.l { left: calc(50% - min(330px, 48vw)); }
-  .torch.r { right: calc(50% - min(330px, 48vw)); }
-  @keyframes glow { to { opacity: .75; transform: scale(.95); } }
-
-  .letter { position: relative; z-index: 1; width: min(560px, 100%); padding: 40px 48px 34px; border-radius: 3px; transform: rotate(-.5deg); }
-  .emblem { text-align: center; color: var(--rubric); }
-  h1 { font-size: 32px; text-align: center; color: #3a2412; line-height: 1.15; margin-top: 4px; }
-  .lead { text-align: center; font-family: var(--serif); font-style: italic; font-size: 16px; color: #5a4128; margin: 8px 0 14px; }
-  .ink { display: flex; align-items: flex-end; gap: 14px; margin: 18px 0; font-family: var(--serif); }
-  .ink span { font-variant: small-caps; letter-spacing: .08em; color: #7a5a38; width: 140px; flex: none; font-size: 15px; }
-  .ink input {
-    flex: 1; min-width: 0; border: 0; border-bottom: 1px solid #8a6a48; background: transparent; outline: none;
-    font: italic 21px 'Segoe Script', var(--serif); color: #1f3a6a; padding: 0 4px 2px;
+  .join { height: 100%; display: flex; background: radial-gradient(circle at 30% 40%, #2c3a33, #0b0a09 70%); overflow: auto; }
+  .about { flex: 1; padding: 60px 50px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 8px; }
+  .about h1 { font: 700 44px var(--serif); margin: 0; letter-spacing: 1px; color: var(--text); }
+  .about p { color: #cfc6bb; max-width: 560px; margin: 0; font-size: 15px; }
+  .card {
+    width: 360px; margin: auto 60px auto 0; background: var(--panel); border: 1px solid var(--line-hi); border-radius: 8px; padding: 18px;
+    display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 40px #000c; flex: none;
   }
-  .ink input::placeholder { font: italic 14px var(--serif); color: #a08a68; }
-  .ink input:focus { border-bottom-color: var(--rubric); }
-  .err { text-align: center; color: var(--rubric); font-family: var(--serif); font-size: 15px; margin: 4px 0 0; }
-  .center { text-align: center; margin-top: 18px; }
-  .big { height: 44px; padding: 0 36px; font-size: 17px; }
-  .seal { position: absolute; right: -24px; bottom: -24px; width: 104px; height: 104px; }
+  .card h2 { margin: 0; font: 600 20px var(--serif); color: var(--brass-hi); letter-spacing: .5px; }
+  .lbl { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  .note { color: var(--dim); font-size: 12px; margin: 0; }
+  .err { color: #f0a8a0; font-size: 13px; margin: 0; }
 
+  .screen { height: 100%; display: flex; flex-direction: column; background: var(--ink); }
+  .topbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #000a; border-bottom: 1px solid var(--line); min-height: 44px; flex: none; }
+  .logo { font: 700 19px var(--serif); letter-spacing: 1px; color: var(--brass-hi); margin-right: 10px; }
+  .crumbs { color: var(--dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crumbs b { color: var(--text); font-weight: 600; }
+  .sp { flex: 1; }
+  .stage { flex: 1; min-height: 0; overflow: auto; padding: 18px; }
 
-  @media (max-width: 560px) {
-    .letter { padding: 30px 22px 28px; transform: none; }
-    .ink { flex-direction: column; align-items: stretch; gap: 2px; }
-    .ink span { width: auto; }
-    .seal { width: 80px; height: 80px; right: -10px; bottom: -14px; }
-    .torch { display: none; }
+  @media (max-width: 700px) {
+    .join { flex-direction: column; }
+    .about { flex: none; padding: 40px 20px 16px; justify-content: flex-start; }
+    .about h1 { font-size: 32px; }
+    .card { width: auto; margin: 0 16px 24px; }
+    .logo { display: none; }
+    .stage { padding: 12px; }
   }
 </style>

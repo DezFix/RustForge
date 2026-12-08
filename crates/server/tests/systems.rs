@@ -168,6 +168,20 @@ fn world_remembers_system_and_sheet_comes_from_schema_and_rules() {
     assert_eq!(snap.game_system.read_only, None);
     let stored = f.table.with_store(|s| s.meta("system_version").unwrap());
     assert_eq!(stored.as_deref(), Some("1.0.0"));
+    // Клиент получает разметку листа и переводы подписей.
+    let sheets = snap.game_system.sheets.clone().expect("разметка листов");
+    let actor = sheets.actor.expect("лист персонажа");
+    assert_eq!(actor.data, "data");
+    assert_eq!(
+        actor.edit,
+        Some(json!({ "op": "edit", "actor": "$actor", "data": "$data" }))
+    );
+    assert!(actor.actions.is_some_and(|a| a.request.is_some()));
+    assert_eq!(sheets.lang["SD6.might"], "Сила");
+    // Шаги конструктора — поля разметки, шаг помнит клиент.
+    let builder = sheets.builder.as_ref().expect("шаги конструктора");
+    assert_eq!(builder.steps.len(), 2);
+    assert!(builder.step.is_empty() && builder.steps[0].component.is_none());
 
     let (id, token, _) = heroes_and_goblin(&mut f);
     let ira = hero(&f, "Ира");
@@ -496,7 +510,51 @@ fn old_world_without_system_opens_as_dnd5e() {
     let info = table.snapshot(MASTER_ID, None).game_system;
     assert_eq!((info.id.as_str(), info.title.as_str()), ("dnd5e", "D&D 5e"));
     assert_eq!(info.read_only, None);
+    // Лист D&D тоже строится по разметке системы.
+    let sheets = info.sheets.expect("разметка листов D&D");
+    let actor = sheets.actor.expect("лист героя");
+    assert_eq!(actor.data, "sheet");
+    assert!(actor.tabs.iter().any(|t| t.id == "spells"));
+    assert_eq!(actor.actions.unwrap().items, "derived.actions");
+    assert_eq!(sheets.lang["skill.athletics"], "Атлетика");
+    // D&D 5e сохраняет свои девять шагов: готовые шаги клиента, номер — в листе.
+    let builder = sheets.builder.as_ref().expect("шаги конструктора");
+    assert_eq!(builder.step, "step");
+    assert_eq!(builder.steps.len(), 9);
+    assert_eq!(builder.steps[0].component.as_deref(), Some("dnd5e.species"));
     drop(table);
     let stored = Store::open(&world).unwrap();
     assert_eq!(stored.meta("system_id").unwrap().as_deref(), Some("dnd5e"));
+}
+
+/// Компендиум из пакета системы: «Противники» «Простой к6» видны в вики,
+/// мастер переносит запись в мир — статьёй и заготовкой токена.
+#[test]
+fn system_manifest_packs_become_compendium_and_import() {
+    let mut f = simple_world();
+    f.table.act(MASTER_ID, ClientMsg::WikiCatalog);
+    let msgs = drain(&mut f, MASTER_ID);
+    let (articles, packs) = msgs
+        .iter()
+        .find_map(|m| match m {
+            ServerMsg::WikiCatalog { articles, packs } => Some((articles, packs)),
+            _ => None,
+        })
+        .expect("оглавление");
+    let foes = packs.iter().find(|p| p.id == "system-foes").expect("пакет");
+    assert_eq!((foes.label.as_str(), foes.count), ("Противники", 3));
+    let goblin = articles
+        .iter()
+        .find(|a| a.id == "pack/system-foes/goblin")
+        .expect("запись");
+    assert_eq!(goblin.title, "Гоблин");
+    f.table.act(
+        MASTER_ID,
+        ClientMsg::WikiImport {
+            id: goblin.id.clone(),
+        },
+    );
+    let snap = f.table.snapshot(MASTER_ID, None);
+    assert!(snap.templates.iter().any(|t| t.name == "Гоблин"));
+    assert!(denied(&drain(&mut f, MASTER_ID)).is_empty());
 }

@@ -5,8 +5,19 @@
   import Icon, { type IconName } from '../../ui/Icon.svelte'
   import type { TableState } from '../state.svelte'
   import { ACTION_MIME, slotAction, type HotSlot, type Play } from './play.svelte'
+  import { ACTOR_MIME, ITEM_MIME } from './catalog'
 
-  let { table, play }: { table: TableState; play: Play } = $props()
+  let { table, play, onSheet, onArticle }: {
+    table: TableState
+    play: Play
+    /** Ячейка персонажа из каталога открывает его лист. */
+    onSheet: (hero: string) => void
+    /** Ячейка предмета из каталога открывает его статью. */
+    onArticle: (id: string) => void
+  } = $props()
+
+  const MIMES = [ACTION_MIME, ACTOR_MIME, ITEM_MIME]
+  const accepts = (e: DragEvent) => MIMES.some((m) => e.dataTransfer?.types.includes(m))
 
   const PAGES = 5
   const SIZE = 10
@@ -44,33 +55,42 @@
   const visible = $derived(slots.slice(page * SIZE, page * SIZE + SIZE))
 
   /** Действие системы за ячейкой (с доступностью от сервера). */
-  const actionOf = (s: HotSlot) => table.character(s.hero)?.derived.actions?.find((a) => a.id === slotAction(s))
+  const actionOf = (s: HotSlot) => play.acts(s.hero).find((a) => a.id === slotAction(s))
 
   function icon(s: HotSlot): IconName {
     const a = actionOf(s)
+    if (s.kind === 'sheet') return 'users'
+    if (s.kind === 'article') return 'bag'
     if (a) return a.group === 'attack' ? (a.ranged ? 'bow' : 'sword') : a.group === 'spell' ? 'sparkle' : 'bag'
     return s.kind === 'roll' ? 'dice' : 'sword'
   }
 
   /** Почему ячейка сейчас не сработает. */
-  const blocked = (s: HotSlot) => (s.kind === 'roll' ? undefined : actionOf(s)?.unavailable ?? (actionOf(s) ? undefined : 'Действия больше нет'))
+  const blocked = (s: HotSlot) => (s.kind === 'roll' || s.kind === 'sheet' || s.kind === 'article' ? undefined : actionOf(s)?.unavailable ?? (actionOf(s) ? undefined : 'Действия больше нет'))
 
   /** Ячейка, герой которой исчез, ещё видна, но тусклая. */
-  const alive = (s: HotSlot) => !!table.character(s.hero)
+  const alive = (s: HotSlot) => s.kind === 'article' || !!table.character(s.hero) || (s.kind === 'sheet' && table.heroes.some((h) => h.id === s.hero))
 
   function fire(i: number) {
     const s = slots[page * SIZE + i]
-    if (s) play.run(s)
+    if (!s) return
+    if (s.kind === 'sheet') return onSheet(s.hero)
+    if (s.kind === 'article') return onArticle(s.article)
+    play.run(s)
   }
 
   function drop(e: DragEvent, i: number) {
     over = -1
     const raw = e.dataTransfer?.getData(ACTION_MIME)
-    if (!raw) return
+    const actor = e.dataTransfer?.getData(ACTOR_MIME)
+    const item = e.dataTransfer?.getData(ITEM_MIME)
+    if (!raw && !actor && !item) return
     e.preventDefault()
     try {
-      const slot = JSON.parse(raw) as HotSlot
-      if (!slot?.kind || !slot.hero) return
+      const slot: HotSlot = raw ? JSON.parse(raw) as HotSlot
+        : actor ? { kind: 'sheet', hero: actor, name: table.heroes.find((h) => h.id === actor)?.name ?? 'Лист' }
+        : { kind: 'article', hero: '', article: item!, name: table.wikiCatalog?.find((a) => a.id === item)?.title ?? 'Предмет' }
+      if (!slot?.kind || (!slot.hero && slot.kind !== 'article')) return
       const from = e.dataTransfer?.getData('text/x-hotbar-from')
       const at = page * SIZE + i
       if (from) slots[Number(from)] = slots[at]
@@ -119,10 +139,10 @@
   {#each visible as s, i (i)}
     {@const at = page * SIZE + i}
     <button class="slot" class:empty={!s} class:dead={s && (!alive(s) || !!blocked(s))} class:over={over === i}
-      title={s ? `${s.name} (${i === 9 ? 0 : i + 1})${blocked(s) ? ` · ${blocked(s)}` : ''} · правый щелчок — убрать` : 'Перетащите сюда действие с листа или из окна «Действия»'}
+      title={s ? `${s.name} (${i === 9 ? 0 : i + 1})${blocked(s) ? ` · ${blocked(s)}` : ''} · правый щелчок — убрать` : 'Перетащите сюда действие с листа, героя или предмет из каталога'}
       draggable={!!s}
       ondragstart={(e) => { if (s) { e.dataTransfer?.setData(ACTION_MIME, JSON.stringify(s)); e.dataTransfer?.setData('text/x-hotbar-from', String(at)) } }}
-      ondragover={(e) => { if (e.dataTransfer?.types.includes(ACTION_MIME)) { e.preventDefault(); over = i } }}
+      ondragover={(e) => { if (accepts(e)) { e.preventDefault(); over = i } }}
       ondragleave={() => (over = -1)}
       ondrop={(e) => drop(e, i)}
       oncontextmenu={(e) => { e.preventDefault(); if (s) clear(i) }}

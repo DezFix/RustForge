@@ -18,6 +18,10 @@ pub struct HeroSummary {
     pub level: u8,
     pub owner: Option<String>,
     pub draft: bool,
+    /// Папка в каталоге «Персонажи» (её задаёт ядро, не система).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folder: Option<String>,
 }
 
 /// Портрет героя.

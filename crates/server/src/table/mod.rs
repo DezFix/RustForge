@@ -13,6 +13,7 @@ mod drawings;
 mod dungeon;
 mod movement;
 mod scenes;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod travel;
@@ -49,6 +50,8 @@ const MAX_TEXT: usize = 2000;
 const DEFAULT_WORLD_NAME: &str = "Новый мир";
 
 const META_NAME: &str = "name";
+/// Картинка мира на главной мастера (имя ассета).
+pub const META_PICTURE: &str = "world_picture";
 
 /// Результат успешного входа игрока.
 #[derive(Debug, Clone)]
@@ -150,6 +153,7 @@ impl Table {
         let templates = store.templates()?;
         let characters = store.characters()?;
         let items = store.items()?;
+        let roll_tables = store.roll_tables()?;
         // Вики собирается после подготовки мира системой: она может перенести
         // данные из старых статей в записи предметов.
         let wiki = rustforge_wiki::Wiki::new(Vec::new(), Vec::new(), system.search_facets());
@@ -188,6 +192,7 @@ impl Table {
             templates,
             characters,
             items,
+            roll_tables,
             system_state: Box::new(()),
             wiki,
             combat,
@@ -200,14 +205,37 @@ impl Table {
             sees_object: vision::sees_object,
         };
         system.prepare(&mut world)?;
-        let world_articles = world
-            .store
-            .articles()?
+        // Статьи до журнала переносятся в записи со страницами.
+        let mut stored = world.store.articles()?;
+        for a in &mut stored {
+            if a.draft.pages.is_empty() && !a.draft.body.trim().is_empty() {
+                if let Err(e) = wiki::journal_draft(&mut a.draft) {
+                    tracing::warn!("статья {} не перенесена в журнал: {e}", a.id);
+                    continue;
+                }
+                world.store.save_article(a)?;
+            }
+        }
+        let world_articles = stored
             .iter()
-            .map(|a| system.world_article(&world.items, &a.id, &a.draft))
+            .map(|a| world_entry(&world, &a.id, &a.draft))
             .collect();
         world.wiki =
             rustforge_wiki::Wiki::new(system.articles(), world_articles, system.search_facets());
+        for pack in system.packs() {
+            if let Err(e) = rustforge_wiki::check_pack(&pack) {
+                tracing::warn!("компендиум системы {}: {e}", pack.id);
+                continue;
+            }
+            world
+                .wiki
+                .put_pack(rustforge_protocol::wiki::PackSource::System, &pack);
+        }
+        for pack in world.store.packs()? {
+            world
+                .wiki
+                .put_pack(rustforge_protocol::wiki::PackSource::World, &pack);
+        }
         for (id, asset) in world.store.wiki_art()? {
             if world.store.asset_path(&asset).is_some() {
                 world.wiki.set_art(&id, Some(asset));
@@ -255,11 +283,18 @@ impl Table {
         RoomInfo {
             title: inner.world_name.clone(),
             has_password: !inner.password.is_empty(),
+            system: inner.system.title().to_owned(),
+            scene: inner.active_scene().scene.name.clone(),
         }
     }
 
     pub fn world_name(&self) -> String {
         self.lock().world_name.clone()
+    }
+
+    /// Кампании мира (окно «Новый мир» переименовывает первую).
+    pub fn campaigns(&self) -> Vec<Campaign> {
+        self.lock().campaigns.clone()
     }
 
     /// Папка мира на диске.
@@ -467,6 +502,11 @@ impl Table {
             } else {
                 Vec::new()
             },
+            roll_tables: if is_master {
+                inner.roll_tables.clone()
+            } else {
+                Vec::new()
+            },
             roster: inner.players.iter().map(Player::public).collect(),
             heroes: inner.heroes(),
             characters: inner.system.characters_for(&inner.world, viewer),
@@ -485,6 +525,7 @@ impl Table {
                 title: inner.system.title().to_owned(),
                 version: inner.system.version().to_owned(),
                 read_only: self.read_only.clone(),
+                sheets: inner.system.sheets(),
             },
         }
     }
@@ -569,7 +610,10 @@ impl Table {
             | ClientMsg::WikiSave { .. }
             | ClientMsg::WikiArtwork { .. }
             | ClientMsg::WikiDelete { .. }
-            | ClientMsg::WikiShow { .. }) => self.wiki_act(actor, msg),
+            | ClientMsg::WikiShow { .. }
+            | ClientMsg::WikiImport { .. }
+            | ClientMsg::PackSave { .. }
+            | ClientMsg::PackDelete { .. }) => self.wiki_act(actor, msg),
             msg @ (ClientMsg::StartCombat { .. }
             | ClientMsg::EndCombat
             | ClientMsg::RollInitiative
@@ -599,6 +643,9 @@ impl Table {
             | ClientMsg::SetLighting { .. }
             | ClientMsg::Fog { .. }
             | ClientMsg::FogAll { .. }) => self.vision_act(msg),
+            msg @ (ClientMsg::SaveRollTable { .. }
+            | ClientMsg::DeleteRollTable { .. }
+            | ClientMsg::RollOnTable { .. }) => self.tables_act(msg),
             msg => self.master_act(msg),
         };
         // Что бы ни изменилось — игроки получают ровно то, что теперь видят.
@@ -842,6 +889,12 @@ impl Inner {
     fn library(&self) -> Library {
         Library {
             world_name: self.world_name.clone(),
+            world_picture: self
+                .store
+                .meta(META_PICTURE)
+                .ok()
+                .flatten()
+                .filter(|s| !s.is_empty()),
             campaigns: self.campaigns.clone(),
             scenes: self
                 .scenes
@@ -875,4 +928,30 @@ fn new_scene(campaign_id: &str, id: Option<String>, name: &str) -> Scene {
         map_kind: Default::default(),
         world_map: None,
     }
+}
+
+/// Статья мира из черновика: данные системы, папка предмета, страницы журнала.
+pub(super) fn world_entry(
+    world: &rustforge_system_api::World,
+    id: &str,
+    draft: &rustforge_protocol::wiki::WikiDraft,
+) -> rustforge_protocol::wiki::Article {
+    let mut article = with_folder(
+        &world.items,
+        world.system.world_article(&world.items, id, draft),
+    );
+    wiki::journal_article(&mut article, draft);
+    article
+}
+
+/// Статья мира с папкой её предмета (для каталога «Предметы»).
+pub(super) fn with_folder(
+    items: &[rustforge_protocol::ItemRecord],
+    mut article: rustforge_protocol::wiki::Article,
+) -> rustforge_protocol::wiki::Article {
+    article.meta.folder = items
+        .iter()
+        .find(|i| i.id == article.meta.id)
+        .and_then(|i| i.folder.clone());
+    article
 }

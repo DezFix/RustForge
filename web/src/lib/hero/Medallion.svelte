@@ -27,7 +27,7 @@
       return
     }
     if (p.kind === 'gallery') {
-      src = `/portraits/${p.id}.svg`
+      src = `/portraits/${p.id}.webp`
       return
     }
     let live = true

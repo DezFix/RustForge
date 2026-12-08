@@ -760,6 +760,14 @@ impl GameSystem for WasmSystem {
         if speed == 0 { 30 } else { speed }
     }
 
+    fn packs(&self) -> Vec<rustforge_protocol::wiki::PackFile> {
+        self.package.pack_files()
+    }
+
+    fn sheets(&self) -> Option<rustforge_protocol::sheet::SystemSheets> {
+        Some(self.package.sheets())
+    }
+
     fn hero_card(&self, hero: &ActorRecord) -> HeroCard {
         let card = card(hero);
         HeroCard {
@@ -775,6 +783,7 @@ impl GameSystem for WasmSystem {
                 level: card.level,
                 owner: hero.owner.clone(),
                 draft: false,
+                folder: None,
             },
             darkvision: card.darkvision,
             hp: card.hp.map(from_sdk_hp),

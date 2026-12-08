@@ -2,6 +2,8 @@
      слева слои и инструменты, справа боковая панель, снизу игроки и хотбар,
      поверх — плавающие окна и HUD токена. Общий для мастера и игрока. -->
 <script lang="ts" module>
+  import { fill } from '../sheet/layout'
+  import type { Intent } from '../intent'
   import { chestOf, shopOf } from '../economy/data'
   import type { MapImage } from '../protocol/MapImage'
   import type { History } from './history.svelte'
@@ -37,6 +39,7 @@
   import TokenCombat from './TokenCombat.svelte'
   import EconomyPanel from '../economy/EconomyPanel.svelte'
   import RewardDialog from './RewardDialog.svelte'
+  import RecipesWindow from '../economy/RecipesWindow.svelte'
   import WorldBoard from './WorldBoard.svelte'
   import { calendarLabel } from './travel'
   import RestDialog from '../hero/RestDialog.svelte'
@@ -56,6 +59,7 @@
   import PlayersList from './shell/PlayersList.svelte'
   import Hotbar from './shell/Hotbar.svelte'
   import Sidebar from './shell/Sidebar.svelte'
+  import PhoneShell, { type PhoneTab } from './shell/PhoneShell.svelte'
   import TokenHud from './shell/TokenHud.svelte'
   import SoundEngine from './shell/SoundEngine.svelte'
   import RequestDialog from './shell/RequestDialog.svelte'
@@ -209,7 +213,20 @@
   const NARROW = 900
   let narrow = window.innerWidth <= NARROW
   if (narrow) ui.collapsed = true
+  // Телефон игрока: своя раскладка (PhoneShell), боковая панель — вкладками «Чат» и «Ещё».
+  const PHONE = 600
+  let width = $state(window.innerWidth)
+  const phone = $derived(!isMaster && width <= PHONE)
+  let phoneTab = $state<PhoneTab>('map')
+  $effect(() => {
+    if (!phone) return
+    const tab = phoneTab
+    if (tab === 'chat') ui.tab = 'chat'
+    if (tab === 'more' && ui.tab === 'chat') ui.tab = 'combat'
+    ui.collapsed = tab !== 'chat' && tab !== 'more'
+  })
   function onResize() {
+    width = window.innerWidth
     ui.windows.clampAll()
     const now = window.innerWidth <= NARROW
     if (now && !narrow) ui.collapsed = true
@@ -225,7 +242,7 @@
     return table.canMove(t) && hero?.derived.spellcasting && knownSpells(hero).has(areaSpell!)
   }) : [])
   // Шаблон из списка действий героя: заклинатель — его токен.
-  const areaAction = $derived(table.areaTemplate?.action && table.areaTemplate.hero ? { hero: table.areaTemplate.hero, action: table.areaTemplate.action } : null)
+  const areaAction = $derived(table.areaTemplate?.run !== undefined && table.areaTemplate.hero ? { hero: table.areaTemplate.hero, run: table.areaTemplate.run } : null)
   const areaCaster = $derived(areaAction ? play.tokenOf(areaAction.hero) : casters.find((t) => t.id === caster) ?? casters[0])
   const impacted = $derived(table.areaPreview?.targets.flatMap((id) => table.tokens.find((token) => token.id === id)?.name ?? []) ?? [])
 
@@ -242,7 +259,7 @@
 
   function castArea() {
     if (!areaSpell || !table.placedArea || !areaCaster || !table.areaPreview) return
-    if (areaAction) link.send({ type: 'useAction', hero: areaAction.hero, action: areaAction.action, placement: table.placedArea })
+    if (areaAction) link.send(fill(areaAction.run, { record: null, lang: {}, vars: { placement: table.placedArea } }) as Intent)
     else link.send({ type: 'battle', action: { kind: 'area', source: areaCaster.id, spell: areaSpell, placement: table.placedArea } })
     clearArea()
   }
@@ -272,12 +289,12 @@
       desk = { screen: 'builder', id: hero }
       return
     }
-    ui.windows.open(`sheet:${hero}`, 'sheet', c.sheet.name || 'Герой', { hero }, { w: 760, h: 640 })
+    ui.windows.open(`sheet:${hero}`, 'sheet', c.name || 'Герой', { hero }, { w: 760, h: 640 })
   }
 
   function openActions(token: Token) {
     const hero = table.character(token.character)
-    const title = `Действия: ${hero?.sheet.name ?? token.name}`
+    const title = `Действия: ${hero?.name || token.name}`
     ui.windows.open(`actions:${hero ? hero.id : token.id}`, 'actions', title, hero ? { hero: hero.id } : { token: token.id }, { w: 380, h: 480 })
   }
 
@@ -386,6 +403,15 @@
     const t = table.templates.find((x) => x.id === templateId)
     if (!t || !master) return
     const id = master.actions.createToken({ name: t.name, col: cell.col, row: cell.row, size: t.size, color: t.color, owner: null, hidden: false, character: null, hp: null, conditions: [], stat: null })
+    ui.selected = { kind: 'token', id }
+  }
+
+  /** Герой из каталога — его токеном в клетку (видимым, с владельцем героя). */
+  function dropActor(heroId: string, cell: Cell) {
+    const h = table.heroes.find((x) => x.id === heroId)
+    if (!h || !master) return
+    if (h.draft) return table.flash(`«${h.name}» ещё черновик — сначала доделайте героя.`)
+    const id = master.actions.createToken({ name: h.name, col: cell.col, row: cell.row, size: 1, color: h.color, owner: h.owner, hidden: false, character: h.id, hp: null, conditions: [], stat: null })
     ui.selected = { kind: 'token', id }
   }
 
@@ -551,12 +577,12 @@
 <input class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" bind:this={filePick} onchange={pickObject} />
 <SoundEngine bind:this={sound} {table} {link} {isMaster} bind:ready={soundReady} bind:muted bind:preview />
 
-<div class="screen vtt" class:edit={editing} style:--side={ui.collapsed ? '46px' : '320px'}>
+<div class="screen vtt" class:edit={editing} class:phone style:--side={ui.collapsed ? '46px' : '320px'}>
 
   <main class="stage">
     {#if isWorld && table.scene}
       {#key table.scene.id}
-        <WorldBoard scene={table.scene} {table} {link} {editing} {isMaster} onEdit={() => setEditing(true)} />
+        <WorldBoard scene={table.scene} {table} {link} {editing} {isMaster} onEdit={() => setEditing(true)} onDone={() => setEditing(false)} />
       {/key}
     {:else if table.scene}
       <Board
@@ -575,6 +601,7 @@
         onMoveNote={(n, x, y) => master?.actions.updateNote(n, { x, y })}
         onPlace={(t, cell, at) => (t === 'sound' ? placeSound(at) : place(t, cell, at))}
         onDropTemplate={dropTemplate}
+        onDropActor={isMaster ? dropActor : undefined}
         onCalibrate={calibrate}
         fogBrush={ui.fogBrush}
         wallBlocks={ui.wallBlocks}
@@ -633,7 +660,7 @@
     {@render banner?.()}
     {#if table.notice}<div class="notice" role="status">{table.notice}</div>{/if}
     {#if heroForBar?.draft && !desk}
-      <div class="hint">Герой «{heroForBar.sheet.name || 'без имени'}» ещё в конструкторе. <button class="b sm gold" onclick={() => heroForBar && (desk = { screen: 'builder', id: heroForBar.id })}>Продолжить</button></div>
+      <div class="hint">Герой «{heroForBar.sheet?.name || heroForBar.name || 'без имени'}» ещё в конструкторе. <button class="b sm gold" onclick={() => heroForBar && (desk = { screen: 'builder', id: heroForBar.id })}>Продолжить</button></div>
     {/if}
 
     {#if table.areaTemplate}
@@ -682,12 +709,12 @@
 
     <div class="bl"><PlayersList {table} /></div>
     {#if !isWorld}
-      <div class="bc"><Hotbar {table} {play} /></div>
+      <div class="bc"><Hotbar {table} {play} onSheet={openSheet} onArticle={(id) => openArticle(id, 'item')} /></div>
     {/if}
     {#if table.calendar && table.library?.campaigns.some((c) => c.detour?.tactical === table.scene?.id)}
       <div class="clock">{calendarLabel(table.calendar)}</div>
     {/if}
-    <div class="zoom">
+    <div class="zoom" class:hidden={isWorld}>
       <button class="opt sq" onclick={() => board?.zoomBy(1.25)} title="Приблизить (+)" aria-label="Приблизить"><Icon name="plus" size={16} /></button>
       <button class="opt sq" onclick={() => board?.zoomBy(0.8)} title="Отдалить (−)" aria-label="Отдалить"><Icon name="minus" size={16} /></button>
     </div>
@@ -704,7 +731,8 @@
       onScene={() => ui.windows.open('scene', 'scene', 'Настройки сцены', undefined, { w: 340, h: 640 })}
       onTemplate={(id) => board && dropTemplate(id, board.center().cell)}
       onSelectToken={(id) => (ui.selected = { kind: 'token', id })}
-      onModules={openModules} onHelp={() => (helpOpen = true)}>
+      onModules={openModules} onHelp={() => (helpOpen = true)}
+      onRecipes={table.gameSystem?.id === 'dnd5e' ? () => ui.windows.open('recipes', 'recipes', 'Книга рецептов', undefined, { w: 420, h: 560 }) : undefined}>
       {#snippet settings()}
         {#if isMaster}
           <button class="b sm" disabled={!table.characters.some((c) => table.tokens.some((t) => t.character === c.id))} onclick={() => (groupRest = true)}>Отдых группы</button>
@@ -713,6 +741,19 @@
       {/snippet}
     </Sidebar>
   </div>
+
+  {#if phone}
+    <PhoneShell {table} {link} {play} {heroId} bind:tab={phoneTab}>
+      {#snippet sheet()}
+        {@const c = table.character(heroId)}
+        {#if c}<SheetWindow {c} {table} {link} {play} onBuilder={() => (desk = { screen: 'builder', id: c.id })} />{/if}
+      {/snippet}
+      {#snippet actions()}
+        {@const c = table.character(heroId)}
+        {#if c}<ActionsWindow {c} {table} {link} {play} onRest={() => (restHero = c.id)} />{/if}
+      {/snippet}
+    </PhoneShell>
+  {/if}
 
   {#if hudToken && hudRect}
     <TokenHud token={hudToken} rect={hudRect} {table} {link} {ui} actions={isMaster ? master?.actions : undefined}
@@ -724,7 +765,7 @@
     <AppWindow {win} wm={ui.windows}>
       {#if win.kind === 'sheet'}
         {@const c = table.character(win.data?.hero as string)}
-        {#if c}<SheetWindow {c} {table} {link} onAction={(a) => play.use(c, a)} onBuilder={() => { ui.windows.close(win.id); desk = { screen: 'builder', id: c.id } }} />
+        {#if c}<SheetWindow {c} {table} {link} {play} onBuilder={() => { ui.windows.close(win.id); desk = { screen: 'builder', id: c.id } }} />
         {:else}<p class="gone">Лист недоступен.</p>{/if}
       {:else if win.kind === 'actions'}
         {@const c = table.character(win.data?.hero as string | undefined)}
@@ -743,7 +784,7 @@
         {:else}<p class="gone">Токена больше нет на сцене.</p>{/if}
       {:else if win.kind === 'article' || win.kind === 'item'}
         <ArticleWindow id={win.data?.id as string} {table} {link} {isMaster}
-          onOpen={(id) => openArticle(id)}
+          onOpen={(id) => openArticle(id)} onSheet={openSheet}
           onEdit={(id) => { wikiOpen = true; table.wikiTarget = id }}
           onTemplate={setTemplate}
           onToken={isMaster ? placeMonster : undefined} />
@@ -780,6 +821,8 @@
             {#key selToken?.id ?? selObject?.id}<EconomyPanel token={selToken} object={selObject} {table} {link} onClose={() => ui.windows.close(win.id)} />{/key}
           {:else}<p class="gone">Выберите лавку или сундук на карте.</p>{/if}
         </div>
+      {:else if win.kind === 'recipes'}
+        <RecipesWindow {table} {link} />
       {:else if win.kind === 'modules'}
         <div class="pad mods">
           <div class="mod"><b>Ядро RustForge</b><p>Сцены, токены, стены, свет, туман, чат, рисунки, окна.</p></div>
@@ -818,7 +861,7 @@
   <div class="over">
 
   {#if desk}
-    <HeroDesk {table} {link} bind:view={desk} current={heroId} {onChoose} />
+    <HeroDesk {table} {link} bind:view={desk} current={heroId} {onChoose} {play} />
   {/if}
   {#if isMaster && table.combatReward && table.combatReward.combat === table.combat?.id}
     <RewardDialog reward={table.combatReward} {table} {link} />
@@ -830,7 +873,7 @@
     <RestDialog heroes={[table.character(restHero)!]} {link} onClose={() => (restHero = null)} />
   {/if}
   {#if wikiOpen}
-    <Wiki {table} {link} {isMaster} onClose={() => (wikiOpen = false)} onTemplate={setTemplate} onToken={isMaster ? placeMonster : undefined} />
+    <Wiki {table} {link} {isMaster} onClose={() => (wikiOpen = false)} onTemplate={setTemplate} onToken={isMaster ? placeMonster : undefined} onSheet={openSheet} />
   {/if}
   {#if helpOpen}
     <HotkeyHelp tools={helpTools} {isMaster} {editing} onClose={() => (helpOpen = false)} />
@@ -840,7 +883,7 @@
       <div class="shown-box">
         <button class="b ghost sq close" onclick={() => (table.wikiShown = null)} title="Закрыть"><Icon name="close" size={18} /></button>
         <div class="shown-tag">Мастер показывает</div>
-        <ArticlePage article={table.wikiShown} {table} {link} isMaster={false} onOpen={(id) => { table.wikiShown = null; openArticle(id) }} />
+        <ArticlePage article={table.wikiShown} {table} {link} isMaster={false} onOpen={(id) => { table.wikiShown = null; openArticle(id) }} onSheet={(h) => { table.wikiShown = null; openSheet(h) }} />
       </div>
     </div>
   {/if}
@@ -876,6 +919,7 @@
   .bl { position: absolute; left: 8px; bottom: 8px; z-index: 20; }
   .bc { position: absolute; left: calc((100% - var(--side)) / 2); bottom: 8px; transform: translateX(-50%); z-index: 20; }
   .zoom { position: absolute; right: var(--side); bottom: 8px; z-index: 20; display: flex; flex-direction: column; gap: 3px; }
+  .zoom.hidden { display: none; }
   .clock { position: absolute; right: var(--side); bottom: 80px; z-index: 20; padding: 4px 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; }
   .opt { min-width: 40px; height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; color: var(--dim); cursor: pointer; font: 12px var(--sans); padding: 0 4px; }
   .opt.sq { width: 30px; min-width: 30px; padding: 0; }
@@ -902,6 +946,11 @@
   .shown-box { position: relative; width: min(860px, 100%); max-height: 100%; overflow-y: auto; border-radius: 4px; }
   .shown-box .close { position: absolute; right: 8px; top: 8px; z-index: 3; color: #4a2e16; }
   .shown-tag { position: absolute; right: 52px; top: 14px; z-index: 3; font: italic 13px var(--serif); color: var(--rubric); }
+  /* Телефон игрока: инструменты и хотбар прячутся, боковая панель — на весь экран. */
+  .phone .tl, .phone .bl, .phone .bc, .phone .zoom { display: none; }
+  .phone .nav-slot { top: 58px; left: 8px; right: 8px; }
+  .phone :global(.sidebar.collapsed) { display: none; }
+  .phone :global(.sidebar:not(.collapsed)) { top: 41px; bottom: 56px; width: 100%; z-index: 45; }
   @media (max-width: 900px) {
     /* Открытая панель лежит поверх карты, нижние элементы под неё не сдвигаются. */
     .screen { --side: 46px !important; }

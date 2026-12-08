@@ -8,5 +8,9 @@
   "SD6.tabMain": "Главное",
   "SD6.tabNotes": "Заметки",
   "SD6.defense": "Защита",
-  "SD6.maxHp": "Наибольшие хиты"
+  "SD6.maxHp": "Наибольшие хиты",
+  "SD6.stepTraits": "Характеристики",
+  "SD6.stepTraitsHint": "Раздайте очки: Сила, Ловкость, Ум — от 1 до 6.",
+  "SD6.stepStory": "История",
+  "SD6.stepStoryHint": "Кто ваш герой и чего он хочет."
 }

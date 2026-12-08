@@ -7,4 +7,12 @@ export type WorldInfo = { id: string, name: string, campaigns: number, scenes: n
 /**
  * Время последнего изменения, мс с начала эпохи.
  */
-modified: number, open: boolean, };
+modified: number, open: boolean, 
+/**
+ * Игровая система мира: id и название.
+ */
+systemId: string, system: string, 
+/**
+ * Картинка для карточки: выбранная мастером или карта первой сцены.
+ */
+picture: string | null, };

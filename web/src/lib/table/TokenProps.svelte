@@ -136,7 +136,7 @@
   .wide { width: 100%; margin-bottom: 8px; }
   .hero { display: block; margin-bottom: 10px; }
   .hero .f { font-size: 12.5px; }
-  .hide.on { background: linear-gradient(#2c2340, #1a1428); border-color: #5a4a8a; color: #cbb8ff; }
+  .hide.on { background: #5a8fd622; border-color: #5a4a8a; color: #cbb8ff; }
   .row { display: flex; gap: 8px; }
   .grow { flex: 1; }
 </style>

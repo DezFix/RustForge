@@ -6,12 +6,30 @@
   import { HeroActions } from '../../hero/heroes'
   import LevelUp from '../../hero/LevelUp.svelte'
   import RestDialog from '../../hero/RestDialog.svelte'
-  import Sheet from '../../hero/Sheet.svelte'
   import { srd } from '../../hero/srd'
-  import type { HeroAction } from '../../protocol/dnd5e/HeroAction'
   import type { TableLink, TableState } from '../state.svelte'
+  import SystemSheet from '../../sheet/SystemSheet.svelte'
+  import { fill, type SheetAct } from '../../sheet/layout'
+  import type { Intent } from '../../intent'
+  import type { Play } from './play.svelte'
 
-  let { c, table, link, onBuilder, onAction }: { c: Character; table: TableState; link: TableLink; onBuilder: (step?: number) => void; onAction?: (a: HeroAction) => void } = $props()
+  let { c, table, link, play, onBuilder }: { c: Character; table: TableState; link: TableLink; play: Play; onBuilder: (step?: number) => void } = $props()
+
+  /** Разметка листа от системы мира (D&D 5e, «Простая к6» и другие). */
+  const sheets = $derived(table.gameSystem?.sheets?.actor ? table.gameSystem.sheets : null)
+  const layout = $derived(sheets?.actor ?? null)
+  const lang = $derived(sheets?.lang ?? {})
+  /** Лист D&D: панель уровня, отдыха и конструктора. */
+  const dnd = $derived(table.gameSystem?.id === 'dnd5e' || !layout)
+  // Системы, которые не кладут действия в запись, присылают их по запросу.
+  // Запись изменилась — список действий тоже мог измениться (бонусы, ячейки).
+  $effect(() => {
+    void c
+    const request = layout?.actions?.request
+    if (request !== undefined && !layout?.actions?.items) link.send(fill(request, { record: c, lang, vars: { actor: c.id } }) as Intent)
+  })
+  const acts = $derived<SheetAct[]>(play.acts(c.id))
+  type SheetRecord = { id: string; name: string } & Record<string, unknown>
 
   const actions = $derived(new HeroActions(table, link))
   const isMaster = $derived(table.me?.isMaster ?? false)
@@ -29,6 +47,7 @@
 </script>
 
 <div class="sw">
+  {#if dnd}
   <div class="bar">
     {#if !c.draft && !readOnly}
       <button class="b sm gold" onclick={() => (levelUp = true)} disabled={c.sheet.level >= 20 || (!isMaster && !levelReady)}>
@@ -47,8 +66,13 @@
       <span class="tag">Героем управляет мастер</span>
     {/if}
   </div>
+  {/if}
   <div class="main">
-    <Sheet {c} {table} {link} {actions} {onAction} onBuilder={(step) => (actions.edit(c, { step }), onBuilder(step))} />
+    {#if sheets}
+      <SystemSheet record={c as unknown as SheetRecord} {sheets} {link} {acts} {readOnly} {isMaster} heroes={table.heroes} onAct={(a) => play.act(c.id, a)} />
+    {:else}
+      <p class="none">Система мира не прислала разметку листа.</p>
+    {/if}
   </div>
 </div>
 
@@ -59,5 +83,6 @@
   .sw { height: 100%; display: flex; flex-direction: column; }
   .bar { display: flex; gap: 4px; align-items: center; padding: 4px 6px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
   .sp { flex: 1; }
+  .none { padding: 16px; color: var(--dim); }
   .main { flex: 1; min-height: 0; position: relative; overflow: auto; }
 </style>

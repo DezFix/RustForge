@@ -16,6 +16,8 @@ pub mod combat;
 pub mod drawing;
 pub mod hero;
 pub mod progress;
+pub mod sheet;
+pub mod tables;
 pub mod travel;
 pub mod vision;
 pub mod wiki;
@@ -266,6 +268,33 @@ pub enum ClientMsg {
     RenameWorld {
         name: String,
     },
+    /// Картинка мира на главной (ассет мира); `None` — карта первой сцены.
+    SetWorldPicture {
+        asset: Option<String>,
+    },
+
+    // --- только мастер: каталоги ---
+    /// Переложить запись каталога в папку; `None` или пустое имя — в корень.
+    SetFolder {
+        catalog: Catalog,
+        id: String,
+        folder: Option<String>,
+    },
+
+    // --- только мастер: таблицы случайных результатов ---
+    /// Создать или изменить таблицу.
+    SaveRollTable {
+        id: Option<String>,
+        table: tables::RollTableDraft,
+    },
+    DeleteRollTable {
+        id: String,
+    },
+    /// Бросить таблицу: бросок и строка результата — в чат.
+    RollOnTable {
+        id: String,
+        audience: Audience,
+    },
 
     // --- только мастер: библиотека токенов ---
     SaveTemplate {
@@ -302,6 +331,18 @@ pub enum ClientMsg {
     },
     /// «Показать игрокам»: статья открывается у всех игроков.
     WikiShow {
+        id: String,
+    },
+    /// Скопировать запись компендиума в мир (только мастер).
+    WikiImport {
+        id: String,
+    },
+    /// Загрузить пакет компендиума в мир или заменить его (только мастер).
+    PackSave {
+        pack: Box<wiki::PackFile>,
+    },
+    /// Удалить пакет мира (только мастер).
+    PackDelete {
         id: String,
     },
 
@@ -356,6 +397,21 @@ pub enum ClientMsg {
     #[serde(untagged)]
     #[ts(type = "never")]
     System(serde_json::Value),
+}
+
+/// Каталог боковой панели, где у записей есть папки.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Catalog {
+    /// Персонажи мира.
+    Actors,
+    /// Предметы мира (статьи вики с предметом).
+    Items,
+    /// Заготовки токенов.
+    Templates,
+    /// Таблицы случайных результатов.
+    RollTables,
 }
 
 /// Сообщение от сервера клиенту.
@@ -467,6 +523,10 @@ pub enum ServerMsg {
     Templates {
         templates: Vec<TokenTemplate>,
     },
+    /// Таблицы случайных результатов (только мастеру).
+    RollTables {
+        tables: Vec<tables::RollTable>,
+    },
     Roster {
         players: Vec<PlayerPublic>,
     },
@@ -500,6 +560,8 @@ pub enum ServerMsg {
     /// Оглавление вики (ответ на `WikiCatalog`).
     WikiCatalog {
         articles: Vec<wiki::ArticleMeta>,
+        /// Пакеты компендиумов.
+        packs: Vec<wiki::CompendiumPack>,
     },
     WikiResults {
         req: u32,
@@ -634,6 +696,12 @@ pub struct Me {
 pub struct RoomInfo {
     pub title: String,
     pub has_password: bool,
+    /// Игровая система мира (метка на экране входа).
+    #[serde(default)]
+    pub system: String,
+    /// Сцена, на которой сейчас игроки.
+    #[serde(default)]
+    pub scene: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -654,6 +722,9 @@ pub struct TableView {
     pub library: Option<Library>,
     /// Библиотека токенов (игрокам — пусто).
     pub templates: Vec<TokenTemplate>,
+    /// Таблицы случайных результатов (игрокам — пусто).
+    #[serde(default)]
+    pub roll_tables: Vec<tables::RollTable>,
     pub roster: Vec<PlayerPublic>,
     /// Все герои мира кратко.
     pub heroes: Vec<HeroSummary>,
@@ -692,6 +763,10 @@ pub struct GameSystemInfo {
     #[serde(default)]
     #[ts(optional)]
     pub read_only: Option<String>,
+    /// Разметка листов и переводы подписей системы.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sheets: Option<sheet::SystemSheets>,
 }
 
 /// Содержимое одной сцены глазами получателя.
@@ -724,6 +799,10 @@ pub struct SceneContent {
 #[ts(export)]
 pub struct Library {
     pub world_name: String,
+    /// Картинка мира, выбранная мастером.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub world_picture: Option<String>,
     pub campaigns: Vec<Campaign>,
     pub scenes: Vec<SceneSummary>,
     pub active_scene_id: String,
@@ -1211,6 +1290,28 @@ pub struct WorldInfo {
     #[ts(type = "number")]
     pub modified: i64,
     pub open: bool,
+    /// Игровая система мира: id и название.
+    pub system_id: String,
+    pub system: String,
+    /// Картинка для карточки: выбранная мастером или карта первой сцены.
+    pub picture: Option<String>,
+}
+
+/// Игровая система в окне «Игровые системы».
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SystemEntry {
+    /// Для пакета, который не загрузился, — имя файла или папки.
+    pub id: String,
+    pub title: String,
+    pub version: String,
+    pub description: String,
+    pub author: String,
+    /// Пришла с приложением (удалить нельзя).
+    pub builtin: bool,
+    /// Почему система не работает (`None` — исправна).
+    pub problem: Option<String>,
 }
 
 /// Мир или кампания, открытые мастером для обмена по локальной сети.

@@ -15,6 +15,7 @@ fn wiki() -> Wiki {
                 summary: String::new(),
                 body: "Старая кузня, где огненный горн не гаснет сто лет.".into(),
                 visible: false,
+                pages: Vec::new(),
                 system: Default::default(),
             },
         )],
@@ -97,6 +98,7 @@ fn filters_and_visibility() {
         school: Some("evocation".into()),
         class: Some("wizard".into()),
         cr: None,
+        pack: None,
     };
     let r = w.search("урона", &f, false);
     assert!(titles(&r.hits).contains(&"Огненный шар".to_owned()));
@@ -119,6 +121,7 @@ fn world_articles_update_index() {
         summary: String::new(),
         body: "Хранит орвиновы ключи от склепа.".into(),
         visible: true,
+        pages: Vec::new(),
         system: Default::default(),
     };
     w.put_world(world_article(&[], "world/orvin", &draft));

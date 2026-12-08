@@ -41,6 +41,7 @@ struct Fields {
     class: Field,
     cr: Field,
     visible: Field,
+    pack: Field,
 }
 
 use crate::Facets;
@@ -88,6 +89,7 @@ impl Index {
             class: sb.add_text_field("class", STRING),
             cr: sb.add_text_field("cr", STRING),
             visible: sb.add_text_field("visible", STRING),
+            pack: sb.add_text_field("pack", STRING),
         };
         let index = tantivy::Index::create_in_ram(sb.build());
         index.tokenizers().register("ru", analyzer(true));
@@ -156,6 +158,9 @@ impl Index {
         );
         d.add_text(f.section, a.meta.section.key());
         d.add_text(f.visible, if a.meta.visible { "1" } else { "0" });
+        if let Some(pack) = &a.meta.pack {
+            d.add_text(f.pack, pack);
+        }
         let filt = (self.facets)(a);
         if let Some(l) = filt.level {
             d.add_text(f.level, l.to_string());
@@ -268,6 +273,9 @@ impl Index {
         }
         if let Some(cr) = &filter.cr {
             exact(f.cr, cr);
+        }
+        if let Some(pack) = &filter.pack {
+            exact(f.pack, pack);
         }
         if player {
             exact(f.visible, "1");

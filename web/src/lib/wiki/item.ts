@@ -1,3 +1,4 @@
+import type { JournalPage } from '../protocol/JournalPage'
 // Шаблон предмета D&D в статье вики. Ядро присылает его как данные системы
 // (`item`) на одном уровне с полями статьи; формат задаёт система D&D.
 import type { ArticleUse } from '../protocol/ArticleUse'
@@ -11,3 +12,6 @@ export type ItemDraft = WikiDraft & { item?: ItemTemplate }
 export function itemOf(usage: ArticleUse): ItemTemplate | undefined {
   return (usage as ArticleUse & { item?: ItemTemplate | null }).item ?? undefined
 }
+
+/** Пустая страница записи журнала (id назначит сервер). */
+export const blankPage = (): JournalPage => ({ id: '', title: '', body: '', secret: false })

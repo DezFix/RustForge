@@ -77,7 +77,7 @@
 
 <style>
   .body { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 0 10px 10px; }
-  .search { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border-radius: 3px; background: #0d0a08; border: 1px solid var(--seam); color: var(--muted); margin-bottom: 8px; }
+  .search { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border-radius: 3px; background: #0006; border: 1px solid var(--seam); color: var(--muted); margin-bottom: 8px; }
   .search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: 13px var(--sans); }
   .add, .mini { background: none; border: 0; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 2px; }
   .add:hover, .mini:hover { color: var(--accent); }

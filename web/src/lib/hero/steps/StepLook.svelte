@@ -50,8 +50,8 @@
   .fld { display: block; margin-bottom: 10px; }
   .fld :global(.big) { height: 42px; font: 20px var(--serif); }
   .colors { display: flex; gap: 8px; }
-  .sw { width: 28px; height: 28px; border-radius: 50%; border: 0; cursor: pointer; background: var(--c); box-shadow: 0 0 0 2px #120d09, 0 0 0 3px var(--seam2); }
-  .sw.on { box-shadow: 0 0 0 2px #120d09, 0 0 0 4px var(--brass-hi); }
+  .sw { width: 28px; height: 28px; border-radius: 50%; border: 0; cursor: pointer; background: var(--c); box-shadow: 0 0 0 2px #0006, 0 0 0 3px var(--seam2); }
+  .sw.on { box-shadow: 0 0 0 2px #0006, 0 0 0 4px var(--brass-hi); }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
   @media (max-width: 760px) { .two, .grid { grid-template-columns: 1fr; } }
 </style>

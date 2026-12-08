@@ -1,0 +1,185 @@
+{
+ "data": "",
+ "header": {
+  "subtitle": "{kind}",
+  "stats": []
+ },
+ "tabs": [
+  {
+   "id": "main",
+   "label": "Предмет",
+   "fields": [
+    {
+     "kind": "value",
+     "label": "Описание",
+     "value": "{instance.description}",
+     "when": "instance.description"
+    },
+    {
+     "kind": "value",
+     "label": "Редкость",
+     "value": "{instance.template.rarity}",
+     "when": "instance.template.rarity"
+    },
+    {
+     "kind": "value",
+     "label": "Заклинание в свитке",
+     "value": "{instance.spell|list:spells}",
+     "when": "instance.spell"
+    },
+    {
+     "kind": "value",
+     "label": "Заряды",
+     "value": "{instance.charges} / {instance.template.maxCharges}",
+     "when": "instance.template.maxCharges"
+    },
+    {
+     "kind": "value",
+     "label": "Настройка",
+     "value": "{instance.attuned|t:attuned.}",
+     "when": "instance.template.attunement"
+    },
+    {
+     "kind": "value",
+     "label": "Урон",
+     "value": "{damage}",
+     "when": "damage"
+    },
+    {
+     "kind": "value",
+     "label": "КД доспеха",
+     "value": "{armor}",
+     "when": "armor"
+    },
+    {
+     "kind": "value",
+     "label": "Вес",
+     "value": "{weight} фнт",
+     "when": "weight"
+    },
+    {
+     "kind": "value",
+     "label": "Цена",
+     "value": "{cost}",
+     "when": "cost"
+    },
+    {
+     "kind": "buttons",
+     "buttons": [
+      {
+       "label": "Настроиться",
+       "when": "instance.template.attunement&!instance.attuned",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "attune",
+         "item": "$id",
+         "attuned": true
+        }
+       }
+      },
+      {
+       "label": "Разорвать настройку",
+       "when": "instance.attuned",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "attune",
+         "item": "$id",
+         "attuned": false
+        }
+       }
+      },
+      {
+       "label": "Потратить заряды",
+       "when": "instance.template.maxCharges",
+       "input": {
+        "kind": "number",
+        "label": "Сколько",
+        "max": "{instance.charges}"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "use",
+         "item": "$id",
+         "charges": "$input"
+        }
+       }
+      },
+      {
+       "label": "Восстановить заряды",
+       "master": true,
+       "when": "instance.template.maxCharges",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "recharge",
+         "item": "$id"
+        }
+       }
+      },
+      {
+       "label": "Вписать заклинание",
+       "master": true,
+       "when": "item=magic/spell-scroll&!instance.spell",
+       "input": {
+        "kind": "choice",
+        "label": "Заклинание",
+        "options": "list:spells"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "scrollSpell",
+         "item": "$id",
+         "spell": "$input"
+        }
+       }
+      },
+      {
+       "label": "Передать",
+       "input": {
+        "kind": "choice",
+        "label": "Кому",
+        "options": "heroes"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "transfer",
+         "item": "$id",
+         "quantity": "$qty",
+         "to": "$input"
+        }
+       }
+      },
+      {
+       "label": "Выбросить",
+       "input": {
+        "kind": "number",
+        "label": "Сколько",
+        "max": "{qty}"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "drop",
+         "item": "$id",
+         "quantity": "$input"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

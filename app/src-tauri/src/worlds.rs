@@ -6,9 +6,10 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
-use rustforge_protocol::{ClientMsg, MASTER_ID, WorldInfo};
+use rustforge_protocol::{ClientMsg, MASTER_ID, SystemEntry, WorldInfo};
 use rustforge_server::Table;
-use rustforge_storage::{DB_FILE, Store};
+use rustforge_storage::{ASSETS_DIR, DB_FILE, Store};
+use rustforge_systems::registry::{LEGACY_SYSTEM, META_SYSTEM_ID, META_SYSTEM_TITLE};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -22,8 +23,10 @@ const DEFAULT_WORLD: &str = "default";
 
 pub struct Worlds {
     root: PathBuf,
-    /// Установленные игровые системы.
-    systems: Arc<rustforge_systems::Registry>,
+    /// Установленные игровые системы (пересобираются при установке и удалении).
+    systems: RwLock<Arc<rustforge_systems::Registry>>,
+    /// Папка систем, установленных мастером.
+    own_systems: PathBuf,
     settings: PathBuf,
     current: RwLock<(String, Arc<Table>)>,
     app: AppHandle,
@@ -43,7 +46,8 @@ impl Worlds {
         let root = data.join("worlds");
         std::fs::create_dir_all(&root)?;
         let settings = data.join("settings.json");
-        let systems = Arc::new(load_systems(app, &data));
+        let own_systems = data.join("systems");
+        let systems = Arc::new(load_systems(app, &own_systems));
         let last = std::fs::read_to_string(&settings)
             .ok()
             .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
@@ -55,7 +59,8 @@ impl Worlds {
         let table = open_table(&root, &systems, &id)?;
         let worlds = Self {
             root,
-            systems,
+            systems: RwLock::new(systems),
+            own_systems,
             settings,
             current: RwLock::new((id.clone(), table.clone())),
             app: app.clone(),
@@ -85,6 +90,13 @@ impl Worlds {
         self.info(&id).map_err(err)
     }
 
+    fn registry(&self) -> Arc<rustforge_systems::Registry> {
+        self.systems
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     fn current_id(&self) -> String {
         self.current
             .read()
@@ -95,7 +107,7 @@ impl Worlds {
 
     /// Открыть другой мир. Возвращает новый стол.
     fn switch(&self, id: &str) -> Result<Arc<Table>> {
-        let table = open_table(&self.root, &self.systems, id)?;
+        let table = open_table(&self.root, &self.registry(), id)?;
         *self.current.write().unwrap_or_else(|e| e.into_inner()) = (id.to_owned(), table.clone());
         self.forward(&table);
         self.remember(id);
@@ -161,18 +173,39 @@ impl Worlds {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let (name, campaigns, scenes) = if cur_id == id {
-            let lib = cur
-                .snapshot(MASTER_ID, None)
-                .library
-                .context("у мастера всегда есть библиотека")?;
-            (lib.world_name, lib.campaigns.len(), lib.scenes.len())
+        let (name, campaigns, scenes, picture, system_id, system) = if cur_id == id {
+            let view = cur.snapshot(MASTER_ID, None);
+            let lib = view.library.context("у мастера всегда есть библиотека")?;
+            let picture = lib.world_picture.clone().or_else(|| {
+                lib.scenes
+                    .iter()
+                    .find_map(|s| s.map.as_ref().map(|m| m.asset.clone()))
+            });
+            (
+                lib.world_name,
+                lib.campaigns.len(),
+                lib.scenes.len(),
+                picture,
+                view.game_system.id,
+                view.game_system.title,
+            )
         } else {
             let store = Store::open(&dir)?;
+            let meta = |k: &str| store.meta(k).ok().flatten().filter(|s| !s.is_empty());
+            let scenes = store.scenes()?;
+            let picture = meta(rustforge_server::META_PICTURE).or_else(|| {
+                scenes
+                    .iter()
+                    .find_map(|s| s.map.as_ref().map(|m| m.asset.clone()))
+            });
+            let system_id = meta(META_SYSTEM_ID).unwrap_or_else(|| LEGACY_SYSTEM.to_owned());
             (
-                store.meta("name")?.unwrap_or_else(|| "Новый мир".into()),
+                meta("name").unwrap_or_else(|| "Новый мир".into()),
                 store.campaigns()?.len(),
-                store.scenes()?.len(),
+                scenes.len(),
+                picture,
+                system_id.clone(),
+                meta(META_SYSTEM_TITLE).unwrap_or(system_id),
             )
         };
         Ok(WorldInfo {
@@ -182,6 +215,9 @@ impl Worlds {
             scenes: scenes as u32,
             modified,
             open: cur_id == id,
+            system_id,
+            system,
+            picture,
         })
     }
 }
@@ -192,14 +228,13 @@ fn open_table(root: &Path, systems: &rustforge_systems::Registry, id: &str) -> R
 
 /// Системы из поставки (`<ресурсы>/systems`, среди них D&D 5e) и
 /// установленные мастером (`<данные>/systems`). Все они — WASM-модули.
-fn load_systems(app: &AppHandle, data: &Path) -> rustforge_systems::Registry {
+fn load_systems(app: &AppHandle, own: &Path) -> rustforge_systems::Registry {
     let mut registry = rustforge_systems::Registry::new();
     if let Ok(resources) = app.path().resource_dir() {
         registry.scan(&resources.join("systems"));
     }
-    let own = data.join("systems");
-    let _ = std::fs::create_dir_all(&own);
-    registry.scan(&own);
+    let _ = std::fs::create_dir_all(own);
+    registry.scan(own);
     for (path, reason) in &registry.broken {
         tracing::warn!("система {} не загружена: {reason}", path.display());
     }
@@ -251,16 +286,38 @@ pub fn worlds_list(worlds: State<'_, Worlds>) -> Result<Vec<WorldInfo>, String> 
     Ok(out)
 }
 
+/// Создать мир в выбранной системе (`None` — D&D 5e).
 #[tauri::command]
-pub fn world_create(worlds: State<'_, Worlds>, name: String) -> Result<WorldInfo, String> {
+pub fn world_create(
+    worlds: State<'_, Worlds>,
+    name: String,
+    system: Option<String>,
+    campaign: Option<String>,
+) -> Result<WorldInfo, String> {
     let id = uuid::Uuid::new_v4().simple().to_string();
-    let table = open_table(&worlds.root, &worlds.systems, &id).map_err(err)?;
+    let registry = worlds.registry();
+    {
+        let store = Store::open(&worlds.root.join(&id)).map_err(err)?;
+        let system = system.unwrap_or_else(|| LEGACY_SYSTEM.to_owned());
+        if let Err(e) = registry.assign(&store, &system) {
+            drop(store);
+            let _ = std::fs::remove_dir_all(worlds.root.join(&id));
+            return Err(format!("{e:#}"));
+        }
+    }
+    let table = open_table(&worlds.root, &registry, &id).map_err(err)?;
     let name = if name.trim().is_empty() {
         "Новый мир".to_owned()
     } else {
         name
     };
     table.act(MASTER_ID, ClientMsg::RenameWorld { name });
+    let campaign = campaign
+        .map(|c| c.trim().to_owned())
+        .filter(|c| !c.is_empty());
+    if let (Some(name), Some(first)) = (campaign, table.campaigns().into_iter().next()) {
+        table.act(MASTER_ID, ClientMsg::RenameCampaign { id: first.id, name });
+    }
     drop(table);
     worlds.info(&id).map_err(err)
 }
@@ -318,4 +375,154 @@ pub async fn world_export(
 #[tauri::command]
 pub async fn world_import(worlds: State<'_, Worlds>, path: String) -> Result<WorldInfo, String> {
     worlds.import_archive(PathBuf::from(path)).await
+}
+
+/// Картинка карточки мира (ассет любого мира на полке).
+#[tauri::command]
+pub fn world_picture(
+    worlds: State<'_, Worlds>,
+    id: String,
+    name: String,
+) -> Result<tauri::ipc::Response, String> {
+    if !world_exists(&worlds.root, &id) || !rustforge_storage::is_safe_asset_name(&name) {
+        return Err("Картинка не найдена.".into());
+    }
+    let bytes = std::fs::read(worlds.root.join(&id).join(ASSETS_DIR).join(&name)).map_err(err)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+// ---------------------------------------------------------------------------
+// Игровые системы
+// ---------------------------------------------------------------------------
+
+/// Установленные системы и пакеты, которые не загрузились.
+#[tauri::command]
+pub fn systems_list(worlds: State<'_, Worlds>) -> Vec<SystemEntry> {
+    let registry = worlds.registry();
+    let mut out: Vec<SystemEntry> = registry
+        .list()
+        .into_iter()
+        .map(|i| {
+            let manifest = registry.package(&i.id).map(|p| p.manifest.clone());
+            SystemEntry {
+                builtin: i.builtin
+                    || !i
+                        .source
+                        .as_deref()
+                        .is_some_and(|p| p.starts_with(&worlds.own_systems)),
+                description: manifest
+                    .as_ref()
+                    .map(|m| m.description.clone())
+                    .unwrap_or_default(),
+                author: manifest.map(|m| m.author).unwrap_or_default(),
+                id: i.id,
+                title: i.title,
+                version: i.version,
+                problem: None,
+            }
+        })
+        .collect();
+    out.extend(registry.broken.iter().map(|(path, reason)| {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        SystemEntry {
+            id: name.clone(),
+            title: name,
+            version: String::new(),
+            description: String::new(),
+            author: String::new(),
+            builtin: !path.starts_with(&worlds.own_systems),
+            problem: Some(reason.clone()),
+        }
+    }));
+    out
+}
+
+/// Установить систему из папки с `system.json` или из ZIP-архива: пакет
+/// копируется в папку систем мастера, реестр перечитывается.
+#[tauri::command]
+pub async fn system_install(
+    app: AppHandle,
+    worlds: State<'_, Worlds>,
+    path: String,
+) -> Result<SystemEntry, String> {
+    let src = PathBuf::from(path);
+    let own = worlds.own_systems.clone();
+    let id = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let package = rustforge_systems::SystemPackage::load(&src)
+            .map_err(|e| format!("Это не пакет системы: {e:#}"))?;
+        let id = package.manifest.id.clone();
+        if !valid_id(&id) {
+            return Err(format!("Недопустимый id системы «{id}»."));
+        }
+        let zip = src.is_file();
+        let dest = own.join(if zip { format!("{id}.zip") } else { id.clone() });
+        for old in [own.join(&id), own.join(format!("{id}.zip"))] {
+            if old.is_dir() {
+                std::fs::remove_dir_all(&old).map_err(err)?;
+            } else if old.is_file() {
+                std::fs::remove_file(&old).map_err(err)?;
+            }
+        }
+        if zip {
+            std::fs::copy(&src, &dest).map_err(err)?;
+        } else {
+            copy_dir(&src, &dest).map_err(err)?;
+        }
+        Ok(id)
+    })
+    .await
+    .map_err(err)??;
+    let registry = Arc::new(load_systems(&app, &worlds.own_systems));
+    *worlds.systems.write().unwrap_or_else(|e| e.into_inner()) = registry;
+    systems_list(worlds)
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| "Система скопирована, но не загрузилась.".into())
+}
+
+/// Удалить систему, установленную мастером. Систему, в которой есть миры, удалить нельзя.
+#[tauri::command]
+pub fn system_remove(app: AppHandle, worlds: State<'_, Worlds>, id: String) -> Result<(), String> {
+    let registry = worlds.registry();
+    let source = registry
+        .list()
+        .into_iter()
+        .find(|i| i.id == id)
+        .and_then(|i| i.source)
+        .filter(|p| p.starts_with(&worlds.own_systems))
+        .ok_or("Эту систему удалить нельзя: она пришла с приложением.")?;
+    let used: Vec<String> = list_ids(&worlds.root)
+        .iter()
+        .filter_map(|w| worlds.info(w).ok())
+        .filter(|w| w.system_id == id)
+        .map(|w| w.name)
+        .collect();
+    if !used.is_empty() {
+        return Err(format!("Систему используют миры: {}.", used.join(", ")));
+    }
+    if source.is_dir() {
+        std::fs::remove_dir_all(&source).map_err(err)?;
+    } else {
+        std::fs::remove_file(&source).map_err(err)?;
+    }
+    let registry = Arc::new(load_systems(&app, &worlds.own_systems));
+    *worlds.systems.write().unwrap_or_else(|e| e.into_inner()) = registry;
+    Ok(())
+}
+
+fn copy_dir(src: &Path, dest: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dest)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let to = dest.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &to)?;
+        } else {
+            std::fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
 }

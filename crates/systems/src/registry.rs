@@ -197,6 +197,7 @@ impl Registry {
                     title: installed.map_or_else(|| title.clone(), |i| i.title.clone()),
                     version,
                     read_only: Some(reason.clone()),
+                    sheets: None,
                 },
                 read_only: Some(reason),
             }
@@ -242,6 +243,7 @@ impl Registry {
             },
         };
         write_meta(store, info)?;
+        let sheets = system.sheets();
         Ok(Opened {
             system,
             read_only: None,
@@ -250,6 +252,7 @@ impl Registry {
                 title: info.title.clone(),
                 version: info.version.clone(),
                 read_only: None,
+                sheets,
             },
         })
     }

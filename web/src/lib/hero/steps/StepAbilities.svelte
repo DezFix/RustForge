@@ -199,30 +199,30 @@
 
 <style>
   .meth { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 0 0 22px; }
-  .mc { padding: 14px 14px 12px; border-radius: 4px; background: linear-gradient(#241b15, #18120e); border: 1px solid var(--seam); text-align: left; color: var(--muted); cursor: pointer; display: flex; flex-direction: column; }
+  .mc { padding: 14px 14px 12px; border-radius: 4px; background: #0004; border: 1px solid var(--seam); text-align: left; color: var(--muted); cursor: pointer; display: flex; flex-direction: column; }
   .mc b { display: block; font: 16px var(--serif); font-weight: normal; color: var(--text); margin-top: 6px; }
   .mc small { color: var(--muted); }
-  .mc.on { border-color: var(--brass); background: linear-gradient(#3a2c1c, #211810); box-shadow: 0 0 18px rgba(240, 180, 80, .2); color: var(--brass-hi); }
+  .mc.on { border-color: var(--brass); background: #ff640018;  color: var(--brass-hi); }
   .pool { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; min-height: 42px; }
-  .chipv { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; font: 18px var(--serif); background: radial-gradient(circle at 35% 30%, #4a3a28, #1a130e); box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--brass-lo); cursor: grab; }
+  .chipv { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; font: 18px var(--serif); background: radial-gradient(circle at 35% 30%, #4a4542, #1b1a19); box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--brass-lo); cursor: grab; }
   .chipv.used { opacity: .28; cursor: default; }
   .gold { color: var(--brass-hi); font-weight: normal; }
 
   .crests { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
   .abw { position: relative; filter: drop-shadow(0 6px 10px #000); }
   .abw::before { content: ''; position: absolute; inset: -2px; background: var(--seam2); clip-path: polygon(50% 0, 100% 9%, 100% 66%, 50% 100%, 0 66%, 0 9%); }
-  .abw.key::before { background: linear-gradient(var(--brass-hi), var(--brass-lo)); }
-  .ab { position: relative; height: 210px; display: flex; flex-direction: column; align-items: center; padding-top: 22px; background: linear-gradient(#2c2219, #16110d); clip-path: polygon(50% 0, 100% 9%, 100% 66%, 50% 100%, 0 66%, 0 9%); }
-  .nm { font: 13px var(--serif); font-variant: small-caps; letter-spacing: .1em; color: var(--muted); }
+  .abw.key::before { background: var(--accent); }
+  .ab { position: relative; height: 210px; display: flex; flex-direction: column; align-items: center; padding-top: 22px; background: var(--panel-2); clip-path: polygon(50% 0, 100% 9%, 100% 66%, 50% 100%, 0 66%, 0 9%); }
+  .nm { font: 13px var(--serif); letter-spacing: .1em; color: var(--muted); }
   .abw.key .nm { color: var(--brass-hi); }
   .val { font: 52px/1.05 var(--serif); margin: 4px 0 2px; }
   .num { width: 74px; text-align: center; background: transparent; border: 0; border-bottom: 1px solid var(--seam2); color: var(--text); font: 44px var(--serif); outline: none; appearance: textfield; -moz-appearance: textfield; }
   .num::-webkit-inner-spin-button { display: none; }
   .pick { position: absolute; top: 40px; left: 50%; transform: translateX(-50%); width: 70px; height: 60px; opacity: 0; cursor: pointer; }
   .pb { display: flex; gap: 6px; margin-bottom: 4px; }
-  .pb button { width: 24px; height: 22px; border-radius: 4px; border: 1px solid var(--seam2); background: #1d1611; color: var(--text); cursor: pointer; }
+  .pb button { width: 24px; height: 22px; border-radius: 4px; border: 1px solid var(--seam2); background: var(--panel-2); color: var(--text); cursor: pointer; }
   .pb button:disabled { opacity: .3; cursor: default; }
-  .mod { width: 52px; height: 30px; border-radius: 15px; display: grid; place-items: center; background: #0c0907; border: 1px solid var(--brass-lo); color: var(--brass-hi); font: 17px var(--serif); }
+  .mod { width: 52px; height: 30px; border-radius: 15px; display: grid; place-items: center; background: #0006; border: 1px solid var(--brass-lo); color: var(--brass-hi); font: 17px var(--serif); }
   .bon { font-size: 10.5px; color: var(--life); margin-top: 9px; height: 14px; text-align: center; padding: 0 6px; }
 
   .lower { display: flex; gap: 16px; margin-top: 26px; flex-wrap: wrap; }

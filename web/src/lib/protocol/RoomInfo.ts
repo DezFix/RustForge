@@ -3,4 +3,12 @@
 /**
  * Сведения о комнате, которые видит игрок.
  */
-export type RoomInfo = { title: string, hasPassword: boolean, };
+export type RoomInfo = { title: string, hasPassword: boolean, 
+/**
+ * Игровая система мира (метка на экране входа).
+ */
+system: string, 
+/**
+ * Сцена, на которой сейчас игроки.
+ */
+scene: string, };

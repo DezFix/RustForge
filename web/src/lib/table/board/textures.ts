@@ -11,18 +11,10 @@ export class Textures {
     return this.image(`asset:${asset}`, () => this.mediaUrl(asset))
   }
 
-  /** Портрет героя: галерея (SVG → холст) или загруженная картинка. */
+  /** Портрет героя из галереи или загруженная картинка. */
   portrait(p: Portrait): Promise<Texture> {
     if (p.kind === 'upload') return this.asset(p.asset)
-    return this.#remember(`gallery:${p.id}`, async () => {
-      const img = new Image()
-      img.src = `/portraits/${p.id}.svg`
-      await img.decode()
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = 256
-      canvas.getContext('2d')!.drawImage(img, 0, 0, 256, 256)
-      return Texture.from(canvas)
-    })
+    return this.image(`gallery:${p.id}`, () => `/portraits/${p.id}.webp`)
   }
 
   image(key: string, resolveUrl: () => string | Promise<string>): Promise<Texture> {

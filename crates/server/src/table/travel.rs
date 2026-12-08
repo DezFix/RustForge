@@ -295,6 +295,27 @@ fn advance(
                     *counter = 0;
                     checks += 1;
                     last = inner.rng.u8(1..=100);
+                    // Встреча — бросок таблицы мира или строка списка региона.
+                    let table = region
+                        .table
+                        .as_deref()
+                        .and_then(|id| inner.roll_tables.iter().find(|t| t.id == id))
+                        .cloned();
+                    if last <= region.chance
+                        && let Some(table) = table
+                    {
+                        let (total, row) = roll_table(inner, &table)?;
+                        map.encounter = Some(TravelEncounter {
+                            region: region.name.clone(),
+                            roll: last,
+                            entry_roll: total.clamp(0, i32::from(u16::MAX)) as u16,
+                            entry: rustforge_protocol::travel::EncounterOption {
+                                name: format!("{}: {row}", table.name),
+                                tactical: None,
+                            },
+                        });
+                        break;
+                    }
                     if last <= region.chance && !region.encounters.is_empty() {
                         let entry_roll = inner.rng.usize(0..region.encounters.len());
                         map.encounter = Some(TravelEncounter {
@@ -474,6 +495,10 @@ fn validate_config(inner: &Inner, scene: &Scene, config: &WorldMapConfig) -> R {
             || region.chance > 100
             || region.encounters.len() > 100
             || region
+                .table
+                .as_deref()
+                .is_some_and(|t| !inner.roll_tables.iter().any(|x| x.id == t))
+            || region
                 .encounters
                 .iter()
                 .any(|entry| !name(&entry.name) || !tactical(&entry.tactical))
@@ -555,4 +580,16 @@ fn date_valid(date: &str) -> bool {
         _ => 0,
     };
     (100..=9900).contains(&year) && (1..=max).contains(&day)
+}
+
+/// Бросить таблицу: итог броска и текст выпавшей строки.
+pub(super) fn roll_table(
+    inner: &mut Inner,
+    table: &rustforge_protocol::tables::RollTable,
+) -> Result<(i32, String), String> {
+    let roll = rustforge_core::dice::Formula::parse(&table.formula)?.roll(&mut inner.rng);
+    let text = table
+        .row(roll.total)
+        .map_or_else(|| "ничего не выпало".to_owned(), |r| r.text.clone());
+    Ok((roll.total, text))
 }

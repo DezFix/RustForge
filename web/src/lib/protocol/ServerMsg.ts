@@ -6,6 +6,7 @@ import type { AudibleTrack } from "./AudibleTrack";
 import type { Calendar } from "./Calendar";
 import type { ChatEntry } from "./ChatEntry";
 import type { CombatView } from "./CombatView";
+import type { CompendiumPack } from "./CompendiumPack";
 import type { Drawing } from "./Drawing";
 import type { HeroSummary } from "./HeroSummary";
 import type { Library } from "./Library";
@@ -18,6 +19,7 @@ import type { PlaybackStatus } from "./PlaybackStatus";
 import type { PlayerInfo } from "./PlayerInfo";
 import type { PlayerPublic } from "./PlayerPublic";
 import type { RejectReason } from "./RejectReason";
+import type { RollTable } from "./RollTable";
 import type { RoomInfo } from "./RoomInfo";
 import type { Scene } from "./Scene";
 import type { SceneContent } from "./SceneContent";
@@ -33,7 +35,11 @@ import type { WikiHit } from "./WikiHit";
 /**
  * Сообщение от сервера клиенту.
  */
-export type ServerMsg = { "type": "trapTriggered", token: string, } | { "type": "calendar", campaignId: string, calendar: Calendar, } | { "type": "travelSwitch", sceneId: string, } | { "type": "soundMix", sceneId: string, tracks: Array<AudibleTrack>, } | { "type": "playbackReport", sceneId: string, player: string, playback: Playback, status: PlaybackStatus, } | { "type": "welcome", player: PlayerInfo, token: string, room: RoomInfo, } | { "type": "rejected", reason: RejectReason, } | { "type": "ping", nonce: number, } | { "type": "snapshot", table: TableView, } | { "type": "sceneSwitch", content: SceneContent, } | { "type": "scene", scene: Scene, } | { "type": "tokenUpsert", sceneId: string, token: Token, } | { "type": "tokenWalk", sceneId: string, token: Token, path: Array<[number, number]>, } | { "type": "tokenRemove", sceneId: string, id: string, } | { "type": "objectUpsert", sceneId: string, object: SceneObject, } | { "type": "objectRemove", sceneId: string, id: string, } | { "type": "noteUpsert", sceneId: string, note: Note, } | { "type": "noteRemove", sceneId: string, id: string, } | { "type": "drawingUpsert", sceneId: string, drawing: Drawing, } | { "type": "drawingRemove", sceneId: string, ids: Array<string>, } | { "type": "sceneRemove", sceneId: string, } | { "type": "library", library: Library, } | { "type": "templates", templates: Array<Actor<TemplateData>>, } | { "type": "roster", players: Array<PlayerPublic>, } | { "type": "heroes", heroes: Array<HeroSummary>, } | { "type": "characterUpsert", character: Actor<SystemData>, } | { "type": "characterRemove", id: string, } | { "type": "chat", entry: ChatEntry, } | { "type": "ruler", by: string, color: string, sceneId: string, points: [number, number, number, number] | null, } | { "type": "mapPing", by: string, color: string, sceneId: string, x: number, y: number, } | { "type": "wikiCatalog", articles: Array<ArticleMeta>, } | { "type": "wikiResults", req: number, hits: Array<WikiHit>, total: number, 
+export type ServerMsg = { "type": "trapTriggered", token: string, } | { "type": "calendar", campaignId: string, calendar: Calendar, } | { "type": "travelSwitch", sceneId: string, } | { "type": "soundMix", sceneId: string, tracks: Array<AudibleTrack>, } | { "type": "playbackReport", sceneId: string, player: string, playback: Playback, status: PlaybackStatus, } | { "type": "welcome", player: PlayerInfo, token: string, room: RoomInfo, } | { "type": "rejected", reason: RejectReason, } | { "type": "ping", nonce: number, } | { "type": "snapshot", table: TableView, } | { "type": "sceneSwitch", content: SceneContent, } | { "type": "scene", scene: Scene, } | { "type": "tokenUpsert", sceneId: string, token: Token, } | { "type": "tokenWalk", sceneId: string, token: Token, path: Array<[number, number]>, } | { "type": "tokenRemove", sceneId: string, id: string, } | { "type": "objectUpsert", sceneId: string, object: SceneObject, } | { "type": "objectRemove", sceneId: string, id: string, } | { "type": "noteUpsert", sceneId: string, note: Note, } | { "type": "noteRemove", sceneId: string, id: string, } | { "type": "drawingUpsert", sceneId: string, drawing: Drawing, } | { "type": "drawingRemove", sceneId: string, ids: Array<string>, } | { "type": "sceneRemove", sceneId: string, } | { "type": "library", library: Library, } | { "type": "templates", templates: Array<Actor<TemplateData>>, } | { "type": "rollTables", tables: Array<RollTable>, } | { "type": "roster", players: Array<PlayerPublic>, } | { "type": "heroes", heroes: Array<HeroSummary>, } | { "type": "characterUpsert", character: Actor<SystemData>, } | { "type": "characterRemove", id: string, } | { "type": "chat", entry: ChatEntry, } | { "type": "ruler", by: string, color: string, sceneId: string, points: [number, number, number, number] | null, } | { "type": "mapPing", by: string, color: string, sceneId: string, x: number, y: number, } | { "type": "wikiCatalog", articles: Array<ArticleMeta>, 
+/**
+ * Пакеты компендиумов.
+ */
+packs: Array<CompendiumPack>, } | { "type": "wikiResults", req: number, hits: Array<WikiHit>, total: number, 
 /**
  * Время поиска на сервере, мкс.
  */

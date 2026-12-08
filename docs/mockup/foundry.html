@@ -156,7 +156,7 @@ body.player #navigation .scene:not(.active) { display: none; }
 .palette button.on { color: var(--accent); border-color: var(--accent); }
 
 /* ---------- окна-приложения ---------- */
-.app { position: fixed; z-index: 40; min-width: 320px; min-height: 120px; display: flex; flex-direction: column; background: var(--panel-solid); border: 1px solid var(--line-hi);
+.app { position: fixed; z-index: 140; min-width: 320px; min-height: 120px; display: flex; flex-direction: column; background: var(--panel-solid); border: 1px solid var(--line-hi);
   border-radius: 6px; box-shadow: 0 6px 30px #000c; resize: both; overflow: hidden; }
 .app.min { resize: none; height: auto !important; min-height: 0; }
 .app.min .body { display: none; }
@@ -165,7 +165,7 @@ body.player #navigation .scene:not(.active) { display: none; }
 .app .hdr button { background: none; border: 0; color: var(--dim); padding: 2px 4px; font-size: 12px; display: inline-flex; gap: 3px; align-items: center; }
 .app .hdr button:hover { color: #fff; }
 .app .body { flex: 1; overflow: auto; }
-.app.focus { z-index: 45; border-color: var(--accent-2); }
+.app.focus { z-index: 145; border-color: var(--accent-2); }
 
 /* лист персонажа: пергамент, как у системного листа */
 .sheet { background: #ece3d2 linear-gradient(#0000, #0000); color: #2a2420; min-height: 100%; display: flex; flex-direction: column; }
@@ -225,6 +225,138 @@ body.player #navigation .scene:not(.active) { display: none; }
 body.player .gm { display: none !important; }
 body.master .pl { display: none !important; }
 #legend { position: fixed; z-index: 199; left: 8px; top: 50%; transform: translateY(-50%) translateX(-100%); }
+body.on-screen #demo { top: auto; bottom: 8px; right: 8px; }
+#demo button { white-space: nowrap; }
+#demo .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+
+/* ---------- общие мелочи окон ---------- */
+.pad { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lbl { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--dim); }
+.lbl .f, .lbl select { color: var(--text); }
+select.f { padding: 3px 6px; }
+.note { color: var(--dim); font-size: 12px; margin: 0; }
+.chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip { padding: 2px 9px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); font-size: 12px; }
+.chip.on { border-color: var(--accent); color: #fff; background: #ff640022; }
+.tabbed > nav { display: flex; gap: 0; border-bottom: 1px solid var(--line); padding: 0 6px; background: #0004; }
+.tabbed > nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; color: var(--dim); font-weight: 600; }
+.tabbed > nav button.on { color: #fff; border-bottom-color: var(--accent); }
+.tabbed .pane2 { display: none; } .tabbed .pane2.on { display: flex; }
+.list .li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #ffffff10; }
+.list .li .n { flex: 1; min-width: 0; } .list .li small { display: block; color: var(--dim); font-size: 11.5px; }
+.price { color: var(--accent-2); font-weight: 600; white-space: nowrap; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; height: 100%; }
+.cols > div { min-height: 0; overflow: auto; } .cols > div + div { border-left: 1px solid var(--line); }
+.colh { padding: 6px 10px; font: 600 12px var(--sans); text-transform: uppercase; letter-spacing: .6px; color: var(--accent-2); background: #0004; border-bottom: 1px solid var(--line); display: flex; gap: 6px; align-items: center; }
+.qr { width: 132px; height: 132px; background: #fff; padding: 6px; border-radius: 4px; flex: none; }
+.linkbox { display: flex; gap: 4px; } .linkbox .f { font-family: Consolas, monospace; font-size: 12.5px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.dot.ok { background: var(--ok); box-shadow: 0 0 6px var(--ok); } .dot.off { background: #666; }
+
+/* ---------- экраны вне стола ---------- */
+.screen { position: fixed; inset: 0; z-index: 100; display: none; flex-direction: column; background: var(--bg); }
+.screen.on { display: flex; }
+.topbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #000a; border-bottom: 1px solid var(--line); min-height: 44px; }
+.topbar .logo { font: 700 19px var(--head); letter-spacing: 1px; color: var(--accent-2); margin-right: 10px; }
+.topbar nav { display: flex; gap: 2px; }
+.topbar nav button { background: none; border: 1px solid transparent; border-radius: 4px; padding: 5px 12px; color: var(--dim); font-weight: 600; }
+.topbar nav button.on { color: #fff; border-color: var(--accent); background: #ff640018; }
+.topbar .crumbs { color: var(--dim); } .topbar .crumbs b { color: var(--text); }
+.sp { flex: 1; }
+.gate-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); font-size: 12.5px; }
+.stage { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; }
+.spane { display: none; } .spane.on { display: block; }
+.toolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.toolbar .f { max-width: 260px; }
+.worlds { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.wcard { position: relative; height: 170px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #222 center/cover; display: flex; flex-direction: column; justify-content: flex-end; cursor: pointer; }
+.wcard::before { content: ""; position: absolute; inset: 0; background: linear-gradient(#0000 30%, #000d); }
+.wcard > * { position: relative; }
+.wcard .info { padding: 8px 10px; } .wcard h3 { margin: 0; font: 600 19px var(--head); letter-spacing: .5px; }
+.wcard small { color: #cfc6bb; font-size: 12px; }
+.wcard .badge { position: absolute; top: 8px; left: 8px; }
+.wcard .acts { position: absolute; top: 8px; right: 8px; display: none; gap: 4px; }
+.wcard:hover { border-color: var(--accent); } .wcard:hover .acts { display: flex; }
+.wcard .play { position: absolute; inset: 0; margin: auto; width: 120px; height: 34px; display: none; }
+.wcard:hover .play { display: inline-flex; }
+.wcard.new { border-style: dashed; justify-content: center; align-items: center; color: var(--dim); background: #0003; }
+.wcard.new::before { display: none; }
+.sysrow { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; background: #0003; }
+.sysrow .art { width: 84px; height: 56px; border-radius: 4px; flex: none; }
+.sysrow .t { flex: 1; } .sysrow .t b { font-size: 15px; } .sysrow .t p { margin: 2px 0 0; color: var(--dim); font-size: 12.5px; }
+.media { display: grid; grid-template-columns: 190px 1fr; gap: 12px; height: 100%; }
+.media .folders { border-right: 1px solid var(--line); padding-right: 8px; }
+.assets { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.asset { border: 1px solid var(--line); border-radius: 5px; overflow: hidden; background: #0004; font-size: 12px; }
+.asset .pic { height: 84px; } .asset div { padding: 3px 6px; } .asset small { color: var(--dim); display: block; }
+
+/* вход игрока */
+.join { flex-direction: row; background: radial-gradient(circle at 30% 40%, #2c3a33, #0b0a09 70%); }
+.join .about { flex: 1; padding: 60px 50px; display: flex; flex-direction: column; justify-content: flex-end; }
+.join .about h1 { font: 700 44px var(--head); margin: 0; letter-spacing: 1px; }
+.join .about p { color: #cfc6bb; max-width: 560px; }
+.join .card { width: 360px; margin: auto 60px auto 0; background: var(--panel); border: 1px solid var(--line-hi); border-radius: 8px; padding: 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 40px #000c; }
+.join .card h2 { margin: 0; font: 600 20px var(--head); color: var(--accent-2); letter-spacing: .5px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; max-width: 980px; margin: 0 auto; width: 100%; }
+.pick { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; cursor: pointer; }
+.pick:hover, .pick.on { border-color: var(--accent); box-shadow: 0 0 12px #ff640033 inset; }
+.pick .med { width: 76px; height: 76px; border-radius: 50%; border: 2px solid var(--accent-2); display: grid; place-items: center; font: 700 30px var(--head); }
+.pick small { color: var(--dim); }
+.pick.busy { opacity: .5; cursor: default; }
+
+/* стол героев */
+.desk { display: grid; grid-template-columns: 280px 1fr 300px; flex: 1; min-height: 0; }
+.desk > div { min-height: 0; overflow: auto; }
+.desk .heroes { border-right: 1px solid var(--line); padding: 8px; }
+.desk .side { border-left: 1px solid var(--line); padding: 10px; background: #0003; }
+.hrow { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.hrow:hover { background: #ffffff0a; } .hrow.on { border-color: var(--accent); background: #ff640012; }
+.hrow .med { width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--accent-2); display: grid; place-items: center; font: 700 20px var(--head); flex: none; }
+.hrow .n { flex: 1; } .hrow small { display: block; color: var(--dim); font-size: 12px; }
+.steps { display: flex; flex-direction: column; gap: 2px; }
+.step { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 5px; color: var(--dim); }
+.step i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 12px; flex: none; }
+.step.done i { background: var(--ok); border-color: var(--ok); color: #000; } .step.on { color: #fff; background: #ff640014; } .step.on i { border-color: var(--accent); color: var(--accent); }
+.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.choice { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: #0004; cursor: pointer; }
+.choice.on { border-color: var(--accent); box-shadow: 0 0 10px #ff640033 inset; }
+.choice b { display: block; } .choice small { color: var(--dim); font-size: 12px; }
+.hcard .med { width: 96px; height: 96px; border-radius: 50%; border: 3px solid var(--accent-2); margin: 4px auto 8px; display: grid; place-items: center; font: 700 40px var(--head); }
+.hcard h2 { text-align: center; margin: 0; font: 600 22px var(--head); }
+.hcard .sub { text-align: center; color: var(--dim); font-size: 12.5px; margin-bottom: 10px; }
+.kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.kv div { border: 1px solid var(--line); border-radius: 4px; text-align: center; padding: 3px; background: #0004; }
+.kv b { display: block; font-size: 18px; } .kv small { color: var(--dim); font-size: 10.5px; text-transform: uppercase; }
+.why { margin-top: 10px; font-size: 12.5px; color: var(--dim); } .why b { color: var(--text); }
+h4.sec { margin: 12px 0 6px; font: 600 12px var(--sans); color: var(--accent-2); text-transform: uppercase; letter-spacing: .6px; }
+
+/* телефон игрока */
+.phone-wrap { background: #111; align-items: center; justify-content: center; gap: 40px; flex-direction: row; }
+.phone { width: 390px; height: 780px; border: 10px solid #2a2a2a; border-radius: 38px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); box-shadow: 0 10px 60px #000; }
+.phone .pbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; background: #000a; border-bottom: 1px solid var(--line); }
+.phone .hp { height: 8px; border-radius: 4px; background: #333; overflow: hidden; } .phone .hp i { display: block; height: 100%; width: 77%; background: var(--ok); }
+.phone .pmap { flex: 1; background: url(crypt.svg) 30% 50%/220% no-repeat, #111; position: relative; }
+.phone .turn { position: absolute; left: 8px; right: 8px; top: 8px; padding: 6px 10px; border: 1px solid var(--accent); border-radius: 6px; background: #000c; font-size: 13px; }
+.phone .acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; border-top: 1px solid var(--line); background: var(--panel); }
+.phone .acts button { height: 54px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 12.5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.phone .acts button small { color: var(--dim); font-size: 10.5px; }
+.phone .pnav { display: flex; border-top: 1px solid var(--line); background: #000c; }
+.phone .pnav button { flex: 1; background: none; border: 0; padding: 8px 0 12px; color: var(--dim); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.phone .pnav button.on { color: var(--accent); }
+.phone-note { max-width: 360px; color: var(--dim); }
+.phone-note b { color: var(--text); }
+
+/* карта мира */
+#worldmap { display: none; }
+body.scene-world #worldmap { display: block; }
+body.scene-world #crypt, body.scene-world #layer { display: none; }
+#calendar { position: fixed; z-index: 21; top: 52px; left: 50%; transform: translateX(calc(-50% - 155px)); display: none; gap: 8px; align-items: center;
+  padding: 4px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+body.scene-world #calendar { display: flex; }
+#calendar b { font: 600 15px var(--head); letter-spacing: .5px; }
+#calendar small { color: var(--dim); }
+.wm-point { cursor: pointer; }
 </style>
 </head>
 <body class="master">
@@ -234,11 +366,29 @@ body.master .pl { display: none !important; }
   <b>Макет</b>
   <span>Роль:</span><button data-role="master" class="on">Мастер</button><button data-role="player">Игрок</button>
   <span style="margin-left:8px">Система мира:</span><button data-sys="dnd5e" class="on">D&amp;D 5e</button><button data-sys="cyber">Киберпанк (пример модуля)</button>
+  <span class="sep"></span><span>Экран:</span>
+  <button data-go="table" class="on">Стол</button><button data-go="home">Главная мастера</button><button data-go="join">Вход игрока</button><button data-go="pick">Выбор героя</button><button data-go="heroes">Герои</button><button data-go="phone">Телефон</button>
 </div>
 
 <div id="board">
   <div id="world">
-    <img src="crypt.svg" alt="">
+    <img id="crypt" src="crypt.svg" alt="">
+    <svg id="worldmap" viewBox="0 0 1000 700">
+      <rect width="1000" height="700" fill="#1c2a31"/>
+      <path d="M90 120 C220 60 420 90 520 150 S760 120 880 210 S930 420 820 520 S560 640 420 600 S170 640 120 520 S40 240 90 120z" fill="#46503a" stroke="#6b6a4a" stroke-width="3"/>
+      <path d="M560 380 C620 340 720 360 760 420 S700 540 620 520 S520 430 560 380z" fill="#33402f" stroke="#55603f" stroke-dasharray="5 4"/>
+      <text x="640" y="470" fill="#9fb08a" font-size="15" font-style="italic" font-family="Georgia">Болота Вейлмора</text>
+      <path d="M180 470 C220 300 330 260 430 250" stroke="#000" stroke-width="7" fill="none" opacity=".25"/>
+      <path d="M180 470 C220 300 330 260 430 250" stroke="#d8c39a" stroke-width="3" stroke-dasharray="9 6" fill="none"/>
+      <path d="M430 250 C520 260 600 330 640 410" stroke="#d8c39a" stroke-width="3" stroke-dasharray="9 6" fill="none"/>
+      <path d="M430 250 C560 200 700 180 790 230" stroke="#d8c39a66" stroke-width="3" stroke-dasharray="9 6" fill="none"/>
+      <text x="300" y="300" fill="#e8dcc0" font-size="12" font-family="Segoe UI">6 ч · Старый тракт</text>
+      <g class="wm-point"><circle cx="180" cy="470" r="11" fill="#c9aa71" stroke="#000" stroke-width="2"/><text x="180" y="500" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-family="Georgia">Ржавый берег</text></g>
+      <g class="wm-point"><circle cx="430" cy="250" r="11" fill="#c9aa71" stroke="#000" stroke-width="2"/><text x="430" y="232" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-family="Georgia">Перекрёсток</text></g>
+      <g class="wm-point"><circle cx="640" cy="410" r="11" fill="#c9aa71" stroke="#000" stroke-width="2"/><text x="640" y="392" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-family="Georgia">Хижина карги</text></g>
+      <g class="wm-point gm"><circle cx="790" cy="230" r="11" fill="#777" stroke="#000" stroke-width="2"/><text x="790" y="212" text-anchor="middle" fill="#ccc" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-family="Georgia">Серебряный шпиль (скрыт)</text></g>
+      <g transform="translate(430 250)"><circle r="20" fill="#5a8fd6" stroke="#ff6400" stroke-width="3"/><text text-anchor="middle" dy="5" fill="#fff" font-size="14" font-weight="700">Гр</text></g>
+    </svg>
     <svg id="layer" viewBox="0 0 1000 700">
       <defs>
         <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#ffffff22" stroke-width="1"/></pattern>
@@ -286,6 +436,13 @@ body.master .pl { display: none !important; }
 
 <div class="hint" id="hint"></div>
 
+<!-- Календарь (на карте мира) -->
+<div id="calendar">
+  <b>14 Жатвы, 2-й день пути</b><small>14:20 · день · дождь</small>
+  <button class="btn sm gm" title="Промотать время">+1 ч</button><button class="btn sm gm">+8 ч</button>
+  <button class="btn sm gm" data-open="worldedit">Карта мира…</button>
+</div>
+
 <!-- Игроки -->
 <aside id="players">
   <h4>Игроки <span>3 / 4</span></h4>
@@ -328,18 +485,20 @@ body.master .pl { display: none !important; }
         <button class="btn gm">Бросить NPC</button>
         <button class="btn primary pl" id="end-turn">Завершить ход</button>
         <button class="btn gm primary">Следующий ход</button>
-        <button class="btn gm">Конец боя</button>
+        <button class="btn gm" data-open="reward">Конец боя</button>
       </div>
     </section>
 
     <section class="tab" data-tab="scenes">
-      <header><h3>Сцены</h3><button class="btn sm gm">+ Сцена</button><button class="btn sm gm">Подземелье</button></header>
+      <header><h3>Сцены</h3><button class="btn sm gm">+ Сцена</button><button class="btn sm gm" data-open="dungeon">Подземелье</button></header>
       <div class="scroll">
-        <div class="dir-folder">Глава 1</div>
-        <div class="dir-item"><div class="av" style="background:#2c3a33">С</div><div>Затопленный склеп<small>тактическая · активна</small></div></div>
+        <div class="dir-folder">Кампания «Ржавый берег» <span class="badge">у игроков</span><span class="sp"></span><button class="btn sm" title="Кампания: переименовать, в архив, поделиться по сети, удалить">⋯</button></div>
+        <div class="dir-item"><div class="av" style="background:#2c3a33">С</div><div>Затопленный склеп<small>тактическая · игроки здесь</small></div></div>
         <div class="dir-item"><div class="av" style="background:#3b2c22">Т</div><div>Таверна «Ржавый якорь»<small>тактическая</small></div></div>
-        <div class="dir-folder">Мир</div>
-        <div class="dir-item"><div class="av" style="background:#2b3446">К</div><div>Карта мира<small>карта путешествий</small></div></div>
+        <div class="dir-item" data-scene="world"><div class="av" style="background:#2b3446">К</div><div>Карта мира<small>путешествия · календарь</small></div></div>
+        <div class="dir-folder">Кампания «Шпиль» <span class="sp"></span><button class="btn sm">⋯</button></div>
+        <div class="dir-item"><div class="av" style="background:#3a2b46">Б</div><div>Библиотека шпиля<small>тактическая</small></div></div>
+        <p class="note" style="margin:8px 4px">Кампании — папки сцен. «⋯» у кампании: в архив, поделиться по сети, удалить. Новая кампания — «+ Сцена» → «В новую кампанию».</p>
       </div>
     </section>
 
@@ -350,7 +509,7 @@ body.master .pl { display: none !important; }
     </section>
 
     <section class="tab" data-tab="items">
-      <header><h3>Предметы</h3><button class="btn sm gm">+ Создать</button></header>
+      <header><h3>Предметы</h3><button class="btn sm gm">+ Создать</button><button class="btn sm gm" data-open="recipes" title="Книга рецептов">Рецепты</button></header>
       <div class="search"><input placeholder="Поиск…"></div>
       <div class="scroll" id="items"></div>
     </section>
@@ -375,7 +534,7 @@ body.master .pl { display: none !important; }
     </section>
 
     <section class="tab" data-tab="playlists">
-      <header><h3>Звук</h3><button class="btn sm gm">+ Плейлист</button></header>
+      <header><h3>Звук</h3><button class="btn sm gm">+ Плейлист</button><button class="btn sm gm" data-open="atmos">Атмосфера</button></header>
       <div class="scroll">
         <div class="dir-folder">Склеп <span class="badge">играет</span></div>
         <div class="dir-item"><div class="av">♪</div><div>Капающая вода<small>фон · повтор</small></div><input type="range" style="width:70px"></div>
@@ -404,12 +563,147 @@ body.master .pl { display: none !important; }
         <button class="btn gm" data-open="systems">Игровые системы</button>
         <button class="btn">Клавиши управления</button>
         <button class="btn gm">Права игроков</button>
-        <button class="btn gm">Пригласить игроков (ссылка и QR)</button>
-        <button class="btn">Вернуться на главную</button>
+        <button class="btn gm" data-open="invite">Пригласить игроков (ссылка и QR)</button>
+        <button class="btn gm" data-open="gate">Врата: порт, сеть, пароль</button>
+        <button class="btn gm" data-open="media">Медиатека</button>
+        <button class="btn" data-go="home">Вернуться на главную</button>
       </div>
     </section>
   </div>
 </aside>
+
+<!-- ===== Экраны вне стола ===== -->
+<div class="screen" data-screen="home">
+  <div class="topbar">
+    <span class="logo">RustForge</span>
+    <nav class="snav"><button class="on" data-s="worlds">Миры</button><button data-s="systems">Игровые системы</button><button data-s="modules">Модули</button><button data-s="media">Медиатека</button></nav>
+    <span class="sp"></span>
+    <button class="gate-chip" data-open="gate"><span class="dot ok"></span>Врата открыты · 192.168.1.20:7777 · игроков 2</button>
+    <button class="btn sm" data-open="invite">Пригласить</button>
+  </div>
+  <div class="stage">
+    <div class="spane on" data-s="worlds">
+      <div class="toolbar"><input class="f" placeholder="Поиск мира…"><select class="f" style="max-width:170px"><option>Сначала недавние</option><option>По названию</option></select><span class="sp"></span>
+        <button class="btn" data-open="lan">Обмен по сети</button><button class="btn">Из архива</button><button class="btn primary" data-open="newworld">+ Новый мир</button></div>
+      <div class="worlds">
+        <div class="wcard" style="background-image:linear-gradient(135deg,#46503a,#1c2a31)"><span class="badge sys">D&amp;D 5e</span>
+          <div class="acts"><button class="btn sm" title="Правка: название, картинка">✎</button><button class="btn sm" title="В архив (.rfw)">⤓</button><button class="btn sm" data-open="lan" title="Поделиться по сети">⇄</button><button class="btn sm" title="Удалить мир">✕</button></div>
+          <button class="btn primary play" data-go="table">Запустить</button>
+          <div class="info"><h3>Хроники Ржавого берега</h3><small>2 кампании · 4 сцены · 3 героя · играли вчера</small></div></div>
+        <div class="wcard" style="background-image:url(crypt.svg)"><span class="badge sys">D&amp;D 5e</span>
+          <div class="acts"><button class="btn sm">✎</button><button class="btn sm">⤓</button><button class="btn sm">⇄</button><button class="btn sm">✕</button></div>
+          <button class="btn primary play" data-go="table">Запустить</button>
+          <div class="info"><h3>Подземья Дарвена</h3><small>1 кампания · 7 сцен · 2 недели назад</small></div></div>
+        <div class="wcard" style="background-image:linear-gradient(135deg,#3f6a4a,#12201a)"><span class="badge sys">Простая к6</span>
+          <div class="acts"><button class="btn sm">✎</button><button class="btn sm">⤓</button><button class="btn sm">⇄</button><button class="btn sm">✕</button></div>
+          <button class="btn primary play" data-go="table">Запустить</button>
+          <div class="info"><h3>Пробный мир</h3><small>1 кампания · 1 сцена</small></div></div>
+        <div class="wcard new" data-open="newworld">+ Новый мир<br><small style="color:var(--dim)">система выбирается при создании</small></div>
+      </div>
+    </div>
+    <div class="spane" data-s="systems">
+      <div class="toolbar"><p class="note" style="flex:1">Система задаёт лист, броски, бой, предметы и компендиумы. Её нельзя сменить у готового мира.</p><button class="btn">Установить из папки</button><button class="btn primary">Установить из архива (.zip)</button></div>
+      <div class="sysrow"><div class="art" style="background:linear-gradient(135deg,#8b2a1d,#2a1a12)"></div><div class="t"><b>D&amp;D 5e (SRD 5.2)</b> <span class="badge">0.1.1</span> <span class="badge">ядро ≥0.1</span><p>Контент SRD 5.2.1, CC‑BY‑4.0 · 2 мира · пакеты: заклинания, бестиарий, предметы</p></div><button class="btn sm">Папка</button></div>
+      <div class="sysrow"><div class="art" style="background:linear-gradient(135deg,#3f6a4a,#12201a)"></div><div class="t"><b>Простая к6</b> <span class="badge">1.0.0</span> <span class="badge">ядро ≥0.1</span><p>Пример системы для авторов · 1 мир · пакет «Противники»</p></div><button class="btn sm">Папка</button><button class="btn sm" title="Удалить можно, когда систему не использует ни один мир">Удалить</button></div>
+      <div class="sysrow" style="border-color:#c9473b88"><div class="art" style="background:#2228;border:1px dashed var(--line)"></div><div class="t"><b>Киберпанк</b> <span class="badge">0.3.0</span> <span class="badge warn" style="color:#e9a23b">ядро ≥0.2 — не подходит</span><p>Нужна новая версия RustForge: пока её нельзя выбрать для мира.</p></div></div>
+    </div>
+    <div class="spane" data-s="modules">
+      <div class="toolbar"><p class="note" style="flex:1">Установленные модули. Включаются в каждом мире отдельно — в окне «Управление модулями» на столе.</p><button class="btn primary">Установить модуль</button></div>
+      <div class="modlist" style="border:1px solid var(--line);border-radius:6px">
+        <div class="mod"><div class="t"><b>Анимации атак</b> <span class="badge">1.2.0</span><p>Полёт снарядов, вспышки и звуки попаданий.</p><div class="tags"><span class="badge">любая система</span><span class="badge">включён в 2 мирах</span></div></div><button class="btn sm">Удалить</button></div>
+        <div class="mod"><div class="t"><b>Генератор подземелий</b> <span class="badge">0.9.1</span><p>Собирает сцену из шаблонов комнат.</p><div class="tags"><span class="badge">любая система</span></div></div><button class="btn sm">Удалить</button></div>
+      </div>
+    </div>
+    <div class="spane" data-s="media" style="height:100%"></div>
+  </div>
+</div>
+
+<div class="screen join" data-screen="join">
+  <div class="about">
+    <span class="badge sys" style="align-self:flex-start">D&amp;D 5e</span>
+    <h1>Хроники Ржавого берега</h1>
+    <p>Мастер зовёт вас в игру. Сегодня: «Затопленный склеп». В сети: Мастер, Аня, Денис.</p>
+  </div>
+  <div class="card">
+    <h2>Войти в игру</h2>
+    <label class="lbl">Ваше имя<input class="f" value="Кира"></label>
+    <label class="lbl">Слово-пропуск<input class="f" type="password" placeholder="если мастер его задал"></label>
+    <button class="btn primary" data-go="pick">Войти</button>
+    <p class="note">Имя запоминается на этом устройстве: в следующий раз вход в один щелчок.</p>
+  </div>
+</div>
+
+<div class="screen" data-screen="pick">
+  <div class="topbar"><span class="logo">RustForge</span><span class="crumbs">Хроники Ржавого берега › <b>Кем вы придёте?</b></span><span class="sp"></span><button class="btn sm" data-go="join">Выйти</button></div>
+  <div class="stage" style="display:flex;flex-direction:column;gap:16px">
+    <div class="picks">
+      <div class="pick on"><div class="med" style="background:#b05ad6">К</div><b>Кира</b><small>Плут 4 · ваш герой</small></div>
+      <div class="pick"><div class="med" style="background:#5fae5f">Т</div><b>Торвальд</b><small>Воин 5 · свободен (у мастера)</small></div>
+      <div class="pick busy"><div class="med" style="background:#5a8fd6">Л</div><b>Лира</b><small>играет Аня</small></div>
+      <div class="pick" data-go="heroes"><div class="med" style="border-style:dashed">+</div><b>Новый</b><small>конструктор</small></div>
+      <div class="pick"><div class="med" style="border-style:dashed">⚄</div><b>Случайный</b><small>кубы решат</small></div>
+      <div class="pick"><div class="med" style="border-style:dashed">·</div><b>Пока без героя</b><small>посмотреть стол</small></div>
+    </div>
+    <div style="text-align:center"><button class="btn primary" data-go="table" style="padding:8px 30px">Войти в игру Кирой</button></div>
+  </div>
+</div>
+
+<div class="screen" data-screen="heroes">
+  <div class="topbar"><button class="btn sm" data-go="table">‹ К столу</button><span class="crumbs">Герои › <b>Лира Звёздный Шёпот</b></span><span class="sp"></span>
+    <button class="btn sm">Импорт</button><button class="btn sm">Случайный герой</button><button class="btn sm primary">+ Новый герой</button></div>
+  <div class="desk">
+    <div class="heroes">
+      <div class="hrow on"><div class="med" style="background:#5a8fd6">Л</div><div class="n">Лира<small>Волшебник 5 · играет Аня</small></div></div>
+      <div class="hrow"><div class="med" style="background:#5fae5f">Т</div><div class="n">Торвальд<small>Воин 5 · свободен (у мастера)</small></div></div>
+      <div class="hrow"><div class="med" style="background:#b05ad6">К</div><div class="n">Кира<small>Плут 4 · играет Кира</small></div></div>
+      <div class="hrow"><div class="med" style="border-style:dashed">?</div><div class="n">Без имени<small>черновик · шаг 3 из 9</small></div></div>
+    </div>
+    <div class="stage">
+      <div class="hview on" data-h="builder">
+        <div class="toolbar"><b style="font:600 22px var(--head);letter-spacing:.5px">Шаг 2 из 9 · Класс</b><span class="sp"></span><button class="btn sm" data-h-go="card">Лист героя</button></div>
+        <div style="display:grid;grid-template-columns:180px 1fr;gap:14px">
+          <div class="steps"><div class="step done"><i>✓</i>Вид</div><div class="step on"><i>2</i>Класс</div><div class="step"><i>3</i>Предыстория</div><div class="step"><i>4</i>Характеристики</div><div class="step"><i>5</i>Навыки</div><div class="step"><i>6</i>Снаряжение</div><div class="step"><i>7</i>Заклинания</div><div class="step"><i>8</i>Облик и история</div><div class="step"><i>9</i>Итог</div>
+            <p class="note" style="margin-top:8px">Шаги задаёт система. У «Простой к6» их два.</p></div>
+          <div class="choices">
+            <div class="choice"><b>Воин</b><small>к10 · Сила, Ловкость</small></div><div class="choice"><b>Жрец</b><small>к8 · Мудрость · заклинания</small></div>
+            <div class="choice"><b>Плут</b><small>к8 · Ловкость</small></div><div class="choice on"><b>Волшебник</b><small>к6 · Интеллект · заклинания</small></div>
+            <div class="choice"><b>Следопыт</b><small>к10 · Ловкость, Мудрость</small></div><div class="choice"><b>Бард</b><small>к8 · Харизма · заклинания</small></div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn primary">Предыстория →</button></div>
+      </div>
+    </div>
+    <div class="side hcard">
+      <div class="med" style="background:radial-gradient(circle at 50% 35%,#b98a5a,#4c3222)" data-open="portrait" title="Сменить портрет">Л</div>
+      <h2>Лира</h2><div class="sub">Эльф · Волшебник 5 · Мудрец</div>
+      <div class="kv"><div><b>13</b><small>КЗ</small></div><div><b>31</b><small>Хиты</small></div><div><b>+3</b><small>Мастер.</small></div><div><b>+3</b><small>Иниц.</small></div><div><b>30</b><small>Скорость</small></div><div><b>11</b><small>Внимат.</small></div></div>
+      <div class="why"><b>Откуда цифры:</b> КЗ 13 = 10 + 3 Лов · Хиты 31 = 6 (к6) + 1 Тел + 24 за уровни 2–5</div>
+      <h4 class="sec">Действия с героем</h4>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <button class="btn sm" data-open="sheet">Открыть лист</button><button class="btn sm" data-open="levelup">Повысить уровень</button><button class="btn sm" data-open="rest">Отдых</button>
+        <button class="btn sm">Экспорт</button><button class="btn sm gm">Отдать мастеру</button><button class="btn sm">Удалить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="screen phone-wrap" data-screen="phone">
+  <div class="phone">
+    <div class="pbar"><b style="flex:1">Кира</b><span style="font-size:12px;color:var(--dim)">18 / 27</span></div>
+    <div style="padding:0 12px 6px;background:#000a"><div class="hp"><i style="width:66%"></i></div></div>
+    <div class="pmap"><div class="turn">Ваш ход · действие, бонусное, 30 фт<br><small style="color:var(--dim)">Цель: Утопленник (тяжело ранен)</small></div></div>
+    <div class="acts">
+      <button>Короткий меч<small>+6 · 1к6+4</small></button><button>Скрытая атака<small>+2к6</small></button><button>Хитрое действие<small>бонусное</small></button>
+      <button>Зелье лечения<small>×1</small></button><button>Рывок</button><button>Завершить ход</button>
+    </div>
+    <div class="pnav"><button class="on">⌂<span>Карта</span></button><button>☰<span>Лист</span></button><button>✦<span>Действия</span></button><button>✉<span>Чат</span></button><button>⋯<span>Ещё</span></button></div>
+  </div>
+  <div class="phone-note">
+    <p><b>Стол игрока на телефоне.</b> Карта на весь экран, снизу — крупные кнопки действий своего героя от системы и вкладки: карта, лист, действия, чат.</p>
+    <p>Боковая панель и плавающие окна на узком экране превращаются в полноэкранные вкладки. Инструментов мастера нет.</p>
+
+  </div>
+</div>
 
 <!-- ===== Окна ===== -->
 <template id="tpl-sheet-dnd5e">
@@ -576,6 +870,258 @@ body.master .pl { display: none !important; }
   </div>
 </template>
 
+<template id="tpl-gate">
+  <div class="pad">
+    <div style="display:flex;gap:8px;align-items:center"><span class="dot ok"></span><b style="flex:1">Врата открыты</b><button class="btn sm">Закрыть врата</button></div>
+    <div class="grid2">
+      <label class="lbl">Сеть<select class="f"><option>Wi‑Fi · 192.168.1.20</option><option>Ethernet · 10.0.0.4</option><option>Только этот компьютер</option></select></label>
+      <label class="lbl">Порт<input class="f" value="7777"></label>
+    </div>
+    <label class="lbl">Слово-пропуск<input class="f" placeholder="без пароля" value="ржавчина"></label>
+    <div style="display:flex;gap:10px">
+      <div class="qr" data-qr></div>
+      <div style="flex:1;display:flex;flex-direction:column;gap:6px">
+        <div class="lbl">Ссылка для игроков</div>
+        <div class="linkbox"><input class="f" value="http://192.168.1.20:7777" readonly><button class="btn sm">Копировать</button></div>
+        <p class="note">Игроки в той же сети открывают ссылку или наводят камеру телефона на код.</p>
+        <div class="lbl">В сети</div>
+        <div class="chips"><span class="chip">Аня</span><span class="chip">Денис</span></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-invite">
+  <div class="pad" style="flex-direction:row;align-items:flex-start;gap:12px">
+    <div class="qr" data-qr></div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:6px">
+      <div class="lbl">Ссылка</div>
+      <div class="linkbox"><input class="f" value="http://192.168.1.20:7777" readonly><button class="btn sm">Копировать</button></div>
+      <div class="lbl">Слово-пропуск: <b style="color:var(--text)">ржавчина</b></div>
+      <p class="note">Игрок открывает ссылку, называет имя и слово-пропуск, затем выбирает героя.</p>
+      <button class="btn sm" data-open="gate" style="align-self:flex-start">Настройки врат…</button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-newworld">
+  <div class="pad">
+    <div class="grid2">
+      <label class="lbl">Название мира<input class="f" value="Хроники Ржавого берега"></label>
+      <label class="lbl">Первая кампания<input class="f" value="Ржавый берег"></label>
+    </div>
+    <div class="lbl">Игровая система — выбирается один раз, при создании</div>
+    <div class="syslist" style="padding:0">
+      <div class="sys on"><div class="art" style="background:linear-gradient(135deg,#8b2a1d,#2a1a12)"></div><b>D&amp;D 5e (SRD 5.2)</b><small>0.1.1 · к20, ячейки заклинаний</small></div>
+      <div class="sys"><div class="art" style="background:linear-gradient(135deg,#3f6a4a,#12201a)"></div><b>Простая к6</b><small>1.0.0 · пример для авторов</small></div>
+      <div class="sys"><div class="art" style="background:#2228;border:1px dashed var(--line)"></div><b>+ Установить систему</b><small>из папки или архива</small></div>
+    </div>
+    <label class="lbl">Картинка мира<span style="display:flex;gap:6px"><input class="f" value="Из медиатеки: побережье.jpg" readonly><button class="btn sm">Выбрать</button></span></label>
+    <div class="foot" style="margin:0 -10px -10px"><button class="btn">Отмена</button><button class="btn primary">Создать мир</button></div>
+  </div>
+</template>
+
+<template id="tpl-lan">
+  <div class="pad">
+    <p class="note">Миры и кампании, которые мастера в этой сети открыли для обмена. Забирается копия: свой мир останется нетронутым.</p>
+    <div class="list">
+      <div class="li"><span class="dot ok"></span><div class="n">Подземья Дарвена<small>мир · D&amp;D 5e · мастер Олег · 192.168.1.33</small></div><button class="btn sm">Забрать копию</button></div>
+      <div class="li"><span class="dot ok"></span><div class="n">Кампания «Сироты моря»<small>кампания · 4 сцены</small></div><button class="btn sm">Забрать копию</button></div>
+    </div>
+    <div class="foot" style="margin:0 -10px -10px"><span class="sp"></span><button class="btn">Поделиться своим миром</button><button class="btn">Закрыть обмен</button></div>
+  </div>
+</template>
+
+<template id="tpl-media">
+  <div class="media" style="padding:10px">
+    <div class="folders">
+      <div class="dir-folder">Источник</div>
+      <div class="dir-item">Мои файлы</div><div class="dir-item">Папка «D:\Карты»</div>
+      <div class="dir-folder">Вид</div>
+      <div class="chips"><span class="chip on">Все</span><span class="chip">Фон сцены</span><span class="chip">Герой</span><span class="chip">Злодей</span><span class="chip">Звук</span></div>
+      <button class="btn sm" style="margin-top:10px;width:100%">Импорт изображений</button>
+      <button class="btn sm" style="margin-top:4px;width:100%">Подключить папку</button>
+    </div>
+    <div>
+      <div class="toolbar"><input class="f" placeholder="Название, тег или папка"></div>
+      <div class="assets">
+        <div class="asset"><div class="pic" style="background:url(crypt.svg) center/cover"></div><div>Склеп<small>фон сцены · подземелье</small></div></div>
+        <div class="asset"><div class="pic" style="background:linear-gradient(135deg,#46503a,#1c2a31)"></div><div>Побережье<small>карта мира</small></div></div>
+        <div class="asset"><div class="pic" style="background:radial-gradient(circle,#b98a5a,#4c3222)"></div><div>Лира<small>герой · портрет</small></div></div>
+        <div class="asset"><div class="pic" style="background:radial-gradient(circle,#8b2a1d,#200)"></div><div>Утопленник<small>злодей · токен</small></div></div>
+        <div class="asset"><div class="pic" style="background:linear-gradient(#333,#111);display:grid;place-items:center">♪</div><div>Капли<small>звук · фон</small></div></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-dungeon">
+  <div class="pad">
+    <div class="grid2">
+      <label class="lbl">Код карты<input class="f" placeholder="Случайный" value="KRYPT-42"></label>
+      <label class="lbl">Число комнат<input class="f" value="9"></label>
+    </div>
+    <label class="lbl">Кампания<select class="f"><option>Ржавый берег</option><option>Шпиль</option></select></label>
+    <p class="note">Одинаковый код и число комнат дают одну и ту же карту. Позже генератор станет плагином (этап 21).</p>
+    <div class="foot" style="margin:0 -10px -10px"><button class="btn">Отмена</button><button class="btn primary">Создать сцену</button></div>
+  </div>
+</template>
+
+<template id="tpl-atmos">
+  <div class="tabbed" style="display:flex;flex-direction:column;height:100%">
+    <nav><button class="on" data-p="light">Свет</button><button data-p="weather">Погода</button><button data-p="sound">Звук</button><button data-p="doors">Двери</button></nav>
+    <div class="pane2 pad on" data-p="light">
+      <label class="lbl">Время суток · 14:20 (день)<input type="range" value="58"></label>
+      <div class="grid2"><label class="lbl">Оттенок<input type="color" value="#ffd9a0"></label><label class="lbl">Интенсивность<input type="range" value="70"></label></div>
+      <div class="lbl">Источники света</div>
+      <div class="list"><div class="li"><div class="n">Факел у входа<small>радиус 20/40 фт</small></div><label><input type="checkbox" checked> Включён</label></div>
+        <div class="li"><div class="n">Жаровня<small>радиус 10/20 фт</small></div><label><input type="checkbox"> Включён</label></div></div>
+    </div>
+    <div class="pane2 pad" data-p="weather">
+      <div class="chips"><span class="chip">Ясно</span><span class="chip on">Дождь</span><span class="chip">Снег</span><span class="chip">Туман</span><span class="chip">Гроза</span></div>
+      <label class="lbl">Сила<input type="range" value="40"></label>
+      <p class="note">Погоду видят все на сцене. Позже — пример плагина (этап 21).</p>
+    </div>
+    <div class="pane2 pad" data-p="sound">
+      <div class="lbl">Играет у игроков: плейлист «Склеп»</div>
+      <div class="list"><div class="li"><div class="n">Капающая вода<small>повтор</small></div><input type="range" style="width:90px"></div>
+        <div class="li"><div class="n">Гул под землёй</div><input type="range" style="width:90px"></div></div>
+      <div class="linkbox"><input class="f" placeholder="https://…"><button class="btn sm">Добавить по ссылке</button></div>
+    </div>
+    <div class="pane2 pad" data-p="doors">
+      <div class="list"><div class="li"><div class="n">Решётка склепа<small>закрыта · заперта</small></div><button class="btn sm">Открыть</button></div>
+        <div class="li"><div class="n">Секретная дверь<small>скрыта от игроков</small></div><button class="btn sm">Показать</button></div></div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-reward">
+  <div class="pad">
+    <div class="lbl">Побеждены</div>
+    <div class="list"><div class="li"><div class="n">Утопленник ×2<small>ПО 1/2</small></div><span class="price">200 оп</span></div>
+      <div class="li"><div class="n">Призрак<small>ПО 4 · сбежал</small></div><label><input type="checkbox"> засчитать</label></div></div>
+    <div class="lbl">Получают поровну</div>
+    <div class="chips"><span class="chip on">Лира +67</span><span class="chip on">Торвальд +67</span><span class="chip on">Кира +66</span></div>
+    <div class="foot" style="margin:0 -10px -10px"><button class="btn">Отмена</button><button class="btn primary">Начислить и завершить бой</button></div>
+  </div>
+</template>
+
+<template id="tpl-shop">
+  <div style="display:flex;flex-direction:column;height:100%">
+    <div class="search"><select class="f" style="max-width:170px"><option>Покупает: Лира</option><option>Торвальд</option></select><span class="sp"></span><span class="price" style="align-self:center">У Лиры: 34 зм 5 см</span></div>
+    <div class="cols" style="flex:1">
+      <div><div class="colh">Витрина <span class="sp"></span><button class="btn sm gm">+ Товар</button></div>
+        <div class="list">
+          <div class="li"><div class="n">Зелье лечения<small>расходник</small></div><span class="price">50 зм</span><button class="btn sm primary">Купить</button></div>
+          <div class="li"><div class="n">Верёвка (50 фт)<small>снаряжение</small></div><span class="price">1 зм</span><button class="btn sm primary">Купить</button></div>
+          <div class="li"><div class="n">Противоядие<small>расходник · осталось 1</small></div><span class="price">50 зм</span><button class="btn sm primary">Купить</button></div>
+        </div></div>
+      <div><div class="colh">Продать из инвентаря</div>
+        <div class="list">
+          <div class="li"><div class="n">Кинжал<small>выкуп</small></div><span class="price">1 зм</span><button class="btn sm">Продать</button></div>
+          <div class="li"><div class="n">Серебряный идол<small>выкуп</small></div><span class="price">25 зм</span><button class="btn sm">Продать</button></div>
+        </div></div>
+    </div>
+    <div class="foot gm"><span class="note" style="flex:1;align-self:center">Мастер правит цены и выкуп щелчком по цене.</span><button class="btn">Убрать магазин</button></div>
+  </div>
+</template>
+
+<template id="tpl-chest">
+  <div class="pad">
+    <div class="gm" style="display:flex;gap:10px"><label><input type="checkbox" checked> Заперт</label><label><input type="checkbox"> Скрыт</label><span class="sp"></span><input class="f" value="Сундук в склепе" style="max-width:180px"></div>
+    <div class="pl note">Сундук заперт: Торвальд вскрыл замок (Ловкость 17 против СЛ 15).</div>
+    <div class="list">
+      <div class="li"><div class="n">Серебряный идол</div><button class="btn sm">Взять</button></div>
+      <div class="li"><div class="n">Монеты<small>42 зм 10 см</small></div><button class="btn sm">Взять</button></div>
+      <div class="li"><div class="n">Свиток: Щит</div><button class="btn sm">Взять</button></div>
+    </div>
+    <div class="foot gm" style="margin:0 -10px -10px"><button class="btn">+ Положить предмет</button><button class="btn primary">Сохранить сундук</button></div>
+  </div>
+</template>
+
+<template id="tpl-recipes">
+  <div class="cols">
+    <div><div class="colh">Рецепты <span class="sp"></span><button class="btn sm gm">+ Новый</button></div>
+      <div class="list"><div class="li" style="background:#ff640014"><div class="n">Зелье лечения<small>Травничество · 4 ч</small></div></div>
+        <div class="li"><div class="n">Стрелы ×20<small>Инструменты лучника · 1 ч</small></div></div></div></div>
+    <div class="pad">
+      <b>Зелье лечения</b>
+      <div class="lbl">Сырьё</div><div class="chips"><span class="chip">Кровяник ×2</span><span class="chip">Сырьё 25 зм</span></div>
+      <div class="grid2"><div class="lbl">Инструмент<b style="color:var(--text)">Набор травника</b></div><div class="lbl">Проверка<b style="color:var(--text)">Мудрость СЛ 12</b></div></div>
+      <div class="lbl">Работа: 240 минут · результат: 1 шт.</div>
+      <div style="display:flex;gap:6px"><select class="f"><option>Мастер: Кира</option></select><button class="btn primary">Изготовить</button><button class="btn gm">Править</button></div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-rest">
+  <div class="pad">
+    <div class="chips"><span class="chip on">Короткий (1 ч)</span><span class="chip">Долгий (8 ч)</span></div>
+    <div class="list">
+      <div class="li"><div class="n">Лира<small>24/31 хит · кости хитов 3 из 5 к6</small></div><button class="btn sm">− к6</button><b>1</b><button class="btn sm">+ к6</button></div>
+      <div class="li"><div class="n">Торвальд<small>40/44 · кости 5 из 5 к10</small></div><button class="btn sm">− к10</button><b>0</b><button class="btn sm">+ к10</button></div>
+    </div>
+    <p class="note">Короткий отдых возвращает ячейки договора; долгий — хиты, ячейки и половину костей хитов. Правила считает система.</p>
+    <div class="foot" style="margin:0 -10px -10px"><button class="btn">Отмена</button><button class="btn primary">Отдохнуть</button></div>
+  </div>
+</template>
+
+<template id="tpl-levelup">
+  <div class="pad">
+    <div class="lbl">Новый уровень: 6</div>
+    <label class="lbl">Класс<select class="f"><option>Волшебник 5 → 6</option><option>Мультикласс: Жрец 1</option></select></label>
+    <div class="chips"><span class="chip on">Хиты: среднее +4+1</span><span class="chip">Бросить к6</span></div>
+    <p class="note">Новые черты, подкласс и заклинания выбираются потом в конструкторе — лист подскажет.</p>
+    <div class="foot" style="margin:0 -10px -10px"><button class="btn">Отмена</button><button class="btn primary">Повысить</button></div>
+  </div>
+</template>
+
+<template id="tpl-portrait">
+  <div class="pad" style="flex-direction:row;gap:14px">
+    <div style="width:220px;height:220px;border-radius:6px;background:radial-gradient(circle at 45% 35%,#b98a5a,#4c3222);position:relative;flex:none">
+      <div style="position:absolute;inset:30px;border-radius:50%;box-shadow:0 0 0 999px #000a;border:2px solid var(--accent)"></div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:8px">
+      <div class="lbl">Портрет в медальоне</div>
+      <p class="note">Тяните картинку, колесо — масштаб. Своя картинка обрезается в круг медальона.</p>
+      <label class="lbl">Масштаб<input type="range" value="40"></label>
+      <div class="chips"><span class="chip">Из медиатеки</span><span class="chip">Загрузить</span><span class="chip">Без портрета</span></div>
+      <span class="sp"></span>
+      <div style="display:flex;gap:6px;justify-content:flex-end"><button class="btn">Отмена</button><button class="btn primary">Готово</button></div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-travel">
+  <div class="pad">
+    <div><b>Группа у «Перекрёстка»</b><div class="note">Лира, Торвальд, Кира · регион «Старый тракт»</div></div>
+    <div class="lbl">Куда дальше</div>
+    <div class="list">
+      <div class="li"><div class="n">→ Хижина карги<small>5 ч · регион «Болота»: встреча 25% каждые 60 мин, таблица «Встречи на болотах»</small></div><button class="btn sm primary gm">В путь</button></div>
+      <div class="li"><div class="n">→ Ржавый берег<small>6 ч · Старый тракт · без встреч</small></div><button class="btn sm primary gm">В путь</button></div>
+    </div>
+    <div class="pl note">Маршрут ведёт мастер. Вы видите, куда можно пойти и сколько это займёт.</div>
+    <div class="foot gm" style="margin:0 -10px -10px"><button class="btn">Привал</button><button class="btn">Случайная встреча</button><span class="sp"></span><button class="btn">Открыть сцену встречи</button></div>
+  </div>
+</template>
+
+<template id="tpl-worldedit">
+  <div class="tabbed" style="display:flex;flex-direction:column;height:100%">
+    <nav><button data-p="points">Точки</button><button data-p="paths">Пути</button><button class="on" data-p="regions">Регионы</button><button data-p="party">Группа</button><button data-p="time">Время</button></nav>
+    <div class="pane2 pad" data-p="points"><div class="list"><div class="li"><div class="n">Ржавый берег<small>сцена: Таверна «Ржавый якорь»</small></div></div><div class="li"><div class="n">Хижина карги<small>без сцены</small></div></div></div><button class="btn sm" style="align-self:flex-start">Поставить точку на карте</button></div>
+    <div class="pane2 pad" data-p="paths"><div class="list"><div class="li"><div class="n">Ржавый берег → Перекрёсток<small>360 мин · регион «Старый тракт»</small></div></div></div><button class="btn sm" style="align-self:flex-start">Добавить путь</button></div>
+    <div class="pane2 pad on" data-p="regions">
+      <label class="lbl">Название региона<input class="f" value="Болота"></label>
+      <div class="grid2"><label class="lbl">В пути, каждые, мин<input class="f" value="60"></label><label class="lbl">На привале, каждые, мин<input class="f" value="120"></label></div>
+      <div class="grid2"><label class="lbl">Вероятность встречи, %<input class="f" value="25"></label>
+        <label class="lbl">Таблица встреч<select class="f"><option>Встречи на болотах (1d6)</option><option>Без таблицы</option></select></label></div>
+      <p class="note">Встреча — бросок таблицы из вкладки «Таблицы».</p>
+    </div>
+    <div class="pane2 pad" data-p="party"><div class="chips"><span class="chip on">Лира</span><span class="chip on">Торвальд</span><span class="chip on">Кира</span></div></div>
+    <div class="pane2 pad" data-p="time"><div class="grid2"><label class="lbl">Первый день кампании<input class="f" value="1 Жатвы"></label><label class="lbl">Дней прошло<input class="f" value="13"></label></div><label class="lbl">Время<input class="f" value="14:20"></label><button class="btn sm" style="align-self:flex-start">Применить время</button></div>
+  </div>
+</template>
+
 <!-- Иконки -->
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
@@ -622,10 +1168,10 @@ let role = 'master', sys = 'dnd5e'
 const LAYERS = [
   { id: 'token', icon: 'user', name: 'Токены', player: true, tools: [['select', 'Выбор и перемещение'], ['target', 'Выбор цели'], ['ruler', 'Линейка'], ['ping', 'Пинг']] },
   { id: 'measure', icon: 'shapes', name: 'Шаблоны областей', player: true, tools: [['shapes', 'Круг'], ['bolt', 'Конус'], ['ruler', 'Линия'], ['trash', 'Убрать мои шаблоны']] },
-  { id: 'tiles', icon: 'tile', name: 'Тайлы и картинки', tools: [['select', 'Выбор'], ['tile', 'Поставить картинку'], ['box', 'Сундук'], ['plus', 'Библиотека ассетов']] },
+  { id: 'tiles', icon: 'tile', name: 'Тайлы и картинки', tools: [['select', 'Выбор'], ['tile', 'Поставить картинку'], ['box', 'Сундук', 'chest'], ['plus', 'Медиатека', 'media']] },
   { id: 'draw', icon: 'pen', name: 'Рисунки', player: true, tools: [['pen', 'Карандаш'], ['shapes', 'Фигура'], ['note', 'Текст'], ['trash', 'Очистить мои']] },
   { id: 'walls', icon: 'wall', name: 'Стены', tools: [['wall', 'Обычная стена'], ['eye', 'Окно (видно, но не пройти)'], ['door', 'Дверь'], ['door', 'Секретная дверь'], ['trash', 'Удалить все стены']] },
-  { id: 'lights', icon: 'light', name: 'Освещение', tools: [['light', 'Источник света'], ['spark', 'Время суток'], ['fog', 'Погода'], ['trash', 'Убрать свет']] },
+  { id: 'lights', icon: 'light', name: 'Освещение', tools: [['light', 'Источник света'], ['spark', 'Атмосфера: время суток', 'atmos'], ['fog', 'Атмосфера: погода', 'atmos'], ['trash', 'Убрать свет']] },
   { id: 'sounds', icon: 'sound', name: 'Звуки на карте', tools: [['sound', 'Источник звука'], ['eye', 'Предпросмотр']] },
   { id: 'notes', icon: 'note', name: 'Заметки журнала', player: true, tools: [['note', 'Поставить заметку'], ['eye', 'Показать все заметки']] },
   { id: 'fog', icon: 'fog', name: 'Туман войны', tools: [['fog', 'Открыть кистью'], ['fog', 'Закрыть кистью'], ['trash', 'Сбросить туман']] },
@@ -636,7 +1182,7 @@ function renderControls() {
   if (!ls.find((l) => l.id === layer)) layer = 'token'
   $('#layers').innerHTML = ls.map((l) => `<button class="ctl ${l.id === layer ? 'on' : ''}" data-layer="${l.id}" data-tip="${l.name}">${ic(l.icon)}</button>`).join('')
   const L = LAYERS.find((l) => l.id === layer)
-  $('#tools').innerHTML = L.tools.map(([i, n], k) => `<button class="ctl ${k === tool ? 'on' : ''}" data-tool="${k}" data-tip="${n}">${ic(i)}</button>`).join('')
+  $('#tools').innerHTML = L.tools.map(([i, n, o], k) => `<button class="ctl ${k === tool ? 'on' : ''}" data-tool="${k}" data-tip="${n}" ${o ? `data-open="${o}"` : ''}>${ic(i)}</button>`).join('')
 }
 $('#controls').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return
@@ -750,7 +1296,7 @@ function renderTracker() {
 /* ---------- каталоги ---------- */
 function renderDirs() {
   const dnd = sys === 'dnd5e'
-  $('#actors').innerHTML = `<div class="dir-folder">Герои</div>
+  $('#actors').innerHTML = `<div class="dir-folder">Герои <span class="sp"></span><button class="btn sm" data-go="heroes" title="Стол героев: конструктор, отдых, уровень">Стол героев</button></div>
     ${(dnd ? [['Лира', 'Волшебник 5', '#5a8fd6'], ['Торвальд', 'Воин 5', '#5fae5f'], ['Кира', 'Плут 4', '#b05ad6']] : [['Вектор', 'Нетраннер 4', '#ff2e88'], ['Шрам', 'Соло 3', '#00b3c7']])
       .map(([n, s, c]) => `<div class="dir-item" data-open="sheet"><div class="av" style="background:${c}">${n[0]}</div><div>${n}<small>${s}</small></div></div>`).join('')}
     ${role === 'master' ? `<div class="dir-folder">NPC и противники</div>
@@ -758,6 +1304,9 @@ function renderDirs() {
       <div class="dir-item"><div class="av" style="background:#777">П</div><div>${dnd ? 'Призрак<small>ПО 4</small>' : 'Дрон-разведчик<small>угроза 1</small>'}</div></div>` : ''}`
   $('#items').innerHTML = (dnd ? [['Зелье лечения', 'расходник · 50 зм'], ['Длинный меч', 'оружие · 1к8'], ['Кольцо защиты', 'чудесный · настройка']] : [['Аптечка', 'расходник · 50 эдди'], ['Тяжёлый пистолет', 'оружие · 3к6'], ['Нейропорт', 'имплант']])
     .map(([n, s]) => `<div class="dir-item"><div class="av">${n[0]}</div><div>${n}<small>${s}</small></div></div>`).join('')
+    + `<div class="dir-folder">Лавки и сундуки</div>
+      <div class="dir-item" data-open="shop"><div class="av">${ic('bag')}</div><div>Лавка «Медный котёл»<small>3 товара · на сцене «Таверна»</small></div></div>
+      <div class="dir-item" data-open="chest"><div class="av">${ic('box')}</div><div>Сундук в склепе<small>${role === 'master' ? 'заперт · 3 предмета' : 'открыт'}</small></div></div>`
   $('#packs').innerHTML = `<div class="dir-folder">Система: ${dnd ? 'D&amp;D 5e' : 'Киберпанк'}</div>
     ${(dnd ? [['Заклинания SRD', '339 записей'], ['Бестиарий SRD', '330 существ'], ['Чудесные предметы SRD', '258'], ['Снаряжение', '80'], ['Классы и виды', '12 · 9']] : [['Оружие', '42'], ['Киберимпланты', '64'], ['Программы', '18']])
       .map(([n, s]) => `<div class="dir-item"><div class="av">${ic('box')}</div><div>${n}<small>${s}</small></div><span class="badge sys">система</span></div>`).join('')}
@@ -771,7 +1320,23 @@ function renderDirs() {
 /* ---------- окна ---------- */
 let zTop = 0
 const WINDOWS = {
-  sheet: () => ({ title: sys === 'dnd5e' ? 'Лира Звёздный Шёпот' : 'Вектор', tpl: sys === 'dnd5e' ? '#tpl-sheet-dnd5e' : '#tpl-sheet-cyber', w: 560, h: 520, extra: ['Токен', 'Импорт'] }),
+  sheet: () => ({ title: sys === 'dnd5e' ? 'Лира Звёздный Шёпот' : 'Вектор', tpl: sys === 'dnd5e' ? '#tpl-sheet-dnd5e' : '#tpl-sheet-cyber', w: 560, h: 520, extra: ['Токен', ['Отдых', 'rest'], ['Уровень', 'levelup'], ['Конструктор', null, 'heroes']] }),
+  gate: () => ({ title: 'Врата', tpl: '#tpl-gate', w: 460, h: 330 }),
+  invite: () => ({ title: 'Пригласить игроков', tpl: '#tpl-invite', w: 470, h: 200 }),
+  newworld: () => ({ title: 'Новый мир', tpl: '#tpl-newworld', w: 560, h: 400 }),
+  lan: () => ({ title: 'Обмен по сети', tpl: '#tpl-lan', w: 480, h: 260 }),
+  media: () => ({ title: 'Медиатека', tpl: '#tpl-media', w: 720, h: 440 }),
+  dungeon: () => ({ title: 'Генератор подземелий', tpl: '#tpl-dungeon', w: 380, h: 250 }),
+  atmos: () => ({ title: 'Атмосфера', tpl: '#tpl-atmos', w: 380, h: 330 }),
+  reward: () => ({ title: 'Награда за бой', tpl: '#tpl-reward', w: 400, h: 300 }),
+  shop: () => ({ title: 'Лавка «Медный котёл»', tpl: '#tpl-shop', w: 600, h: 320 }),
+  chest: () => ({ title: 'Сундук в склепе', tpl: '#tpl-chest', w: 400, h: 290 }),
+  recipes: () => ({ title: 'Книга рецептов', tpl: '#tpl-recipes', w: 600, h: 300 }),
+  rest: () => ({ title: 'Отдых', tpl: '#tpl-rest', w: 440, h: 290 }),
+  levelup: () => ({ title: 'Повышение уровня · Лира', tpl: '#tpl-levelup', w: 380, h: 270 }),
+  portrait: () => ({ title: 'Портрет · Лира', tpl: '#tpl-portrait', w: 500, h: 290 }),
+  travel: () => ({ title: 'Путешествие', tpl: '#tpl-travel', w: 430, h: 300 }),
+  worldedit: () => ({ title: 'Карта мира: правка', tpl: '#tpl-worldedit', w: 440, h: 330 }),
   modules: () => ({ title: 'Управление модулями', tpl: '#tpl-modules', w: 540, h: 460 }),
   systems: () => ({ title: 'Игровые системы', tpl: '#tpl-systems', w: 600, h: 340 }),
   journal: () => ({ title: 'Журнал: Затопленный склеп', tpl: '#tpl-journal', w: 440, h: 320, extra: ['Показать игрокам'] }),
@@ -788,12 +1353,13 @@ function openWin(kind, at) {
   const n = $$('.app').length
   el.style.left = (at?.x ?? 120 + n * 30) + 'px'; el.style.top = (at?.y ?? 60 + n * 30) + 'px'
   el.style.width = d.w + 'px'; el.style.height = d.h + 'px'
-  el.innerHTML = `<div class="hdr"><h2>${d.title}</h2>${(d.extra ?? []).map((x) => `<button class="${x === 'Показать игрокам' ? 'gm' : ''}">${x}</button>`).join('')}
+  el.innerHTML = `<div class="hdr"><h2>${d.title}</h2>${(d.extra ?? []).map((x) => { const [t, o, g] = Array.isArray(x) ? x : [x]; return `<button class="${t === 'Показать игрокам' ? 'gm' : ''}" ${o ? `data-open="${o}"` : ''} ${g ? `data-go="${g}"` : ''}>${t}</button>` }).join('')}
     <button data-min title="Свернуть">— </button><button data-close title="Закрыть">✕ Закрыть</button></div><div class="body"></div>`
   el.querySelector('.body').append($(d.tpl).content.cloneNode(true))
+  fillQr(el)
   document.body.append(el); focusWin(el)
 }
-function focusWin(el) { $$('.app').forEach((a) => a.classList.remove('focus')); el.classList.add('focus'); el.style.zIndex = 45 + (++zTop) }
+function focusWin(el) { $$('.app').forEach((a) => a.classList.remove('focus')); el.classList.add('focus'); el.style.zIndex = 145 + (++zTop) }
 document.addEventListener('click', (e) => {
   const o = e.target.closest('[data-open]')
   if (o) {
@@ -809,6 +1375,9 @@ document.addEventListener('click', (e) => {
   const nb = e.target.closest('.sheet nav button')
   if (nb) { const sh = nb.closest('.sheet'); $$('nav button', sh).forEach((b) => b.classList.toggle('on', b === nb)); $$('.pane', sh).forEach((p) => p.classList.toggle('on', p.dataset.pane === nb.dataset.pane)) }
   const sy = e.target.closest('.sys'); if (sy) { $$('.sys', app).forEach((s) => s.classList.toggle('on', s === sy)) }
+  const tb = e.target.closest('.tabbed > nav button')
+  if (tb) { const t = tb.closest('.tabbed'); $$(':scope > nav button', t).forEach((b) => b.classList.toggle('on', b === tb)); $$(':scope > .pane2', t).forEach((p) => p.classList.toggle('on', p.dataset.p === tb.dataset.p)) }
+  const ch = e.target.closest('.chips .chip'); if (ch && !e.target.closest('[data-open]')) { $$('.chip', ch.parentElement).forEach((c) => c.classList.toggle('on', c === ch)) }
 }, true)
 let drag = null
 document.addEventListener('pointerdown', (e) => {
@@ -837,11 +1406,44 @@ function hint(t) { const h = $('#hint'); h.textContent = t; h.classList.add('on'
 /* ---------- переключатели макета ---------- */
 $('#demo').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return
-  if (b.dataset.role) { role = b.dataset.role; document.body.className = role; $$('[data-role]').forEach((x) => x.classList.toggle('on', x === b)) }
+  if (b.dataset.role) { role = b.dataset.role; document.body.classList.remove('master', 'player'); document.body.classList.add(role); $$('[data-role]').forEach((x) => x.classList.toggle('on', x === b)) }
+  if (b.dataset.go) return
   if (b.dataset.sys) { sys = b.dataset.sys; $$('[data-sys]').forEach((x) => x.classList.toggle('on', x === b)); $$('.app[data-kind="sheet"]').forEach((a) => a.remove()) }
   sel = null; $('#token-hud').classList.remove('on')
   renderAll()
 })
+/* ---------- экраны вне стола ---------- */
+function go(scr) {
+  $$('.screen').forEach((x) => x.classList.toggle('on', x.dataset.screen === scr))
+  document.body.classList.toggle('on-screen', scr !== 'table')
+  $$('#demo [data-go]').forEach((x) => x.classList.toggle('on', x.dataset.go === scr))
+  if (scr === 'join' || scr === 'pick' || scr === 'phone') { role = 'player'; document.body.classList.remove('master'); document.body.classList.add('player'); $$('[data-role]').forEach((x) => x.classList.toggle('on', x.dataset.role === 'player')); renderAll() }
+  if (scr === 'home') { role = 'master'; document.body.classList.remove('player'); document.body.classList.add('master'); $$('[data-role]').forEach((x) => x.classList.toggle('on', x.dataset.role === 'master')); renderAll() }
+}
+document.addEventListener('click', (e) => {
+  const g = e.target.closest('[data-go]'); if (g && !e.target.closest('[data-open]')) { e.stopPropagation(); $$('.app').forEach((a) => { if (g.dataset.go !== 'table') a.remove() }); go(g.dataset.go); return }
+  const sn = e.target.closest('.snav button')
+  if (sn) { $$('.snav button').forEach((x) => x.classList.toggle('on', x === sn)); $$('[data-screen="home"] .spane').forEach((p) => p.classList.toggle('on', p.dataset.s === sn.dataset.s)) }
+  const sc = e.target.closest('[data-scene], #navigation .scene')
+  if (sc) setScene(sc.dataset.scene === 'world' || sc.textContent.includes('Карта мира') ? 'world' : 'crypt')
+}, true)
+$('[data-screen="home"] .spane[data-s="media"]').append($('#tpl-media').content.cloneNode(true))
+function setScene(id) {
+  document.body.classList.toggle('scene-world', id === 'world')
+  $$('#navigation .scene').forEach((b) => b.classList.toggle('active', id === 'world' ? b.textContent.includes('Карта мира') : b.textContent.includes('склеп')))
+  $('#token-hud').classList.remove('on')
+  if (id === 'world') openWin('travel', { x: 70, y: innerHeight - 380 }); else $('.app[data-kind="travel"]')?.remove()
+}
+function fillQr(root) {
+  $$('[data-qr]', root).forEach((q) => {
+    let seed = 7, cells = ''
+    const N = 25, rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280)
+    const finder = (x, y) => [[0, 0], [N - 7, 0], [0, N - 7]].some(([a, b]) => x >= a && x < a + 7 && y >= b && y < b + 7)
+    const fill = (x, y) => { const [a, b] = [[0, 0], [N - 7, 0], [0, N - 7]].find(([a, b]) => x >= a && x < a + 7 && y >= b && y < b + 7); const u = x - a, v = y - b; return u === 0 || v === 0 || u === 6 || v === 6 || (u > 1 && u < 5 && v > 1 && v < 5) }
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (finder(x, y) ? fill(x, y) : rnd() > .5) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`
+    q.innerHTML = `<svg viewBox="0 0 ${N} ${N}" width="100%" height="100%" shape-rendering="crispEdges">${cells}</svg>`
+  })
+}
 function renderAll() { renderControls(); renderTabs(); renderTokens(); renderHotbar(); renderChat(); renderTracker(); renderDirs() }
 renderAll(); fit()
 openWin("sheet", { x: innerWidth - 900, y: 70 })

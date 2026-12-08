@@ -14,6 +14,7 @@
     onEdit,
     onTemplate,
     onToken,
+    onSheet,
   }: {
     id: string
     table: TableState
@@ -23,6 +24,7 @@
     onEdit?: (id: string) => void
     onTemplate: (area: Area, label: string, spell?: string) => void
     onToken?: (t: MonsterToken) => void
+    onSheet?: (id: string) => void
   } = $props()
 
   const article = $derived(table.wikiCache[id])
@@ -33,7 +35,7 @@
 
 <div class="aw">
   {#if article}
-    <ArticlePage {article} {table} {link} {isMaster} {onOpen} onEdit={isMaster && onEdit ? () => onEdit(id) : undefined} {onTemplate} {onToken} />
+    <ArticlePage {article} {table} {link} {isMaster} {onOpen} onEdit={isMaster && onEdit ? () => onEdit(id) : undefined} {onTemplate} {onToken} {onSheet} />
   {:else}
     <p class="wait">Открываем статью…</p>
   {/if}
