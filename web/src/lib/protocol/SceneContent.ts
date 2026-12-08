@@ -2,9 +2,11 @@
 import type { Calendar } from "./Calendar";
 import type { Drawing } from "./Drawing";
 import type { Light } from "./Light";
+import type { Mechanism } from "./Mechanism";
 import type { Scene } from "./Scene";
 import type { SceneObject } from "./SceneObject";
 import type { Token } from "./Token";
+import type { TrapMark } from "./TrapMark";
 import type { VisionView } from "./VisionView";
 import type { Wall } from "./Wall";
 
@@ -27,4 +29,12 @@ vision: VisionView,
 /**
  * Рисунки участников (видят все на сцене).
  */
-drawings: Array<Drawing>, };
+drawings: Array<Drawing>, 
+/**
+ * Механизмы (игрокам — видимые и без связей).
+ */
+mechanisms: Array<Mechanism>, 
+/**
+ * Найденные ловушки (место без описания).
+ */
+traps: Array<TrapMark>, };

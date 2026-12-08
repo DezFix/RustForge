@@ -1,8 +1,8 @@
 <script lang="ts" module>
   /** Инструменты доски. В игре: select/target/ruler/ping/рисунки; в слоях правки мастера — остальные. */
-  export type Tool = 'select' | 'target' | 'ruler' | 'ping' | 'token' | 'object' | 'chest' | 'note' | 'calibrate' | 'wall' | 'door' | 'light' | 'sound' | 'fog' | 'erase'
+  export type Tool = 'select' | 'target' | 'ruler' | 'ping' | 'token' | 'object' | 'chest' | 'note' | 'calibrate' | 'wall' | 'door' | 'light' | 'mechanism' | 'sound' | 'fog' | 'erase'
     | 'drawFree' | 'drawRect' | 'drawEllipse' | 'drawText' | 'drawErase'
-  export type Selection = { kind: 'token' | 'object' | 'note' | 'wall' | 'light'; id: string } | null
+  export type Selection = { kind: 'token' | 'object' | 'note' | 'wall' | 'light' | 'mechanism'; id: string } | null
   /** Кисть тумана: открыть или закрыть, поперечник в клетках. */
   export interface FogBrush { reveal: boolean; size: number }
   export interface Cell { col: number; row: number }
@@ -25,6 +25,7 @@
   import { wikiArtUrl } from '../wiki/art'
   import { Application, Container, FederatedPointerEvent, Graphics, Sprite, Texture } from 'pixi.js'
   import type { Light } from '../protocol/Light'
+  import type { Mechanism } from '../protocol/Mechanism'
   import type { Wall } from '../protocol/Wall'
   import type { WallBlocks } from '../protocol/WallBlocks'
   import type { WallDraft } from '../protocol/WallDraft'
@@ -39,7 +40,7 @@
   import { Textures } from './board/textures'
   import { CYAN, clear, ensure, prune, type BoardCtx, type View } from './board/views'
   import { TokenMotion, drawToken, stepCells } from './board/tokens'
-  import { DOOR, WALL, drawDoor, drawLight, drawNote, drawObject, drawSound, drawWalls, wallAt } from './board/props'
+  import { DOOR, WALL, drawDoor, drawLight, drawMechanism, drawNote, drawTrapMark, drawObject, drawSound, drawWalls, wallAt } from './board/props'
   import { Atmosphere, sceneSize } from './board/atmosphere'
   import { BattleEffects, drawArea, drawPings, drawRuler } from './board/marks'
   import { drawDrawing, hitDrawing } from './board/drawings'
@@ -68,6 +69,7 @@
     onToggleLight,
     onSelectSound,
     onMoveLight,
+    onUseMechanism,
     onFog,
     onDelete,
     onDraw,
@@ -105,6 +107,8 @@
     onToggleLight?: (l: Light) => void
     onSelectSound?: (id: string) => void
     onMoveLight?: (l: Light, x: number, y: number) => void
+    /** Щелчок по механизму в игре. */
+    onUseMechanism?: (m: Mechanism) => void
     /** Мазок кистью тумана. */
     onFog?: (cells: [number, number][], reveal: boolean) => void
     /** Ластик: удалить объект под курсором. */
@@ -135,6 +139,8 @@
   let wallG: Graphics
   let doorLayer: Container
   let lightLayer: Container
+  let mechanismLayer: Container
+  let linkG: Graphics
   let drawG: Graphics
   let effects: BattleEffects
   const atmo = new Atmosphere()
@@ -158,6 +164,8 @@
   const noteViews = new Map<string, View>()
   const doorViews = new Map<string, View>()
   const lightViews = new Map<string, View>()
+  const mechanismViews = new Map<string, View>()
+  const trapViews = new Map<string, View>()
   const soundViews = new Map<string, View>()
   const drawingViews = new Map<string, View>()
   const motion = new TokenMotion(tokenViews)
@@ -204,11 +212,14 @@
       wallG = new Graphics()
       doorLayer = new Container()
       lightLayer = new Container()
+      mechanismLayer = new Container()
+      linkG = new Graphics()
+      linkG.eventMode = 'none'
       drawG = new Graphics()
       wallG.eventMode = 'none'
       drawG.eventMode = 'none'
       movementG.eventMode = 'none'
-      world.addChild(mapSprite, objectLayer, gridG, atmo.tint, atmo.dark, drawingLayer, atmo.fog, movementG, wallG, doorLayer, lightLayer, chestLayer, soundLayer, tokenLayer, noteLayer, overlay, tplLayer, battleLayer, drawG, pingG)
+      world.addChild(mapSprite, objectLayer, gridG, atmo.tint, atmo.dark, drawingLayer, atmo.fog, movementG, mechanismLayer, wallG, linkG, doorLayer, lightLayer, chestLayer, soundLayer, tokenLayer, noteLayer, overlay, tplLayer, battleLayer, drawG, pingG)
       a.stage.addChild(world)
       a.stage.eventMode = 'static'
       a.stage.hitArea = a.screen
@@ -353,7 +364,7 @@
         if (!w.door) continue
         seen.add(w.id)
         const v = ensure(doorViews, doorLayer, w.id, (e) => onDoorDown(e, w.id))
-        const key = [w.door.open, w.door.locked, w.x1, w.y1, w.x2, w.y2, cell()].join('|')
+        const key = [w.door.open, w.door.locked, w.door.secret, w.x1, w.y1, w.x2, w.y2, cell()].join('|')
         if (v.key !== key) {
           v.key = key
           drawDoor(ctx, v.root, w)
@@ -411,6 +422,82 @@
     }
     selected = { kind: 'light', id }
     startDrag(e, 'light', id, lightViews.get(id))
+  }
+
+  // ---------- механизмы ----------
+  $effect(() => {
+    const list = table.mechanisms
+    const ed = editing
+    const sel = selected?.kind === 'mechanism' ? selected.id : null
+    const master = isMaster
+    const show = !master || (layers?.walls.visible ?? true)
+    const s = table.scene
+    if (!app || !s) return
+    const seen = new Set<string>()
+    if (show) {
+      for (const m of list) {
+        seen.add(m.id)
+        const v = ensure(mechanismViews, mechanismLayer, m.id, (e) => onMechanismDown(e, m.id))
+        const key = [m.kind, m.on, m.hidden, m.label, ed, sel === m.id, s.grid.size].join('|')
+        if (v.key !== key) {
+          v.key = key
+          drawMechanism(ctx, textures, v.root, m, sel === m.id, master)
+        }
+        // Плиту в игре не нажимают: щелчок уходит карте и токенам.
+        v.root.eventMode = !ed && m.kind === 'plate' ? 'none' : 'static'
+        v.root.cursor = 'pointer'
+        const c = cellCenter(s.grid, m.col, m.row)
+        v.root.position.set(c.x, c.y)
+      }
+    }
+    prune(mechanismViews, seen)
+    // Связи выбранного механизма — линии к дверям и свету (только мастеру).
+    linkG.clear()
+    const m = sel ? list.find((x) => x.id === sel) : undefined
+    if (master && m) {
+      const from = cellCenter(s.grid, m.col, m.row)
+      for (const l of m.links) {
+        const to = l.target.kind === 'door'
+          ? table.walls.filter((w) => w.id === l.target.id).map((w) => ({ x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2 }))[0]
+          : table.lights.filter((x) => x.id === l.target.id).map((x) => ({ x: x.x, y: x.y }))[0]
+        if (!to) continue
+        linkG.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke({ width: 2 / (world?.scale.x || 1), color: 0xe8c574, alpha: 0.85 })
+        linkG.circle(to.x, to.y, Math.max(6, s.grid.size * 0.12)).stroke({ width: 2, color: 0xe8c574 })
+      }
+    }
+  })
+
+  // Найденные ловушки — метки у игроков (мастер видит заметки-ловушки).
+  $effect(() => {
+    const list = isMaster ? [] : table.traps
+    void table.scene?.grid
+    if (!app) return
+    const seen = new Set<string>()
+    for (const t of list) {
+      seen.add(t.id)
+      const v = ensure(trapViews, mechanismLayer, `trap:${t.id}`, () => {})
+      v.root.eventMode = 'none'
+      const key = [t.armed, cell()].join('|')
+      if (v.key !== key) {
+        v.key = key
+        drawTrapMark(ctx, v.root, t)
+      }
+      v.root.position.set(t.x, t.y)
+    }
+    prune(trapViews, new Set([...seen].map((id) => `trap:${id}`)))
+  })
+
+  function onMechanismDown(e: FederatedPointerEvent, id: string) {
+    if (table.areaTemplate || drawTool) return
+    if (removable(e, { kind: 'mechanism', id })) return
+    if (e.button !== 0 || e.altKey || tool !== 'select') return
+    e.stopPropagation()
+    if (editing) {
+      selected = { kind: 'mechanism', id }
+      return
+    }
+    const m = table.mechanisms.find((x) => x.id === id)
+    if (m) onUseMechanism?.(m)
   }
 
   // ---------- звуки на карте ----------
@@ -519,7 +606,7 @@
       drafts.push({
         x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y,
         blocks: { ...wallBlocks },
-        door: wallDoor ? { open: false, locked: false } : null,
+        door: wallDoor ? { open: false, locked: false, secret: false } : null,
       })
     }
     onWalls?.(drafts)
@@ -643,6 +730,11 @@
     const ed = editing
     const s = table.scene
     const turn = table.turnToken
+    const defs = table.gameSystem?.resources ?? []
+    const barColor = (id: string) => {
+      const hex = defs.find((d) => d.id === id)?.color
+      return hex && /^#[0-9a-f]{6}$/i.test(hex) ? parseInt(hex.slice(1), 16) : 0x6fbf7a
+    }
     const aimed = new Set(targets)
     if (!app || !s) return
     const seen = new Set<string>()
@@ -652,7 +744,7 @@
       const pkey = portrait ? (portrait.kind === 'gallery' ? portrait.id : portrait.asset) : ''
       const asset = t.image ?? (t.stat ? table.monsterArt[t.stat] : undefined)
       const artUrl = t.stat ? wikiArtUrl(`monster/${t.stat}`) : undefined
-      const hpKey = t.hp ? `${t.hp.current}/${t.hp.max}/${t.hp.temp}` : (t.health ?? '')
+      const hpKey = t.bars.map((id) => { const v = t.resources[id]; return v ? `${id}:${v.current}/${v.max}/${v.temp}` : id }).join(',') + (t.health ?? '')
       const key = [t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id, meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id), table.setting('core', 'tokenNames', true)].join('|')
       const v = ensure(tokenViews, tokenLayer, t.id, (e) => onTokenDown(e, t.id))
       if (v.key !== key) {
@@ -665,7 +757,7 @@
           v.root.scale.y = 1
         } else if (v.fallStarted === undefined) v.root.scale.y = 0.82
         v.kneeling = kneeling
-        drawToken(ctx, v.root, t, { selected: sel === t.id, mine: t.owner === meId, turn: turn === t.id, targeted: aimed.has(t.id) }, v.art)
+        drawToken(ctx, v.root, t, { selected: sel === t.id, mine: t.owner === meId, turn: turn === t.id, targeted: aimed.has(t.id), barColor }, v.art)
         v.key = key
       }
       v.root.eventMode = locked ? 'none' : 'static'

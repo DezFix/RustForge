@@ -410,6 +410,7 @@ mod tests {
             y: 20.0,
             title: "Ключ".into(),
             text: "Под камнем".into(),
+            system: Default::default(),
         };
         store.save_note("s1", &note).unwrap();
         let article = WorldArticle {

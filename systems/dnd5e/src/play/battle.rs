@@ -32,19 +32,117 @@ pub(crate) struct AttackRule {
 }
 
 impl Ctx<'_> {
+    /// Потратить ресурс хода участника и выполнить действие. Если действие
+    /// не удалось, ресурс возвращается. Вне боя ничего не тратится.
+    pub(crate) fn with_cost(
+        &self,
+        actor: &str,
+        token: Option<&str>,
+        cost: &str,
+        run: impl FnOnce() -> R,
+    ) -> R {
+        let before = {
+            let mut inner = self.lock();
+            let (Some(token), Some(combat)) = (token, inner.combat.clone()) else {
+                drop(inner);
+                return run();
+            };
+            let mut paid = combat.clone();
+            paid.spend(actor == MASTER_ID, token, cost, 1)?;
+            if paid.budgets == combat.budgets {
+                drop(inner);
+                return run();
+            }
+            let edits = Changes {
+                combat: Some(paid),
+                ..Default::default()
+            };
+            self.commit_battle(&mut inner, edits, &[], None)?;
+            combat
+        };
+        let result = run();
+        if result.is_err() {
+            let mut inner = self.lock();
+            if let Some(mut now) = inner.combat.clone()
+                && now.id == before.id
+            {
+                if let Some(old) = before.budgets.get(token.unwrap_or_default()) {
+                    now.budgets
+                        .insert(token.unwrap_or_default().to_owned(), old.clone());
+                }
+                let edits = Changes {
+                    combat: Some(now),
+                    ..Default::default()
+                };
+                let _ = self.commit_battle(&mut inner, edits, &[], None);
+            }
+        }
+        result
+    }
+
+    /// «Рывок»: тратит действие и добавляет движение на скорость героя.
+    pub(crate) fn dash(&self, actor: &str, token: &str) -> R {
+        let mut inner = self.lock();
+        let t = inner.token(token).ok_or("Такого токена нет.")?.clone();
+        if !inner.controls_token(actor, &t) {
+            return Err("Это не ваш токен.".into());
+        }
+        let mut combat = inner.combat.clone().ok_or("Рывок нужен только в бою.")?;
+        if !combat.in_order(token) {
+            return Err("Этот токен не участвует в бою.".into());
+        }
+        combat.spend(actor == MASTER_ID, token, crate::casting::ACTION, 1)?;
+        combat.grant(token, crate::casting::MOVEMENT, walking_speed(&inner, &t));
+        let edits = Changes {
+            combat: Some(combat),
+            ..Default::default()
+        };
+        let record = entry(
+            &inner,
+            actor,
+            if inner.player_sees(token) {
+                Audience::Public
+            } else {
+                Audience::Master
+            },
+            ChatBody::Text {
+                text: format!("{} совершает рывок.", t.name),
+            },
+            0,
+        );
+        self.commit_battle(&mut inner, edits, &[record], None)
+    }
+
     pub(crate) fn battle_act(&self, actor: &str, action: BattleAction) -> R {
         match action {
             BattleAction::Attack {
                 source,
                 target,
                 attack,
-            } => self.strike(actor, &source, &target, attack),
+            } => {
+                let cost = match &attack {
+                    AttackChoice::Spell(id) => {
+                        rules::spell(id).map_or(crate::casting::ACTION, crate::casting::spell_cost)
+                    }
+                    _ => crate::casting::ACTION,
+                };
+                self.with_cost(actor, Some(&source), cost, || {
+                    self.strike(actor, &source, &target, attack)
+                })
+            }
             BattleAction::ApplyHit { entry } => self.apply_strike(actor, entry),
+            BattleAction::Dash { token } => self.dash(actor, &token),
             BattleAction::Area {
                 source,
                 spell,
                 placement,
-            } => self.cast_area(actor, &source, &spell, placement, None),
+            } => {
+                let cost =
+                    rules::spell(&spell).map_or(crate::casting::ACTION, crate::casting::spell_cost);
+                self.with_cost(actor, Some(&source), cost, || {
+                    self.cast_area(actor, &source, &spell, placement, None)
+                })
+            }
             BattleAction::PreviewArea {
                 source,
                 spell,
@@ -145,7 +243,7 @@ impl Ctx<'_> {
             for other in &sd.tokens {
                 if other.id == source
                     || other.id == target
-                    || (other.hp.is_some_and(|hp| hp.max > 0 && hp.current == 0)
+                    || (other.hp().is_some_and(|hp| hp.max > 0 && hp.current == 0)
                         && (other.character.is_none() || other.health.as_deref() == Some("Мёртв")))
                 {
                     continue;
@@ -247,7 +345,7 @@ impl Ctx<'_> {
                 Audience::Master
             };
             let mut reports = Vec::new();
-            let applied = damage.is_some() && t.hp.as_ref().is_some_and(|hp| hp.max > 0);
+            let applied = damage.is_some() && t.hp().is_some_and(|hp| hp.max > 0);
             if let Some(amount) = damage.filter(|amount| applied && *amount > 0) {
                 let pos = inner
                     .find_token(&t.id)
@@ -366,7 +464,75 @@ impl Ctx<'_> {
             &mut reports,
         )?;
         outcome.applied = true;
+        entry.buttons = card_buttons(&entry.body);
         self.commit_battle(&mut inner, edits, &reports, Some(entry))
+    }
+
+    /// Кнопка под броском урона или лечения: сумму берёт сервер из броска.
+    pub(crate) fn chat_button(
+        &self,
+        actor: &str,
+        entry: &ChatEntry,
+        button: &str,
+        tokens: &[String],
+    ) -> R {
+        if button == "applyHit" {
+            return self.apply_strike(actor, entry.id);
+        }
+        let ChatBody::Roll {
+            roll,
+            effect: Some(effect),
+            label,
+        } = &entry.body
+        else {
+            return Err("Эта кнопка больше не работает.".into());
+        };
+        let base = roll.total.max(0) as u32;
+        let (amount, heal) = match (button, effect) {
+            ("apply", RollEffect::Damage) => (base, false),
+            ("half", RollEffect::Damage) => (base / 2, false),
+            ("double", RollEffect::Damage) => (base * 2, false),
+            ("heal", RollEffect::Healing) => (base, true),
+            _ => return Err("Эта кнопка больше не работает.".into()),
+        };
+        let amount = amount.min(u32::from(u16::MAX)) as u16;
+        // Подпись тайного броска (скрытый монстр) в открытую запись не попадает.
+        let what = if entry.audience == Audience::Public {
+            label.clone().unwrap_or_default()
+        } else {
+            String::new()
+        };
+        for id in tokens {
+            let mut inner = self.lock();
+            let Some(t) = inner.token(id).cloned() else {
+                continue;
+            };
+            let change = if heal {
+                HpChange::Heal(amount)
+            } else {
+                HpChange::Damage(amount)
+            };
+            self.resolve_hp_locked(&mut inner, id, change)?;
+            drop(inner);
+            let verb = if heal {
+                format!("+{amount} хитов")
+            } else {
+                format!("−{amount} хитов")
+            };
+            let text = if what.is_empty() {
+                format!("{}: {verb}", t.name)
+            } else {
+                format!("{}: {verb} ({what})", t.name)
+            };
+            // Точные хиты врагов знает только мастер; игроки видят слово на токене.
+            let audience = if t.owner.is_none() && t.character.is_none() || t.hidden {
+                Audience::Master
+            } else {
+                Audience::Public
+            };
+            self.host.post(actor, audience, ChatBody::Text { text })?;
+        }
+        Ok(())
     }
 
     fn cast_area(
@@ -534,7 +700,7 @@ impl Ctx<'_> {
             } else {
                 secret.push(line);
             }
-            if damage > 0 && target.hp.is_some() {
+            if damage > 0 && target.hp().is_some() {
                 edits.apply_hp(
                     &mut inner,
                     (si, ti),
@@ -702,7 +868,7 @@ impl Ctx<'_> {
         self.commit_battle(inner, edits, &[], None)
     }
 
-    fn commit_battle(
+    pub(crate) fn commit_battle(
         &self,
         inner: &mut World,
         edits: Changes,
@@ -763,9 +929,9 @@ impl BattleChanges for Changes {
                     continue;
                 }
                 let status = hero.sheet.hp.life_status().map(str::to_owned);
-                if token.hp != Some(hp) || token.health != status {
+                if token.hp() != Some(hp) || token.health != status {
                     let linked = self.token(inner, (si, ti));
-                    linked.hp = Some(hp);
+                    linked.set_hp(Some(hp));
                     linked.health = status;
                 }
                 if long_rest {
@@ -814,7 +980,7 @@ impl BattleChanges for Changes {
         reports: &mut Vec<ChatEntry>,
     ) -> R {
         let token = self.token(inner, pos).clone();
-        let mut hp = token.hp.unwrap_or(TokenHp {
+        let mut hp = token.hp().unwrap_or(TokenHp {
             current: 0,
             max: 0,
             temp: 0,
@@ -862,7 +1028,7 @@ impl BattleChanges for Changes {
                 for (ti, linked) in sd.tokens.iter().enumerate() {
                     if linked.character == token.character {
                         let t = self.token(inner, (si, ti));
-                        t.hp = Some(hp);
+                        t.set_hp(Some(hp));
                         t.health.clone_from(&status);
                     }
                 }
@@ -876,7 +1042,7 @@ impl BattleChanges for Changes {
             }
             rustforge_system_api::change_hp(&mut hp, change);
             let t = self.token(inner, pos);
-            t.hp = Some(hp);
+            t.set_hp(Some(hp));
             if matches!(change, HpChange::Damage(n) if n > 0) && hp.current == 0 {
                 t.health = Some("Мёртв".into());
             }
@@ -970,7 +1136,7 @@ impl BattleWorld for World {
                 "paralyzed",
                 "petrified",
             ],
-        ) || t.hp.is_some_and(|hp| hp.current == 0)
+        ) || t.hp().is_some_and(|hp| hp.current == 0)
         {
             return Err("Токен не может действовать в этом состоянии.".into());
         }
@@ -1138,7 +1304,7 @@ fn known_spell(hero: &Character, id: &str) -> bool {
 }
 
 pub(crate) fn has(t: &Token, id: &str) -> bool {
-    (id == "unconscious" && t.hp.is_some_and(|hp| hp.max > 0 && hp.current == 0))
+    (id == "unconscious" && t.hp().is_some_and(|hp| hp.max > 0 && hp.current == 0))
         || t.conditions.iter().any(|c| c == id)
         || t.effects.iter().any(|e| e.condition == id)
 }
@@ -1266,7 +1432,12 @@ fn dice_total(roll: &RollResult) -> i32 {
         })
         .sum()
 }
-fn save(inner: &mut World, t: &Token, ability: Ability, dc: u8) -> R<(bool, Option<i32>)> {
+pub(crate) fn save(
+    inner: &mut World,
+    t: &Token,
+    ability: Ability,
+    dc: u8,
+) -> R<(bool, Option<i32>)> {
     let physical = matches!(ability, Ability::Str | Ability::Dex);
     if physical && has_any(t, &["stunned", "paralyzed", "petrified", "unconscious"]) {
         return Ok((false, None));
@@ -1340,7 +1511,7 @@ fn damage_kind(text: &str) -> &'static str {
     })
 }
 
-fn adjust_damage(inner: &World, t: &Token, base: u16, kind: &str) -> u16 {
+pub(crate) fn adjust_damage(inner: &World, t: &Token, base: u16, kind: &str) -> u16 {
     let parsed = damage_kind(&kind.to_lowercase());
     let kind = if parsed.is_empty() { kind } else { parsed };
     let text_matches = |text: &str| {
@@ -1395,6 +1566,45 @@ fn includes(a: &PlacedArea, px: f32, point: geo::Pt) -> bool {
                         2.5 * px
                     }
         }
+    }
+}
+
+/// Кнопки карточки: под уроном — «Применить», «Половину», «Вдвое», под
+/// лечением — «Лечение», под попаданием атаки — «Применить урон».
+pub(crate) fn card_buttons(body: &ChatBody) -> Vec<rustforge_protocol::CardButton> {
+    use rustforge_protocol::{ButtonWho, CardButton};
+    // Свободный бросок с пометкой «урон» применяет мастер: иначе игрок менял
+    // бы хиты любой формулой. Урон атаки, которую разрешил сервер, — результат
+    // действия, его применяет и сам атакующий.
+    let button = |id: &str, label: &str, targets: bool, who: ButtonWho| CardButton {
+        id: id.into(),
+        label: label.into(),
+        who,
+        targets,
+    };
+    let master = ButtonWho::Master;
+    match body {
+        ChatBody::Roll {
+            effect: Some(RollEffect::Damage),
+            ..
+        } => vec![
+            button("apply", "Применить", true, master),
+            button("half", "Половину", true, master),
+            button("double", "Вдвое", true, master),
+        ],
+        ChatBody::Roll {
+            effect: Some(RollEffect::Healing),
+            ..
+        } => vec![button("heal", "Лечение", true, master)],
+        ChatBody::Strike { outcome } if outcome.damage.is_some() && !outcome.applied => {
+            vec![button(
+                "applyHit",
+                "Применить урон",
+                false,
+                ButtonWho::Author,
+            )]
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -1506,7 +1716,14 @@ impl Ctx<'_> {
                     attack: AttackChoice::Spell(id.into()),
                 },
             ),
-            ("spell", _) => self.cast_plain(actor, hero, id, token.as_deref()),
+            ("spell", _) => {
+                let cost =
+                    rules::spell(id).map_or(crate::casting::ACTION, crate::casting::spell_cost);
+                self.with_cost(actor, token.as_deref(), cost, || {
+                    self.cast_plain(actor, hero, id, token.as_deref())
+                })
+            }
+            ("dash", _) => self.dash(actor, &token.ok_or(NO_TOKEN)?),
             _ => Err("Неизвестное действие.".into()),
         }
     }

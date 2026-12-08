@@ -11,6 +11,8 @@ import type { Drawing } from "./Drawing";
 import type { HeroSummary } from "./HeroSummary";
 import type { Library } from "./Library";
 import type { Light } from "./Light";
+import type { Mechanism } from "./Mechanism";
+import type { MechanismCheck } from "./MechanismCheck";
 import type { MovementView } from "./MovementView";
 import type { Note } from "./Note";
 import type { PlacedArea } from "./PlacedArea";
@@ -19,6 +21,7 @@ import type { PlaybackStatus } from "./PlaybackStatus";
 import type { PlayerInfo } from "./PlayerInfo";
 import type { PlayerPublic } from "./PlayerPublic";
 import type { PluginInfo } from "./PluginInfo";
+import type { PluginPreview } from "./PluginPreview";
 import type { RejectReason } from "./RejectReason";
 import type { RollTable } from "./RollTable";
 import type { RoomInfo } from "./RoomInfo";
@@ -30,6 +33,7 @@ import type { SystemData } from "./SystemData";
 import type { TableView } from "./TableView";
 import type { TemplateData } from "./TemplateData";
 import type { Token } from "./Token";
+import type { TrapMark } from "./TrapMark";
 import type { VisionView } from "./VisionView";
 import type { Wall } from "./Wall";
 import type { WikiHit } from "./WikiHit";
@@ -37,7 +41,7 @@ import type { WikiHit } from "./WikiHit";
 /**
  * Сообщение от сервера клиенту.
  */
-export type ServerMsg = { "type": "trapTriggered", token: string, } | { "type": "calendar", campaignId: string, calendar: Calendar, } | { "type": "travelSwitch", sceneId: string, } | { "type": "soundMix", sceneId: string, tracks: Array<AudibleTrack>, } | { "type": "playbackReport", sceneId: string, player: string, playback: Playback, status: PlaybackStatus, } | { "type": "welcome", player: PlayerInfo, token: string, room: RoomInfo, } | { "type": "rejected", reason: RejectReason, } | { "type": "ping", nonce: number, } | { "type": "snapshot", table: TableView, } | { "type": "sceneSwitch", content: SceneContent, } | { "type": "scene", scene: Scene, } | { "type": "tokenUpsert", sceneId: string, token: Token, } | { "type": "tokenWalk", sceneId: string, token: Token, path: Array<[number, number]>, } | { "type": "tokenRemove", sceneId: string, id: string, } | { "type": "objectUpsert", sceneId: string, object: SceneObject, } | { "type": "objectRemove", sceneId: string, id: string, } | { "type": "noteUpsert", sceneId: string, note: Note, } | { "type": "noteRemove", sceneId: string, id: string, } | { "type": "drawingUpsert", sceneId: string, drawing: Drawing, } | { "type": "drawingRemove", sceneId: string, ids: Array<string>, } | { "type": "sceneRemove", sceneId: string, } | { "type": "library", library: Library, } | { "type": "templates", templates: Array<Actor<TemplateData>>, } | { "type": "rollTables", tables: Array<RollTable>, } | { "type": "roster", players: Array<PlayerPublic>, } | { "type": "heroes", heroes: Array<HeroSummary>, } | { "type": "characterUpsert", character: Actor<SystemData>, } | { "type": "characterRemove", id: string, } | { "type": "chat", entry: ChatEntry, } | { "type": "ruler", by: string, color: string, sceneId: string, points: [number, number, number, number] | null, } | { "type": "mapPing", by: string, color: string, sceneId: string, x: number, y: number, } | { "type": "wikiCatalog", articles: Array<ArticleMeta>, 
+export type ServerMsg = { "type": "trapTriggered", token: string, } | { "type": "trapMarks", sceneId: string, traps: Array<TrapMark>, } | { "type": "calendar", campaignId: string, calendar: Calendar, } | { "type": "travelSwitch", sceneId: string, } | { "type": "soundMix", sceneId: string, tracks: Array<AudibleTrack>, } | { "type": "playbackReport", sceneId: string, player: string, playback: Playback, status: PlaybackStatus, } | { "type": "welcome", player: PlayerInfo, token: string, room: RoomInfo, } | { "type": "rejected", reason: RejectReason, } | { "type": "ping", nonce: number, } | { "type": "snapshot", table: TableView, } | { "type": "sceneSwitch", content: SceneContent, } | { "type": "scene", scene: Scene, } | { "type": "tokenUpsert", sceneId: string, token: Token, } | { "type": "tokenWalk", sceneId: string, token: Token, path: Array<[number, number]>, } | { "type": "tokenRemove", sceneId: string, id: string, } | { "type": "objectUpsert", sceneId: string, object: SceneObject, } | { "type": "objectRemove", sceneId: string, id: string, } | { "type": "noteUpsert", sceneId: string, note: Note, } | { "type": "noteRemove", sceneId: string, id: string, } | { "type": "drawingUpsert", sceneId: string, drawing: Drawing, } | { "type": "drawingRemove", sceneId: string, ids: Array<string>, } | { "type": "sceneRemove", sceneId: string, } | { "type": "library", library: Library, } | { "type": "templates", templates: Array<Actor<TemplateData>>, } | { "type": "rollTables", tables: Array<RollTable>, } | { "type": "roster", players: Array<PlayerPublic>, } | { "type": "heroes", heroes: Array<HeroSummary>, } | { "type": "characterUpsert", character: Actor<SystemData>, } | { "type": "characterRemove", id: string, } | { "type": "chat", entry: ChatEntry, } | { "type": "ruler", by: string, color: string, sceneId: string, points: [number, number, number, number] | null, } | { "type": "mapPing", by: string, color: string, sceneId: string, x: number, y: number, } | { "type": "wikiCatalog", articles: Array<ArticleMeta>, 
 /**
  * Пакеты компендиумов.
  */
@@ -45,4 +49,8 @@ packs: Array<CompendiumPack>, } | { "type": "wikiResults", req: number, hits: Ar
 /**
  * Время поиска на сервере, мкс.
  */
-micros: number, } | { "type": "wikiArticle", article: Article, } | { "type": "wikiChanged", meta: ArticleMeta, } | { "type": "wikiRemoved", id: string, } | { "type": "wikiShown", article: Article, } | { "type": "combat", combat: CombatView | null, } | { "type": "movement", movement: MovementView | null, } | { "type": "areaTemplate", by: string, color: string, sceneId: string, template: PlacedArea | null, } | { "type": "wallUpsert", sceneId: string, wall: Wall, } | { "type": "wallRemove", sceneId: string, id: string, } | { "type": "lightUpsert", sceneId: string, light: Light, } | { "type": "lightRemove", sceneId: string, id: string, } | { "type": "vision", sceneId: string, vision: VisionView, } | { "type": "denied", reason: string, } | { "type": "plugins", plugins: Array<PluginInfo>, settings: SettingValues, } | { "type": "pluginEvent", plugin: string, event: unknown, } | { "type": "pluginError", plugin: string, message: string, } | never;
+micros: number, } | { "type": "wikiArticle", article: Article, } | { "type": "wikiChanged", meta: ArticleMeta, } | { "type": "wikiRemoved", id: string, } | { "type": "wikiShown", article: Article, } | { "type": "combat", combat: CombatView | null, } | { "type": "movement", movement: MovementView | null, } | { "type": "areaTemplate", by: string, color: string, sceneId: string, template: PlacedArea | null, } | { "type": "wallUpsert", sceneId: string, wall: Wall, } | { "type": "wallRemove", sceneId: string, id: string, } | { "type": "lightUpsert", sceneId: string, light: Light, } | { "type": "lightRemove", sceneId: string, id: string, } | { "type": "mechanismUpsert", sceneId: string, mechanism: Mechanism, } | { "type": "mechanismRemove", sceneId: string, id: string, } | { "type": "mechanismCheck", check: MechanismCheck, } | { "type": "vision", sceneId: string, vision: VisionView, } | { "type": "denied", reason: string, } | { "type": "plugins", plugins: Array<PluginInfo>, settings: SettingValues, } | { "type": "pluginEvent", plugin: string, event: unknown, } | { "type": "pluginPreview", plugin: string, 
+/**
+ * Команда кнопки, чья форма показывает предпросмотр.
+ */
+command: string, preview: PluginPreview, } | { "type": "pluginError", plugin: string, message: string, } | never;

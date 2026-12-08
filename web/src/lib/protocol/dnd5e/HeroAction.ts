@@ -26,4 +26,8 @@ level: number,
 /**
  * Почему действие сейчас недоступно.
  */
-unavailable: string | null, };
+unavailable: string | null, 
+/**
+ * Ресурс хода, который тратит действие в бою: `action`, `bonus`, `reaction`.
+ */
+cost: string, };

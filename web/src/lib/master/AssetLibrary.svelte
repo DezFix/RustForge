@@ -77,7 +77,7 @@
     const hero = table.characters.find(h => h.id === (t?.character ?? (source.startsWith('h:') ? source.slice(2) : '')))
     if ((!t && !hero) || hero?.draft) throw new Error('Выберите готового персонажа или токен сцены.')
     const sheet = hero && $state.snapshot(hero.sheet)
-    const token: TokenDraft = t ? $state.snapshot(tokenDraft(t)) : { name: sheet!.name, color: sheet!.color, col: 0, row: 0, size: 1, hidden: false, hp: null, conditions: [], stat: null, owner: null, character: null }
+    const token: TokenDraft = t ? $state.snapshot(tokenDraft(t)) : { name: sheet!.name, color: sheet!.color, col: 0, row: 0, size: 1, hidden: false, resources: {}, bars: [], conditions: [], stat: null, owner: null, character: null }
     token.owner = null
     token.character = null
     const portrait = sheet?.portrait

@@ -510,6 +510,7 @@ impl Ctx<'_> {
             at: now_ms(),
             author: inner.author(actor),
             audience: Audience::Public,
+            buttons: Vec::new(),
             body: ChatBody::Text {
                 text: format!(
                     "{} · {} · {} мин. работы{result} · {}",

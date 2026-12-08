@@ -198,6 +198,7 @@ impl Registry {
                     version,
                     read_only: Some(reason.clone()),
                     sheets: None,
+                    resources: Vec::new(),
                 },
                 read_only: Some(reason),
             }
@@ -244,6 +245,7 @@ impl Registry {
         };
         write_meta(store, info)?;
         let sheets = system.sheets();
+        let resources = system.resources();
         Ok(Opened {
             system,
             read_only: None,
@@ -253,6 +255,7 @@ impl Registry {
                 version: info.version.clone(),
                 read_only: None,
                 sheets,
+                resources,
             },
         })
     }

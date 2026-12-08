@@ -104,11 +104,11 @@ impl Table {
         {
             return self.walk_in_combat(&mut inner, actor, si, ti, [col, row]);
         }
-        if !is_master && t.hp.is_some_and(|hp| hp.max > 0 && hp.current == 0) {
+        if !is_master && inner.system.is_down(t) {
             let real = t.clone();
             drop(inner);
             self.bounce(actor, &real);
-            return Err("Токен не может идти при нуле хитов.".into());
+            return Err("Выбитый из боя токен не может идти.".into());
         }
         let (c, r) = clamp_cell(&sd.scene.grid, t.size, col, row);
         if [c, r] == [t.col, t.row] {
@@ -120,7 +120,7 @@ impl Table {
             self.bounce(actor, &real);
             return Err("До этой клетки нет свободного маршрута.".into());
         };
-        let traps = sd.stop_at_trap(t, &mut path);
+        let traps = sd.stop_at_trap(t, &mut path, &|n, t| inner.system.trap_fires(n, t));
         let view = super::vision::View::new(sd, &inner);
         let public_path = if !t.hidden && path.iter().copied().all(|cell| view.sees_cell(cell)) {
             path.clone()
@@ -130,7 +130,7 @@ impl Table {
         let scene_id = sd.scene.id.clone();
         let mut token = t.clone();
         [token.col, token.row] = *path.last().expect("маршрут содержит начало");
-        self.save_walk(&mut inner, si, ti, &token, &traps, None)?;
+        self.save_walk(&mut inner, (si, ti), &token, &path, &traps, None)?;
         self.send(Outbound::to(
             Visibility::Master,
             ServerMsg::TokenWalk {
@@ -194,7 +194,12 @@ impl Table {
         let mut inner = self.lock();
         let (si, ti) = inner.find_token(id).ok_or("Такого токена нет.")?;
         let grid = inner.scenes[si].scene.grid.clone();
+        // Полоса по умолчанию — только новому токену: при правке мастер может снять все.
+        let no_bars = draft.bars.is_empty();
         let mut token = make_token(&inner, &*self.system, id.to_owned(), draft, &grid)?;
+        if no_bars {
+            token.bars.clear();
+        }
         token.system = inner.scenes[si].tokens[ti].system.clone();
         token.effects = inner.scenes[si].tokens[ti].effects.clone();
         token.concentration = inner.scenes[si].tokens[ti].concentration.clone();
@@ -365,13 +370,16 @@ impl Table {
 
     fn update_note(&self, id: &str, d: NoteDraft) -> R {
         let mut inner = self.lock();
-        let n = note(id.to_owned(), d)?;
+        let mut n = note(id.to_owned(), d)?;
         let sd = inner
             .scenes
             .iter_mut()
             .find(|s| s.notes.iter().any(|x| x.id == id))
             .ok_or("Такой заметки нет.")?;
-        *sd.notes.iter_mut().find(|x| x.id == id).unwrap() = n.clone();
+        let old = sd.notes.iter_mut().find(|x| x.id == id).unwrap();
+        // Данные системы (правила ловушки) правкой заметки не теряются.
+        n.system = std::mem::take(&mut old.system);
+        *old = n.clone();
         let scene_id = sd.scene.id.clone();
         inner.persist(|s| s.save_note(&scene_id, &n));
         drop(inner);
@@ -956,6 +964,7 @@ fn note(id: String, d: NoteDraft) -> Result<Note, String> {
             title
         },
         text: d.text.chars().take(MAX_NOTE).collect(),
+        system: Default::default(),
     })
 }
 

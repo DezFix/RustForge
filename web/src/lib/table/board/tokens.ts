@@ -13,6 +13,8 @@ export interface TokenLook {
   turn: boolean
   /** Моя цель. */
   targeted: boolean
+  /** Цвет полосы по id ресурса (объявляет система). */
+  barColor?: (id: string) => number
 }
 
 export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenLook, art: Promise<Texture | null> | null) {
@@ -70,19 +72,25 @@ export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenL
     coin.position.set(-r * 0.64, -r * 0.7)
     root.addChild(coin)
   }
-  // Кольцо хитов (точные хиты — мастеру, игроку — у союзников).
-  if (t.hp && t.hp.max > 0) {
-    const hp = new Graphics()
-    const rr = r + 5.5
-    const frac = Math.max(0, Math.min(1, t.hp.current / t.hp.max))
-    hp.circle(0, 0, rr).stroke({ width: 3.5, color: 0x2a0f0b })
+  // Полосы ресурсов (до двух; что показывать, выбирает мастер). Первая — кольцо
+  // вокруг фишки, вторая — тонкое кольцо снаружи. Точные значения — мастеру
+  // и владельцу; остальным сервер ресурсы не присылает.
+  t.bars.slice(0, 2).forEach((id, i) => {
+    const v = t.resources[id]
+    if (!v || v.max <= 0) return
+    const bar = new Graphics()
+    const rr = r + 5.5 + i * 5
+    const width = i === 0 ? 3.5 : 2.5
+    const frac = Math.max(0, Math.min(1, v.current / v.max))
+    const color = look.barColor?.(id) ?? 0x6fbf7a
+    bar.circle(0, 0, rr).stroke({ width, color: 0x2a0f0b })
     if (frac > 0) {
       // Без moveTo дуга продолжает путь из центра — была линия от центра вверх.
-      hp.moveTo(0, -rr).arc(0, 0, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac).stroke({ width: 3.5, color: frac > 0.5 ? 0x6fbf7a : frac > 0.25 ? 0xe0a04a : 0xe0604a, cap: 'round' })
+      bar.moveTo(0, -rr).arc(0, 0, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac).stroke({ width, color, cap: 'round' })
     }
-    if (t.hp.temp > 0) hp.circle(0, 0, rr + 3.5).stroke({ width: 2, color: 0x8fb7ef, alpha: 0.9 })
-    root.addChild(hp)
-  }
+    if (v.temp > 0) bar.circle(0, 0, rr + width).stroke({ width: 1.5, color: 0x8fb7ef, alpha: 0.9 })
+    root.addChild(bar)
+  })
   // Значки состояний по дуге справа сверху.
   tokenConditions(t).filter((id) => conditionInfo(id)).slice(0, 5).forEach((id, i) => {
     const info = conditionInfo(id)

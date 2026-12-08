@@ -38,6 +38,9 @@ pub struct Door {
     pub open: bool,
     /// Запертую дверь может открыть мастер.
     pub locked: bool,
+    /// Тайная: пока её не нашли и не открыли, игроки получают глухую стену.
+    #[serde(default)]
+    pub secret: bool,
 }
 
 /// Отрезок стены (или дверь) на сцене.
@@ -52,9 +55,19 @@ pub struct Wall {
     pub y2: f32,
     pub blocks: WallBlocks,
     pub door: Option<Door>,
+    /// Данные системы (у D&D — кто уже искал тайную дверь).
+    /// В JSON лежат на одном уровне с полями ядра.
+    #[serde(flatten)]
+    #[ts(skip)]
+    pub system: crate::SystemData,
 }
 
 impl Wall {
+    /// Тайная дверь, которую игроки ещё не нашли.
+    pub fn hidden_door(&self) -> bool {
+        matches!(self.door, Some(Door { secret: true, .. }))
+    }
+
     /// Что стена задерживает сейчас (открытая дверь — ничего).
     pub fn active(&self) -> Option<WallBlocks> {
         match self.door {

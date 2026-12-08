@@ -18,7 +18,7 @@ import { newId, type TableState } from './state.svelte'
 export const tokenDraft = (t: Token): TokenDraft => ({
   image: t.image,
   name: t.name, col: t.col, row: t.row, size: t.size, color: t.color, owner: t.owner, hidden: t.hidden, character: t.character,
-  hp: t.hp, conditions: t.conditions, stat: t.stat, vision: t.vision ?? undefined,
+  resources: { ...t.resources }, bars: [...t.bars], conditions: t.conditions, stat: t.stat, vision: t.vision ?? undefined,
 })
 export const wallDraft = (w: Wall): WallDraft => ({ x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, blocks: { ...w.blocks }, door: w.door ? { ...w.door } : null })
 const lightDraft = (l: Light): LightDraft => ({ x: l.x, y: l.y, bright: l.bright, dim: l.dim, color: l.color, flame: l.flame, disabled: l.disabled, hidden: l.hidden })

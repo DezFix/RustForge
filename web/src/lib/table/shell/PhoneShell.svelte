@@ -6,6 +6,7 @@
   import Icon, { type IconName } from '../../ui/Icon.svelte'
   import type { TableLink, TableState } from '../state.svelte'
   import type { Play } from './play.svelte'
+  import { barValue } from '../battle'
 
   export type PhoneTab = 'map' | 'sheet' | 'actions' | 'chat' | 'more'
 
@@ -20,7 +21,7 @@
 
   const hero = $derived(table.character(heroId))
   const token = $derived(hero ? play.tokenOf(hero.id) : undefined)
-  const hp = $derived(token?.hp && token.hp.max > 0 ? token.hp : null)
+  const hp = $derived(token ? barValue(token) : null)
   const movement = $derived(table.movement && table.movement.token === token?.id ? table.movement : null)
   const myTurn = $derived(!!token && table.combat?.turn === token.id)
   const target = $derived(play.ui.targets.map((id) => table.tokens.find((t) => t.id === id)).find((t) => t && t.id !== token?.id))

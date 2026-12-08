@@ -7,7 +7,7 @@ use rustforge_protocol::{
 use rustforge_storage::Store;
 use tokio::sync::broadcast;
 
-use rustforge_dnd5e::actions::{CharacterStart, SheetRoll};
+use rustforge_dnd5e::actions::{BattleAction as Battle5e, CharacterStart, SheetRoll};
 use rustforge_dnd5e::{Dnd5eEvent, Dnd5eMsg};
 
 use super::movement::TrapScene;
@@ -58,7 +58,9 @@ fn draft(name: &str, owner: Option<&str>, hidden: bool) -> TokenDraft {
         owner: owner.map(Into::into),
         hidden,
         character: None,
-        hp: None,
+        resources: Default::default(),
+        bars: Vec::new(),
+        legacy_hp: None,
         conditions: Vec::new(),
         stat: None,
         image: None,
@@ -110,7 +112,10 @@ fn trap_stops_a_walk_once_and_stays_spent_after_reopening() {
             y: 105.0,
             title: "Руна".into(),
             text: String::new(),
-            mechanism: Some(NoteMechanism::Trap { armed: true }),
+            mechanism: Some(NoteMechanism::Trap {
+                armed: true,
+                found: None,
+            }),
         },
     };
     t.act(&player, action.clone());
@@ -119,7 +124,10 @@ fn trap_stops_a_walk_once_and_stays_spent_after_reopening() {
     let walk = ClientMsg::MoveToken { id, col: 4, row: 1 };
     let mover = t.snapshot(MASTER_ID, None).content.tokens[0].clone();
     let mut path = vec![[1, 1], [2, 1], [3, 1], [4, 1]];
-    assert_eq!(t.lock().scenes[0].stop_at_trap(&mover, &mut path), vec![0]);
+    assert_eq!(
+        t.lock().scenes[0].stop_at_trap(&mover, &mut path, &|_, _| true),
+        vec![0]
+    );
     assert_eq!(path.last(), Some(&[2, 1]));
     t.act(
         &player,
@@ -134,7 +142,7 @@ fn trap_stops_a_walk_once_and_stays_spent_after_reopening() {
     let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     assert!(matches!(
         t.snapshot(MASTER_ID, None).notes[0].mechanism,
-        Some(NoteMechanism::Trap { armed: false })
+        Some(NoteMechanism::Trap { armed: false, .. })
     ));
     t.act(&player, walk);
     assert_eq!(t.snapshot(MASTER_ID, None).content.tokens[0].col, 4);
@@ -460,13 +468,16 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
     let mut foe = draft("Гоблин", None, true);
     foe.col = 3;
     foe.stat = Some("goblin-warrior".into());
-    foe.hp = Some(TokenHp {
-        current: 5,
-        max: 5,
-        temp: 0,
-    });
+    foe.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 5,
+            max: 5,
+            temp: 0,
+        },
+    );
     let mut already_down = foe.clone();
-    already_down.hp.as_mut().unwrap().current = 0;
+    already_down.resources.get_mut("hp").unwrap().current = 0;
     for (id, token) in [("hero-token", hero), ("foe", foe), ("corpse", already_down)] {
         t.act(
             MASTER_ID,
@@ -652,13 +663,10 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
                 && c.sheet.hp.dice_used == 0
                 && c.sheet.resources_spent.is_empty())
     );
-    assert!(
-        view.content
-            .tokens
-            .iter()
-            .all(|token| token.hp.is_some_and(|hp| hp.current == hp.max)
-                && !token.conditions.contains(&"exhaustion".into()))
-    );
+    assert!(view.content.tokens.iter().all(|token| {
+        token.resource("hp").is_some_and(|hp| hp.current == hp.max)
+            && !token.conditions.contains(&"exhaustion".into())
+    }));
 }
 
 #[test]
@@ -673,11 +681,14 @@ fn battle_strike_is_authoritative_and_damage_survives_restart_once() {
     attacker.stat = Some("bandit".into());
     let mut target = draft("Цель", None, false);
     target.col = 2;
-    target.hp = Some(TokenHp {
-        current: 40,
-        max: 40,
-        temp: 3,
-    });
+    target.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 40,
+            max: 40,
+            temp: 3,
+        },
+    );
     for (id, token) in [("attacker", attacker), ("target", target)] {
         t.act(
             MASTER_ID,
@@ -732,8 +743,7 @@ fn battle_strike_is_authoritative_and_damage_survives_restart_once() {
         .iter()
         .find(|t| t.id == "target")
         .unwrap()
-        .hp
-        .as_ref()
+        .resource("hp")
         .unwrap();
     assert_eq!(hp.current, 40 - damage.saturating_sub(3));
     assert_eq!(hp.temp, 3_u16.saturating_sub(damage));
@@ -757,11 +767,14 @@ fn ranged_attack_rolls_for_each_target_up_to_a_closed_door() {
     attacker.stat = Some("bandit".into());
     let mut ally = draft("Союзник", Some(&observer), false);
     ally.col = 3;
-    ally.hp = Some(TokenHp {
-        current: 40,
-        max: 40,
-        temp: 0,
-    });
+    ally.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 40,
+            max: 40,
+            temp: 0,
+        },
+    );
     let mut target = ally.clone();
     target.name = "Цель".into();
     target.col = 5;
@@ -855,7 +868,7 @@ fn death_save_is_persistent_and_only_available_on_the_owners_turn() {
     token.character = Some("hero".into());
     create(&t, &scene, token);
     let id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
-    let hp = t.lock().token(&id).unwrap().hp.unwrap();
+    let hp = t.lock().token(&id).unwrap().resource("hp").unwrap();
     t.resolve_hp(&id, HpChange::Damage(hp.current)).unwrap();
     let save = || Dnd5eMsg::SheetRoll {
         id: "hero".into(),
@@ -905,17 +918,20 @@ fn npc_death_is_visible_without_exposing_hit_points() {
     let (t, _dir) = table();
     let viewer = t.join("Игрок", "", "x").unwrap().player.id;
     let mut npc = draft("Страж", None, false);
-    npc.hp = Some(TokenHp {
-        current: 5,
-        max: 5,
-        temp: 3,
-    });
+    npc.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 5,
+            max: 5,
+            temp: 3,
+        },
+    );
     create(&t, &active(&t), npc);
     let id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
     t.resolve_hp(&id, HpChange::Damage(8)).unwrap();
     let token = t.snapshot(&viewer, None).content.tokens.remove(0);
     assert_eq!(token.health.as_deref(), Some("Мёртв"));
-    assert!(token.hp.is_none());
+    assert!(token.resource("hp").is_none());
     assert!(t.resolve_hp(&id, HpChange::Heal(1)).is_err());
 }
 
@@ -956,11 +972,14 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
     caster.character = Some("wizard".into());
     let mut target = draft("Мишень", None, false);
     target.col = 10;
-    target.hp = Some(TokenHp {
-        current: 70,
-        max: 70,
-        temp: 0,
-    });
+    target.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 70,
+            max: 70,
+            temp: 0,
+        },
+    );
     let mut dragon = target.clone();
     dragon.name = "Дракон".into();
     dragon.col += 1;
@@ -1036,7 +1055,7 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
             .into_iter()
             .find(|t| t.id == id)
             .unwrap()
-            .hp
+            .resource("hp")
             .unwrap()
             .current
     };
@@ -2195,7 +2214,12 @@ fn master_control_survives_resume_and_preserves_the_current_turn() {
     t.act(MASTER_ID, take(false));
     let returned = t.snapshot(owner, None);
     assert_eq!(returned.characters, before.characters);
-    assert_eq!(returned.combat, before.combat);
+    // Ход тот же; ресурсы хода мастер потратил за героя.
+    let turn = |c: &Option<rustforge_protocol::combat::CombatView>| {
+        c.as_ref()
+            .map(|c| (c.id.clone(), c.round, c.turn.clone(), c.order.clone()))
+    };
+    assert_eq!(turn(&returned.combat), turn(&before.combat));
     assert_eq!(returned.movement, Some(current_movement));
     for command in [roll().into(), walk(1, 2)] {
         t.act(owner, command);
@@ -2442,7 +2466,7 @@ fn wiki_artwork_is_master_only_and_persists() {
 #[test]
 fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
     use rustforge_dnd5e::actions::InventoryAction::*;
-    use rustforge_protocol::combat::{ApplyMode, HpChange, RollEffect};
+    use rustforge_protocol::combat::{HpChange, RollEffect};
 
     let (t, dir) = table();
     let scene = active(&t);
@@ -2527,10 +2551,10 @@ fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
     assert_eq!(find(&owner(&t)).unwrap().qty, 1);
     t.act(
         &alice,
-        ClientMsg::ApplyRoll {
+        ClientMsg::ChatButton {
             entry: entry.id,
+            button: "heal".into(),
             tokens: vec!["healing-target".into()],
-            mode: ApplyMode::Full,
         },
     );
     assert!(owner(&t).derived.hp > 0);
@@ -2785,8 +2809,10 @@ fn combat_movement_routes_around_walls_and_only_shares_budget_with_owner() {
     );
     t.act(
         &observer,
-        ClientMsg::Dash {
-            token: hero.clone(),
+        Dnd5eMsg::Battle {
+            action: Box::new(Battle5e::Dash {
+                token: hero.clone(),
+            }),
         },
     );
     assert!(denied(&seen(&mut observer_events, &observer)));
@@ -2810,6 +2836,7 @@ fn combat_movement_routes_around_walls_and_only_shares_budget_with_owner() {
     wall.door = Some(Door {
         open: true,
         locked: false,
+        secret: false,
     });
     t.act(
         MASTER_ID,
@@ -2849,8 +2876,10 @@ fn combat_movement_routes_around_walls_and_only_shares_budget_with_owner() {
     );
     t.act(
         &owner,
-        ClientMsg::Dash {
-            token: "walker".into(),
+        Dnd5eMsg::Battle {
+            action: Box::new(Battle5e::Dash {
+                token: "walker".into(),
+            }),
         },
     );
     assert_eq!(t.snapshot(&owner, None).movement.unwrap().cells, [[2, 1]]);
@@ -2948,28 +2977,32 @@ fn combat_movement_counts_hex_steps_and_persists_hero_speed_budget() {
         );
         assert_eq!(t.snapshot(&owner, None).movement.unwrap().remaining, 25);
     }
-    t.act(&owner, ClientMsg::Dash { token: id.clone() });
-    t.act(&owner, ClientMsg::Dash { token: id });
-    let movement = t.snapshot(&owner, None).movement.unwrap();
-    assert_eq!(
-        (movement.limit, movement.remaining, movement.dashed),
-        (70, 60, true)
+    t.act(
+        &owner,
+        Dnd5eMsg::Battle {
+            action: Box::new(Battle5e::Dash { token: id.clone() }),
+        },
     );
+    t.act(
+        &owner,
+        Dnd5eMsg::Battle {
+            action: Box::new(Battle5e::Dash { token: id }),
+        },
+    );
+    let movement = t.snapshot(&owner, None).movement.unwrap();
+    assert_eq!((movement.limit, movement.remaining), (70, 60));
 
     drop(t);
     let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     assert_eq!(t.snapshot(&owner, None).movement.unwrap(), movement);
     t.act(&owner, ClientMsg::NextTurn);
     let movement = t.snapshot(&owner, None).movement.unwrap();
-    assert_eq!(
-        (movement.limit, movement.remaining, movement.dashed),
-        (35, 35, false)
-    );
+    assert_eq!((movement.limit, movement.remaining), (35, 35));
 }
 
 #[test]
 fn combat_flow_hp_words_and_apply_damage() {
-    use rustforge_protocol::combat::{ApplyMode, HpChange, RollEffect, TokenHp};
+    use rustforge_protocol::combat::{HpChange, RollEffect, TokenHp};
     let (t, _d) = table();
     let anya = t.join("Аня", "", "x").unwrap().player.id;
     let scene = active(&t);
@@ -2981,11 +3014,14 @@ fn combat_flow_hp_words_and_apply_damage() {
     create(&t, &scene, hero_tok);
     let mut troll = draft("Тролль", None, false);
     troll.stat = Some("troll".into());
-    troll.hp = Some(TokenHp {
-        current: 94,
-        max: 94,
-        temp: 0,
-    });
+    troll.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 94,
+            max: 94,
+            temp: 0,
+        },
+    );
     create(&t, &scene, troll);
     create(&t, &scene, draft("Шаман", None, true));
     let id_of = |name: &str| {
@@ -3024,8 +3060,17 @@ fn combat_flow_hp_words_and_apply_damage() {
     // Игрок видит хиты тролля только словом, свой токен — точно.
     let view = t.snapshot(&anya, None).content.tokens;
     let tv = view.iter().find(|x| x.id == troll).unwrap();
-    assert_eq!((tv.hp, tv.health.as_deref()), (None, Some("невредим")));
-    assert!(view.iter().find(|x| x.id == hero).unwrap().hp.is_some());
+    assert_eq!(
+        (tv.resource("hp"), tv.health.as_deref()),
+        (None, Some("невредим"))
+    );
+    assert!(
+        view.iter()
+            .find(|x| x.id == hero)
+            .unwrap()
+            .resource("hp")
+            .is_some()
+    );
 
     // Мастер бросает урон и применяет его к троллю: −сумма броска.
     t.act(
@@ -3041,10 +3086,10 @@ fn combat_flow_hp_words_and_apply_damage() {
     let mut rx = t.subscribe();
     t.act(
         MASTER_ID,
-        ClientMsg::ApplyRoll {
+        ClientMsg::ChatButton {
             entry,
+            button: "apply".into(),
             tokens: vec![troll.clone()],
-            mode: ApplyMode::Full,
         },
     );
     let tv = t
@@ -3054,10 +3099,10 @@ fn combat_flow_hp_words_and_apply_damage() {
         .into_iter()
         .find(|x| x.id == troll)
         .unwrap();
-    assert_eq!(tv.hp.unwrap().current, 44);
+    assert_eq!(tv.resource("hp").unwrap().current, 44);
     // Игроку прилетело слово, а точная запись урона — только мастеру.
     let msgs = seen(&mut rx, &anya);
-    assert!(msgs.iter().any(|m| matches!(m, ServerMsg::TokenUpsert { token, .. } if token.id == troll && token.hp.is_none() && token.health.as_deref() == Some("тяжело ранен"))));
+    assert!(msgs.iter().any(|m| matches!(m, ServerMsg::TokenUpsert { token, .. } if token.id == troll && token.resource("hp").is_none() && token.health.as_deref() == Some("тяжело ранен"))));
     assert!(!msgs.iter().any(|m| matches!(m, ServerMsg::Chat { entry } if matches!(&entry.body, ChatBody::Text { text } if text.contains("−50")))));
 
     // Половина урона по герою уходит в лист героя: временные хиты — первыми.
@@ -3071,10 +3116,10 @@ fn combat_flow_hp_words_and_apply_damage() {
     let before = t.snapshot(&anya, None).characters.hero(0).derived.hp;
     t.act(
         MASTER_ID,
-        ClientMsg::ApplyRoll {
+        ClientMsg::ChatButton {
             entry,
+            button: "half".into(),
             tokens: vec![hero.clone()],
-            mode: ApplyMode::Half,
         },
     );
     let c = &t.snapshot(&anya, None).characters.hero(0);
@@ -3088,12 +3133,12 @@ fn combat_flow_hp_words_and_apply_damage() {
         .find(|x| x.id == hero)
         .unwrap();
     assert_eq!(
-        tok.hp.unwrap().current,
+        tok.resource("hp").unwrap().current,
         c.derived.hp,
         "токен героя показывает хиты листа"
     );
 
-    // Состояние: игроку — только на своём токене.
+    // Состояния ставит только мастер: игрок не может ни чужому, ни своему.
     let mut rx = t.subscribe();
     t.act(
         &anya,
@@ -3106,6 +3151,15 @@ fn combat_flow_hp_words_and_apply_damage() {
     assert!(denied(&seen(&mut rx, &anya)));
     t.act(
         &anya,
+        ClientMsg::SetCondition {
+            id: hero.clone(),
+            condition: "poisoned".into(),
+            on: true,
+        },
+    );
+    assert!(denied(&seen(&mut rx, &anya)));
+    t.act(
+        MASTER_ID,
         ClientMsg::SetCondition {
             id: hero.clone(),
             condition: "poisoned".into(),
@@ -4039,4 +4093,204 @@ fn roll_tables_post_results_and_drive_world_encounters() {
     drop(t);
     let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
     assert_eq!(t.lock().roll_tables[0].rows[0].text, "Болотные огни");
+}
+
+#[test]
+fn turn_check_turn_resources_and_hp_only_from_master() {
+    use rustforge_protocol::combat::{HpChange, TokenHp};
+    let (t, _d) = table();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let boris = t.join("Борис", "", "y").unwrap().player.id;
+    let scene = active(&t);
+    new_hero(&t, &anya, "h", CharacterStart::Random);
+    t.act(&anya, Dnd5eMsg::FinishCharacter { id: "h".into() });
+    let mut hero_tok = draft("Герой", None, false);
+    hero_tok.character = Some("h".into());
+    create(&t, &scene, hero_tok);
+    let mut goblin = draft("Гоблин", None, false);
+    goblin.stat = Some("goblin".into());
+    goblin.col = 4;
+    goblin.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 7,
+            max: 7,
+            temp: 0,
+        },
+    );
+    create(&t, &scene, goblin);
+    let id_of = |name: &str| {
+        t.snapshot(MASTER_ID, None)
+            .content
+            .tokens
+            .into_iter()
+            .find(|x| x.name == name)
+            .unwrap()
+            .id
+    };
+    let (hero, goblin) = (id_of("Герой"), id_of("Гоблин"));
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene.clone(),
+        },
+    );
+    let turn = || t.snapshot(MASTER_ID, None).combat.unwrap().turn;
+    let turn_to = |token: &str| {
+        while turn().as_deref() != Some(token) {
+            t.act(MASTER_ID, ClientMsg::NextTurn);
+        }
+    };
+    let dash = |token: &str| Dnd5eMsg::Battle {
+        action: Box::new(Battle5e::Dash {
+            token: token.into(),
+        }),
+    };
+    let left = |who: &str, id: &str| {
+        t.snapshot(who, None)
+            .combat
+            .unwrap()
+            .resources
+            .into_iter()
+            .find(|r| r.id == id)
+            .map(|r| r.left)
+    };
+    let mut rx = t.subscribe();
+
+    // Не в свой ход игрок не действует; чужим героем — никогда.
+    turn_to(&goblin);
+    t.act(&anya, dash(&hero));
+    assert!(denied(&seen(&mut rx, &anya)), "не свой ход");
+    assert_eq!(
+        left(&anya, "action"),
+        None,
+        "ресурсы чужого хода игроку не нужны"
+    );
+
+    turn_to(&hero);
+    t.act(&boris, dash(&hero));
+    assert!(denied(&seen(&mut rx, &boris)), "чужой герой");
+    let speed = left(&anya, "movement").expect("движение — ресурс хода");
+    assert_eq!(left(&anya, "action"), Some(1));
+
+    // Рывок тратит действие и добавляет движение; второго действия нет.
+    t.act(&anya, dash(&hero));
+    assert!(!denied(&seen(&mut rx, &anya)));
+    assert_eq!(left(&anya, "action"), Some(0));
+    assert_eq!(left(&anya, "movement"), Some(speed * 2));
+    t.act(&anya, dash(&hero));
+    let msgs = seen(&mut rx, &anya);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, ServerMsg::Denied { reason } if reason.contains("уже потрачен")))
+    );
+
+    // В начале своего хода ресурсы восстанавливаются.
+    t.act(&anya, ClientMsg::NextTurn);
+    turn_to(&hero);
+    assert_eq!(left(&anya, "action"), Some(1));
+    assert_eq!(left(&anya, "movement"), Some(speed));
+
+    // Мастер действует за любого в любой ход.
+    turn_to(&goblin);
+    t.act(MASTER_ID, dash(&hero));
+    assert!(!denied(&seen(&mut rx, MASTER_ID)));
+
+    // Хиты меняет только мастер: ни намерением, ни правкой листа.
+    let hp = |who: &str| t.snapshot(who, None).characters.hero(0).sheet.hp;
+    let before = hp(&anya);
+    t.act(
+        &anya,
+        ClientMsg::ChangeHp {
+            id: hero.clone(),
+            change: HpChange::Damage(3),
+        },
+    );
+    assert!(denied(&seen(&mut rx, &anya)));
+    let mut sheet = t.snapshot(&anya, None).characters.hero(0).sheet.clone();
+    sheet.hp.current = Some(1);
+    sheet.hp.temp = 30;
+    t.act(
+        &anya,
+        Dnd5eMsg::UpdateCharacter {
+            id: "h".into(),
+            sheet: Box::new(sheet),
+        },
+    );
+    let after = hp(&anya);
+    assert_eq!((after.current, after.temp), (before.current, before.temp));
+    t.act(
+        MASTER_ID,
+        ClientMsg::ChangeHp {
+            id: goblin.clone(),
+            change: HpChange::Damage(3),
+        },
+    );
+    let g = t
+        .snapshot(MASTER_ID, None)
+        .content
+        .tokens
+        .into_iter()
+        .find(|x| x.id == goblin)
+        .unwrap();
+    assert_eq!(g.resource("hp").unwrap().current, 4);
+}
+
+#[test]
+fn chat_card_buttons_check_who_may_press_them() {
+    use rustforge_protocol::combat::{RollEffect, TokenHp};
+    let (t, _d) = table();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let scene = active(&t);
+    let mut ogre = draft("Огр", None, false);
+    ogre.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 59,
+            max: 59,
+            temp: 0,
+        },
+    );
+    create(&t, &scene, ogre);
+    let ogre = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
+    let hp = || {
+        t.snapshot(MASTER_ID, None).content.tokens[0]
+            .resource("hp")
+            .unwrap()
+            .current
+    };
+    t.act(
+        &anya,
+        ClientMsg::Roll {
+            formula: "9".into(),
+            label: None,
+            audience: Audience::Public,
+            effect: Some(RollEffect::Damage),
+        },
+    );
+    let entry = t.snapshot(&anya, None).chat.last().unwrap().clone();
+    let ids: Vec<_> = entry.buttons.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, ["apply", "half", "double"], "кнопки объявляет система");
+    let press = |who: &str, button: &str, tokens: Vec<String>| {
+        t.act(
+            who,
+            ClientMsg::ChatButton {
+                entry: entry.id,
+                button: button.into(),
+                tokens,
+            },
+        )
+    };
+    let mut rx = t.subscribe();
+    // Урон по чужому броску применяет мастер, игрок — нет.
+    press(&anya, "apply", vec![ogre.clone()]);
+    assert!(denied(&seen(&mut rx, &anya)));
+    assert_eq!(hp(), 59);
+    // Кнопка с целью без цели и несуществующая кнопка отклоняются.
+    press(MASTER_ID, "apply", Vec::new());
+    assert!(denied(&seen(&mut rx, MASTER_ID)));
+    press(MASTER_ID, "nope", vec![ogre.clone()]);
+    assert!(denied(&seen(&mut rx, MASTER_ID)));
+    press(MASTER_ID, "half", vec![ogre]);
+    assert_eq!(hp(), 55);
 }

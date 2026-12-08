@@ -44,7 +44,9 @@ impl Permission {
 pub struct SettingDef {
     pub key: String,
     pub label: String,
-    /// `bool`, `number`, `text` или `choice`.
+    /// `bool`, `number`, `text` или `choice`; в форме кнопки ещё `campaign`
+    /// (выбор кампании), `seed` (число с кнопкой «Другой вариант») и `pick`
+    /// (значение выбирают щелчком по точке предпросмотра).
     #[serde(rename = "type")]
     #[ts(rename = "type")]
     pub kind: String,
@@ -81,6 +83,37 @@ pub struct ToolDef {
     /// Поля формы. Поле `campaign` типа `campaign` — выбор кампании.
     #[serde(default)]
     pub fields: Vec<SettingDef>,
+    /// Команда предпросмотра (пусто — без предпросмотра): форма шлёт её при
+    /// каждой правке полей и показывает ответ до «Выполнить».
+    #[serde(default)]
+    pub preview: String,
+}
+
+/// Предпросмотр команды плагина для формы мастера.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PluginPreview {
+    /// PNG в base64.
+    pub png: String,
+    pub width: u32,
+    pub height: u32,
+    pub spots: Vec<PreviewSpot>,
+    pub note: String,
+}
+
+/// Точка выбора на предпросмотре: щелчок ставит полю `field` значение `value`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PreviewSpot {
+    pub field: String,
+    #[ts(type = "unknown")]
+    pub value: Value,
+    /// Доли ширины и высоты картинки.
+    pub x: f32,
+    pub y: f32,
+    pub label: String,
 }
 
 /// Плагин глазами клиента.

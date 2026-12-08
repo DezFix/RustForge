@@ -59,11 +59,14 @@ impl Ctx<'_> {
         draft.owner = None;
         draft.name = hero.sheet.name.clone();
         draft.color = hero.sheet.color.clone();
-        draft.hp = Some(TokenHp {
-            current: hero.derived.hp,
-            max: hero.derived.hp_max,
-            temp: hero.sheet.hp.temp,
-        });
+        draft.resources.insert(
+            super::HP.into(),
+            TokenHp {
+                current: hero.derived.hp,
+                max: hero.derived.hp_max,
+                temp: hero.sheet.hp.temp,
+            },
+        );
         let mut token = self.host.make_token(&inner, id, draft, &scene.scene.grid)?;
         token.character = Some(hero_id);
         token.health = hero.sheet.hp.life_status().map(str::to_owned);
@@ -200,8 +203,11 @@ impl Ctx<'_> {
         let mut new = sanitize(sheet, &old);
         new.hp.death_successes = old.hp.death_successes;
         new.hp.death_failures = old.hp.death_failures;
-        if old.hp.life_status() == Some("Мёртв") && actor != MASTER_ID {
-            new.hp.current = Some(0);
+        // Хиты готового героя меняет мастер или результат действия (урон,
+        // лечение, отдых), а не правка листа игроком.
+        if actor != MASTER_ID && !hero.system.draft {
+            new.hp.current = old.hp.current;
+            new.hp.temp = old.hp.temp;
         }
         if new.hp.current != Some(0) {
             new.hp.death_successes = 0;
@@ -557,10 +563,10 @@ impl Ctx<'_> {
                 let t = &mut inner.scenes[si].tokens[ti];
                 let status = c.sheet.hp.life_status().map(str::to_owned);
                 if t.character.as_deref() == Some(c.id.as_str())
-                    && (t.hp != Some(hp) || t.health != status)
+                    && (t.hp() != Some(hp) || t.health != status)
                 {
                     t.health = status;
-                    t.hp = Some(hp);
+                    t.set_hp(Some(hp));
                     let t = t.clone();
                     let scene_id = inner.scenes[si].scene.id.clone();
                     inner.save_token(&scene_id, &t);

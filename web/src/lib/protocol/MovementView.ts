@@ -3,4 +3,4 @@
 /**
  * Доступное перемещение. Получают только мастер и владелец токена.
  */
-export type MovementView = { sceneId: string, token: string, origin: [number, number], cells: Array<[number, number]>, remaining: number, limit: number, dashed: boolean, };
+export type MovementView = { sceneId: string, token: string, origin: [number, number], cells: Array<[number, number]>, remaining: number, limit: number, };

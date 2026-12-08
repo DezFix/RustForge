@@ -8,9 +8,9 @@
 use std::ops::DerefMut;
 
 use rustforge_protocol::{
-    ActorRecord, Audience, Campaign, ChatBody, ChatEntry, Grid, HeroSummary, ItemRecord,
-    SceneObject, SystemData, Token, TokenDraft,
-    combat::{HpChange, TokenHp},
+    ActorRecord, Audience, Campaign, CardButton, ChatBody, ChatEntry, Grid, HeroSummary,
+    ItemRecord, Note, SceneObject, SystemData, Token, TokenDraft,
+    combat::{HpChange, ResourceDef, TokenHp, TurnResource},
     progress::{DefeatedFoe, RestKind, RestTarget},
     wiki::{Article, WikiDraft},
 };
@@ -24,8 +24,9 @@ pub struct HeroCard {
     pub summary: HeroSummary,
     /// Тёмное зрение, футы.
     pub darkvision: u16,
-    /// Хиты для полоски токена.
-    pub hp: Option<TokenHp>,
+    /// Ресурсы для полос токена (у D&D — хиты).
+    #[serde(default)]
+    pub resources: std::collections::BTreeMap<String, TokenHp>,
     /// Состояние для подписи токена («Без сознания», «Мёртв»).
     pub health: Option<String>,
     /// Может ли герой бросить спасбросок от смерти в свой ход.
@@ -89,14 +90,87 @@ pub trait GameSystem: Send + Sync {
         Ok(())
     }
 
+    /// Срабатывает ли взведённая ловушка (заметка мастера) на этот токен.
+    /// Ядро спрашивает до того, как остановить ход на ловушке.
+    fn trap_fires(&self, _note: &Note, _token: &Token) -> bool {
+        true
+    }
+
+    /// Ловушка сработала: ядро уже остановило токен и разрядило её. Система
+    /// применяет свои правила (у 5e — спасбросок и урон).
+    fn trap_sprung(
+        &self,
+        _host: &dyn Host,
+        _world: &mut World,
+        _scene: &str,
+        _note: &str,
+        _token: &str,
+    ) -> R {
+        Ok(())
+    }
+
+    /// Токен прошёл по клеткам `path` (от старта до конца) на сцене `scene`.
+    /// У 5e — тихая проверка, замечает ли герой ловушку рядом.
+    fn token_moved(
+        &self,
+        _host: &dyn Host,
+        _world: &mut World,
+        _scene: &str,
+        _token: &str,
+        _path: &[[i32; 2]],
+    ) -> R {
+        Ok(())
+    }
+
+    /// Кнопки карточки для новой записи летописи (у 5e под уроном —
+    /// «Применить», «Половину», «Вдвое»).
+    fn card_buttons(&self, _body: &ChatBody) -> Vec<CardButton> {
+        Vec::new()
+    }
+
+    /// Нажата кнопка карточки. Ядро уже проверило, что `actor` её видит и
+    /// может нажать; `tokens` — выбранные цели, которые он видит.
+    fn chat_button(
+        &self,
+        _host: &dyn Host,
+        _actor: &str,
+        _entry: &ChatEntry,
+        _button: &str,
+        _tokens: &[String],
+    ) -> R {
+        Err("Эта кнопка больше не работает.".into())
+    }
+
     /// Изменить хиты токена с последствиями по правилам.
     fn change_hp(&self, host: &dyn Host, world: &mut World, token: &str, change: HpChange) -> R;
 
-    /// Бонус к броску инициативы токена.
-    fn initiative_bonus(&self, world: &World, token: &Token) -> i32;
+    /// Формула броска инициативы токена (`1d20+3`); бросает ядро.
+    fn initiative_formula(&self, world: &World, token: &Token) -> String;
 
     /// Есть ли в системе состояние с таким id (оглушён, невидим и т. п.).
     fn is_condition(&self, id: &str) -> bool;
+
+    /// Ресурсы, которые токен может показать полосой (хиты, мана…).
+    fn resources(&self) -> Vec<ResourceDef> {
+        Vec::new()
+    }
+
+    /// Токен выбит из боя (у 5e — 0 хитов). Ядро запоминает таких в начале боя.
+    fn is_down(&self, _token: &Token) -> bool {
+        false
+    }
+
+    /// Получает ли токен ход в бою (у 5e умирающий герой ходит ради
+    /// спасброска, павший монстр — нет).
+    fn can_act(&self, _token: &Token) -> bool {
+        true
+    }
+
+    /// Ресурсы хода участника боя (действие, реакция, движение…). Ядро
+    /// восстанавливает их в начале его хода. Пусто — система ход не ограничивает.
+    fn turn_resources(&self, _world: &World, _token: &Token) -> Vec<TurnResource> {
+        Vec::new()
+    }
 
     /// Скорость передвижения токена в футах за ход.
     fn speed(&self, world: &World, token: &Token) -> u16;

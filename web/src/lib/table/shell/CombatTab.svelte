@@ -3,8 +3,9 @@
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
   import Medallion from '../../hero/Medallion.svelte'
-  import { lifeStatus } from '../battle'
+  import { barValue, lifeStatus, turnLeft } from '../battle'
   import type { TableLink, TableState } from '../state.svelte'
+  import type { Token } from '../../protocol/Token'
 
   let { table, link, isMaster, onSelect }: { table: TableState; link: TableLink; isMaster: boolean; onSelect: (id: string) => void } = $props()
 
@@ -13,6 +14,11 @@
   const rows = $derived((c?.order ?? []).map((x) => ({ x, t: table.tokens.find((t) => t.id === x.token) })).filter((r) => !!r.t))
   const movement = $derived(table.turnMovement)
   const myTurn = $derived(table.tokens.some((t) => t.id === c?.turn && table.canMove(t)))
+  function barText(t: Token) {
+    const v = barValue(t)!
+    const label = table.gameSystem?.resources.find((r) => r.id === t.bars[0])?.label.toLowerCase() ?? ''
+    return `${label} ${v.current}/${v.max}`
+  }
   const currentHero = $derived(table.tokens.find((t) => t.id === c?.turn)?.character)
 </script>
 
@@ -32,7 +38,7 @@
           <span class="nm">{t!.name}{t!.owner && t!.owner === table.me?.id ? ' (вы)' : ''}
             <small>
               {#if lifeStatus(t!)}{lifeStatus(t!)}
-              {:else if t!.hp && t!.hp.max > 0}хиты {t!.hp.current}/{t!.hp.max}
+              {:else if barValue(t!)}{barText(t!)}
               {:else if t!.health}{t!.health}{/if}
               {#if t!.hidden} · скрыт{/if}
             </small>
@@ -47,10 +53,10 @@
         </button>
       {/each}
     </div>
-    {#if movement && movement.limit > 0}
-      <div class="mv">Перемещение: <b>{movement.remaining}</b> из {movement.limit} фт
-        <button class="b sm ghost" disabled={movement.dashed || (!isMaster && !myTurn)} onclick={() => link.send({ type: 'dash', token: movement.token })}>Рывок</button>
-      </div>
+    {#if c.resources.length}
+      <div class="mv">Ход {table.tokens.find((t) => t.id === c.turn)?.name ?? ''} · осталось: <b>{turnLeft(c.resources) || 'ничего'}</b></div>
+    {:else if movement && movement.limit > 0}
+      <div class="mv">Перемещение: <b>{movement.remaining}</b> из {movement.limit} фт</div>
     {/if}
     {#if c.deathSaveAvailable && currentHero && (isMaster || myTurn)}
       <div class="foot"><button class="b ember" onclick={() => currentHero && link.send({ type: 'sheetRoll', id: currentHero, roll: { kind: 'deathSave' }, audience: { kind: 'public' } })}>Спасбросок от смерти · d20</button></div>
@@ -89,7 +95,7 @@
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .nm small { display: block; color: var(--dim); font-size: 11.5px; }
   .init { width: 40px; text-align: center; font: 700 15px var(--sans); background: #0006; border: 1px solid var(--line); border-radius: 4px; color: var(--text); padding: 2px; }
-  .mv { padding: 6px 8px; border-top: 1px solid var(--line); display: flex; gap: 6px; align-items: center; }
+  .mv { padding: 6px 8px; border-top: 1px solid var(--line); font-size: 12.5px; }
   .foot { display: flex; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); }
   .foot :global(.b) { flex: 1; }
   .empty { color: var(--dim); text-align: center; margin: 24px 0 10px; }

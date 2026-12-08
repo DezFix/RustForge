@@ -23,12 +23,35 @@ impl Edge {
     }
 }
 
+/// Комната: центр и прямоугольники пола (включительно).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Room {
+    pub center: (usize, usize),
+    pub rects: Vec<[usize; 4]>,
+}
+
+impl Room {
+    /// Клетки пола комнаты.
+    pub fn cells(&self) -> BTreeSet<(usize, usize)> {
+        self.rects
+            .iter()
+            .flat_map(|&[x0, y0, x1, y1]| {
+                (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (x, y)))
+            })
+            .collect()
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Dungeon {
     pub cols: usize,
     pub rows: usize,
     floor: Vec<bool>,
     pub doors: BTreeSet<Edge>,
+    pub rooms: Vec<Room>,
+    /// Тайные комнаты: тупики за тайными дверями.
+    pub secret_rooms: Vec<Room>,
+    pub secret_doors: BTreeSet<Edge>,
 }
 
 impl Dungeon {
@@ -44,6 +67,9 @@ impl Dungeon {
             rows: rows * SLOT,
             floor: vec![false; columns * rows * SLOT * SLOT],
             doors: BTreeSet::new(),
+            rooms: Vec::with_capacity(count),
+            secret_rooms: Vec::new(),
+            secret_doors: BTreeSet::new(),
         };
         let mut rng = fastrand::Rng::with_seed(u64::from(seed));
         let mut centers = Vec::with_capacity(count);
@@ -51,15 +77,21 @@ impl Dungeon {
             let x = i % columns * SLOT + rng.usize(SLOT / 2 - 1..=SLOT / 2 + 1);
             let y = i / columns * SLOT + rng.usize(SLOT / 2 - 1..=SLOT / 2 + 1);
             centers.push((x, y));
-            match rng.u8(0..4) {
-                0 => dungeon.room(x, y, 2, 2),
-                1 => dungeon.room(x, y, 4, 2),
-                2 => dungeon.room(x, y, 2, 4),
-                _ => {
-                    dungeon.room(x, y, 3, 2);
-                    dungeon.room(x, y, 2, 3);
-                }
+            let shapes: &[(usize, usize)] = match rng.u8(0..4) {
+                0 => &[(2, 2)],
+                1 => &[(4, 2)],
+                2 => &[(2, 4)],
+                _ => &[(3, 2), (2, 3)],
+            };
+            let mut rects = Vec::new();
+            for &(rx, ry) in shapes {
+                dungeon.room(x, y, rx, ry);
+                rects.push([x - rx, y - ry, x + rx, y + ry]);
             }
+            dungeon.rooms.push(Room {
+                center: (x, y),
+                rects,
+            });
         }
 
         // Сначала связываем все комнаты, затем добавляем несколько обходных путей.
@@ -97,6 +129,72 @@ impl Dungeon {
 
     pub fn is_floor(&self, x: usize, y: usize) -> bool {
         x < self.cols && y < self.rows && self.floor[y * self.cols + x]
+    }
+
+    /// Пол соседней клетки виден из `(x, y)`: тайная дверь между ними
+    /// на картинке выглядит сплошной стеной.
+    pub fn opens_to(&self, (x, y): (usize, usize), (nx, ny): (usize, usize)) -> bool {
+        if !self.is_floor(nx, ny) {
+            return false;
+        }
+        let vertical = x != nx;
+        let edge = if vertical {
+            Edge {
+                vertical,
+                line: x.max(nx),
+                offset: y,
+            }
+        } else {
+            Edge {
+                vertical,
+                line: y.max(ny),
+                offset: x,
+            }
+        };
+        !self.secret_doors.contains(&edge)
+    }
+
+    /// До `count` тайных комнат: каморка 3×3 под комнатой, где ниже пусто,
+    /// за проходом в клетку и тайной дверью. План при нужде растёт вниз.
+    pub fn add_secrets(&mut self, count: usize, seed: u32) {
+        let mut rng = fastrand::Rng::with_seed(u64::from(seed) ^ 0x5EC2_E700);
+        let mut spots: Vec<(usize, usize)> = self
+            .rooms
+            .iter()
+            .filter_map(|room| {
+                let x = room.center.0;
+                let bottom = room
+                    .cells()
+                    .into_iter()
+                    .filter(|&(cx, _)| cx == x)
+                    .map(|(_, y)| y)
+                    .max()?;
+                // Ниже до самого края плана ни пола, ни коридоров.
+                let free = (bottom + 1..self.rows)
+                    .all(|y| (x.saturating_sub(2)..=x + 2).all(|cx| !self.is_floor(cx, y)));
+                free.then_some((x, bottom))
+            })
+            .collect();
+        rng.shuffle(&mut spots);
+        for (x, bottom) in spots.into_iter().take(count) {
+            let need = bottom + 6;
+            if need > self.rows {
+                self.floor.resize(need * self.cols, false);
+                self.rows = need;
+            }
+            self.floor[(bottom + 1) * self.cols + x] = true;
+            let center = (x, bottom + 3);
+            self.room(center.0, center.1, 1, 1);
+            self.secret_doors.insert(Edge {
+                vertical: false,
+                line: bottom + 1,
+                offset: x,
+            });
+            self.secret_rooms.push(Room {
+                center,
+                rects: vec![[x - 1, bottom + 2, x + 1, bottom + 4]],
+            });
+        }
     }
 
     pub fn walls(&self) -> Vec<(Edge, usize)> {
@@ -202,6 +300,30 @@ fn step_toward(from: usize, to: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secret_rooms_hang_below_rooms_behind_secret_doors() {
+        for seed in 0..24 {
+            let plain = Dungeon::generate(6, seed).unwrap();
+            let mut d = Dungeon::generate(6, seed).unwrap();
+            d.add_secrets(2, seed);
+            assert!(!d.secret_rooms.is_empty() && d.secret_rooms.len() <= 2);
+            assert_eq!(d.secret_doors.len(), d.secret_rooms.len());
+            // Обычные комнаты и двери прежние; тайные двери — не обычные.
+            assert_eq!(
+                (d.rooms.clone(), d.doors.clone()),
+                (plain.rooms, plain.doors)
+            );
+            assert!(d.secret_doors.is_disjoint(&d.doors));
+            for room in &d.secret_rooms {
+                assert!(room.cells().iter().all(|&(x, y)| d.is_floor(x, y)));
+                let (x, y) = room.center;
+                // Проход за дверью на картинке закрыт.
+                assert!(!d.opens_to((x, y - 3), (x, y - 2)));
+                assert!(d.opens_to((x, y - 2), (x, y - 1)));
+            }
+        }
+    }
 
     #[test]
     fn rooms_are_connected_and_doorways_remain_walkable() {

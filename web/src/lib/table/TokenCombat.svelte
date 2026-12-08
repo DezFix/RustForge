@@ -1,4 +1,5 @@
-<!-- Боевая часть карточки токена: хиты (быстрое изменение, временные), состояния,
+<!-- Боевая часть карточки токена: хиты (быстрое изменение, временные), состояния
+     (меняет только мастер, игрок их видит),
      инициатива и — у монстра — атаки одной кнопкой (попадание и урон). -->
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
@@ -14,7 +15,7 @@
   let amount = $state(5)
   let rounds = $state(1)
   let condition = $state('shield')
-  const hp = $derived(token.hp)
+  const hp = $derived(token.resources.hp)
   const inCombat = $derived(table.combat?.order.find((x) => x.token === token.id))
   const monster = $derived(token.stat ? table.wikiCache[`monster/${token.stat}`]?.use.token : undefined)
   const hero = $derived(table.character(token.character))
@@ -71,12 +72,12 @@
       {#if defense}<span class="dim ac" title={defense.acNote}>КЗ {defense.ac}</span>{/if}
     </div>
     <div class="bar"><i style="width:{Math.round((100 * hp.current) / hp.max)}%"></i></div>
-    <div class="ctl">
+    {#if isMaster}<div class="ctl">
       <button class="b sq" onclick={() => hpChange({ kind: 'damage', value: amount })} title="Урон">−</button>
       <input class="f num" type="number" min="1" max="999" bind:value={amount} aria-label="Сколько" />
       <button class="b sq" onclick={() => hpChange({ kind: 'heal', value: amount })} title="Лечение">+</button>
       <button class="b ghost" onclick={() => hpChange({ kind: 'setTemp', value: amount })} title="Временные хиты">врем.</button>
-    </div>
+    </div>{/if}
   {:else if isMaster && !token.character}
     <label class="maxrow"><span class="lab">Хиты</span><input class="f num" type="number" min="1" placeholder="макс." onchange={setMax} /></label>
   {:else if token.health}
@@ -90,7 +91,7 @@
   <div class="conds">
     {#each CONDITIONS as c (c.id)}
       {@const on = token.conditions.includes(c.id)}
-      <button class="cond" class:on style="--c:{hex(c.color)}" onclick={() => link.send({ type: 'setCondition', id: token.id, condition: c.id, on: !on })} title={c.name}>
+      <button class="cond" class:on style="--c:{hex(c.color)}" disabled={!isMaster} onclick={() => link.send({ type: 'setCondition', id: token.id, condition: c.id, on: !on })} title={c.name}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={c.path} /></svg>
       </button>
     {/each}

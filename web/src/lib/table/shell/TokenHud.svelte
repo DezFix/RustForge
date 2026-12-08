@@ -1,5 +1,6 @@
-<!-- HUD токена: появляется вокруг токена по щелчку. Сверху — хиты (мастер вводит
-     «−7», «+5» или новое значение), слева — скрыть, цель, лист, настройки,
+<!-- HUD токена: появляется вокруг токена по щелчку. Сверху и снизу — полосы
+     ресурсов, которые выбрал мастер (хиты мастер правит: «−7», «+5» или новое
+     значение; игроки хиты и состояния не меняют), слева — скрыть, цель, лист, настройки,
      справа — состояния, «в бою», «Действия», запрос броска. -->
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
@@ -38,7 +39,13 @@
   const isMaster = $derived(!!actions && (table.me?.isMaster ?? false))
   const mine = $derived(table.canMove(token))
   const hero = $derived(table.hero(token.character))
-  const hp = $derived(token.hp)
+  /** Значение полосы `i`, если ресурс есть и виден. */
+  const barOf = (i: number) => { const id = token.bars[i]; const v = id ? token.resources[id] : undefined; return v && v.max > 0 ? { id, ...v } : null }
+  const hp = $derived(barOf(0))
+  const second = $derived(barOf(1))
+  /** Хиты правятся намерением `changeHp`; другие ресурсы меняют только действия системы. */
+  const editable = $derived(isMaster && hp?.id === 'hp')
+  const label = (id: string) => table.gameSystem?.resources.find((r) => r.id === id)?.label ?? id
   const inCombat = $derived(!!table.combat?.order.some((x) => x.token === token.id))
   const fight = $derived(!!table.combat && table.combat.sceneId === table.scene?.id)
   const targeted = $derived(ui.targets.includes(token.id))
@@ -71,18 +78,21 @@
 <div class="hud" class:flipL={rect.x < 56} class:flipR={rect.x + rect.w + 56 > innerWidth - 320} style:left="{rect.x}px" style:top="{rect.y}px" style:width="{rect.w}px" style:height="{rect.h}px">
   {#if hp && hp.max > 0 && (isMaster || mine)}
     <div class="bar top">
-      {#if isMaster}
+      {#if editable}
         <input class="hp" bind:value={hpText} aria-label="Хиты: введите −7, +5 или новое значение" title="Хиты: −7 — урон, +5 — лечение, число — новое значение"
           onfocus={(e) => (e.currentTarget as HTMLInputElement).select()}
           onkeydown={(e) => { if (e.key === 'Enter') { commitHp(); (e.currentTarget as HTMLInputElement).blur() } else if (e.key === 'Escape') (e.currentTarget as HTMLInputElement).blur() }}
           onblur={commitHp} />
       {:else}
-        <span class="hp ro">{hp.current} / {hp.max}{hp.temp ? ` +${hp.temp}` : ''}</span>
+        <span class="hp ro" title={label(hp.id)}>{hp.current} / {hp.max}{hp.temp ? ` +${hp.temp}` : ''}</span>
       {/if}
       <i class="meter"><i style:width="{pct}%"></i></i>
     </div>
   {:else if token.health && !mine}
     <div class="bar top"><span class="hp ro">{token.health}</span></div>
+  {/if}
+  {#if second && (isMaster || mine)}
+    <div class="bar bot"><span class="hp ro" title={label(second.id)}>{label(second.id)}: {second.current} / {second.max}</span></div>
   {/if}
   <div class="colL">
     {#if isMaster && actions}
@@ -98,7 +108,7 @@
     {/if}
   </div>
   <div class="colR">
-    {#if isMaster || mine}
+    {#if isMaster}
       <div class="wrap">
         <button class="hb" class:on={palette || token.conditions.length > 0} data-tip="Состояния" aria-label="Состояния" aria-expanded={palette} onclick={() => (palette = !palette)}><Icon name="sparkle" /></button>
         {#if palette}
@@ -138,6 +148,7 @@
   .flipR .colL { right: calc(100% + 56px); }
   .bar { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .bar.top { bottom: calc(100% + 6px); }
+  .bar.bot { top: calc(100% + 6px); }
   .hp { width: 84px; text-align: center; background: #000c; border: 1px solid var(--line); border-radius: 4px; color: #fff; font: 600 14px var(--sans); padding: 3px; }
   .hp.ro { display: block; width: auto; min-width: 70px; white-space: nowrap; padding: 3px 8px; }
   .meter { display: block; width: 84px; height: 4px; background: #2a0f0b; border-radius: 2px; }

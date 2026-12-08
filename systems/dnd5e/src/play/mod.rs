@@ -3,12 +3,13 @@
 //! Код работает с миром ядра через [`Host`]: берёт мир под замок, меняет его
 //! через [`Changes`] и рассылает события.
 
-mod battle;
+pub(crate) mod battle;
 mod economy;
 mod heroes;
 mod inventory;
 mod progress;
 mod requests;
+mod traps;
 
 pub(crate) use battle::{BattleChanges, walking_speed};
 pub(crate) use economy::{EconomyWorld, META_ECONOMY};
@@ -22,6 +23,7 @@ pub(crate) use rustforge_system_api::grid::{cell_center, extent, segs};
 pub(crate) use rustforge_system_api::{
     Changes, CombatState, Outbound, Visibility, World, character_vis, entry, new_id, now_ms,
 };
+pub(crate) use traps::trap_fires;
 
 use crate::economy::{Chest, Recipe, Shop};
 use crate::sheet::Character;
@@ -207,7 +209,7 @@ pub(crate) fn hero_card(c: &Character) -> HeroCard {
             folder: None,
         },
         darkvision: c.derived.darkvision,
-        hp: Some(token_hp(c)),
+        resources: [(HP.to_owned(), token_hp(c))].into(),
         health: status.map(str::to_owned),
         death_save: status == Some("Без сознания"),
     }
@@ -238,6 +240,31 @@ pub(crate) fn save_heroes(
         }
         Ok(())
     })
+}
+
+/// Хиты — ресурс D&D 5e на токене.
+pub(crate) const HP: &str = "hp";
+
+/// Хиты токена как ресурс системы.
+pub(crate) trait TokenHpExt {
+    fn hp(&self) -> Option<rustforge_protocol::combat::TokenHp>;
+    fn set_hp(&mut self, hp: Option<rustforge_protocol::combat::TokenHp>);
+}
+
+impl TokenHpExt for rustforge_protocol::Token {
+    fn hp(&self) -> Option<rustforge_protocol::combat::TokenHp> {
+        self.resource(HP)
+    }
+
+    /// Хиты появились впервые и полос нет — показать их полосой. Полосы,
+    /// которые мастер снял, урон и лечение не возвращают.
+    fn set_hp(&mut self, hp: Option<rustforge_protocol::combat::TokenHp>) {
+        let new = self.hp().is_none();
+        self.set_resource(HP, hp);
+        if new && hp.is_some() && self.bars.is_empty() {
+            self.bars.push(HP.into());
+        }
+    }
 }
 
 /// Обработчик одного вызова: ссылка на ядро.

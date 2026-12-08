@@ -312,6 +312,7 @@ fn snapshot(world: &World) -> R<WorldData> {
                 objects: s.objects.clone(),
                 walls: s.walls.clone(),
                 lights: s.lights.clone(),
+                notes: s.notes.clone(),
             })
             .collect(),
         active: world.active.clone(),
@@ -451,6 +452,111 @@ impl GameSystem for RpcSystem {
         result.map(|_| ())
     }
 
+    fn trap_fires(&self, note: &rustforge_protocol::Note, token: &Token) -> bool {
+        self.inner
+            .call_plain(RpcCall::TrapFires {
+                note: Box::new(note.clone()),
+                token: Box::new(token.clone()),
+            })
+            .unwrap_or(true)
+    }
+
+    fn trap_sprung(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        scene: &str,
+        note: &str,
+        token: &str,
+    ) -> R {
+        let (result, effects) = self.inner.call_world(
+            world,
+            RpcCall::TrapSprung {
+                scene: scene.into(),
+                note: note.into(),
+                token: token.into(),
+            },
+        );
+        effects.send(host, false);
+        result.map(|_| ())
+    }
+
+    fn token_moved(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        scene: &str,
+        token: &str,
+        path: &[[i32; 2]],
+    ) -> R {
+        let (result, effects) = self.inner.call_world(
+            world,
+            RpcCall::TokenMoved {
+                scene: scene.into(),
+                token: token.into(),
+                path: path.to_vec(),
+            },
+        );
+        effects.send(host, false);
+        result.map(|_| ())
+    }
+
+    fn resources(&self) -> Vec<rustforge_protocol::combat::ResourceDef> {
+        self.inner
+            .call_plain(RpcCall::Resources)
+            .unwrap_or_default()
+    }
+
+    fn is_down(&self, token: &Token) -> bool {
+        self.inner
+            .call_plain(RpcCall::IsDown {
+                token: Box::new(token.clone()),
+            })
+            .unwrap_or(false)
+    }
+
+    fn can_act(&self, token: &Token) -> bool {
+        self.inner
+            .call_plain(RpcCall::CanAct {
+                token: Box::new(token.clone()),
+            })
+            .unwrap_or(true)
+    }
+
+    fn card_buttons(
+        &self,
+        body: &rustforge_protocol::ChatBody,
+    ) -> Vec<rustforge_protocol::CardButton> {
+        self.inner
+            .call_plain(RpcCall::CardButtons {
+                body: Box::new(body.clone()),
+            })
+            .unwrap_or_default()
+    }
+
+    fn chat_button(
+        &self,
+        host: &dyn Host,
+        actor: &str,
+        entry: &ChatEntry,
+        button: &str,
+        tokens: &[String],
+    ) -> R {
+        let mut guard = host.lock();
+        let (result, effects) = self.inner.call_world(
+            &mut guard,
+            RpcCall::ChatButton {
+                actor: actor.into(),
+                entry: Box::new(entry.clone()),
+                button: button.into(),
+                tokens: tokens.to_vec(),
+            },
+        );
+        drop(guard);
+        effects.send(host, true);
+        result.map(|_| ())
+    }
+
     fn change_hp(&self, host: &dyn Host, world: &mut World, token: &str, change: HpChange) -> R {
         let (result, effects) = self.inner.call_world(
             world,
@@ -463,15 +569,15 @@ impl GameSystem for RpcSystem {
         result.map(|_| ())
     }
 
-    fn initiative_bonus(&self, world: &World, token: &Token) -> i32 {
+    fn initiative_formula(&self, world: &World, token: &Token) -> String {
         self.inner
             .read(
                 world,
-                RpcCall::InitiativeBonus {
+                RpcCall::InitiativeFormula {
                     token: Box::new(token.clone()),
                 },
             )
-            .unwrap_or(0)
+            .unwrap_or_else(|_| "1d20".into())
     }
 
     fn is_condition(&self, id: &str) -> bool {
@@ -505,6 +611,21 @@ impl GameSystem for RpcSystem {
                 },
             )
             .unwrap_or(30)
+    }
+
+    fn turn_resources(
+        &self,
+        world: &World,
+        token: &Token,
+    ) -> Vec<rustforge_protocol::combat::TurnResource> {
+        self.inner
+            .read(
+                world,
+                RpcCall::TurnResources {
+                    token: Box::new(token.clone()),
+                },
+            )
+            .unwrap_or_default()
     }
 
     fn packs(&self) -> Vec<rustforge_protocol::wiki::PackFile> {
@@ -563,7 +684,10 @@ impl GameSystem for RpcSystem {
     }
 
     fn mask_token(&self, token: &mut Token) {
-        if empty(&token.system) {
+        // Звать систему нужно, если есть её данные или чужие ресурсы
+        // (их система показывает словом).
+        let foreign = token.owner.is_none() && token.character.is_none();
+        if empty(&token.system) && !(foreign && !token.resources.is_empty()) {
             return;
         }
         if let Ok(masked) = self.inner.call_plain::<Token>(RpcCall::MaskToken {
@@ -733,7 +857,7 @@ fn fallback_card(hero: &ActorRecord) -> HeroCard {
             folder: None,
         },
         darkvision: 0,
-        hp: None,
+        resources: Default::default(),
         health: None,
         death_save: false,
     }

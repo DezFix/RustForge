@@ -19,6 +19,47 @@ type R = Result<(), String>;
 
 impl Ctx<'_> {
     pub(crate) fn inventory_act(&self, actor: &str, id: &str, action: InventoryAction) -> R {
+        // Предмет в бою тратит ресурс хода героя (зелье — бонусное действие).
+        if let InventoryAction::Use { item, .. } = &action {
+            let paid = {
+                let inner = self.lock();
+                let i = inner.editable(actor, id)?;
+                let hero = inner.hero(i);
+                let cost = hero
+                    .sheet
+                    .inventory
+                    .iter()
+                    .find(|it| &it.id == item)
+                    .and_then(|it| {
+                        Some(crate::casting::item_cost(
+                            &it.instance.as_ref()?.template,
+                            &it.item,
+                        ))
+                    })
+                    .unwrap_or(crate::casting::ACTION);
+                let token = inner
+                    .combat
+                    .as_ref()
+                    .and_then(|c| {
+                        c.order.iter().find(|x| {
+                            inner
+                                .token(&x.token)
+                                .is_some_and(|t| t.character.as_deref() == Some(id))
+                        })
+                    })
+                    .map(|x| x.token.clone());
+                token.map(|t| (t, cost))
+            };
+            if let Some((token, cost)) = paid {
+                return self.with_cost(actor, Some(&token), cost, || {
+                    self.use_item(actor, id, action)
+                });
+            }
+        }
+        self.use_item(actor, id, action)
+    }
+
+    fn use_item(&self, actor: &str, id: &str, action: InventoryAction) -> R {
         let mut inner = self.lock();
         let mut hero = inner.hero(inner.editable(actor, id)?);
         let mut recipient = None;
@@ -263,6 +304,15 @@ impl Ctx<'_> {
             at: now_ms(),
             author: inner.author(actor),
             audience: Audience::Public,
+            // Бросок предмета — результат действия: применить его может и
+            // тот, кто использовал предмет.
+            buttons: super::battle::card_buttons(&body)
+                .into_iter()
+                .map(|b| rustforge_protocol::CardButton {
+                    who: rustforge_protocol::ButtonWho::Author,
+                    ..b
+                })
+                .collect(),
             body,
         });
         let mut changed = vec![hero];

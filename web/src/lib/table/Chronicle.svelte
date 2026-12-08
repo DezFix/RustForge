@@ -4,7 +4,7 @@
   import Die from './Die.svelte'
   import type { ChatEntry } from '../protocol/ChatEntry'
   import type { RollResult } from '../protocol/RollResult'
-  import type { ApplyMode } from '../protocol/ApplyMode'
+  import type { CardButton } from '../protocol/CardButton'
   import type { Token } from '../protocol/Token'
   import type { TableLink, TableState } from './state.svelte'
   import { parseRollCommand, toAudience, type AudienceChoice } from './audience'
@@ -16,9 +16,14 @@
     target = null,
   }: { table: TableState; link: TableLink; audience: AudienceChoice; target?: Token | null } = $props()
 
-  function apply(entry: number, mode: ApplyMode) {
-    if (!target) return table.flash('Выберите цель на карте — щёлкните по токену.')
-    link.send({ type: 'applyRoll', entry, tokens: [target.id], mode })
+  /** Кнопку карточки объявила система; сервер ещё раз проверит, можно ли её нажать. */
+  function canPress(e: ChatEntry, b: CardButton) {
+    return meIsMaster || b.who === 'everyone' || (b.who === 'author' && e.author.id === table.me?.id)
+  }
+
+  function press(e: ChatEntry, b: CardButton) {
+    if (b.targets && !target) return table.flash('Выберите цель на карте — щёлкните по токену.')
+    link.send({ type: 'chatButton', entry: e.id, button: b.id, tokens: b.targets && target ? [target.id] : [] })
   }
 
   let text = $state('')
@@ -77,6 +82,7 @@
   <div class="log" bind:this={list}>
     {#each table.chat as e (e.id)}
       {@const tag = audienceTag(e)}
+      {@const buttons = (e.buttons ?? []).filter((b) => canPress(e, b))}
       <div class="ev">
         <div class="who">
           <span class="dot" style="--c:{e.author.color}">{initial(e.author.name)}</span>
@@ -96,14 +102,7 @@
             {#if result.damage != null}<span>{result.damage} урона</span>{/if}
           </div>
           {#if result.reason}<div class="tgt">{result.reason}</div>{/if}
-          {#if result.damage != null}
-            <div class="acts">
-              {#if result.applied}<span class="tgt">Урон применён</span>
-              {:else if meIsMaster || e.author.id === table.me?.id}
-                <button onclick={() => link.send({ type: 'battle', action: { kind: 'applyHit', entry: e.id } })}>Применить урон</button>
-              {/if}
-            </div>
-          {/if}
+          {#if result.applied}<div class="acts"><span class="tgt">Урон применён</span></div>{/if}
         {:else if e.body.kind === 'request'}
           {@const req = e.body}
           <div class="req">
@@ -148,18 +147,12 @@
             </div>
             <span class="tot">{r.total}</span>
           </div>
-          {#if e.body.effect && (meIsMaster || e.author.id === table.me?.id)}
-            <div class="acts">
-              {#if e.body.effect === 'damage'}
-                <button onclick={() => apply(e.id, 'full')} title="Отнять хиты у выбранного токена">Применить</button>
-                <button onclick={() => apply(e.id, 'half')} title="Половина — успешный спасбросок или сопротивление">½</button>
-                <button onclick={() => apply(e.id, 'double')} title="Вдвое — уязвимость">×2</button>
-              {:else}
-                <button onclick={() => apply(e.id, 'full')} title="Вылечить выбранный токен">Лечить</button>
-              {/if}
-              <span class="tgt">{target ? `→ ${target.name}` : 'выберите цель на карте'}</span>
-            </div>
-          {/if}
+        {/if}
+        {#if buttons.length}
+          <div class="acts">
+            {#each buttons as b (b.id)}<button onclick={() => press(e, b)}>{b.label}</button>{/each}
+            {#if buttons.some((b) => b.targets)}<span class="tgt">{target ? `→ ${target.name}` : 'выберите цель на карте'}</span>{/if}
+          </div>
         {/if}
       </div>
     {:else}

@@ -70,8 +70,8 @@ impl GameSystem for MissingSystem {
         self.refuse()
     }
 
-    fn initiative_bonus(&self, _world: &World, _token: &Token) -> i32 {
-        0
+    fn initiative_formula(&self, _world: &World, _token: &Token) -> String {
+        "1d20".into()
     }
 
     fn is_condition(&self, _id: &str) -> bool {
@@ -96,7 +96,7 @@ impl GameSystem for MissingSystem {
                 folder: None,
             },
             darkvision: 0,
-            hp: None,
+            resources: Default::default(),
             health: None,
             death_save: false,
         }

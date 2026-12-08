@@ -51,8 +51,10 @@ pub fn make_token(
     {
         return Err("Нет такого игрока.".into());
     }
-    // Токен героя принадлежит тому, кто играет героем; хиты — из листа героя.
-    let (owner, hp, health) = match &d.character {
+    // Токен героя принадлежит тому, кто играет героем; ресурсы — из листа героя.
+    let defs = system.resources();
+    let known = |id: &String| defs.iter().any(|r| &r.id == id);
+    let (owner, mut resources, health) = match &d.character {
         Some(hero) => {
             let c = world
                 .characters
@@ -60,10 +62,25 @@ pub fn make_token(
                 .find(|c| &c.id == hero)
                 .ok_or("Такого героя нет.")?;
             let card = system.hero_card(c);
-            (c.owner.clone(), card.hp, card.health)
+            (c.owner.clone(), card.resources, card.health)
         }
-        None => (d.owner, d.hp, None),
+        None => (d.owner, d.resources, None),
     };
+    resources.retain(|id, _| known(id));
+    for v in resources.values_mut() {
+        v.max = v.max.min(9999);
+        v.current = v.current.min(v.max);
+        v.temp = v.temp.min(9999);
+    }
+    // Полосы: выбранные мастером, иначе первый ресурс системы, который есть у токена.
+    let mut bars: Vec<String> = d.bars.into_iter().filter(|b| known(b)).collect();
+    bars.dedup();
+    bars.truncate(rustforge_protocol::combat::MAX_BARS);
+    if bars.is_empty()
+        && let Some(first) = defs.iter().find(|r| resources.contains_key(&r.id))
+    {
+        bars.push(first.id.clone());
+    }
     let conditions: Vec<String> = d
         .conditions
         .into_iter()
@@ -81,7 +98,9 @@ pub fn make_token(
         owner,
         hidden: d.hidden,
         character: d.character,
-        hp,
+        resources,
+        bars,
+        legacy_hp: d.legacy_hp,
         conditions,
         stat: d.stat,
         health,

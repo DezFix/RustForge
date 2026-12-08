@@ -10,10 +10,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use rustforge_plugin_sdk::{CampaignRef, Ctx, Effect, NewScene};
+use rustforge_plugin_sdk::{CampaignRef, Ctx, Effect, NewScene, Preview};
 use rustforge_protocol::plugin::{Permission, PluginAction, PluginInfo, SettingValues};
-use rustforge_protocol::vision::{Door, Wall};
-use rustforge_protocol::{Audience, Author, ChatBody, ChatEntry, MapImage, ServerMsg};
+use rustforge_protocol::vision::{Door, Light, Wall};
+use rustforge_protocol::{
+    Audience, Author, ChatBody, ChatEntry, MapImage, SceneObject, ServerMsg, SystemData,
+};
 use rustforge_systems::sandbox::CallError;
 use rustforge_systems::{PluginPackage, Plugins};
 use serde_json::{Value, json};
@@ -272,16 +274,23 @@ impl Table {
 
     fn plugin_command(&self, id: &str, command: &str, args: Value) -> R {
         let (plugin, ctx) = self.prepare(id).ok_or("Этот модуль не включён в мире.")?;
-        if !plugin.manifest.tools.iter().any(|t| t.command == command) {
-            return Err("У модуля нет такой команды.".into());
-        }
+        // Команда кнопки или её предпросмотр; предпросмотр уходит форме кнопки.
+        let tool = plugin
+            .manifest
+            .tools
+            .iter()
+            .find(|t| t.command == command || (!t.preview.is_empty() && t.preview == command))
+            .map(|t| t.command.clone())
+            .ok_or("У модуля нет такой команды.")?;
         let input = json!({ "hook": "command", "ctx": ctx, "command": command, "args": args });
-        self.run_hook(&plugin, &input, true)
+        self.run_hook(&plugin, &input, Some(&tool))
     }
 
     /// Вызвать хук и применить эффекты. Отказ плагина («Выберите от 3 до 12
     /// комнат») — ответ мастеру; сбой — сообщение мастеру и счётчик сбоев.
-    fn run_hook(&self, plugin: &PluginPackage, input: &Value, by_master: bool) -> R {
+    /// `tool` — кнопка мастера, из формы которой пришла команда (`None` — хук).
+    fn run_hook(&self, plugin: &PluginPackage, input: &Value, tool: Option<&str>) -> R {
+        let by_master = tool.is_some();
         let id = &plugin.manifest.id;
         let title = &plugin.manifest.title;
         match plugin.call(input, fastrand::u64(..)) {
@@ -294,7 +303,7 @@ impl Table {
                     }
                 };
                 self.lock().plugins.failures.remove(id);
-                if let Err(e) = self.apply_effects(plugin, effects) {
+                if let Err(e) = self.apply_effects(plugin, effects, tool) {
                     self.plugin_failed(plugin, e);
                 }
                 Ok(())
@@ -339,12 +348,17 @@ impl Table {
     }
 
     /// Выполнить эффекты. Если хоть на один нет права — не выполняется ничего.
-    fn apply_effects(&self, plugin: &PluginPackage, effects: Vec<Effect>) -> Result<(), String> {
+    fn apply_effects(
+        &self,
+        plugin: &PluginPackage,
+        effects: Vec<Effect>,
+        tool: Option<&str>,
+    ) -> Result<(), String> {
         for effect in &effects {
             let needs = match effect {
                 Effect::Chat { .. } => Some(Permission::Chat),
                 Effect::CreateScene(_) => Some(Permission::Scenes),
-                Effect::Client { .. } => None,
+                Effect::Client { .. } | Effect::Preview(_) => None,
             };
             if let Some(p) = needs.filter(|p| !plugin.allows(*p)) {
                 return Err(format!("нет права «{}»", p.label()));
@@ -361,6 +375,10 @@ impl Table {
                         event,
                     },
                 )),
+                Effect::Preview(preview) => {
+                    let command = tool.ok_or("предпросмотр вне формы кнопки")?;
+                    self.plugin_preview(plugin, command, preview)?;
+                }
             }
         }
         Ok(())
@@ -381,6 +399,7 @@ impl Table {
                 color: "#8a8f98".into(),
             },
             audience: Audience::Public,
+            buttons: Vec::new(),
             body: ChatBody::Text {
                 text: text.to_owned(),
             },
@@ -391,6 +410,44 @@ impl Table {
         inner.remember_chat(&entry);
         drop(inner);
         self.send(Outbound::Chat(entry));
+        Ok(())
+    }
+
+    fn plugin_preview(&self, plugin: &PluginPackage, command: &str, p: Preview) -> R {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&p.png)
+            .map_err(|_| "картинка предпросмотра не в base64")?;
+        if !bytes.starts_with(b"\x89PNG") || bytes.len() > MAX_IMAGE {
+            return Err("картинка предпросмотра — не PNG или слишком большая".into());
+        }
+        if p.spots.len() > 64 || p.note.chars().count() > 300 {
+            return Err("слишком много точек предпросмотра".into());
+        }
+        let spots = p
+            .spots
+            .into_iter()
+            .map(|s| rustforge_protocol::plugin::PreviewSpot {
+                field: s.field,
+                value: s.value,
+                x: s.x.clamp(0.0, 1.0),
+                y: s.y.clamp(0.0, 1.0),
+                label: s.label.chars().take(60).collect(),
+            })
+            .collect();
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::PluginPreview {
+                plugin: plugin.manifest.id.clone(),
+                command: command.to_owned(),
+                preview: rustforge_protocol::plugin::PluginPreview {
+                    png: p.png,
+                    width: p.width,
+                    height: p.height,
+                    spots,
+                    note: p.note,
+                },
+            },
+        ));
         Ok(())
     }
 
@@ -426,15 +483,77 @@ impl Table {
             }
             None => None,
         };
+        if s.lights.len() > MAX_PROPS
+            || s.objects.len() > MAX_PROPS
+            || s.images.len() > 32
+            || s.reveal.len() > 160_000
+        {
+            return Err("слишком много объектов сцены".into());
+        }
+        let finite = |v: &[f32]| v.iter().all(|v| v.is_finite() && v.abs() <= 200_000.0);
+        let mut images = HashMap::new();
+        for image in &s.images {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&image.data)
+                .map_err(|_| "картинка объекта не в base64")?;
+            let ext = image.ext.to_ascii_lowercase();
+            let ok = match ext.as_str() {
+                "png" => bytes.starts_with(b"\x89PNG"),
+                "webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+                _ => false,
+            };
+            if !ok || bytes.len() > MAX_IMAGE {
+                return Err("картинка объекта — не PNG/WebP или слишком большая".into());
+            }
+            images.insert(image.key.clone(), (bytes, ext));
+        }
+        let lights: Vec<Light> = s
+            .lights
+            .iter()
+            .filter(|l| finite(&[l.x, l.y]))
+            .map(|l| Light {
+                id: new_id(),
+                x: l.x,
+                y: l.y,
+                bright: l.bright.min(1000),
+                dim: l.dim.min(1000),
+                color: if l.color.len() == 7 && l.color.starts_with('#') {
+                    l.color.clone()
+                } else {
+                    "#ffb35c".into()
+                },
+                flame: l.flame,
+                disabled: false,
+                hidden: false,
+            })
+            .collect();
+        if s.objects.iter().any(|o| {
+            !finite(&[o.x, o.y, o.w, o.h])
+                || o.w < 1.0
+                || o.h < 1.0
+                || (!o.image.is_empty() && !images.contains_key(&o.image))
+                || serde_json::to_string(&o.system).map_or(true, |t| t.len() > 20_000)
+        }) {
+            return Err("недопустимые объекты".into());
+        }
         let mut inner = self.lock();
         if !inner.campaigns.iter().any(|c| c.id == s.campaign_id) {
             return Err("такой кампании нет".into());
         }
         let mut scene = new_scene(&s.campaign_id, Some(new_id()), &name);
+        let mut objects = Vec::new();
+        let reveal: Vec<[i32; 2]> = s
+            .reveal
+            .iter()
+            .filter(|[c, r]| *c < s.cols && *r < s.rows)
+            .map(|&[c, r]| [c as i32, r as i32])
+            .collect();
         scene.grid.size = s.cell;
         scene.grid.cols = s.cols;
         scene.grid.rows = s.rows;
         scene.lighting.vision = s.vision;
+        // Открытые клетки имеют смысл только при тумане: остальное скрыто.
+        scene.lighting.fog = !reveal.is_empty();
         let walls: Vec<Wall> = s
             .walls
             .iter()
@@ -445,7 +564,11 @@ impl Table {
                 x2: w.x2,
                 y2: w.y2,
                 blocks: Default::default(),
-                door: w.door.then(Door::default),
+                door: w.door.then_some(Door {
+                    secret: w.secret,
+                    ..Door::default()
+                }),
+                system: Default::default(),
             })
             .collect();
         inner
@@ -463,6 +586,29 @@ impl Table {
                 for wall in &walls {
                     store.save_wall(&scene.id, wall)?;
                 }
+                let mut assets = HashMap::new();
+                for (key, (bytes, ext)) in &images {
+                    assets.insert(key.clone(), store.put_asset(bytes, ext)?);
+                }
+                for o in &s.objects {
+                    let object = SceneObject {
+                        id: new_id(),
+                        asset: assets.get(&o.image).cloned().unwrap_or_default(),
+                        x: o.x,
+                        y: o.y,
+                        w: o.w,
+                        h: o.h,
+                        system: SystemData(o.system.clone()),
+                    };
+                    store.save_object(&scene.id, &object)?;
+                    objects.push(object);
+                }
+                for light in &lights {
+                    store.save_light(&scene.id, light)?;
+                }
+                if !reveal.is_empty() {
+                    store.save_fog(&scene.id, &reveal)?;
+                }
                 Ok(())
             })
             .map_err(|e| {
@@ -471,6 +617,9 @@ impl Table {
             })?;
         inner.scenes.push(SceneData {
             walls,
+            lights,
+            objects,
+            revealed: reveal.into_iter().collect(),
             ..SceneData::new(scene)
         });
         drop(inner);
@@ -512,11 +661,16 @@ impl Table {
                     break;
                 };
                 let input = json!({ "hook": "chat", "ctx": ctx, "entry": entry });
-                let _ = self.run_hook(&plugin, &input, false);
+                let _ = self.run_hook(&plugin, &input, None);
             }
         }
     }
 }
+
+/// Сколько света и объектов может принести сцена плагина.
+const MAX_PROPS: usize = 2000;
+/// Предел картинки плагина, байт.
+const MAX_IMAGE: usize = 4 * 1024 * 1024;
 
 /// Автор записей плагина в летописи.
 const PLUGIN_AUTHOR: &str = "plugin:";

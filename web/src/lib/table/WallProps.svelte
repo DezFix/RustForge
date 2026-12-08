@@ -18,14 +18,16 @@
     <span class="dim small">{Math.round(Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1))} px</span></div>
   <WallChecks blocks={wall.blocks} onChange={(blocks) => actions.updateWall(wall, { blocks })} />
   <div class="ph left">Дверь</div>
-  <label class="chk"><input type="checkbox" checked={!!wall.door} onchange={(e) => actions.updateWall(wall, { door: (e.currentTarget as HTMLInputElement).checked ? { open: false, locked: false } : null })} />Это дверь</label>
+  <label class="chk"><input type="checkbox" checked={!!wall.door} onchange={(e) => actions.updateWall(wall, { door: (e.currentTarget as HTMLInputElement).checked ? { open: false, locked: false, secret: false } : null })} />Это дверь</label>
   {#if wall.door}
     <div class="ph left">Состояние</div>
     <div class="seg">
-      <button class="b" class:on={!wall.door.open} onclick={() => wall.door && actions.updateWall(wall, { door: { open: false, locked: wall.door.locked } }, 'Дверь закрыта')}>Закрыта</button>
-      <button class="b" class:on={wall.door.open} onclick={() => wall.door && actions.updateWall(wall, { door: { open: true, locked: false } }, 'Дверь открыта')}>Открыта</button>
+      <button class="b" class:on={!wall.door.open} onclick={() => wall.door && actions.updateWall(wall, { door: { ...wall.door, open: false } }, 'Дверь закрыта')}>Закрыта</button>
+      <button class="b" class:on={wall.door.open} onclick={() => wall.door && actions.updateWall(wall, { door: { open: true, locked: false, secret: false } }, 'Дверь открыта')}>Открыта</button>
     </div>
     <label class="chk"><input type="checkbox" checked={wall.door.locked} disabled={wall.door.open} onchange={(e) => wall.door && actions.updateWall(wall, { door: { ...wall.door, locked: (e.currentTarget as HTMLInputElement).checked } })} />Заперта</label>
+    <label class="chk"><input type="checkbox" checked={wall.door.secret} disabled={wall.door.open} onchange={(e) => wall.door && actions.updateWall(wall, { door: { ...wall.door, secret: (e.currentTarget as HTMLInputElement).checked } })} />Тайная дверь</label>
+    {#if wall.door.secret}<p class="hint">Игроки видят здесь глухую стену, пока герой не найдёт дверь (у D&D 5e — тихое Восприятие против СЛ 15 в 10 фт) или её не откроют.</p>{/if}
     <p class="hint">В режиме «Игра» дверь открывается и закрывается кликом по значку.</p>
   {/if}
   <button class="b ember wide" onclick={() => actions.deleteWall(wall)} title="Удалить (Ctrl+Z — вернуть)"><Icon name="trash" size={15} />Удалить</button>

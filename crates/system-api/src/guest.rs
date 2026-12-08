@@ -178,6 +178,20 @@ impl Store {
         })
     }
 
+    pub fn save_note(&self, scene_id: &str, note: &rustforge_protocol::Note) -> Res {
+        self.op(StoreOp::SaveNote {
+            scene: scene_id.into(),
+            note: Box::new(note.clone()),
+        })
+    }
+
+    pub fn save_wall(&self, scene_id: &str, wall: &rustforge_protocol::vision::Wall) -> Res {
+        self.op(StoreOp::SaveWall {
+            scene: scene_id.into(),
+            wall: Box::new(wall.clone()),
+        })
+    }
+
     pub fn save_scene(&self, scene: &Scene) -> Res {
         self.op(StoreOp::SaveScene {
             scene: Box::new(scene.clone()),
@@ -364,6 +378,7 @@ fn build_world(data: WorldData, system: &Arc<dyn GameSystem>, codec: &StateCodec
                 sd.objects = s.objects;
                 sd.walls = s.walls;
                 sd.lights = s.lights;
+                sd.notes = s.notes;
                 sd
             })
             .collect(),
@@ -416,6 +431,7 @@ fn export_world(world: World, codec: &StateCodec) -> (WorldData, Vec<StoreOp>) {
                 objects: s.objects,
                 walls: s.walls,
                 lights: s.lights,
+                notes: s.notes,
             })
             .collect(),
         active: world.active,
@@ -456,6 +472,11 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
             version: sys.version().into(),
         }),
         (RpcCall::IsCondition { id }, _) => to_json(sys.is_condition(&id)),
+        (RpcCall::CardButtons { body }, _) => to_json(sys.card_buttons(&body)),
+        (RpcCall::Resources, _) => to_json(sys.resources()),
+        (RpcCall::IsDown { token }, _) => to_json(sys.is_down(&token)),
+        (RpcCall::TrapFires { note, token }, _) => to_json(sys.trap_fires(&note, &token)),
+        (RpcCall::CanAct { token }, _) => to_json(sys.can_act(&token)),
         (RpcCall::HeroCard { hero }, _) => to_json(sys.hero_card(&hero)),
         (RpcCall::MaskToken { mut token }, _) => {
             sys.mask_token(&mut token);
@@ -490,8 +511,11 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
             .prepare(w)
             .map(|()| Value::Null)
             .map_err(|e| format!("{e:#}")),
-        (RpcCall::InitiativeBonus { token }, Some(w)) => to_json(sys.initiative_bonus(w, &token)),
+        (RpcCall::InitiativeFormula { token }, Some(w)) => {
+            to_json(sys.initiative_formula(w, &token))
+        }
         (RpcCall::Speed { token }, Some(w)) => to_json(sys.speed(w, &token)),
+        (RpcCall::TurnResources { token }, Some(w)) => to_json(sys.turn_resources(w, &token)),
         (RpcCall::CharactersFor { viewer }, Some(w)) => to_json(sys.characters_for(w, &viewer)),
         (RpcCall::ViewFor { viewer }, Some(w)) => to_json(sys.view_for(w, &viewer)),
         (RpcCall::ArticleInEconomy { id }, Some(w)) => to_json(sys.article_in_economy(w, &id)),
@@ -549,9 +573,21 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
                     ended.as_deref(),
                     started.as_deref(),
                 ),
+                RpcCall::TrapSprung { scene, note, token } => {
+                    sys.trap_sprung(&host, &mut host.world(), &scene, &note, &token)
+                }
+                RpcCall::TokenMoved { scene, token, path } => {
+                    sys.token_moved(&host, &mut host.world(), &scene, &token, &path)
+                }
                 RpcCall::ChangeHp { token, change } => {
                     sys.change_hp(&host, &mut host.world(), &token, change)
                 }
+                RpcCall::ChatButton {
+                    actor,
+                    entry,
+                    button,
+                    tokens,
+                } => sys.chat_button(&host, &actor, &entry, &button, &tokens),
                 _ => Err("Неизвестный вызов.".into()),
             };
             reply.outbound = host

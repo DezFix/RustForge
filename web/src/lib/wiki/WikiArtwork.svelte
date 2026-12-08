@@ -10,14 +10,14 @@
   const icon = $derived([...SECTIONS, ...WORLD_SECTIONS].find((s) => s.id === meta.section)?.icon ?? 'book')
   const fallback = $derived(wikiArtUrl(meta.id))
   let uploaded = $state<string>()
-  let broken = $state<string>()
-  const src = $derived(uploaded && uploaded !== broken ? uploaded : fallback !== broken ? fallback : undefined)
+  let broken = $state<string[]>([])
+  const src = $derived([uploaded, fallback].find((url) => url && !broken.includes(url)))
 
   $effect(() => {
     const asset = meta.art?.asset
     let active = true
     uploaded = undefined
-    broken = undefined
+    broken = []
     if (asset) void link.mediaUrl(asset).then((url) => { if (active) uploaded = url }).catch(() => {})
     return () => { active = false }
   })
@@ -29,7 +29,8 @@
   <span class="art" style:--size={`${size}px`} aria-hidden="true">
     <Icon name={icon} size={Math.round(size * 0.5)} />
     {#if src}
-      {#key src}<img src={src} alt="" onerror={() => (broken = src)} />{/key}
+      {@const url = src}
+      {#key url}<img src={url} alt="" onerror={() => broken.push(url)} />{/key}
     {/if}
   </span>
 {/if}

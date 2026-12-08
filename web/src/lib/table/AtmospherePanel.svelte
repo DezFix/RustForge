@@ -127,9 +127,9 @@
     {#each walls.filter((wall) => !!wall.door) as wall, i (wall.id)}
       {@const door = wall.door!}
       <div class="line">
-        <span>Дверь {i + 1}</span>
+        <span>{door.secret ? 'Тайная дверь' : 'Дверь'} {i + 1}</span>
         <button class="b" onclick={() => onWall(wall, { door: { ...door, open: !door.open } })}>{door.open ? 'Закрыть' : 'Открыть'}</button>
-        <button class="b" onclick={() => onWall(wall, { door: { open: door.locked && door.open, locked: !door.locked } })}>{door.locked ? 'Отпереть' : 'Запереть'}</button>
+        <button class="b" onclick={() => onWall(wall, { door: { ...door, open: door.locked && door.open, locked: !door.locked } })}>{door.locked ? 'Отпереть' : 'Запереть'}</button>
       </div>
     {:else}<p class="dim">На сцене нет дверей.</p>{/each}
   {:else}

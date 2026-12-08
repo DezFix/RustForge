@@ -2,6 +2,8 @@
 import { Container, Graphics, Sprite, Text } from 'pixi.js'
 import { chestOf } from '../../economy/data'
 import type { Light } from '../../protocol/Light'
+import type { Mechanism } from '../../protocol/Mechanism'
+import type { TrapMark } from '../../protocol/TrapMark'
 import type { Note } from '../../protocol/Note'
 import type { SceneObject } from '../../protocol/SceneObject'
 import type { SoundSource } from '../../protocol/SoundSource'
@@ -17,18 +19,27 @@ export function drawObject(textures: Textures, root: Container, o: SceneObject, 
   const chest = chestOf(o)
   root.alpha = chest?.hidden ? 0.58 : 1
   if (chest) {
+    // Сундук — картинка (закрыт/открыт); у запертого — медный замок.
     const { w, h } = o
-    const gold = chest.locked ? 0xda8a60 : 0xe8c574
     const g = new Graphics().rect(0, 0, w, h).fill({ color: 0, alpha: 0.001 })
-    g.ellipse(w * .51, h * .78, w * .45, h * .13).fill({ color: 0x000000, alpha: 0.55 })
-    g.roundRect(w * .08, h * .38, w * .84, h * .41, w * .06).fill(0x583321)
-      .stroke({ width: Math.max(1, w * .035), color: gold })
-    g.roundRect(w * .08, h * (chest.opened ? .17 : .25), w * .84, h * .26, w * .09).fill(chest.opened ? 0x28190f : 0x8e5733)
-      .stroke({ width: Math.max(1, w * .035), color: gold })
-    g.roundRect(w * .42, h * .43, w * .16, h * .16, w * .03).fill(gold)
-    if (chest.locked) g.circle(w * .5, h * .50, w * .025).fill(0x332019)
-    if (isSel) g.roundRect(0, 0, w, h, w * .08).stroke({ width: 2, color: BRASS })
+    g.ellipse(w * .5, h * .86, w * .42, h * .1).fill({ color: 0x000000, alpha: 0.45 })
     root.addChild(g)
+    const sprite = new Sprite()
+    root.addChild(sprite)
+    const url = `/art/objects/${chest.opened ? 'chest-open' : 'chest-closed'}.webp`
+    textures.image(url, () => url).then((tex) => {
+      if (sprite.destroyed) return
+      sprite.texture = tex
+      sprite.width = w
+      sprite.height = h
+    }).catch(() => {})
+    const mark = new Graphics()
+    if (chest.locked) {
+      mark.circle(w * .84, h * .2, Math.max(4, w * .1)).fill(0xda8a60).stroke({ width: 1.5, color: 0x332019 })
+      mark.rect(w * .82, h * .17, w * .04, h * .07).fill(0x332019)
+    }
+    if (isSel) mark.roundRect(0, 0, w, h, w * .08).stroke({ width: 2, color: BRASS })
+    root.addChild(mark)
     return
   }
   const sprite = new Sprite()
@@ -63,7 +74,7 @@ export function drawNote(ctx: BoardCtx, root: Container, n: Note, isSel: boolean
   g.moveTo(0, r * 0.2).lineTo(0, r * 0.55).stroke({ width: 2, color: 0xcbb8ff })
   root.addChild(g)
   const label = new Text({
-    text: n.mechanism?.kind === 'trap' ? `${n.mechanism.armed ? 'Ловушка' : 'Разоружена'} · ${n.title}` : n.mechanism?.kind === 'lever' ? `Рычаг · ${n.title}` : n.title,
+    text: n.mechanism?.kind === 'trap' ? `${n.mechanism.armed ? 'Ловушка' : 'Разоружена'}${n.mechanism.found ? ' (найдена)' : ''} · ${n.title}` : n.mechanism?.kind === 'lever' ? `Рычаг · ${n.title}` : n.title,
     style: { fontFamily: SANS, fontSize: Math.max(10, ctx.cell() * 0.2), fill: 0xcbb8ff, stroke: { color: 0x000000, width: 3 } },
   })
   label.anchor.set(0.5, 0)
@@ -107,7 +118,8 @@ export function drawDoor(ctx: BoardCtx, root: Container, w: Wall) {
   clear(root)
   const g = new Graphics()
   const open = !!w.door?.open
-  const color = open ? 0x6fbf7a : w.door?.locked ? 0xc77b63 : DOOR
+  // Тайную дверь видит только мастер: лиловая.
+  const color = open ? 0x6fbf7a : w.door?.secret ? 0xb48cf0 : w.door?.locked ? 0xc77b63 : DOOR
   g.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width: Math.max(3, ctx.cell() * 0.07), color, alpha: open ? 0.5 : 0.9 })
   const cx = (w.x1 + w.x2) / 2
   const cy = (w.y1 + w.y2) / 2
@@ -154,4 +166,62 @@ export function wallAt(walls: Wall[], p: { x: number; y: number }, scale: number
     }
   }
   return best
+}
+
+/** Картинка механизма по виду и положению (web/public/art/mechanisms). */
+export function mechanismArt(m: Mechanism): string {
+  const name = m.kind === 'lever' ? (m.on ? 'lever-on' : 'lever-off')
+    : m.kind === 'button' ? (m.on ? 'button-down' : 'button-up')
+      : m.on ? 'plate-down' : 'plate-up'
+  return `/art/mechanisms/${name}.webp`
+}
+
+/** Механизм в клетке: картинка, у мастера — подпись и метка скрытого. */
+export function drawMechanism(ctx: BoardCtx, textures: Textures, root: Container, m: Mechanism, isSel: boolean, master: boolean) {
+  clear(root)
+  const c = ctx.cell()
+  const side = c * (m.kind === 'plate' ? 0.9 : 0.62)
+  root.alpha = m.hidden ? 0.6 : 1
+  const base = new Graphics().roundRect(-side / 2, -side / 2, side, side, side * 0.12)
+    .fill({ color: 0x1a120c, alpha: 0.35 })
+  if (isSel) base.stroke({ width: 3, color: 0xffffff })
+  else if (m.hidden && master) base.stroke({ width: 2, color: 0xc58cd4, alpha: 0.9 })
+  root.addChild(base)
+  const sprite = new Sprite()
+  sprite.anchor.set(0.5)
+  sprite.width = side
+  sprite.height = side
+  root.addChild(sprite)
+  const url = mechanismArt(m)
+  textures.image(url, () => url).then((tex) => {
+    if (sprite.destroyed) return
+    sprite.texture = tex
+    sprite.width = side
+    sprite.height = side
+  }).catch(() => {})
+  if (master && ctx.editing()) {
+    const label = new Text({
+      text: (m.hidden ? 'скрыт · ' : '') + (m.label.trim() || (m.kind === 'lever' ? 'рычаг' : m.kind === 'button' ? 'кнопка' : 'плита')),
+      style: { fontFamily: SANS, fontSize: Math.max(10, c * 0.16), fill: 0x9fe6f7, stroke: { color: 0x000000, width: 3 } },
+    })
+    label.anchor.set(0.5, 0)
+    label.position.set(0, side / 2 + 2)
+    root.addChild(label)
+  }
+  root.hitArea = { contains: (x: number, y: number) => Math.abs(x) <= side / 2 && Math.abs(y) <= side / 2 }
+}
+
+/** Найденная ловушка у игроков: красный треугольник с восклицательным знаком. */
+export function drawTrapMark(ctx: BoardCtx, root: Container, t: TrapMark) {
+  clear(root)
+  const r = Math.max(10, ctx.cell() * 0.26)
+  const color = t.armed ? 0xd2553f : 0x8a7f74
+  const g = new Graphics()
+    .poly([0, -r, r * 0.95, r * 0.75, -r * 0.95, r * 0.75], true)
+    .fill({ color: 0x1a0d0a, alpha: 0.85 })
+    .stroke({ width: Math.max(2, r * 0.14), color })
+  g.rect(-r * 0.07, -r * 0.45, r * 0.14, r * 0.62).fill(color)
+  g.circle(0, r * 0.42, r * 0.09).fill(color)
+  root.addChild(g)
+  root.alpha = t.armed ? 1 : 0.7
 }

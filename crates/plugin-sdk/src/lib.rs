@@ -74,6 +74,35 @@ pub enum Effect {
     CreateScene(NewScene),
     /// Событие клиентским скриптам плагина у всех за столом.
     Client { event: Value },
+    /// Предпросмотр в форме кнопки плагина (только тому, кто нажал).
+    Preview(Preview),
+}
+
+/// Предпросмотр результата команды: картинка и точки выбора на ней.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    /// PNG в base64.
+    pub png: String,
+    pub width: u32,
+    pub height: u32,
+    /// Точки на картинке: щелчок ставит значение поля формы.
+    #[serde(default)]
+    pub spots: Vec<PreviewSpot>,
+    /// Подпись под картинкой.
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Точка выбора на предпросмотре (координаты — доли ширины и высоты).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewSpot {
+    pub field: String,
+    pub value: Value,
+    pub x: f32,
+    pub y: f32,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -92,6 +121,53 @@ pub struct NewScene {
     pub walls: Vec<NewWall>,
     #[serde(default)]
     pub map: Option<NewMap>,
+    /// Источники света (факелы).
+    #[serde(default)]
+    pub lights: Vec<NewLight>,
+    /// Картинки, на которые ссылаются объекты.
+    #[serde(default)]
+    pub images: Vec<NewImage>,
+    /// Объекты на карте (картинки, у системы — сундуки).
+    #[serde(default)]
+    pub objects: Vec<NewObject>,
+    /// Клетки, открытые от тумана сразу (комната входа).
+    #[serde(default)]
+    pub reveal: Vec<[u32; 2]>,
+}
+
+/// Источник света в пикселях карты.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewLight {
+    pub x: f32,
+    pub y: f32,
+    /// Яркий и тусклый свет, футы.
+    pub bright: u16,
+    pub dim: u16,
+    pub color: String,
+    #[serde(default)]
+    pub flame: bool,
+}
+
+/// Картинка из пакета плагина: base64 и расширение (`png`, `webp`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewImage {
+    pub key: String,
+    pub data: String,
+    pub ext: String,
+}
+
+/// Объект на карте в пикселях; `image` — ключ из `images` (пусто — без
+/// картинки), `system` — данные игровой системы (у D&D — сундук).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewObject {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    #[serde(default)]
+    pub image: String,
+    #[serde(default)]
+    pub system: serde_json::Map<String, Value>,
 }
 
 /// Стена в пикселях карты; `door` — дверь.
@@ -103,6 +179,9 @@ pub struct NewWall {
     pub y2: f32,
     #[serde(default)]
     pub door: bool,
+    /// Тайная дверь: игроки видят стену, пока её не найдут.
+    #[serde(default)]
+    pub secret: bool,
 }
 
 /// Картинка карты: PNG в base64 и её размер на доске.

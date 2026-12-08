@@ -110,6 +110,10 @@ pub enum BattleAction {
     EndConcentration {
         token: String,
     },
+    /// «Рывок»: действие за дополнительное движение.
+    Dash {
+        token: String,
+    },
 }
 
 /// Полёт снаряда или вспышка заклинания на сцене.

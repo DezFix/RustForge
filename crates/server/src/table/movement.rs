@@ -21,20 +21,24 @@ pub(super) struct ShownMovement {
 impl Table {
     pub(super) fn save_walk(
         &self,
-        inner: &mut Inner,
-        si: usize,
-        ti: usize,
+        state: &mut Inner,
+        (si, ti): (usize, usize),
         moved: &Token,
+        path: &[Cell],
         traps: &[usize],
         combat: Option<&str>,
     ) -> Result<(), String> {
-        let inner = &mut inner.world;
+        let inner = &mut state.world;
         let sd = &mut inner.scenes[si];
         let notes: Vec<_> = traps
             .iter()
             .map(|&i| {
                 let mut note = sd.notes[i].clone();
-                note.mechanism = Some(rustforge_protocol::NoteMechanism::Trap { armed: false });
+                // Сработавшую ловушку видели: метка уходит игрокам.
+                note.mechanism = Some(rustforge_protocol::NoteMechanism::Trap {
+                    armed: false,
+                    found: Some(true),
+                });
                 (i, note)
             })
             .collect();
@@ -65,38 +69,33 @@ impl Table {
                 self.send(Outbound::to(Visibility::Only(vec![owner.clone()]), message));
             }
         }
+        let scene_id = sd.scene.id.clone();
+        let mut sprung = Vec::new();
         for (i, note) in notes {
             sd.notes[i] = note.clone();
+            sprung.push(note.id.clone());
             self.send(Outbound::to(
                 Visibility::Master,
                 ServerMsg::NoteUpsert {
-                    scene_id: sd.scene.id.clone(),
+                    scene_id: scene_id.clone(),
                     note,
                 },
             ));
         }
-        Ok(())
-    }
-
-    pub(super) fn dash(&self, actor: &str, id: &str) -> Result<(), String> {
-        let mut inner = self.lock();
-        if inner
-            .turn_token(actor)
-            .is_none_or(|(_, token)| token.id != id)
-        {
-            return Err("Рывок доступен только в свой ход.".into());
+        // Правила ловушки — у системы (спасбросок, урон). Шаг уже сохранён,
+        // поэтому ошибка системы его не отменяет, а уходит мастеру.
+        let system = state.system.clone();
+        let mut results: Vec<_> = sprung
+            .iter()
+            .map(|note| system.trap_sprung(self, &mut state.world, &scene_id, note, &moved.id))
+            .collect();
+        results.push(system.token_moved(self, &mut state.world, &scene_id, &moved.id, path));
+        for reason in results.into_iter().filter_map(Result::err) {
+            self.send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::Denied { reason },
+            ));
         }
-        let mut combat = inner.combat.clone().expect("есть текущий ход");
-        if combat.movement.dashed {
-            return Err("Рывок уже использован в этом ходу.".into());
-        }
-        combat.movement.dashed = true;
-        let state = serde_json::to_string(&combat).map_err(|e| e.to_string())?;
-        inner.store.set_meta(META_COMBAT, &state).map_err(|e| {
-            tracing::error!("не удалось сохранить рывок: {e:#}");
-            "Не удалось сохранить рывок.".to_owned()
-        })?;
-        inner.combat = Some(combat);
         Ok(())
     }
 
@@ -120,20 +119,21 @@ impl Table {
             return Ok(());
         }
         let mut combat = inner.combat.clone().expect("есть текущий ход");
-        let limit = combat.movement.limit(inner.walking_speed(token));
-        let plan = MovementPlan::new(
-            inner,
-            sd,
-            token,
-            Some(limit.saturating_sub(combat.movement.used)),
-            actor,
-            Some(dest),
-        );
+        // Без ресурса движения система ход по карте не ограничивает.
+        let remaining = combat.movement(&token.id).map(|m| m.left);
+        let plan = MovementPlan::new(inner, sd, token, remaining, actor, Some(dest));
         let mut path = plan
             .path_to(dest)
             .ok_or("Эта клетка вне доступного маршрута.")?;
-        let traps = sd.stop_at_trap(token, &mut path);
-        combat.movement.used += (path.len() - 1) as u16 * FEET_PER_STEP;
+        let traps = sd.stop_at_trap(token, &mut path, &|n, t| inner.system.trap_fires(n, t));
+        let walked = (path.len() - 1) as u16 * FEET_PER_STEP;
+        if let Some(m) = combat
+            .budgets
+            .get_mut(&token.id)
+            .and_then(|list| list.iter_mut().find(|r| r.movement))
+        {
+            m.left = m.left.saturating_sub(walked);
+        }
 
         let mut moved = token.clone();
         [moved.col, moved.row] = *path.last().expect("маршрут содержит начало");
@@ -152,9 +152,9 @@ impl Table {
         let state = serde_json::to_string(&combat).map_err(|e| e.to_string())?;
         self.save_walk(
             inner,
-            scene_index,
-            token_index,
+            (scene_index, token_index),
             &moved,
+            &path,
             &traps,
             Some(&state),
         )?;
@@ -173,19 +173,25 @@ impl Table {
 }
 
 pub(super) trait TrapScene {
-    fn stop_at_trap(&self, token: &Token, path: &mut Vec<Cell>) -> Vec<usize>;
+    /// Обрезать маршрут на первой взведённой ловушке, которая срабатывает
+    /// на токен (`fires` — решение системы); вернуть индексы заметок.
+    fn stop_at_trap(&self, token: &Token, path: &mut Vec<Cell>, fires: TrapFilter) -> Vec<usize>;
 }
 
+/// Срабатывает ли ловушка-заметка на токен.
+pub(super) type TrapFilter<'a> = &'a dyn Fn(&rustforge_protocol::Note, &Token) -> bool;
+
 impl TrapScene for SceneData {
-    fn stop_at_trap(&self, token: &Token, path: &mut Vec<Cell>) -> Vec<usize> {
+    fn stop_at_trap(&self, token: &Token, path: &mut Vec<Cell>, fires: TrapFilter) -> Vec<usize> {
         let width = footprint_width(self.scene.grid.kind, token);
         let mut first = path.len();
         let mut triggered = Vec::new();
         for (i, note) in self.notes.iter().enumerate() {
             if !matches!(
                 note.mechanism,
-                Some(rustforge_protocol::NoteMechanism::Trap { armed: true })
-            ) {
+                Some(rustforge_protocol::NoteMechanism::Trap { armed: true, .. })
+            ) || !fires(note, token)
+            {
                 continue;
             }
             let (x, y) = super::vision::cell_at(&self.scene.grid, (note.x, note.y));
@@ -242,9 +248,8 @@ impl Inner {
 
     pub(super) fn movement_for(&self, viewer: &str) -> Option<MovementView> {
         let (sd, token) = self.turn_token(viewer)?;
-        let movement = self.combat.as_ref()?.movement;
-        let limit = movement.limit(self.walking_speed(token));
-        let remaining = limit.saturating_sub(movement.used);
+        let movement = self.combat.as_ref()?.movement(&token.id)?.clone();
+        let (remaining, limit) = (movement.left, movement.max);
         let plan = MovementPlan::new(self, sd, token, Some(remaining), viewer, None);
         Some(MovementView {
             scene_id: sd.scene.id.clone(),
@@ -253,7 +258,6 @@ impl Inner {
             cells: plan.cells,
             remaining,
             limit,
-            dashed: movement.dashed,
         })
     }
 

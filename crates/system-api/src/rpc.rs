@@ -38,6 +38,9 @@ pub struct SceneSnap {
     pub walls: Vec<Wall>,
     #[serde(default)]
     pub lights: Vec<Light>,
+    /// Заметки мастера (у D&D — правила ловушек).
+    #[serde(default)]
+    pub notes: Vec<rustforge_protocol::Note>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -133,6 +136,14 @@ pub enum StoreOp {
         scene: String,
         object: Box<SceneObject>,
     },
+    SaveNote {
+        scene: String,
+        note: Box<rustforge_protocol::Note>,
+    },
+    SaveWall {
+        scene: String,
+        wall: Box<rustforge_protocol::vision::Wall>,
+    },
     SaveScene {
         scene: Box<Scene>,
     },
@@ -217,11 +228,25 @@ pub enum RpcCall {
         ended: Option<String>,
         started: Option<String>,
     },
+    TrapFires {
+        note: Box<rustforge_protocol::Note>,
+        token: Box<Token>,
+    },
+    TrapSprung {
+        scene: String,
+        note: String,
+        token: String,
+    },
+    TokenMoved {
+        scene: String,
+        token: String,
+        path: Vec<[i32; 2]>,
+    },
     ChangeHp {
         token: String,
         change: HpChange,
     },
-    InitiativeBonus {
+    InitiativeFormula {
         token: Box<Token>,
     },
     IsCondition {
@@ -229,6 +254,25 @@ pub enum RpcCall {
     },
     Speed {
         token: Box<Token>,
+    },
+    TurnResources {
+        token: Box<Token>,
+    },
+    Resources,
+    IsDown {
+        token: Box<Token>,
+    },
+    CanAct {
+        token: Box<Token>,
+    },
+    CardButtons {
+        body: Box<rustforge_protocol::ChatBody>,
+    },
+    ChatButton {
+        actor: String,
+        entry: Box<ChatEntry>,
+        button: String,
+        tokens: Vec<String>,
     },
     HeroCard {
         hero: Box<ActorRecord>,
@@ -291,6 +335,7 @@ impl RpcCall {
             self,
             Self::Info
                 | Self::IsCondition { .. }
+                | Self::TrapFires { .. }
                 | Self::HeroCard { .. }
                 | Self::MaskToken { .. }
                 | Self::MaskObject { .. }
@@ -311,7 +356,10 @@ impl RpcCall {
                 | Self::EndCombat
                 | Self::NewRound { .. }
                 | Self::TurnChanged { .. }
+                | Self::TrapSprung { .. }
+                | Self::TokenMoved { .. }
                 | Self::ChangeHp { .. }
+                | Self::ChatButton { .. }
                 | Self::FinishRest { .. }
         )
     }
@@ -429,6 +477,7 @@ mod host {
                         objects: s.objects.clone(),
                         walls: s.walls.clone(),
                         lights: s.lights.clone(),
+                        notes: s.notes.clone(),
                     })
                     .collect(),
                 active: world.active.clone(),
@@ -467,6 +516,7 @@ mod host {
                     sd.objects = snap.objects;
                     sd.walls = snap.walls;
                     sd.lights = snap.lights;
+                    sd.notes = snap.notes;
                 }
             }
             if world.scene(&self.active).is_some() {
@@ -507,6 +557,8 @@ mod host {
                 Self::DeleteRecipe { id } => store.delete_recipe(id),
                 Self::SaveToken { scene, token } => store.save_token(scene, token),
                 Self::SaveObject { scene, object } => store.save_object(scene, object),
+                Self::SaveNote { scene, note } => store.save_note(scene, note),
+                Self::SaveWall { scene, wall } => store.save_wall(scene, wall),
                 Self::SaveScene { scene } => store.save_scene(scene),
                 Self::SaveCampaign { campaign } => store.save_campaign(campaign),
                 Self::AppendChat { entry } => store.append_chat(entry),

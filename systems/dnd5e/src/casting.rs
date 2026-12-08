@@ -147,6 +147,45 @@ pub struct HeroAction {
     /// Почему действие сейчас недоступно.
     #[serde(default)]
     pub unavailable: Option<String>,
+    /// Ресурс хода, который тратит действие в бою: `action`, `bonus`, `reaction`.
+    #[serde(default)]
+    pub cost: String,
+}
+
+/// Ресурсы хода D&D 5e.
+pub const ACTION: &str = "action";
+pub const BONUS: &str = "bonus";
+pub const REACTION: &str = "reaction";
+pub const MOVEMENT: &str = "movement";
+
+/// Чем платит заклинание: по времени накладывания из SRD.
+pub fn spell_cost(sp: &crate::srd::Spell) -> &'static str {
+    let time = sp.time.to_lowercase();
+    if time.starts_with("бонусное") {
+        BONUS
+    } else if time.starts_with("реакция") {
+        REACTION
+    } else {
+        ACTION
+    }
+}
+
+/// Чем платит предмет: зелье пьют бонусным действием, остальное — действие.
+pub fn item_cost(t: &crate::inventory::ItemTemplate, item: &str) -> &'static str {
+    if t.kind.to_lowercase() == "зелье" || item.contains("potion") {
+        BONUS
+    } else {
+        ACTION
+    }
+}
+
+/// Подпись траты для строки действия (обычное действие не подписывается).
+fn cost_note(cost: &str) -> Option<&'static str> {
+    match cost {
+        BONUS => Some("бонусное"),
+        REACTION => Some("реакция"),
+        _ => None,
+    }
 }
 
 /// Список действий героя: оружие, заклинания, расходники.
@@ -163,8 +202,21 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             ranged: a.ranged,
             level: 0,
             unavailable: None,
+            cost: ACTION.into(),
         });
     }
+    out.push(HeroAction {
+        id: "dash:".into(),
+        group: ActionGroup::Attack,
+        name: "Рывок".into(),
+        detail: format!("+{} фт движения", d.speed),
+        aim: ActionAim::None,
+        area: None,
+        ranged: false,
+        level: 0,
+        unavailable: None,
+        cost: ACTION.into(),
+    });
     let mut spells: Vec<_> = known_spells(s)
         .iter()
         .filter_map(|id| rules::spell(id))
@@ -182,6 +234,8 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         if area.is_some() {
             detail.push("область".into());
         }
+        let cost = spell_cost(sp);
+        detail.extend(cost_note(cost).map(str::to_owned));
         out.push(HeroAction {
             id: format!("spell:{}", sp.id),
             group: ActionGroup::Spell,
@@ -201,6 +255,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             ranged: sp.range != "Касание",
             level: sp.level,
             unavailable: slot_for(s, d, sp.level).err(),
+            cost: cost.into(),
         });
     }
     for it in &s.inventory {
@@ -223,6 +278,8 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         } else if let Some(f) = &t.formula {
             detail.push(f.clone());
         }
+        let cost = item_cost(t, &it.item);
+        detail.extend(cost_note(cost).map(str::to_owned));
         let unavailable = if t.attunement && !inst.attuned {
             Some("Сначала настройтесь на предмет.".to_owned())
         } else if t.max_charges > 0 && inst.charges == 0 {
@@ -242,7 +299,32 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             ranged: false,
             level: 0,
             unavailable,
+            cost: cost.into(),
         });
     }
     out
+}
+
+#[cfg(test)]
+mod cost_tests {
+    use super::*;
+
+    #[test]
+    fn spells_and_items_pay_with_the_right_turn_resource() {
+        let cost = |id: &str| spell_cost(rules::spell(id).expect("заклинание SRD"));
+        assert_eq!(cost("shield"), REACTION, "Щит — реакция");
+        assert_eq!(cost("healing-word"), BONUS, "Лечащее слово — бонусное");
+        assert_eq!(cost("fire-bolt"), ACTION);
+        let potion = crate::inventory::ItemTemplate {
+            kind: "Зелье".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            item_cost(&potion, "potion-of-healing"),
+            BONUS,
+            "зелье — бонусное"
+        );
+        let rope = crate::inventory::ItemTemplate::default();
+        assert_eq!(item_cost(&rope, "rope"), ACTION);
+    }
 }

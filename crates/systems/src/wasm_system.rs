@@ -33,6 +33,8 @@ const PUBLIC: &str = "public";
 const CARD: &str = "card";
 const MAX_TEXT: usize = 2000;
 const MAX_NAME: usize = 64;
+/// Хиты — единственный ресурс систем из SDK.
+const HP: &str = "hp";
 
 /// Намерения игроков и мастера к системе из пакета.
 #[derive(Debug, Clone, Deserialize)]
@@ -185,7 +187,7 @@ impl WasmSystem {
                     actor: t.character.clone(),
                     col: t.col,
                     row: t.row,
-                    hp: t.hp.map(to_sdk_hp),
+                    hp: t.resource(HP).map(to_sdk_hp),
                     conditions: t.conditions.clone(),
                     data: token_data(t),
                     public,
@@ -296,18 +298,13 @@ impl WasmSystem {
                 .as_deref()
                 .filter(|id| world.characters.iter().any(|c| &c.id == id));
             if nested || hero.is_none() {
-                changes.token(world, pos).hp = Some(from_sdk_hp(hp));
+                changes
+                    .token(world, pos)
+                    .set_resource(HP, Some(from_sdk_hp(hp)));
                 continue;
             }
             // Хиты персонажа живут в его листе: переносим их туда правилами системы.
-            for change in hp_changes(
-                token.hp.unwrap_or(TokenHp {
-                    current: 0,
-                    max: 0,
-                    temp: 0,
-                }),
-                from_sdk_hp(hp),
-            ) {
+            for change in hp_changes(token.resource(HP).unwrap_or_default(), from_sdk_hp(hp)) {
                 let actor = self.token_actor(world, &token);
                 let actor = match world.characters.iter().position(|c| c.id == actor.id) {
                     Some(i) => changes.heroes.get(&i).map(actor_view).unwrap_or(actor),
@@ -553,9 +550,9 @@ fn sync_tokens(world: &World, changes: &mut Changes, record: &ActorRecord) {
                 continue;
             }
             let current = changes.tokens.get(&(si, ti)).unwrap_or(t);
-            if current.hp != hp || current.health != card.health {
+            if current.resource(HP) != hp || current.health != card.health {
                 let t = changes.token(world, (si, ti));
-                t.hp = hp;
+                t.set_resource(HP, hp);
                 t.health = card.health.clone();
             }
         }
@@ -626,6 +623,15 @@ impl GameSystem for WasmSystem {
     }
 
     fn prepare(&self, world: &mut World) -> anyhow::Result<()> {
+        // Хиты из миров до полос переходят в ресурс `hp`.
+        for t in world.scenes.iter_mut().flat_map(|s| s.tokens.iter_mut()) {
+            if let Some(hp) = t.legacy_hp.take() {
+                t.set_resource(HP, Some(hp));
+                if t.bars.is_empty() {
+                    t.bars.push(HP.into());
+                }
+            }
+        }
         for i in 0..world.characters.len() {
             let mut record = world.characters[i].clone();
             if record.system.0.get(DATA).is_none() {
@@ -740,15 +746,18 @@ impl GameSystem for WasmSystem {
         world.commit(&|o| host.send(o), changes, &records, None, false)
     }
 
-    fn initiative_bonus(&self, world: &World, token: &Token) -> i32 {
-        if let Some(c) = world.hero_at(token) {
-            return card(c).initiative;
-        }
-        self.call(&Call::Derive {
-            actor: self.token_actor(world, token),
-        })
-        .and_then(|a| parse::<Derived>(a.value))
-        .map_or(0, |d| d.card.initiative)
+    /// У систем из SDK инициатива — к20 плюс значение из карточки.
+    fn initiative_formula(&self, world: &World, token: &Token) -> String {
+        let bonus = if let Some(c) = world.hero_at(token) {
+            card(c).initiative
+        } else {
+            self.call(&Call::Derive {
+                actor: self.token_actor(world, token),
+            })
+            .and_then(|a| parse::<Derived>(a.value))
+            .map_or(0, |d| d.card.initiative)
+        };
+        format!("1d20{bonus:+}")
     }
 
     fn is_condition(&self, id: &str) -> bool {
@@ -786,7 +795,10 @@ impl GameSystem for WasmSystem {
                 folder: None,
             },
             darkvision: card.darkvision,
-            hp: card.hp.map(from_sdk_hp),
+            resources: card
+                .hp
+                .map(|hp| [(HP.to_owned(), from_sdk_hp(hp))].into())
+                .unwrap_or_default(),
             health: card.health,
             death_save: false,
         }
@@ -805,7 +817,34 @@ impl GameSystem for WasmSystem {
         SystemData::default()
     }
 
-    fn mask_token(&self, _token: &mut Token) {}
+    /// Хиты чужих токенов игрокам — словом.
+    fn mask_token(&self, token: &mut Token) {
+        if token.owner.is_none()
+            && token.character.is_none()
+            && let Some(hp) = token.resource(HP)
+        {
+            token.health = Some(rustforge_protocol::combat::health_word(&hp).to_owned());
+        }
+    }
+
+    /// У систем из SDK есть только хиты.
+    fn resources(&self) -> Vec<rustforge_protocol::combat::ResourceDef> {
+        vec![rustforge_protocol::combat::ResourceDef {
+            id: HP.into(),
+            label: "Хиты".into(),
+            color: "#c0392b".into(),
+        }]
+    }
+
+    fn is_down(&self, token: &Token) -> bool {
+        token
+            .resource(HP)
+            .is_some_and(|hp| hp.max > 0 && hp.current == 0)
+    }
+
+    fn can_act(&self, token: &Token) -> bool {
+        !self.is_down(token) || token.character.is_some()
+    }
 
     fn mask_object(&self, _object: &mut SceneObject) -> bool {
         true

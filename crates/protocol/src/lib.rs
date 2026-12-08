@@ -15,6 +15,7 @@ pub mod atmosphere;
 pub mod combat;
 pub mod drawing;
 pub mod hero;
+pub mod mechanism;
 pub mod plugin;
 pub mod progress;
 pub mod sheet;
@@ -196,6 +197,30 @@ pub enum ClientMsg {
     ToggleDoor {
         id: String,
     },
+    /// Поставить механизм (мастер).
+    CreateMechanism {
+        scene_id: String,
+        id: Option<String>,
+        mechanism: mechanism::MechanismDraft,
+    },
+    UpdateMechanism {
+        id: String,
+        mechanism: mechanism::MechanismDraft,
+    },
+    DeleteMechanism {
+        id: String,
+    },
+    /// Потянуть рычаг или нажать кнопку. Игрок — своим токеном рядом с
+    /// механизмом; мастер — без токена.
+    UseMechanism {
+        id: String,
+        #[serde(default)]
+        token: Option<String>,
+    },
+    /// Проверить связи механизма до игры (мастер): что он откроет и зажжёт.
+    CheckMechanism {
+        id: String,
+    },
     SetAtmosphere {
         scene_id: String,
         atmosphere: atmosphere::Atmosphere,
@@ -354,9 +379,6 @@ pub enum ClientMsg {
     RollInitiative,
     /// Следующий ход: мастер или тот, чей сейчас ход («Конец хода»).
     NextTurn,
-    Dash {
-        token: String,
-    },
     SetInitiative {
         token: String,
         value: i32,
@@ -378,11 +400,13 @@ pub enum ClientMsg {
         condition: String,
         on: bool,
     },
-    /// «Применить» бросок урона или лечения из летописи к токенам.
-    ApplyRoll {
+    /// Кнопка под записью летописи: ядро проверяет, кому она доступна, и
+    /// передаёт системе вместе с выбранными целями.
+    ChatButton {
         entry: u32,
+        button: String,
+        #[serde(default)]
         tokens: Vec<String>,
-        mode: combat::ApplyMode,
     },
     /// Шаблон области заклинания на карте (видят все на сцене); `None` — убрать.
     AreaTemplate {
@@ -423,6 +447,11 @@ pub enum Catalog {
 pub enum ServerMsg {
     TrapTriggered {
         token: String,
+    },
+    /// Найденные ловушки сцены (игрокам — после обнаружения или срабатывания).
+    TrapMarks {
+        scene_id: String,
+        traps: Vec<TrapMark>,
     },
     Calendar {
         campaign_id: String,
@@ -615,6 +644,19 @@ pub enum ServerMsg {
         scene_id: String,
         id: String,
     },
+    /// Механизм (мастеру — со связями, игрокам — видимый и без связей).
+    MechanismUpsert {
+        scene_id: String,
+        mechanism: mechanism::Mechanism,
+    },
+    MechanismRemove {
+        scene_id: String,
+        id: String,
+    },
+    /// Итог проверки связей механизма (мастеру).
+    MechanismCheck {
+        check: mechanism::MechanismCheck,
+    },
     /// Что видят игроки: туман, глаза токенов, свет. Игрокам — без того, что под туманом.
     Vision {
         scene_id: String,
@@ -635,6 +677,13 @@ pub enum ServerMsg {
         plugin: String,
         #[ts(type = "unknown")]
         event: serde_json::Value,
+    },
+    /// Предпросмотр команды плагина (только мастеру, открывшему форму).
+    PluginPreview {
+        plugin: String,
+        /// Команда кнопки, чья форма показывает предпросмотр.
+        command: String,
+        preview: plugin::PluginPreview,
     },
     /// Плагин упал или нарушил права (только мастеру).
     PluginError {
@@ -788,6 +837,9 @@ pub struct GameSystemInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sheets: Option<sheet::SystemSheets>,
+    /// Ресурсы, которые можно показать полосой на токене.
+    #[serde(default)]
+    pub resources: Vec<combat::ResourceDef>,
 }
 
 /// Содержимое одной сцены глазами получателя.
@@ -812,6 +864,12 @@ pub struct SceneContent {
     /// Рисунки участников (видят все на сцене).
     #[serde(default)]
     pub drawings: Vec<drawing::Drawing>,
+    /// Механизмы (игрокам — видимые и без связей).
+    #[serde(default)]
+    pub mechanisms: Vec<mechanism::Mechanism>,
+    /// Найденные ловушки (место без описания).
+    #[serde(default)]
+    pub traps: Vec<TrapMark>,
 }
 
 /// Структура мира для мастера.
@@ -1010,9 +1068,17 @@ pub struct Token {
     /// Привязанный герой (портрет, имя, владелец берутся у него).
     #[serde(default)]
     pub character: Option<String>,
-    /// Хиты (у токена героя — из листа героя).
+    /// Ресурсы системы на токене (id ресурса → значение). У токена героя
+    /// их ведёт система по листу героя.
     #[serde(default)]
-    pub hp: Option<combat::TokenHp>,
+    pub resources: std::collections::BTreeMap<String, combat::ResourceValue>,
+    /// Какие ресурсы показывают полосы (до двух), выбирает мастер.
+    #[serde(default)]
+    pub bars: Vec<String>,
+    /// Хиты из миров до полос; система переносит их в `resources`.
+    #[serde(default, rename = "hp", skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub legacy_hp: Option<combat::ResourceValue>,
     /// Состояния SRD (id: `prone`, `poisoned`…).
     #[serde(default)]
     pub conditions: Vec<String>,
@@ -1038,6 +1104,25 @@ pub struct Token {
     pub vision: Option<vision::TokenVision>,
 }
 
+impl Token {
+    /// Значение ресурса системы на токене.
+    pub fn resource(&self, id: &str) -> Option<combat::ResourceValue> {
+        self.resources.get(id).copied()
+    }
+
+    /// Поставить или убрать ресурс.
+    pub fn set_resource(&mut self, id: &str, value: Option<combat::ResourceValue>) {
+        match value {
+            Some(v) => {
+                self.resources.insert(id.to_owned(), v);
+            }
+            None => {
+                self.resources.remove(id);
+            }
+        }
+    }
+}
+
 /// Поля токена, которые задаёт мастер при создании и правке.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1056,7 +1141,13 @@ pub struct TokenDraft {
     #[serde(default)]
     pub character: Option<String>,
     #[serde(default)]
-    pub hp: Option<combat::TokenHp>,
+    pub resources: std::collections::BTreeMap<String, combat::ResourceValue>,
+    #[serde(default)]
+    pub bars: Vec<String>,
+    /// Хиты из заготовок до полос.
+    #[serde(default, rename = "hp", skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub legacy_hp: Option<combat::ResourceValue>,
     #[serde(default)]
     pub conditions: Vec<String>,
     #[serde(default)]
@@ -1098,8 +1189,45 @@ pub struct ObjectDraft {
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
 pub enum NoteMechanism {
-    Lever { door: String },
-    Trap { armed: bool },
+    Lever {
+        door: String,
+    },
+    Trap {
+        armed: bool,
+        /// Ловушку обнаружили или она сработала: игроки видят её метку.
+        #[serde(default)]
+        #[ts(optional)]
+        found: Option<bool>,
+    },
+}
+
+/// Найденная ловушка глазами игрока: только место и взведена ли.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TrapMark {
+    pub id: String,
+    pub x: f32,
+    pub y: f32,
+    pub armed: bool,
+}
+
+impl Note {
+    /// Метка ловушки для игроков, если ловушку уже нашли.
+    pub fn trap_mark(&self) -> Option<TrapMark> {
+        match self.mechanism {
+            Some(NoteMechanism::Trap {
+                armed,
+                found: Some(true),
+            }) => Some(TrapMark {
+                id: self.id.clone(),
+                x: self.x,
+                y: self.y,
+                armed,
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// Заметка мастера на карте (игрокам не отправляется никогда); координаты — пиксели сцены.
@@ -1115,6 +1243,10 @@ pub struct Note {
     pub y: f32,
     pub title: String,
     pub text: String,
+    /// Данные игровой системы на заметке (у D&D — правила ловушки).
+    #[serde(flatten)]
+    #[ts(skip)]
+    pub system: SystemData,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -1185,6 +1317,40 @@ pub struct ChatEntry {
     pub author: Author,
     pub audience: Audience,
     pub body: ChatBody,
+    /// Кнопки карточки, которые объявила система («Применить урон»,
+    /// «Половину»). Нажатие — намерение [`ClientMsg::ChatButton`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<CardButton>,
+}
+
+/// Кнопка под записью летописи.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CardButton {
+    /// Что сделать — решает система.
+    pub id: String,
+    pub label: String,
+    /// Кто может нажать.
+    #[serde(default)]
+    pub who: ButtonWho,
+    /// Нужны выбранные на карте токены (цели).
+    #[serde(default)]
+    pub targets: bool,
+}
+
+/// Кому доступна кнопка карточки.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ButtonWho {
+    /// Только мастеру.
+    #[default]
+    Master,
+    /// Мастеру и автору записи.
+    Author,
+    /// Всем, кто видит запись.
+    Everyone,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

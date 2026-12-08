@@ -10,6 +10,9 @@
 mod atmosphere;
 mod combat;
 mod drawings;
+#[cfg(test)]
+mod mechanism_tests;
+mod mechanisms;
 mod movement;
 #[cfg(test)]
 mod plugin_tests;
@@ -146,6 +149,7 @@ impl Table {
                 walls: store.walls(&scene.id)?,
                 lights: store.lights(&scene.id)?,
                 drawings: store.drawings(&scene.id)?,
+                mechanisms: store.mechanisms(&scene.id)?,
                 revealed: store.fog(&scene.id)?.into_iter().collect(),
                 ..SceneData::new(scene)
             });
@@ -190,6 +194,8 @@ impl Table {
             lights: Vec::new(),
             vision: Default::default(),
             drawings: Vec::new(),
+            mechanisms: Vec::new(),
+            traps: Vec::new(),
         };
         let mut world = World {
             store,
@@ -260,6 +266,18 @@ impl Table {
             shown_movement: Default::default(),
             next_conn: 0,
         };
+        // Бой из сохранения до ресурсов хода: участникам без них — полный ход.
+        if let Some(mut c) = inner.combat.clone()
+            && c.order.iter().any(|x| !c.budgets.contains_key(&x.token))
+        {
+            for id in c.order.iter().map(|x| x.token.clone()).collect::<Vec<_>>() {
+                if !c.budgets.contains_key(&id) {
+                    let resources = inner.turn_resources(&id);
+                    c.reset(&id, resources);
+                }
+            }
+            inner.combat = Some(c);
+        }
         inner.shown = inner.content_for(inner.active_scene(), false);
         inner.shown_combat = inner.combat_view(false);
         Ok(Arc::new(Self {
@@ -541,6 +559,7 @@ impl Table {
                 version: inner.system.version().to_owned(),
                 read_only: self.read_only.clone(),
                 sheets: inner.system.sheets(),
+                resources: inner.system.resources(),
             },
         }
     }
@@ -595,6 +614,9 @@ impl Table {
                 self.clear_drawings(actor, &scene_id, all)
             }
             ClientMsg::ToggleDoor { id } => self.toggle_door(actor, &id),
+            ClientMsg::UseMechanism { id, token } => {
+                self.use_mechanism(actor, &id, token.as_deref())
+            }
             ClientMsg::PlaybackReport {
                 scene_id,
                 playback,
@@ -633,13 +655,12 @@ impl Table {
             | ClientMsg::EndCombat
             | ClientMsg::RollInitiative
             | ClientMsg::NextTurn
-            | ClientMsg::Dash { .. }
             | ClientMsg::SetInitiative { .. }
             | ClientMsg::JoinCombat { .. }
             | ClientMsg::LeaveCombat { .. }
             | ClientMsg::ChangeHp { .. }
             | ClientMsg::SetCondition { .. }
-            | ClientMsg::ApplyRoll { .. }
+            | ClientMsg::ChatButton { .. }
             | ClientMsg::AreaTemplate { .. }) => self.combat_act(actor, msg),
             ClientMsg::System(msg) => self.system.act(self, actor, msg),
             _ if !is_master => Err("Это может только мастер.".to_owned()),
@@ -659,6 +680,10 @@ impl Table {
             | ClientMsg::SetLighting { .. }
             | ClientMsg::Fog { .. }
             | ClientMsg::FogAll { .. }) => self.vision_act(msg),
+            msg @ (ClientMsg::CreateMechanism { .. }
+            | ClientMsg::UpdateMechanism { .. }
+            | ClientMsg::DeleteMechanism { .. }
+            | ClientMsg::CheckMechanism { .. }) => self.mechanism_act(msg),
             msg @ (ClientMsg::SaveRollTable { .. }
             | ClientMsg::DeleteRollTable { .. }
             | ClientMsg::RollOnTable { .. }) => self.tables_act(msg),
@@ -767,6 +792,7 @@ impl Table {
             at: now_ms(),
             author,
             audience,
+            buttons: inner.system.card_buttons(&body),
             body,
         };
         if let Err(e) = inner.store.append_chat(&entry) {

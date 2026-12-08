@@ -1,4 +1,4 @@
-<!-- Свойства токена (мастер): имя, цвет, размер, владелец, скрытость. -->
+<!-- Свойства токена (мастер): имя, цвет, размер, владелец, полосы, скрытость. -->
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
   import type { Token } from '../protocol/Token'
@@ -44,6 +44,15 @@
   function setRange(e: Event, kind: 'darkvision' | 'truesight') {
     const v = Math.max(0, Math.min(1000, Math.round(Number((e.currentTarget as HTMLInputElement).value) || 0)))
     actions.updateToken(token, { vision: { ...sight, [kind]: v } })
+  }
+
+  /** Ресурсы, которые система умеет показывать полосой. */
+  const resources = $derived(table.gameSystem?.resources ?? [])
+
+  function setBar(i: number, id: string) {
+    const bars = [token.bars[0] ?? '', token.bars[1] ?? '']
+    bars[i] = id
+    actions.updateToken(token, { bars: bars.filter((b, k) => b && bars.indexOf(b) === k) })
   }
 
   function toLibrary() {
@@ -112,6 +121,20 @@
       </select>
     </label>
   </div>
+
+  {#if resources.length}
+    <div class="two">
+      {#each [0, 1] as i (i)}
+        <label>
+          <span class="lab">Полоса {i + 1}</span>
+          <select class="f" value={token.bars[i] ?? ''} onchange={(e) => setBar(i, (e.currentTarget as HTMLSelectElement).value)}>
+            <option value="">— нет —</option>
+            {#each resources as r (r.id)}<option value={r.id}>{r.label}</option>{/each}
+          </select>
+        </label>
+      {/each}
+    </div>
+  {/if}
 
   <button class="b wide hide" class:on={token.hidden} onclick={() => actions.updateToken(token, { hidden: !token.hidden })}>
     <Icon name={token.hidden ? 'eyeoff' : 'eye'} size={16} />

@@ -1,4 +1,4 @@
-<!-- Миниатюра сцены: картинка карты или поле с сеткой. -->
+<!-- Миниатюра сцены: картинка карты или стандартная иллюстрация. -->
 <script lang="ts">
   import type { SceneSummary } from '../protocol/SceneSummary'
   import type { TableLink } from '../table/state.svelte'
@@ -8,20 +8,20 @@
 
   $effect(() => {
     const asset = scene.map?.asset
+    let active = true
     url = null
-    if (asset) link.mediaUrl(asset).then((u) => (url = u)).catch(() => {})
+    if (asset) void link.mediaUrl(asset).then((u) => { if (active) url = u }).catch(() => {})
+    return () => { active = false }
   })
-
-  const hex = $derived(scene.grid.kind === 'hexRows' || scene.grid.kind === 'hexCols')
 </script>
 
-<div class="thumb" class:hex>
-  {#if url}<img src={url} alt="" />{:else}<div class="grid"></div>{/if}
+<div class="thumb">
+  {#key url}
+    <img src={url ?? '/art/scene-dungeon.webp'} alt="" onerror={() => (url = null)} />
+  {/key}
 </div>
 
 <style>
   .thumb { width: 100%; height: 100%; background: #2a2520; overflow: hidden; box-shadow: inset 0 0 0 2px #000; }
   img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .grid { width: 100%; height: 100%; background-image: linear-gradient(rgba(0, 0, 0, .45) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 0, 0, .45) 1px, transparent 1px); background-size: 14px 14px; }
-  .hex .grid { background-image: radial-gradient(circle, rgba(0, 0, 0, .5) 1.2px, transparent 1.5px); background-size: 12px 10px; }
 </style>

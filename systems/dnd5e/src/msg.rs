@@ -103,6 +103,11 @@ pub enum Dnd5eMsg {
     Economy {
         action: Box<EconomyAction>,
     },
+    /// Правила ловушки на заметке мастера (`None` — снять).
+    SetTrap {
+        note: String,
+        rule: Option<crate::traps::TrapRule>,
+    },
     /// Атаки и заклинания в бою.
     Battle {
         action: Box<BattleAction>,

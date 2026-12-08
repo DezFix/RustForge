@@ -5,7 +5,9 @@
  */
 export type SettingDef = { key: string, label: string, 
 /**
- * `bool`, `number`, `text` или `choice`.
+ * `bool`, `number`, `text` или `choice`; в форме кнопки ещё `campaign`
+ * (выбор кампании), `seed` (число с кнопкой «Другой вариант») и `pick`
+ * (значение выбирают щелчком по точке предпросмотра).
  */
 type: string, default: unknown, 
 /**

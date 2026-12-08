@@ -12,7 +12,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use rustforge_core::vision::{self as geo, Bounds, Pt, Seg};
 use rustforge_protocol::vision::{
-    Eye, Light, LightDraft, Lighting, LitArea, VisionView, Wall, WallDraft,
+    Door, Eye, Light, LightDraft, Lighting, LitArea, VisionView, Wall, WallDraft,
 };
 use rustforge_protocol::{
     ClientMsg, Grid, GridKind, MASTER_ID, SceneContent, SceneObject, ServerMsg, Token,
@@ -58,6 +58,8 @@ impl Table {
             return Err("Дверь заперта.".into());
         }
         door.open = !door.open;
+        // Открытый проход уже не тайна.
+        door.secret &= !door.open;
         let scene_id = sd.scene.id.clone();
         inner
             .store
@@ -90,7 +92,13 @@ impl Table {
                     .iter_mut()
                     .find(|s| s.walls.iter().any(|x| x.id == id))
                     .ok_or("Такой стены нет.")?;
-                *sd.walls.iter_mut().find(|x| x.id == id).unwrap() = w.clone();
+                let old = sd.walls.iter_mut().find(|x| x.id == id).unwrap();
+                // Данные системы мастер не правит: они остаются прежними.
+                let w = Wall {
+                    system: std::mem::take(&mut old.system),
+                    ..w
+                };
+                *old = w.clone();
                 let scene_id = sd.scene.id.clone();
                 inner.persist(|s| s.save_wall(&scene_id, &w));
                 drop(inner);
@@ -227,6 +235,8 @@ impl Table {
 
     pub(super) fn sync_players_locked(&self, inner: &mut Inner, walk: Option<(&str, &[[i32; 2]])>) {
         let mut out = Vec::new();
+        // Нажимные плиты отзываются на любое перемещение токенов.
+        inner.update_plates(&mut out);
 
         // Мастеру: вид каждой сцены, если что-то в нём поменялось.
         for si in 0..inner.scenes.len() {
@@ -324,6 +334,29 @@ impl Table {
                 },
                 &mut out,
             );
+            diff(
+                &before.mechanisms,
+                &now.mechanisms,
+                |m| &m.id,
+                |mechanism| ServerMsg::MechanismUpsert {
+                    scene_id: scene_id.clone(),
+                    mechanism,
+                },
+                |id| ServerMsg::MechanismRemove {
+                    scene_id: scene_id.clone(),
+                    id,
+                },
+                &mut out,
+            );
+            if before.traps != now.traps {
+                out.push(Outbound::to(
+                    Visibility::Players,
+                    ServerMsg::TrapMarks {
+                        scene_id: scene_id.clone(),
+                        traps: now.traps.clone(),
+                    },
+                ));
+            }
             if before.vision != now.vision {
                 out.push(Outbound::to(
                     Visibility::Players,
@@ -408,6 +441,8 @@ impl Inner {
                 lights: sd.lights.clone(),
                 vision: self.vision(sd, true),
                 drawings: sd.drawings.clone(),
+                mechanisms: sd.mechanisms.clone(),
+                traps: sd.notes.iter().filter_map(|n| n.trap_mark()).collect(),
             };
         }
         let mut scene = sd.scene.clone();
@@ -423,6 +458,8 @@ impl Inner {
                 lights: Vec::new(),
                 vision: Default::default(),
                 drawings: Vec::new(),
+                mechanisms: Vec::new(),
+                traps: Vec::new(),
             };
         }
         scene.world_map = None;
@@ -451,6 +488,13 @@ impl Inner {
             lights: Vec::new(),
             vision: view.vision(false),
             drawings: sd.drawings.clone(),
+            mechanisms: sd
+                .mechanisms
+                .iter()
+                .filter(|m| !m.hidden && view.sees_cell([m.col, m.row]))
+                .map(|m| m.public())
+                .collect(),
+            traps: sd.notes.iter().filter_map(|n| n.trap_mark()).collect(),
         }
     }
 
@@ -664,6 +708,9 @@ impl<'a> View<'a> {
     }
 
     fn sees_door(&self, wall: &Wall) -> bool {
+        if wall.hidden_door() {
+            return false;
+        }
         let point = ((wall.x1 + wall.x2) * 0.5, (wall.y1 + wall.y2) * 0.5);
         self.fog_allows(point) && self.seen(point)
     }
@@ -810,7 +857,12 @@ fn wall_from(id: String, d: WallDraft) -> Result<Wall, String> {
         x2: d.x2,
         y2: d.y2,
         blocks: d.blocks,
-        door: d.door,
+        // Открытый проход уже не тайна.
+        door: d.door.map(|door| Door {
+            secret: door.secret && !door.open,
+            ..door
+        }),
+        system: Default::default(),
     })
 }
 

@@ -132,7 +132,7 @@ export async function saveCard(kind: CardKind, token: TokenDraft, sheet: Sheet |
       if (key && !assets[key]) assets[key] = await fetchBlob(await link.mediaUrl(key))
     }
   }
-  const details = heroDetails ?? [token.stat, token.hp && `Хиты ${token.hp.current}/${token.hp.max}`, `${token.size}×${token.size}`].filter(Boolean).join(' · ')
+  const details = heroDetails ?? [token.stat, token.resources.hp && `Хиты ${token.resources.hp.current}/${token.resources.hp.max}`, `${token.size}×${token.size}`].filter(Boolean).join(' · ')
   await save({ id: newId(), kind, name: sheet?.name || token.name, tags: '', path: '', thumb, details }, { token, sheet, assets })
 }
 

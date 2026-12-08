@@ -176,8 +176,8 @@
 
   const used = (id: string) => worlds.filter((w) => w.systemId === id).length
 
-  const ARTS = ['#8b2a1d,#2a1a12', '#3f6a4a,#12201a', '#2c4f8a,#111a2a', '#6a3a8a,#1a1022', '#8a6a1f,#221a0a', '#1f4a55,#0a1a1e']
-  const art = (id: string) => `linear-gradient(135deg,${ARTS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % ARTS.length]})`
+  const covers = ['/art/world-keep.webp', '/art/world-city.webp', '/art/world-ruins.webp']
+  const cover = (id: string) => covers[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % covers.length]
   const plural = (n: number, one: string, few: string, many: string) =>
     `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`
   function when(ms: number) {
@@ -215,7 +215,7 @@
       </div>
       <div class="worlds">
         {#each shown as w (w.id)}
-          <div class="wcard" class:open={w.open} style:background-image={picture(w) ? `url("${picture(w)}")` : art(w.id)}>
+          <div class="wcard" class:open={w.open} style:background-image={`url("${picture(w) ?? cover(w.id)}")`}>
             <span class="tag sys badge">{w.system}</span>
             {#if w.open}<span class="tag ok cur">открыт</span>{/if}
             {#if !isDevMaster}
@@ -250,7 +250,7 @@
       {#each systems as s (s.id)}
         {@const n = used(s.id)}
         <div class="sysrow" class:bad={s.problem}>
-          <div class="art" style:background={s.problem ? '#2228' : art(s.id)}></div>
+          <div class="art" style:background-image={`url("${cover(s.id)}")`}></div>
           <div class="t">
             <b>{s.title}</b>
             {#if s.version}<span class="tag">{s.version}</span>{/if}
@@ -313,7 +313,7 @@
     <div class="syslist">
       {#each usable as s (s.id)}
         <button class="syscard" class:on={newWorld.system === s.id} onclick={() => newWorld && (newWorld.system = s.id)}>
-          <span class="art" style:background={art(s.id)}></span>
+          <span class="art" style:background-image={`url("${cover(s.id)}")`}></span>
           <b>{s.title}</b><small>{s.version}{s.description ? ` · ${s.description}` : ''}</small>
         </button>
       {/each}
@@ -435,6 +435,8 @@
 
   .sysrow { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; background: #0003; }
   .sysrow.bad { border-color: #c9473b88; }
+  .sysrow.bad .art { opacity: .5; }
+  .sysrow .art, .syscard .art { background: #222 center / cover; }
   .sysrow .art { width: 84px; height: 56px; border-radius: 4px; flex: none; }
   .sysrow .t { flex: 1; min-width: 0; }
   .sysrow .t b { font-size: 15px; margin-right: 4px; }

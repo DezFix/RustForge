@@ -7,4 +7,8 @@ export type Door = { open: boolean,
 /**
  * Запертую дверь может открыть мастер.
  */
-locked: boolean, };
+locked: boolean, 
+/**
+ * Тайная: пока её не нашли и не открыли, игроки получают глухую стену.
+ */
+secret: boolean, };

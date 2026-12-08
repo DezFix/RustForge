@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use rustforge_protocol::drawing::Drawing;
+use rustforge_protocol::mechanism::Mechanism;
 use rustforge_protocol::tables::RollTable;
 use rustforge_protocol::vision::{Light, Wall};
 use rustforge_protocol::wiki::PackFile;
@@ -24,7 +25,7 @@ pub use archive::{
     MAX_ARCHIVE_SIZE, export_campaign, export_shared_world, export_world, import_world,
 };
 
-const SCHEMA_VERSION: i32 = 10;
+const SCHEMA_VERSION: i32 = 11;
 pub const DB_FILE: &str = "world.sqlite";
 pub const ASSETS_DIR: &str = "assets";
 
@@ -63,6 +64,7 @@ enum Kind {
     Drawings,
     Packs,
     RollTables,
+    Mechanisms,
 }
 
 impl Kind {
@@ -84,6 +86,7 @@ impl Kind {
             Self::Drawings => "drawings",
             Self::Packs => "packs",
             Self::RollTables => "roll_tables",
+            Self::Mechanisms => "mechanisms",
         }
     }
 }
@@ -246,6 +249,15 @@ impl Store {
                  PRAGMA user_version = 10;",
             )?;
         }
+        if version < 11 {
+            // Механизмы на сценах: рычаги, кнопки, нажимные плиты.
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS mechanisms (
+                     id TEXT PRIMARY KEY, scene_id TEXT NOT NULL, data TEXT NOT NULL);
+                 CREATE INDEX IF NOT EXISTS mechanisms_scene ON mechanisms(scene_id);
+                 PRAGMA user_version = 11;",
+            )?;
+        }
         Ok(Self { conn, dir, assets })
     }
 
@@ -331,7 +343,15 @@ impl Store {
         update: impl FnOnce(&Self) -> Result<()>,
     ) -> Result<()> {
         self.transaction(|store| {
-            for t in ["tokens", "objects", "notes", "walls", "lights", "drawings"] {
+            for t in [
+                "tokens",
+                "objects",
+                "notes",
+                "walls",
+                "lights",
+                "drawings",
+                "mechanisms",
+            ] {
                 store
                     .conn
                     .execute(&format!("DELETE FROM {t} WHERE scene_id = ?1"), [id])?;
@@ -536,6 +556,16 @@ impl Store {
     }
     pub fn delete_light(&self, id: &str) -> Result<()> {
         self.remove(Kind::Lights, id)
+    }
+
+    pub fn mechanisms(&self, scene_id: &str) -> Result<Vec<Mechanism>> {
+        self.in_scene(Kind::Mechanisms, scene_id)
+    }
+    pub fn save_mechanism(&self, scene_id: &str, m: &Mechanism) -> Result<()> {
+        self.put(Kind::Mechanisms, &m.id, Some(scene_id), m)
+    }
+    pub fn delete_mechanism(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Mechanisms, id)
     }
 
     pub fn drawings(&self, scene_id: &str) -> Result<Vec<Drawing>> {
@@ -769,7 +799,9 @@ mod tests {
             owner: None,
             hidden: false,
             character: None,
-            hp: None,
+            resources: Default::default(),
+            bars: Vec::new(),
+            legacy_hp: None,
             conditions: Vec::new(),
             stat: None,
             health: None,
@@ -828,6 +860,7 @@ mod tests {
                         color: "#fff".into(),
                     },
                     audience: Audience::Public,
+                    buttons: Vec::new(),
                     body: ChatBody::Text {
                         text: format!("#{id}"),
                     },
@@ -881,6 +914,7 @@ mod tests {
                 y: 0.0,
                 title: "т".into(),
                 text: String::new(),
+                system: Default::default(),
             },
         )
         .unwrap();
@@ -892,6 +926,7 @@ mod tests {
             y2: 0.0,
             blocks: Default::default(),
             door: None,
+            system: Default::default(),
         };
         s.save_wall("s1", &wall).unwrap();
         s.save_fog("s1", &[[1, 2], [3, 4]]).unwrap();

@@ -5,6 +5,7 @@
   import type { Note } from '../protocol/Note'
   import type { SceneObject } from '../protocol/SceneObject'
   import type { MasterActions } from './actions'
+  import type { Snippet } from 'svelte'
 
   let {
     walls = [],
@@ -12,7 +13,12 @@
     note,
     actions,
     onClose,
-  }: { walls?: Wall[]; object?: SceneObject; note?: Note; actions: MasterActions; onClose?: () => void } = $props()
+    trap,
+  }: {
+    walls?: Wall[]; object?: SceneObject; note?: Note; actions: MasterActions; onClose?: () => void
+    /** Правила ловушки от игровой системы (под переключателем «Взвести»). */
+    trap?: Snippet<[Note]>
+  } = $props()
 
   let title = $state('')
   let text = $state('')
@@ -71,10 +77,16 @@
       if (targetDoor?.door) actions.updateWall(targetDoor, { door: { ...targetDoor.door, open: !targetDoor.door.open } }, 'Потянуть рычаг')
     }}>{targetDoor?.door?.open ? 'Закрыть дверь рычагом' : 'Открыть дверь рычагом'}</button>
   {:else if note.mechanism?.kind === 'trap'}
-    <p>{note.mechanism.armed ? 'Ловушка взведена' : 'Ловушка разоружена'}</p>
+    <p>{note.mechanism.armed ? 'Ловушка взведена' : 'Ловушка разоружена'}{note.mechanism.found ? ' · найдена, игроки видят метку' : ' · игроки её не видят'}</p>
+    {#if note.mechanism.found}
+      <button class="b ghost wide" onclick={() => {
+        if (note?.mechanism?.kind === 'trap') actions.updateNote(note, { mechanism: { kind: 'trap', armed: note.mechanism.armed } })
+      }}>Снова спрятать от игроков</button>
+    {/if}
     <button class="b wide" onclick={() => {
-      if (note?.mechanism?.kind === 'trap') actions.updateNote(note, { mechanism: { kind: 'trap', armed: !note.mechanism.armed } })
+      if (note?.mechanism?.kind === 'trap') actions.updateNote(note, { mechanism: { kind: 'trap', armed: !note.mechanism.armed, found: note.mechanism.found } })
     }}>{note.mechanism.armed ? 'Разоружить' : 'Взвести'}</button>
+    {@render trap?.(note)}
   {/if}
   <label class="fld"><span class="lab">Заголовок</span>
     <input class="f" bind:value={title} maxlength="60" onblur={() => title !== note.title && actions.updateNote(note, { title })} /></label>

@@ -114,11 +114,12 @@ export class Play {
     if (record.masterControlled && !this.table.me?.isMaster) return this.table.flash('Героем управляет мастер.')
     if (a.unavailable) return this.table.flash(a.unavailable)
     const lang = this.table.gameSystem?.sheets?.lang ?? {}
-    const run = fill(template, { record, lang, vars: { actor, action: a.id } })
     if (a.aim === 'none') {
-      this.link.send(run as Intent)
+      this.link.send(fill(template, { record, lang, vars: { actor, action: a.id } }) as Intent)
       return
     }
+    // Цель и область подставляются позже: оставить их местами в шаблоне.
+    const run = fill(template, { record, lang, vars: { actor, action: a.id, target: '$target', placement: '$placement' } })
     const source = this.tokenOf(actor)
     if (!source) return this.table.flash(NO_TOKEN)
     if (a.aim === 'area' && a.area) {

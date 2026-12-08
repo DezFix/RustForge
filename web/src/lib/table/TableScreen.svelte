@@ -26,6 +26,12 @@
   import AppWindow from '../ui/AppWindow.svelte'
   import Board, { type Cell, type ScreenRect, type Selection, type Tool } from './Board.svelte'
   import WallProps from './WallProps.svelte'
+  import MechanismProps from './MechanismProps.svelte'
+  import TrapEditor from '../economy/TrapEditor.svelte'
+  import type { Mechanism } from '../protocol/Mechanism'
+  import type { Note } from '../protocol/Note'
+  import type { MechanismKind } from '../protocol/MechanismKind'
+  import { lifeStatus } from './battle'
   import type { Wall } from '../protocol/Wall'
   import type { Token } from '../protocol/Token'
   import type { Area } from '../protocol/Area'
@@ -49,7 +55,7 @@
   import Wiki from '../wiki/Wiki.svelte'
   import ArticlePage from '../wiki/ArticlePage.svelte'
   import type { MonsterToken } from '../protocol/MonsterToken'
-  import { fitCells, type Pt } from './grid'
+  import { cellCenter, fitCells, type Pt } from './grid'
   import { newId, type TableLink, type TableState } from './state.svelte'
   import { knownSpells, automatedAreas } from './battle'
   import { LAYERS, TableUi, type ToolDef } from './ui.svelte'
@@ -137,6 +143,7 @@
   const selNote = $derived(selected?.kind === 'note' ? table.notes.find((n) => n.id === selected.id) : undefined)
   const selWall = $derived(selected?.kind === 'wall' ? table.walls.find((w) => w.id === selected.id) : undefined)
   const selLight = $derived(selected?.kind === 'light' ? table.lights.find((l) => l.id === selected.id) : undefined)
+  const selMechanism = $derived(selected?.kind === 'mechanism' ? table.mechanisms.find((m) => m.id === selected.id) : undefined)
   /** HUD — у выбранного токена в игре. */
   const hudToken = $derived(!editing && selToken && ui.tool === 'select' && !table.areaTemplate && !table.attackPick ? selToken : undefined)
 
@@ -149,7 +156,7 @@
       selKey = key
       selSeen = false
     }
-    const found = !!(selToken || selObject || selNote || selWall || selLight)
+    const found = !!(selToken || selObject || selNote || selWall || selLight || selMechanism)
     if (found) selSeen = true
     else if (selected && selSeen) ui.selected = null
   })
@@ -160,7 +167,7 @@
     if (!s) return
     if (editing) {
       const title = s.kind === 'token' ? `Токен: ${selToken?.name ?? ''}` : s.kind === 'object' ? (chestOf(selObject) ? 'Сундук' : 'Объект')
-        : s.kind === 'note' ? 'Заметка' : s.kind === 'wall' ? (selWall?.door ? 'Дверь' : 'Стена') : 'Свет'
+        : s.kind === 'note' ? 'Заметка' : s.kind === 'wall' ? (selWall?.door ? 'Дверь' : 'Стена') : s.kind === 'mechanism' ? 'Механизм' : 'Свет'
       ui.windows.open('props', 'props', title, undefined, { w: 320, h: 420 })
     } else if (shopOf(selToken) || chestOf(selObject)) {
       ui.windows.open('economy', 'economy', shopOf(selToken) ? `Лавка: ${selToken?.name}` : 'Сундук', undefined, { w: 360, h: 480 })
@@ -352,7 +359,7 @@
     if (!master) return
     if (t === 'token') {
       created += 1
-      const id = master.actions.createToken({ name: `Токен ${created}`, col: cell.col, row: cell.row, size: 1, color: '#7a2a1f', owner: null, hidden: false, character: null, hp: null, conditions: [], stat: null })
+      const id = master.actions.createToken({ name: `Токен ${created}`, col: cell.col, row: cell.row, size: 1, color: '#7a2a1f', owner: null, hidden: false, character: null, resources: {}, bars: [], conditions: [], stat: null })
       ui.selected = { kind: 'token', id }
       ui.setTool('select')
     } else if (t === 'chest' && table.scene) {
@@ -370,7 +377,48 @@
     } else if (t === 'light') {
       const id = master.actions.createLight({ x: Math.round(at.x), y: Math.round(at.y), bright: 20, dim: 40, color: '#ffb35c', flame: true, disabled: false, hidden: false })
       ui.selected = { kind: 'light', id }
+    } else if (t === 'mechanism' && table.scene) {
+      const kind = (['lever', 'button', 'plate'].includes(ui.toolId) ? ui.toolId : 'lever') as MechanismKind
+      const id = newId()
+      link.send({ type: 'createMechanism', sceneId: table.scene.id, id, mechanism: { kind, col: cell.col, row: cell.row, label: '', hidden: kind === 'plate', links: [] } })
+      ui.selected = { kind: 'mechanism', id }
+      ui.setTool('select')
     }
+  }
+
+  /** Механизм, к которому подошёл герой: выбор «Потянуть рычаг» или «Нажать кнопку». */
+  let mechanismAsk = $state<{ id: string; tokens: Token[] } | null>(null)
+  const askedMechanism = $derived(mechanismAsk ? table.mechanisms.find((m) => m.id === mechanismAsk?.id) : undefined)
+
+  /** Свои токены рядом с механизмом (сервер проверит то же самое). */
+  function heroesNear(m: Mechanism): Token[] {
+    const g = table.scene?.grid
+    if (!g || !table.me) return []
+    const at = cellCenter(g, m.col, m.row)
+    return table.tokens.filter((t) => {
+      if (t.hidden || t.owner !== table.me?.id || lifeStatus(t)) return false
+      const c = cellCenter(g, t.col, t.row)
+      return Math.hypot(c.x - at.x, c.y - at.y) <= g.size * 1.5
+    })
+  }
+
+  function useMechanism(m: Mechanism) {
+    if (m.kind === 'plate') return
+    if (isMaster) {
+      const near = heroesNear(m)
+      mechanismAsk = { id: m.id, tokens: near }
+      return
+    }
+    let near = heroesNear(m)
+    if (selToken && near.some((t) => t.id === selToken.id)) near = [selToken]
+    if (!near.length) return table.flash('Подойдите своим героем к механизму вплотную.')
+    mechanismAsk = { id: m.id, tokens: near }
+  }
+
+  function pressMechanism(token: Token | null) {
+    const ask = mechanismAsk
+    mechanismAsk = null
+    if (ask) link.send({ type: 'useMechanism', id: ask.id, token: token?.id ?? null })
   }
 
   /** Звук ставится щелчком по карте после выбора трека на пульте. */
@@ -408,7 +456,7 @@
   function dropTemplate(templateId: string, cell: Cell) {
     const t = table.templates.find((x) => x.id === templateId)
     if (!t || !master) return
-    const id = master.actions.createToken({ name: t.name, col: cell.col, row: cell.row, size: t.size, color: t.color, owner: null, hidden: false, character: null, hp: null, conditions: [], stat: null })
+    const id = master.actions.createToken({ name: t.name, col: cell.col, row: cell.row, size: t.size, color: t.color, owner: null, hidden: false, character: null, resources: {}, bars: [], conditions: [], stat: null })
     ui.selected = { kind: 'token', id }
   }
 
@@ -417,7 +465,7 @@
     const h = table.heroes.find((x) => x.id === heroId)
     if (!h || !master) return
     if (h.draft) return table.flash(`«${h.name}» ещё черновик — сначала доделайте героя.`)
-    const id = master.actions.createToken({ name: h.name, col: cell.col, row: cell.row, size: 1, color: h.color, owner: h.owner, hidden: false, character: h.id, hp: null, conditions: [], stat: null })
+    const id = master.actions.createToken({ name: h.name, col: cell.col, row: cell.row, size: 1, color: h.color, owner: h.owner, hidden: false, character: h.id, resources: {}, bars: [], conditions: [], stat: null })
     ui.selected = { kind: 'token', id }
   }
 
@@ -427,7 +475,7 @@
     const cell = board.center().cell
     const id = master.actions.createToken({
       name: t.name, col: cell.col, row: cell.row, size: t.size, color: t.color, owner: null, hidden: true, character: null,
-      hp: { current: t.hp, max: t.hp, temp: 0 }, conditions: [], stat: t.stat,
+      resources: { hp: { current: t.hp, max: t.hp, temp: 0 } }, bars: ['hp'], conditions: [], stat: t.stat,
     })
     ui.selected = { kind: 'token', id }
     table.flash(`«${t.name}» на карте — пока скрыт от игроков.`)
@@ -466,6 +514,8 @@
     } else if (sel.kind === 'light') {
       const l = table.lights.find((x) => x.id === sel.id)
       if (l) master.actions.deleteLight(l)
+    } else if (sel.kind === 'mechanism') {
+      link.send({ type: 'deleteMechanism', id: sel.id })
     }
     ui.selected = null
   }
@@ -616,6 +666,7 @@
         onToggleLight={(l) => master?.actions.updateLight(l, { disabled: !l.disabled })}
         onSelectSound={(id) => { selectedSource = id; openAtmosphere('sound') }}
         onMoveLight={(l, x, y) => master?.actions.updateLight(l, { x, y })}
+        onUseMechanism={useMechanism}
         onFog={(cells, reveal) => master?.actions.fog(cells, reveal)}
         onDelete={deleteSelection}
         onDraw={(drawing) => table.scene && link.send({ type: 'draw', sceneId: table.scene.id, id: null, drawing })}
@@ -692,12 +743,23 @@
       </div>
     {:else if table.attackPick}
       <div class="hint" role="status">Выберите цель атаки — щёлкните по токену. <button class="b sm ghost" onclick={() => (table.attackPick = null)}>Отмена</button></div>
+    {:else if askedMechanism && mechanismAsk}
+      {@const verb = askedMechanism.kind === 'lever' ? 'Потянуть рычаг' : 'Нажать кнопку'}
+      <div class="hint" role="dialog" aria-label={askedMechanism.label || verb}>
+        <Icon name={askedMechanism.kind} size={16} /><b>{askedMechanism.label || (askedMechanism.kind === 'lever' ? 'Рычаг' : 'Кнопка')}</b>
+        {#each mechanismAsk.tokens as t (t.id)}
+          <button class="b sm" onclick={() => pressMechanism(t)}>{verb}{mechanismAsk.tokens.length > 1 || isMaster ? ` · ${t.name}` : ''}</button>
+        {/each}
+        {#if isMaster}<button class="b sm" onclick={() => pressMechanism(null)}>{verb} · мастер</button>{/if}
+        <button class="b sm ghost" onclick={() => (mechanismAsk = null)}>Отмена</button>
+      </div>
     {:else if pendingSound}
       <div class="hint">Щёлкните, куда поставить «{pendingSound.name}». <button class="b sm ghost" onclick={() => (pendingSound = undefined)}>Отмена</button></div>
     {:else if editing}
       {#if tool === 'wall'}<div class="hint"><b>Стены</b> · щелчок — точка · двойной щелчок или Enter — конец · Shift — без сетки · Alt — дверь</div>
       {:else if tool === 'door'}<div class="hint"><b>Дверь</b> · щелчок — начало, второй — конец</div>
       {:else if tool === 'light'}<div class="hint"><b>Свет</b> · щелчок — поставить источник</div>
+      {:else if tool === 'mechanism'}<div class="hint"><b>Механизм</b> · щелчок по клетке — поставить, затем связать с дверями и светом</div>
       {:else if tool === 'erase'}<div class="hint"><b>Ластик</b> · щелчок по объекту — удалить · Ctrl+Z — вернуть</div>
       {:else if tool === 'calibrate'}<div class="hint">Растяните рамку по <b>одной клетке</b> карты.</div>
       {:else if tool === 'object'}<div class="hint">Щёлкните, куда поставить картинку, — откроется выбор файла.</div>
@@ -767,6 +829,8 @@
       onSheet={openSheet} onSettings={openTokenSettings} onActions={openActions} onRequest={openRequest} />
   {/if}
 
+  {#snippet trapRules(n: Note)}<TrapEditor note={n} {link} />{/snippet}
+
   <div class="wins">
   {#each ui.windows.list as win (win.id)}
     <AppWindow {win} wm={ui.windows}>
@@ -818,7 +882,9 @@
           {:else if selObject && chestOf(selObject)}
             {#key selObject.id}<EconomyPanel object={selObject} {table} {link} manage />{/key}
           {:else if selObject}<ItemProps object={selObject} actions={master.actions} />
-          {:else if selNote}<ItemProps walls={table.walls} note={selNote} actions={master.actions} />
+          {:else if selNote}<ItemProps walls={table.walls} note={selNote} actions={master.actions}
+            trap={table.gameSystem?.id === 'dnd5e' ? trapRules : undefined} />
+          {:else if selMechanism}<MechanismProps mechanism={selMechanism} {table} {link} />
           {:else if selWall || selLight}<WallProps wall={selWall} light={selLight} actions={master.actions} />
           {:else}<p class="gone">Выберите токен, объект, стену, свет или заметку на карте.</p>{/if}
         </div>

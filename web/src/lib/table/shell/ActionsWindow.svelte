@@ -5,6 +5,7 @@
   import Icon from '../../ui/Icon.svelte'
   import type { Character } from '../../hero/character'
   import { signed } from '../../hero/srd'
+  import { turnLeft } from '../battle'
   import ActionList from '../../sheet/ActionList.svelte'
   import type { TableLink, TableState } from '../state.svelte'
   import { dragSlot, type HotSlot, type Play } from './play.svelte'
@@ -35,10 +36,12 @@
   <ActionList actor={c.id} acts={play.acts(c.id)} groups={play.layout?.actions?.groups ?? []} {readOnly} onUse={(a) => play.act(c.id, a)} />
 
   <h5>Ход</h5>
+  {#if myTurn && table.combat?.resources.length}
+    <p class="left">Осталось: <b>{turnLeft(table.combat.resources) || 'ничего'}</b></p>
+  {:else if movement}
+    <p class="left">Перемещение: <b>{movement.remaining}</b> из {movement.limit} фт</p>
+  {/if}
   <div class="row">
-    {#if movement}
-      <button class="b sm" disabled={readOnly || movement.dashed} onclick={() => link.send({ type: 'dash', token: movement.token })}>Рывок · {movement.remaining} фт</button>
-    {/if}
     {#if myTurn && !readOnly}
       <button class="b sm ember" onclick={() => link.send({ type: 'nextTurn' })}>Конец хода</button>
     {/if}
@@ -55,6 +58,7 @@
   h5 { margin: 10px 0 2px; font: 600 12px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; display: flex; justify-content: space-between; }
   .sc { margin: 8px 0 0; font-size: 12px; }
   .row { display: flex; gap: 4px; flex-wrap: wrap; }
+  .left { margin: 2px 0 6px; font-size: 12.5px; }
   .hint { font-size: 11.5px; margin: 8px 0 0; }
   .dim { color: var(--dim); }
 </style>

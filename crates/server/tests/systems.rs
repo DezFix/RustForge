@@ -115,7 +115,11 @@ fn place(
                 owner: None,
                 hidden: false,
                 character,
-                hp,
+                resources: hp
+                    .map(|h| [("hp".to_owned(), h)].into())
+                    .unwrap_or_default(),
+                bars: Vec::new(),
+                legacy_hp: None,
                 conditions: Vec::new(),
                 stat: None,
                 vision: None,
@@ -193,7 +197,7 @@ fn world_remembers_system_and_sheet_comes_from_schema_and_rules() {
     assert_eq!(summary, "Сила 3 · Ловкость 2 · Ум 2");
     let t = f.table.snapshot(MASTER_ID, None).content.tokens;
     let t = t.iter().find(|t| t.id == token).unwrap();
-    assert_eq!(t.hp.map(|h| (h.current, h.max)), Some((8, 10)));
+    assert_eq!(t.resource("hp").map(|h| (h.current, h.max)), Some((8, 10)));
 
     // Игрок видит свой лист и правит его; чужие правки отклоняются.
     let p = f.player.clone();
@@ -291,10 +295,10 @@ fn combat_attack_damage_and_turn_hooks() {
         );
         let t = f.table.snapshot(MASTER_ID, None).content.tokens;
         let g = t.iter().find(|t| t.id == gob).unwrap();
-        if g.hp.unwrap().current < 6 {
+        if g.resource("hp").unwrap().current < 6 {
             hits += 1;
         }
-        if g.hp.unwrap().current == 0 {
+        if g.resource("hp").unwrap().current == 0 {
             assert!(g.conditions.iter().any(|c| c == "out"));
             break;
         }
@@ -313,7 +317,7 @@ fn combat_attack_damage_and_turn_hooks() {
     assert_eq!(data(&hero(&f, "Ира"))["hp"], 3);
     let t = f.table.snapshot(MASTER_ID, None).content.tokens;
     let t = t.iter().find(|t| t.id == hero_token).unwrap();
-    assert_eq!(t.hp.unwrap().current, 3);
+    assert_eq!(t.resource("hp").unwrap().current, 3);
 
     // «Защищаться» держится до начала своего хода.
     f.table.act(

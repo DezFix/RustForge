@@ -5,16 +5,33 @@ use ts_rs::TS;
 
 use crate::wiki::AreaShape;
 
-/// Хиты токена.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Значение ресурса токена (хиты, мана, броня): сейчас, максимум и временный запас.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct TokenHp {
+pub struct ResourceValue {
     pub current: u16,
     pub max: u16,
     #[serde(default)]
     pub temp: u16,
 }
+
+/// Хиты — один из ресурсов системы (так их называют системы с хитами).
+pub type TokenHp = ResourceValue;
+
+/// Ресурс, который система показывает полосой на токене.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ResourceDef {
+    pub id: String,
+    pub label: String,
+    /// Цвет полосы `#rrggbb`.
+    pub color: String,
+}
+
+/// Сколько полос показывает токен.
+pub const MAX_BARS: usize = 2;
 
 /// Хиты словом — для игроков, которым точные хиты врага не положены.
 pub fn health_word(hp: &TokenHp) -> &'static str {
@@ -85,6 +102,50 @@ pub struct CombatView {
     pub death_save_available: bool,
     /// По убыванию инициативы.
     pub order: Vec<Combatant>,
+    /// Что осталось на ход у текущего участника (мастеру — всегда, игрокам —
+    /// у героев и своих токенов).
+    #[serde(default)]
+    pub resources: Vec<TurnResource>,
+}
+
+/// Ресурс хода, который объявляет система: у 5e — действие, бонусное
+/// действие, реакция, движение. Ядро восстанавливает ресурс в начале хода
+/// участника и отклоняет намерение, если ресурса не осталось.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TurnResource {
+    pub id: String,
+    /// Подпись для людей («действие»).
+    pub label: String,
+    /// Сколько даётся на ход.
+    pub max: u16,
+    /// Сколько осталось.
+    pub left: u16,
+    /// Единица измерения («фт»); пусто — штуки.
+    #[serde(default)]
+    pub unit: String,
+    /// Можно тратить и не в свой ход (реакция).
+    #[serde(default)]
+    pub anytime: bool,
+    /// Это движение: его тратит перемещение по карте.
+    #[serde(default)]
+    pub movement: bool,
+}
+
+impl TurnResource {
+    /// Ресурс на ход: `amount` штук (или футов), всё доступно.
+    pub fn new(id: &str, label: &str, amount: u16) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            max: amount,
+            left: amount,
+            unit: String::new(),
+            anytime: false,
+            movement: false,
+        }
+    }
 }
 
 /// Доступное перемещение. Получают только мастер и владелец токена.
@@ -98,7 +159,6 @@ pub struct MovementView {
     pub cells: Vec<[i32; 2]>,
     pub remaining: u16,
     pub limit: u16,
-    pub dashed: bool,
 }
 
 /// Шаблон области заклинания на карте; координаты — пиксели сцены.

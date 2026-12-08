@@ -21,4 +21,9 @@ title: string, note: string,
 /**
  * Поля формы. Поле `campaign` типа `campaign` — выбор кампании.
  */
-fields: Array<SettingDef>, };
+fields: Array<SettingDef>, 
+/**
+ * Команда предпросмотра (пусто — без предпросмотра): форма шлёт её при
+ * каждой правке полей и показывает ответ до «Выполнить».
+ */
+preview: string, };

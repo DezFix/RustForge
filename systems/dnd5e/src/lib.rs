@@ -14,6 +14,7 @@ mod msg;
 pub mod rules;
 pub mod sheet;
 pub mod srd;
+pub mod traps;
 
 pub use articles::{SRD_SOURCE, item_data, item_of};
 pub use sheet::{Character, HeroData, Sheet};
@@ -27,6 +28,7 @@ pub use play::Dnd5eState;
 #[cfg(target_arch = "wasm32")]
 rustforge_system_api::export_game_system!(Dnd5e, Dnd5eState);
 
+use play::TokenHpExt;
 use rustforge_protocol::{
     ActorRecord, Campaign, ChatEntry, ClientMsg, ItemRecord, MASTER_ID, SceneObject, SystemData,
     Token,
@@ -108,16 +110,20 @@ impl GameSystem for Dnd5e {
             });
         }
         // Токены героев показывают хиты из листа (миры до этапа 5 их не хранили).
+        // Хиты из миров до полос переходят в ресурс `hp`.
         let characters = world.all_heroes();
         for sd in &mut world.scenes {
             for t in &mut sd.tokens {
+                if let Some(hp) = t.legacy_hp.take() {
+                    t.set_hp(Some(hp));
+                }
                 if let Some(c) = t
                     .character
                     .as_ref()
                     .and_then(|h| characters.iter().find(|c| &c.id == h))
                 {
                     t.health = c.sheet.hp.life_status().map(str::to_owned);
-                    t.hp = Some(play::token_hp(c));
+                    t.set_hp(Some(play::token_hp(c)));
                 }
             }
         }
@@ -143,6 +149,7 @@ impl GameSystem for Dnd5e {
             } => ctx.use_action(actor, &hero, &action, target, placement),
             Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
             Dnd5eMsg::Battle { action } => ctx.battle_act(actor, *action),
+            Dnd5eMsg::SetTrap { note, rule } => ctx.set_trap(actor, &note, rule),
             Dnd5eMsg::Progress { action } => ctx.progress_act(actor, action),
             Dnd5eMsg::RequestRoll {
                 roll,
@@ -172,21 +179,41 @@ impl GameSystem for Dnd5e {
         Ctx { host }.expire_battle_effects(world, scene, Some(round))
     }
 
+    fn card_buttons(
+        &self,
+        body: &rustforge_protocol::ChatBody,
+    ) -> Vec<rustforge_protocol::CardButton> {
+        play::battle::card_buttons(body)
+    }
+
+    fn chat_button(
+        &self,
+        host: &dyn Host,
+        actor: &str,
+        entry: &rustforge_protocol::ChatEntry,
+        button: &str,
+        tokens: &[String],
+    ) -> R {
+        Ctx { host }.chat_button(actor, entry, button, tokens)
+    }
+
     fn change_hp(&self, host: &dyn Host, world: &mut World, token: &str, change: HpChange) -> R {
         Ctx { host }.resolve_hp_locked(world, token, change)
     }
 
-    /// У героя — из листа, у монстра — из бестиария.
-    fn initiative_bonus(&self, world: &World, token: &Token) -> i32 {
-        if let Some(c) = token.character.as_ref().and_then(|h| world.hero_by_id(h)) {
-            return i32::from(c.derived.initiative);
-        }
-        token
-            .stat
-            .as_ref()
-            .and_then(|s| world.wiki.get(&format!("monster/{s}")))
-            .and_then(|a| a.usage.token.as_ref())
-            .map_or(0, |m| i32::from(m.initiative))
+    /// к20 плюс бонус: у героя — из листа, у монстра — из бестиария.
+    fn initiative_formula(&self, world: &World, token: &Token) -> String {
+        let bonus = if let Some(c) = token.character.as_ref().and_then(|h| world.hero_by_id(h)) {
+            i32::from(c.derived.initiative)
+        } else {
+            token
+                .stat
+                .as_ref()
+                .and_then(|s| world.wiki.get(&format!("monster/{s}")))
+                .and_then(|a| a.usage.token.as_ref())
+                .map_or(0, |m| i32::from(m.initiative))
+        };
+        format!("1d20{bonus:+}")
     }
 
     fn is_condition(&self, id: &str) -> bool {
@@ -195,6 +222,27 @@ impl GameSystem for Dnd5e {
 
     fn speed(&self, world: &World, token: &Token) -> u16 {
         walking_speed(world, token)
+    }
+
+    /// Действие, бонусное действие, реакция и движение на скорость.
+    fn turn_resources(
+        &self,
+        world: &World,
+        token: &Token,
+    ) -> Vec<rustforge_protocol::combat::TurnResource> {
+        use crate::casting::{ACTION, BONUS, MOVEMENT, REACTION};
+        use rustforge_protocol::combat::TurnResource;
+        let mut reaction = TurnResource::new(REACTION, "реакция", 1);
+        reaction.anytime = true;
+        let mut movement = TurnResource::new(MOVEMENT, "движение", walking_speed(world, token));
+        movement.unit = "фт".into();
+        movement.movement = true;
+        vec![
+            TurnResource::new(ACTION, "действие", 1),
+            TurnResource::new(BONUS, "бонусное действие", 1),
+            reaction,
+            movement,
+        ]
     }
 
     fn hero_card(&self, hero: &ActorRecord) -> HeroCard {
@@ -216,7 +264,60 @@ impl GameSystem for Dnd5e {
         data
     }
 
+    /// Хиты — единственный ресурс D&D 5e для полос.
+    fn resources(&self) -> Vec<rustforge_protocol::combat::ResourceDef> {
+        vec![rustforge_protocol::combat::ResourceDef {
+            id: play::HP.into(),
+            label: "Хиты".into(),
+            color: "#c0392b".into(),
+        }]
+    }
+
+    fn trap_fires(&self, note: &rustforge_protocol::Note, token: &Token) -> bool {
+        play::trap_fires(note, token)
+    }
+
+    fn trap_sprung(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        scene: &str,
+        note: &str,
+        token: &str,
+    ) -> R {
+        Ctx { host }.trap_sprung(world, scene, note, token)
+    }
+
+    fn token_moved(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        scene: &str,
+        token: &str,
+        path: &[[i32; 2]],
+    ) -> R {
+        Ctx { host }.token_moved(world, scene, token, path)
+    }
+
+    fn is_down(&self, token: &Token) -> bool {
+        token.hp().is_some_and(|hp| hp.max > 0 && hp.current == 0)
+    }
+
+    /// Умирающий герой ходит ради спасброска; мёртвый и стабильный — нет.
+    fn can_act(&self, token: &Token) -> bool {
+        !self.is_down(token)
+            || (token.character.is_some()
+                && !matches!(token.health.as_deref(), Some("Мёртв" | "Стабилен")))
+    }
+
     fn mask_token(&self, token: &mut Token) {
+        // Хиты чужих токенов игрокам — словом; точные значения ядро уберёт.
+        if token.owner.is_none()
+            && token.character.is_none()
+            && let Some(hp) = token.hp()
+        {
+            token.health = Some(rustforge_protocol::combat::health_word(&hp).to_owned());
+        }
         // Купленные у героев экземпляры игроки видят просто запасом товара.
         if let Some(mut shop) = play::shop_of(token) {
             for offer in &mut shop.offers {

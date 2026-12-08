@@ -22,7 +22,7 @@ pub use guest::{Store, StoredPlayer, Wiki};
 use rustforge_protocol::{
     ActorRecord, Audience, Author, Campaign, ChatBody, ChatEntry, HeroSummary, MASTER_ID, Note,
     PlayerInfo, PlayerPublic, Scene, SceneObject, ServerMsg, Token, TokenTemplate,
-    combat::{CombatView, Combatant, HpChange, TokenHp, health_word},
+    combat::{CombatView, Combatant, HpChange, TokenHp, TurnResource},
     travel::Calendar,
     vision::{Light, Wall},
 };
@@ -64,7 +64,7 @@ pub enum Visibility {
 pub enum Outbound {
     To {
         to: Visibility,
-        msg: ServerMsg,
+        msg: Box<ServerMsg>,
     },
     /// Запись летописи: видимость и маскировка считаются для каждого получателя.
     Chat(ChatEntry),
@@ -72,7 +72,10 @@ pub enum Outbound {
 
 impl Outbound {
     pub fn to(to: Visibility, msg: ServerMsg) -> Self {
-        Self::To { to, msg }
+        Self::To {
+            to,
+            msg: Box::new(msg),
+        }
     }
 
     /// Что из этого события видит мастер (ему ничего не скрывается).
@@ -81,7 +84,7 @@ impl Outbound {
             Self::To { to, msg } => match to {
                 Visibility::Players => None,
                 Visibility::Only(ids) if !ids.iter().any(|i| i == MASTER_ID) => None,
-                _ => Some(msg.clone()),
+                _ => Some((**msg).clone()),
             },
             Self::Chat(entry) => Some(ServerMsg::Chat {
                 entry: entry.clone(),
@@ -104,10 +107,10 @@ impl Outbound {
                     return None;
                 }
                 if viewer == MASTER_ID {
-                    return Some(msg.clone());
+                    return Some((**msg).clone());
                 }
                 // Точные хиты врагов игрокам не уходят.
-                Some(match msg {
+                Some(match &**msg {
                     ServerMsg::TokenUpsert { scene_id, token } => ServerMsg::TokenUpsert {
                         scene_id: scene_id.clone(),
                         token: mask_token(token.clone(), system),
@@ -173,6 +176,7 @@ pub fn view_entry(entry: &ChatEntry, viewer: &str) -> Option<ChatEntry> {
             // Подпись тоже скрыта: она выдала бы скрытого монстра или его атаку.
             ChatBody::Roll { .. } => Some(ChatEntry {
                 body: ChatBody::SecretRoll { label: None },
+                buttons: Vec::new(),
                 ..entry.clone()
             }),
             _ => None,
@@ -181,15 +185,12 @@ pub fn view_entry(entry: &ChatEntry, viewer: &str) -> Option<ChatEntry> {
     }
 }
 
-/// Токен глазами игрока: точные хиты — только у героев и токенов игроков,
-/// у остальных — словом.
+/// Токен глазами игрока: точные ресурсы — только у героев и токенов
+/// игроков. У остальных система оставляет подпись словом (`health`).
 pub fn mask_token(mut t: Token, system: &dyn GameSystem) -> Token {
     system.mask_token(&mut t);
-    if t.owner.is_none()
-        && t.character.is_none()
-        && let Some(hp) = t.hp.take()
-    {
-        t.health = Some(health_word(&hp).to_owned());
+    if t.owner.is_none() && t.character.is_none() {
+        t.resources.clear();
     }
     t
 }
@@ -211,6 +212,8 @@ pub struct SceneData {
     pub drawings: Vec<rustforge_protocol::drawing::Drawing>,
     pub walls: Vec<Wall>,
     pub lights: Vec<Light>,
+    /// Механизмы: рычаги, кнопки, нажимные плиты.
+    pub mechanisms: Vec<rustforge_protocol::mechanism::Mechanism>,
     /// Открытые клетки тумана.
     pub revealed: HashSet<[i32; 2]>,
     /// Отпечаток последнего вида сцены, отправленного мастеру.
@@ -229,23 +232,11 @@ impl SceneData {
             drawings: Vec::new(),
             walls: Vec::new(),
             lights: Vec::new(),
+            mechanisms: Vec::new(),
             revealed: HashSet::new(),
             vision_key: None,
             fog_cache: Arc::default(),
         }
-    }
-}
-
-/// Пройденное за ход расстояние.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-pub struct TurnMovement {
-    pub used: u16,
-    pub dashed: bool,
-}
-
-impl TurnMovement {
-    pub fn limit(self, speed: u16) -> u16 {
-        if self.dashed { speed * 2 } else { speed }
     }
 }
 
@@ -259,14 +250,150 @@ pub struct CombatState {
     /// Индекс в `order`, чей сейчас ход.
     pub turn: usize,
     pub order: Vec<Combatant>,
+    /// Ресурсы хода участников (id токена → что осталось).
     #[serde(default)]
-    pub movement: TurnMovement,
+    pub budgets: BTreeMap<String, Vec<TurnResource>>,
     #[serde(default)]
     pub starting_defeated: Vec<String>,
     #[serde(default)]
     pub death_saves: HashSet<String>,
     #[serde(default)]
     pub archived_foes: BTreeMap<String, rustforge_protocol::progress::DefeatedFoe>,
+}
+
+impl CombatState {
+    /// Токен, чей сейчас ход.
+    pub fn current(&self) -> Option<&str> {
+        self.order.get(self.turn).map(|x| x.token.as_str())
+    }
+
+    pub fn in_order(&self, token: &str) -> bool {
+        self.order.iter().any(|x| x.token == token)
+    }
+
+    /// Ресурсы хода участника.
+    pub fn resources(&self, token: &str) -> &[TurnResource] {
+        self.budgets.get(token).map_or(&[], Vec::as_slice)
+    }
+
+    /// Ресурс движения участника (`None` — система движение не ограничивает).
+    pub fn movement(&self, token: &str) -> Option<&TurnResource> {
+        self.resources(token).iter().find(|r| r.movement)
+    }
+
+    /// Проверить ход и потратить ресурс. Мастер действует за любого и в
+    /// любой ход; токены вне боя ничего не тратят. Ресурс, которого система
+    /// не объявила, не ограничивает.
+    pub fn spend(&mut self, master: bool, token: &str, resource: &str, amount: u16) -> R {
+        if !self.in_order(token) {
+            return Ok(());
+        }
+        let current = self.current() == Some(token);
+        let Some(res) = self
+            .budgets
+            .get_mut(token)
+            .and_then(|list| list.iter_mut().find(|r| r.id == resource))
+        else {
+            return if master || current {
+                Ok(())
+            } else {
+                Err("Сейчас не ваш ход.".into())
+            };
+        };
+        if !master && !current && !res.anytime {
+            return Err("Сейчас не ваш ход.".into());
+        }
+        if res.left < amount && !master {
+            return Err(if res.movement {
+                format!("Не хватает движения: осталось {} {}.", res.left, res.unit)
+            } else {
+                format!("Нет ресурса «{}»: он уже потрачен в этом ходу.", res.label)
+            });
+        }
+        res.left = res.left.saturating_sub(amount);
+        Ok(())
+    }
+
+    /// Добавить ресурс на этот ход (у 5e «Рывок» добавляет движение).
+    pub fn grant(&mut self, token: &str, resource: &str, amount: u16) {
+        if let Some(res) = self
+            .budgets
+            .get_mut(token)
+            .and_then(|list| list.iter_mut().find(|r| r.id == resource))
+        {
+            res.left = res.left.saturating_add(amount);
+            res.max = res.max.saturating_add(amount);
+        }
+    }
+
+    /// Восстановить ресурсы участника на его новый ход.
+    pub fn reset(&mut self, token: &str, resources: Vec<TurnResource>) {
+        self.budgets.insert(token.to_owned(), resources);
+    }
+}
+
+#[cfg(test)]
+mod combat_tests {
+    use super::*;
+    use rustforge_protocol::combat::Combatant;
+
+    fn fight() -> CombatState {
+        let mut c = CombatState {
+            id: "c".into(),
+            scene_id: "s".into(),
+            round: 1,
+            turn: 0,
+            order: ["a", "b"]
+                .map(|t| Combatant {
+                    token: t.into(),
+                    initiative: 10,
+                })
+                .into(),
+            budgets: BTreeMap::new(),
+            starting_defeated: Vec::new(),
+            death_saves: HashSet::new(),
+            archived_foes: BTreeMap::new(),
+        };
+        for t in ["a", "b"] {
+            let mut reaction = TurnResource::new("reaction", "реакция", 1);
+            reaction.anytime = true;
+            c.reset(
+                t,
+                vec![TurnResource::new("action", "действие", 1), reaction],
+            );
+        }
+        c
+    }
+
+    #[test]
+    fn turn_resources_check_the_turn_and_run_out() {
+        let mut c = fight();
+        // Не в свой ход игрок не тратит действие, но реакция доступна.
+        assert_eq!(
+            c.spend(false, "b", "action", 1).unwrap_err(),
+            "Сейчас не ваш ход."
+        );
+        assert!(c.spend(false, "b", "reaction", 1).is_ok());
+        assert!(
+            c.spend(false, "b", "reaction", 1).is_err(),
+            "реакция одна на раунд"
+        );
+        // В свой ход — одно действие; второе отклоняется.
+        assert!(c.spend(false, "a", "action", 1).is_ok());
+        assert!(
+            c.spend(false, "a", "action", 1)
+                .unwrap_err()
+                .contains("уже потрачен")
+        );
+        // Мастер действует за любого и в любой ход.
+        assert!(c.spend(true, "b", "action", 1).is_ok());
+        assert!(c.spend(true, "a", "action", 1).is_ok());
+        // Токен вне боя ничего не тратит.
+        assert!(c.spend(false, "x", "action", 1).is_ok());
+        // Новый ход — ресурсы снова полные.
+        c.reset("a", vec![TurnResource::new("action", "действие", 1)]);
+        assert_eq!(c.resources("a")[0].left, 1);
+    }
 }
 
 /// Состояние мира: всё, что читают ядро и система.
@@ -386,6 +513,7 @@ impl World {
                 || s.walls.iter().any(|w| w.id == id)
                 || s.lights.iter().any(|l| l.id == id)
                 || s.drawings.iter().any(|d| d.id == id)
+                || s.mechanisms.iter().any(|m| m.id == id)
         }) || self.templates.iter().any(|t| t.id == id)
             || self.characters.iter().any(|c| c.id == id);
         if taken {
@@ -436,6 +564,17 @@ impl World {
                             .iter()
                             .any(|h| h.id == *id && self.system.hero_card(h).death_save)
                 }),
+            resources: current
+                .as_ref()
+                .filter(|id| visible(id))
+                .filter(|id| {
+                    master
+                        || self
+                            .token(id)
+                            .is_some_and(|t| t.owner.is_some() || t.character.is_some())
+                })
+                .map(|id| c.resources(id).to_vec())
+                .unwrap_or_default(),
             turn: current.filter(|id| visible(id)),
             order: c
                 .order
@@ -531,6 +670,7 @@ impl World {
                 tracing::error!("не удалось сохранить изменения стола: {e:#}");
                 "Не удалось сохранить изменения стола.".to_owned()
             })?;
+        let combat_changed = edits.combat.is_some();
         if let Some(combat) = edits.combat {
             self.combat = Some(combat);
         }
@@ -578,15 +718,17 @@ impl World {
                 },
             ));
         }
+        // Мастеру — бой целиком (ресурсы хода, хиты в порядке); игрокам его
+        // рассылает ядро по разнице видимого.
+        if (has_heroes || combat_changed) && self.combat.is_some() {
+            send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::Combat {
+                    combat: self.combat_view(true),
+                },
+            ));
+        }
         if has_heroes {
-            if self.combat.is_some() {
-                send(Outbound::to(
-                    Visibility::Master,
-                    ServerMsg::Combat {
-                        combat: self.combat_view(true),
-                    },
-                ));
-            }
             send(Outbound::to(
                 Visibility::All,
                 ServerMsg::Heroes {
@@ -729,6 +871,7 @@ pub fn entry(
         at: now_ms(),
         author: inner.author(actor),
         audience,
+        buttons: inner.system.card_buttons(&body),
         body,
     }
 }

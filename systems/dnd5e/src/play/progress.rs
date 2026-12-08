@@ -331,7 +331,7 @@ impl ProgressWorld for World {
 }
 
 pub(crate) fn defeated_foe(combat: &CombatState, token: &Token) -> Option<DefeatedFoe> {
-    let hp = token.hp?;
+    let hp = token.hp()?;
     if token.owner.is_some()
         || token.character.is_some()
         || hp.max == 0

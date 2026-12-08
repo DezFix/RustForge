@@ -28,7 +28,9 @@ fn draft(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
         owner: owner.map(Into::into),
         hidden: false,
         character: None,
-        hp: None,
+        resources: Default::default(),
+        bars: Vec::new(),
+        legacy_hp: None,
         conditions: Vec::new(),
         stat: None,
         image: None,
@@ -120,6 +122,7 @@ fn atmosphere_visible_doors_and_true_sight_respect_hidden_tokens() {
         wall(Some(Door {
             open: false,
             locked,
+            secret: false,
         }))
     };
     t.act(
@@ -508,6 +511,7 @@ fn walls_block_sight_doors_open_it() {
     let mut open = wall(Some(Door {
         open: true,
         locked: false,
+        secret: false,
     }));
     t.act(
         MASTER_ID,
@@ -555,6 +559,7 @@ fn open_door_cuts_wall_under_it() {
     let mut open = wall(Some(Door {
         open: true,
         locked: false,
+        secret: false,
     }));
     open.y2 = 210.0;
     t.act(
@@ -677,6 +682,7 @@ fn players_do_not_walk_through_walls() {
             wall: wall(Some(Door {
                 open: true,
                 locked: false,
+                secret: false,
             })),
         },
     );

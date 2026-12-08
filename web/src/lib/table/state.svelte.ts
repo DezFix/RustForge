@@ -1,4 +1,5 @@
 // Состояние стола на клиенте: применяет события сервера. Источник правды — сервер.
+import type { PluginPreview } from '../protocol/PluginPreview'
 import type { PluginInfo } from '../protocol/PluginInfo'
 import type { SettingValues } from '../protocol/SettingValues'
 import type { RollTable } from '../protocol/RollTable'
@@ -34,6 +35,9 @@ import type { TemplateData } from '../protocol/TemplateData'
 export type TokenTemplate = Actor<TemplateData>
 import type { Recipe } from '../protocol/dnd5e/Recipe'
 import type { Light } from '../protocol/Light'
+import type { Mechanism } from '../protocol/Mechanism'
+import type { MechanismCheck } from '../protocol/MechanismCheck'
+import type { TrapMark } from '../protocol/TrapMark'
 import type { Drawing } from '../protocol/Drawing'
 import type { VisionView } from '../protocol/VisionView'
 import type { Wall } from '../protocol/Wall'
@@ -69,6 +73,8 @@ export class TableState {
   plugins = $state<PluginInfo[]>([])
   /** Параметры мира: ядро, система, плагины. */
   settings = $state<SettingValues>({ values: {} })
+  /** Последний предпросмотр команды плагина (форма кнопки мастера). */
+  pluginPreview = $state<{ plugin: string; command: string; preview: PluginPreview } | null>(null)
   /** Слушатели событий серверной части плагинов (окно плагина). */
   readonly pluginListeners = new Set<(plugin: string, event: unknown) => void>()
   /** Сцена на экране (у игрока — всегда активная). */
@@ -80,6 +86,12 @@ export class TableState {
   /** Стены и двери, источники света (только у мастера). */
   walls = $state<Wall[]>([])
   lights = $state<Light[]>([])
+  /** Механизмы сцены (игрокам — видимые и без связей). */
+  mechanisms = $state<Mechanism[]>([])
+  /** Последняя проверка связей механизма (у мастера). */
+  mechanismCheck = $state<MechanismCheck | null>(null)
+  /** Найденные ловушки (игрокам — метки без описания). */
+  traps = $state<TrapMark[]>([])
   /** Рисунки сцены (видят все на сцене). */
   drawings = $state<Drawing[]>([])
   /** Туман и зрение: что видят игроки (у мастера — для предпросмотра). */
@@ -158,6 +170,9 @@ export class TableState {
     this.objects = c.objects
     this.walls = c.walls
     this.lights = c.lights
+    this.mechanisms = c.mechanisms ?? []
+    this.mechanismCheck = null
+    this.traps = c.traps ?? []
     this.drawings = c.drawings ?? []
     this.vision = c.vision
     this.soundMix = []
@@ -254,6 +269,18 @@ export class TableState {
         break
       case 'lightRemove':
         if (this.#here(msg.sceneId)) this.lights = this.lights.filter((l) => l.id !== msg.id)
+        break
+      case 'mechanismUpsert':
+        if (this.#here(msg.sceneId)) upsert(this.mechanisms, msg.mechanism)
+        break
+      case 'mechanismRemove':
+        if (this.#here(msg.sceneId)) this.mechanisms = this.mechanisms.filter((m) => m.id !== msg.id)
+        break
+      case 'trapMarks':
+        if (this.#here(msg.sceneId)) this.traps = msg.traps
+        break
+      case 'mechanismCheck':
+        this.mechanismCheck = msg.check
         break
       case 'drawingUpsert':
         if (this.#here(msg.sceneId)) upsert(this.drawings, msg.drawing)
@@ -384,6 +411,9 @@ export class TableState {
         break
       case 'pluginEvent':
         for (const f of this.pluginListeners) f(msg.plugin, msg.event)
+        break
+      case 'pluginPreview':
+        this.pluginPreview = { plugin: msg.plugin, command: msg.command, preview: msg.preview }
         break
       case 'pluginError':
         this.flash(msg.message)

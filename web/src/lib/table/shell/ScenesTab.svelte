@@ -180,7 +180,7 @@
 </div>
 
 {#if tool}
-  <ToolForm plugin={tool.plugin} tool={tool.tool} {lib} campaign={currentCampaign} {link}
+  <ToolForm plugin={tool.plugin} tool={tool.tool} {lib} {table} campaign={currentCampaign} {link}
     onRun={() => (scenesBefore = new Set(lib.scenes.map((s) => s.id)))} onClose={() => (tool = null)} />
 {/if}
 

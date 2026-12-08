@@ -1,5 +1,6 @@
 import type { Character } from '../hero/character'
 import type { Token } from '../protocol/Token'
+import type { TurnResource } from '../protocol/TurnResource'
 import { findSpecies } from '../hero/srd'
 import { conditionInfo } from './conditions'
 
@@ -7,7 +8,8 @@ export const automatedAreas = new Set(['fireball', 'burning-hands', 'cone-of-col
 
 export function lifeStatus(t: Token) {
   if (t.health === 'Мёртв' || t.health === 'Стабилен' || t.health === 'Без сознания') return t.health
-  if (t.hp && t.hp.max > 0 && t.hp.current === 0) return t.character ? 'Без сознания' : 'Мёртв'
+  const main = barValue(t)
+  if (main && main.current === 0) return t.character ? 'Без сознания' : 'Мёртв'
   return null
 }
 
@@ -28,3 +30,18 @@ export function effectName(id: string) {
 }
 
 export const armorEffects = Object.keys(battleEffects)
+
+/** Значение ресурса полосы `index` (0 — первая); `null`, если полосы нет или ресурс скрыт. */
+export function barValue(t: Token, index = 0) {
+  const id = t.bars[index]
+  const v = id ? t.resources[id] : undefined
+  return v && v.max > 0 ? v : null
+}
+
+/** Что осталось в ходу: «действие, бонусное действие, 25 фт». */
+export function turnLeft(list: TurnResource[]) {
+  return list
+    .filter((r) => r.left > 0)
+    .map((r) => (r.unit ? `${r.left} ${r.unit}` : r.max > 1 ? `${r.label} ×${r.left}` : r.label))
+    .join(', ')
+}
