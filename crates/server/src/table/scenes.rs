@@ -55,13 +55,6 @@ impl Table {
                 id,
                 name,
             } => self.create_scene(&campaign_id, id, &name),
-            ClientMsg::GenerateDungeon {
-                campaign_id,
-                id,
-                name,
-                rooms,
-                seed,
-            } => self.generate_dungeon(&campaign_id, id, &title(&name)?, rooms, seed),
             ClientMsg::DeleteScene { scene_id } => self.delete_scene(&scene_id),
             ClientMsg::SetActiveScene { scene_id } => self.set_active(&scene_id),
             ClientMsg::CreateCampaign { name } => self.create_campaign(&name),

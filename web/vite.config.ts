@@ -17,6 +17,7 @@ export default defineConfig({
       '/media': 'http://127.0.0.1:7777',
       '/upload': 'http://127.0.0.1:7777',
       '/room': 'http://127.0.0.1:7777',
+      '/plugins': 'http://127.0.0.1:7777',
     },
   },
 })

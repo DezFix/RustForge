@@ -1,4 +1,6 @@
 // Состояние стола на клиенте: применяет события сервера. Источник правды — сервер.
+import type { PluginInfo } from '../protocol/PluginInfo'
+import type { SettingValues } from '../protocol/SettingValues'
 import type { RollTable } from '../protocol/RollTable'
 import { economyOf, shopOf } from '../economy/data'
 import { asHero, type Character } from '../hero/character'
@@ -48,6 +50,8 @@ export interface TableLink {
   /** Загрузить картинку в мир (портрет); вернёт имя ассета или `null`. */
   uploadImage(blob: Blob, ext: string): Promise<string | null>
   readSound(asset: string): Promise<ArrayBuffer>
+  /** Клиентский файл включённого плагина (текст скрипта). */
+  pluginFile(id: string, path: string): Promise<string>
   uploadSound?(blob: Blob): Promise<string>
 }
 
@@ -61,6 +65,12 @@ export class TableState {
   me = $state<Me | null>(null)
   /** Игровая система мира; `readOnly` — почему мир открыт только для чтения. */
   gameSystem = $state<GameSystemInfo | null>(null)
+  /** Плагины мира: мастеру — все установленные, игроку — включённые. */
+  plugins = $state<PluginInfo[]>([])
+  /** Параметры мира: ядро, система, плагины. */
+  settings = $state<SettingValues>({ values: {} })
+  /** Слушатели событий серверной части плагинов (окно плагина). */
+  readonly pluginListeners = new Set<(plugin: string, event: unknown) => void>()
   /** Сцена на экране (у игрока — всегда активная). */
   scene = $state<Scene | null>(null)
   calendar = $state<Calendar | null>(null)
@@ -183,6 +193,8 @@ export class TableState {
         this.monsterArt = msg.table.monsterArt ?? {}
         this.soundMix = msg.table.soundMix ?? []
         this.gameSystem = msg.table.gameSystem
+        this.plugins = msg.table.plugins ?? []
+        this.settings = msg.table.settings ?? { values: {} }
         ;({ recipes: this.recipes, economyActive: this.economyActive } = economyOf(msg.table))
         break
       case 'trapTriggered':
@@ -366,6 +378,16 @@ export class TableState {
       case 'wikiShown':
         this.wikiShown = msg.article
         break
+      case 'plugins':
+        this.plugins = msg.plugins
+        this.settings = msg.settings
+        break
+      case 'pluginEvent':
+        for (const f of this.pluginListeners) f(msg.plugin, msg.event)
+        break
+      case 'pluginError':
+        this.flash(msg.message)
+        break
       case 'denied':
         this.flash(msg.reason)
         break
@@ -379,6 +401,17 @@ export class TableState {
     this.wikiTarget = null
     this.wikiCache = {}
     this.monsterArt = {}
+  }
+
+  /** Параметр мира (`core`, `system` или id плагина) или значение по умолчанию. */
+  setting<T>(scope: string, key: string, fallback: T): T {
+    const v = this.settings.values[scope]?.[key]
+    return v === undefined || v === null ? fallback : (v as T)
+  }
+
+  /** Плагин включён и работает в этом мире. */
+  pluginOn(id: string): boolean {
+    return this.plugins.some((p) => p.id === id && p.enabled && !p.problem)
   }
 
   flash(text: string) {

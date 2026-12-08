@@ -15,6 +15,7 @@ pub mod atmosphere;
 pub mod combat;
 pub mod drawing;
 pub mod hero;
+pub mod plugin;
 pub mod progress;
 pub mod sheet;
 pub mod tables;
@@ -26,7 +27,7 @@ pub use actor::{Actor, ActorRecord, Item, ItemRecord, SystemData};
 pub use hero::{HeroSummary, Portrait};
 
 /// Версия протокола; меняется при несовместимых изменениях сообщений.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// Максимальная длина имени игрока (в символах).
 pub const MAX_NAME_LEN: usize = 32;
@@ -239,12 +240,9 @@ pub enum ClientMsg {
         id: Option<String>,
         name: String,
     },
-    GenerateDungeon {
-        campaign_id: String,
-        id: String,
-        name: String,
-        rooms: u8,
-        seed: Option<u32>,
+    /// Плагины: включение, параметры, команды (только мастер).
+    Plugin {
+        action: plugin::PluginAction,
     },
     /// Удалить сцену со всем содержимым (последнюю сцену мира удалить нельзя).
     DeleteScene {
@@ -626,6 +624,23 @@ pub enum ServerMsg {
     Denied {
         reason: String,
     },
+    /// Плагины мира и значения параметров (мастеру — все установленные,
+    /// игроку — только включённые).
+    Plugins {
+        plugins: Vec<plugin::PluginInfo>,
+        settings: plugin::SettingValues,
+    },
+    /// Событие серверной части плагина для его клиентского скрипта.
+    PluginEvent {
+        plugin: String,
+        #[ts(type = "unknown")]
+        event: serde_json::Value,
+    },
+    /// Плагин упал или нарушил права (только мастеру).
+    PluginError {
+        plugin: String,
+        message: String,
+    },
 
     /// Событие игровой системы: ядро пересылает его как есть.
     /// Формат задаёт система (для D&D — `Dnd5eEvent` в крейте `rustforge-dnd5e`).
@@ -748,6 +763,12 @@ pub struct TableView {
     pub chat: Vec<ChatEntry>,
     /// Игровая система мира.
     pub game_system: GameSystemInfo,
+    /// Плагины (мастеру — все установленные, игроку — включённые).
+    #[serde(default)]
+    pub plugins: Vec<plugin::PluginInfo>,
+    /// Параметры мира: ядро, система, плагины.
+    #[serde(default)]
+    pub settings: plugin::SettingValues,
 }
 
 /// Игровая система, в которой открыт мир.

@@ -10,8 +10,10 @@ import type { Me } from "./Me";
 import type { MovementView } from "./MovementView";
 import type { Note } from "./Note";
 import type { PlayerPublic } from "./PlayerPublic";
+import type { PluginInfo } from "./PluginInfo";
 import type { RollTable } from "./RollTable";
 import type { SceneContent } from "./SceneContent";
+import type { SettingValues } from "./SettingValues";
 import type { SystemData } from "./SystemData";
 import type { TemplateData } from "./TemplateData";
 
@@ -62,4 +64,12 @@ chat: Array<ChatEntry>,
 /**
  * Игровая система мира.
  */
-gameSystem: GameSystemInfo, };
+gameSystem: GameSystemInfo, 
+/**
+ * Плагины (мастеру — все установленные, игроку — включённые).
+ */
+plugins: Array<PluginInfo>, 
+/**
+ * Параметры мира: ядро, система, плагины.
+ */
+settings: SettingValues, };

@@ -41,6 +41,7 @@
     onTemplate,
     onSelectToken,
     onModules,
+    onSettings,
     onRecipes,
     onHelp,
     settings,
@@ -72,6 +73,8 @@
     onTemplate: (id: string) => void
     onSelectToken: (id: string) => void
     onModules: () => void
+    /** Окно «Параметры». */
+    onSettings: () => void
     /** Книга рецептов (системы с ремеслом). */
     onRecipes?: () => void
     onHelp: () => void
@@ -287,7 +290,8 @@
             <button class="b sm" onclick={sound.toggle}><Icon name="sound" size={14} />{sound.ready && !sound.muted ? 'Выключить звук' : 'Включить звук'}</button>
             <button class="b sm" onclick={() => { ui.windows.forget(); table.flash('Положения окон сброшены.') }}><Icon name="window" size={14} />Сбросить положения окон</button>
             <button class="b sm" onclick={onHelp}>Горячие клавиши (?)</button>
-            <button class="b sm" onclick={onModules}><Icon name="box" size={14} />Модули и система</button>
+            <button class="b sm" onclick={onSettings}><Icon name="gear" size={14} />Настроить параметры</button>
+            {#if isMaster}<button class="b sm" onclick={onModules}><Icon name="box" size={14} />Управление модулями</button>{/if}
           </div>
         </div>
       {/if}

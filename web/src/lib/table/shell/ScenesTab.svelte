@@ -1,13 +1,16 @@
 <!-- Вкладка «Сцены» мастера: кампании — папки сцен (макет foundry.html).
-     «⋯» у кампании: переименовать, в архив, поделиться по сети, удалить. -->
+     «⋯» у кампании: переименовать, в архив, поделиться по сети, удалить.
+     В шапке — кнопки включённых плагинов (например, «Подземелье»). -->
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
-  import Modal from '../../ui/Modal.svelte'
   import SceneThumb from '../../master/SceneThumb.svelte'
   import { confirmDanger, exportWorld, shareStart } from '../../master/worlds'
   import { isDevMaster } from '../../env'
   import type { Library } from '../../protocol/Library'
   import { newId, type TableLink, type TableState } from '../state.svelte'
+  import ToolForm from '../plugins/ToolForm.svelte'
+  import type { PluginInfo } from '../../protocol/PluginInfo'
+  import type { ToolDef } from '../../protocol/ToolDef'
   import type { MasterCtl } from '../TableScreen.svelte'
 
   let { table, link, master, lib, onScene }: {
@@ -17,7 +20,13 @@
   let menu = $state<string | null>(null)
   let adding = $state(false)
   let renaming = $state<{ kind: 'campaign' | 'scene'; id: string; name: string } | null>(null)
-  let dungeon = $state<{ name: string; campaignId: string; rooms: number; seed: number | undefined } | null>(null)
+  /** Открытая форма кнопки плагина. */
+  let tool = $state<{ plugin: PluginInfo; tool: ToolDef } | null>(null)
+  /** Кнопки включённых плагинов в шапке вкладки. */
+  const tools = $derived(table.plugins.filter((p) => p.enabled && !p.problem).flatMap((plugin) => plugin.tools.filter((t) => t.place === 'scenes').map((t) => ({ plugin, tool: t }))))
+  const currentCampaign = $derived(lib.scenes.find((s) => s.id === table.scene?.id)?.campaignId ?? lib.campaigns[0]?.id ?? '')
+  /** Сцены до команды плагина: новую (её создаёт плагин) показать у себя. */
+  let scenesBefore = $state<Set<string> | null>(null)
   let pending = $state<string | null>(null)
   /** Кампании до «В новую кампанию»: первую сцену новой (её создаёт сервер) показать у себя. */
   let before = $state<Set<string> | null>(null)
@@ -27,6 +36,14 @@
     if (pending && lib.scenes.some((s) => s.id === pending)) {
       master.view(pending)
       pending = null
+    }
+  })
+
+  $effect(() => {
+    const fresh = scenesBefore && lib.scenes.find((s) => !scenesBefore!.has(s.id))
+    if (fresh) {
+      scenesBefore = null
+      master.view(fresh.id)
     }
   })
 
@@ -84,18 +101,6 @@
     if (await confirmDanger(`Удалить сцену «${name}» со всеми токенами и заметками?`)) link.send({ type: 'deleteScene', sceneId: id })
   }
 
-  function openDungeon() {
-    const campaignId = lib.scenes.find((s) => s.id === table.scene?.id)?.campaignId ?? lib.campaigns[0]?.id ?? ''
-    dungeon = { name: `Подземелье ${sceneCount(campaignId) + 1}`, campaignId, rooms: 6, seed: undefined }
-  }
-  function generate() {
-    const d = dungeon
-    if (!d || !d.name.trim() || !d.campaignId) return
-    const id = newId()
-    pending = id
-    link.send({ type: 'generateDungeon', campaignId: d.campaignId, id, name: d.name.trim(), rooms: d.rooms, seed: d.seed ?? null })
-    dungeon = null
-  }
 </script>
 
 <svelte:window onpointerdown={(e) => (menu || adding) && !(e.target as HTMLElement).closest('.pop, .opener') && ((menu = null), (adding = false))} />
@@ -112,7 +117,9 @@
       </div>
     {/if}
   </div>
-  <button class="b sm" onclick={openDungeon}><Icon name="map" size={13} />Подземелье</button>
+  {#each tools as t (t.plugin.id + t.tool.command)}
+    <button class="b sm" onclick={() => (tool = t)} title="Модуль «{t.plugin.title}»"><Icon name="map" size={13} />{t.tool.label}</button>
+  {/each}
   <span class="sp"></span>
   <button class="b sm sq" onclick={onScene} title="Настройки этой сцены" aria-label="Настройки этой сцены"><Icon name="gear" size={14} /></button>
 </header>
@@ -172,24 +179,9 @@
   {/each}
 </div>
 
-{#if dungeon}
-  <Modal title="Генератор подземелий" width={420} onClose={() => (dungeon = null)}>
-    <label class="lbl">Название сцены<input class="f" bind:value={dungeon.name} maxlength="60" /></label>
-    <div class="grid2">
-      <label class="lbl">Код карты<input class="f" type="number" bind:value={dungeon.seed} min="0" max="4294967295" placeholder="Случайный" /></label>
-      <label class="lbl">Число комнат<input class="f" type="number" bind:value={dungeon.rooms} min="3" max="12" /></label>
-    </div>
-    <label class="lbl">Кампания
-      <select class="f" bind:value={dungeon.campaignId}>
-        {#each lib.campaigns as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-      </select>
-    </label>
-    <p class="note">Одинаковый код и число комнат дают одну и ту же карту.</p>
-    {#snippet foot()}
-      <button class="b" onclick={() => (dungeon = null)}>Отмена</button>
-      <button class="b primary" onclick={generate} disabled={!dungeon?.name.trim() || !dungeon?.rooms}>Создать сцену</button>
-    {/snippet}
-  </Modal>
+{#if tool}
+  <ToolForm plugin={tool.plugin} tool={tool.tool} {lib} campaign={currentCampaign} {link}
+    onRun={() => (scenesBefore = new Set(lib.scenes.map((s) => s.id)))} onClose={() => (tool = null)} />
 {/if}
 
 <style>

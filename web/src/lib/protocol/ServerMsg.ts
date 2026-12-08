@@ -18,12 +18,14 @@ import type { Playback } from "./Playback";
 import type { PlaybackStatus } from "./PlaybackStatus";
 import type { PlayerInfo } from "./PlayerInfo";
 import type { PlayerPublic } from "./PlayerPublic";
+import type { PluginInfo } from "./PluginInfo";
 import type { RejectReason } from "./RejectReason";
 import type { RollTable } from "./RollTable";
 import type { RoomInfo } from "./RoomInfo";
 import type { Scene } from "./Scene";
 import type { SceneContent } from "./SceneContent";
 import type { SceneObject } from "./SceneObject";
+import type { SettingValues } from "./SettingValues";
 import type { SystemData } from "./SystemData";
 import type { TableView } from "./TableView";
 import type { TemplateData } from "./TemplateData";
@@ -43,4 +45,4 @@ packs: Array<CompendiumPack>, } | { "type": "wikiResults", req: number, hits: Ar
 /**
  * Время поиска на сервере, мкс.
  */
-micros: number, } | { "type": "wikiArticle", article: Article, } | { "type": "wikiChanged", meta: ArticleMeta, } | { "type": "wikiRemoved", id: string, } | { "type": "wikiShown", article: Article, } | { "type": "combat", combat: CombatView | null, } | { "type": "movement", movement: MovementView | null, } | { "type": "areaTemplate", by: string, color: string, sceneId: string, template: PlacedArea | null, } | { "type": "wallUpsert", sceneId: string, wall: Wall, } | { "type": "wallRemove", sceneId: string, id: string, } | { "type": "lightUpsert", sceneId: string, light: Light, } | { "type": "lightRemove", sceneId: string, id: string, } | { "type": "vision", sceneId: string, vision: VisionView, } | { "type": "denied", reason: string, } | never;
+micros: number, } | { "type": "wikiArticle", article: Article, } | { "type": "wikiChanged", meta: ArticleMeta, } | { "type": "wikiRemoved", id: string, } | { "type": "wikiShown", article: Article, } | { "type": "combat", combat: CombatView | null, } | { "type": "movement", movement: MovementView | null, } | { "type": "areaTemplate", by: string, color: string, sceneId: string, template: PlacedArea | null, } | { "type": "wallUpsert", sceneId: string, wall: Wall, } | { "type": "wallRemove", sceneId: string, id: string, } | { "type": "lightUpsert", sceneId: string, light: Light, } | { "type": "lightRemove", sceneId: string, id: string, } | { "type": "vision", sceneId: string, vision: VisionView, } | { "type": "denied", reason: string, } | { "type": "plugins", plugins: Array<PluginInfo>, settings: SettingValues, } | { "type": "pluginEvent", plugin: string, event: unknown, } | { "type": "pluginError", plugin: string, message: string, } | never;

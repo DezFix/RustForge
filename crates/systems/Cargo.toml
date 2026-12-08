@@ -8,6 +8,7 @@ edition = "2024"
 rustforge-protocol = { version = "0.1.0", path = "../protocol" }
 rustforge-system-api = { version = "0.1.0", path = "../system-api" }
 rustforge-system-sdk = { version = "0.1.0", path = "../system-sdk" }
+rustforge-plugin-sdk = { version = "0.1.0", path = "../plugin-sdk" }
 rustforge-core = { version = "0.1.0", path = "../core" }
 rustforge-storage = { version = "0.1.0", path = "../storage" }
 rustforge-wiki = { version = "0.1.0", path = "../wiki" }

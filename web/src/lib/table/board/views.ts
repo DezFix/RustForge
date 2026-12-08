@@ -45,6 +45,8 @@ export interface BoardCtx {
   /** Масштаб мира (для толщины линий в экранных пикселях). */
   scale(): number
   editing(): boolean
+  /** Параметр ядра «Имена под токенами». */
+  names(): boolean
 }
 
 export const SERIF = 'Palatino Linotype, Book Antiqua, Georgia, serif'

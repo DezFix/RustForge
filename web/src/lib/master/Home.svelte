@@ -9,12 +9,13 @@
   import type { WorldInfo } from '../protocol/WorldInfo'
   import type { LanOffer } from '../protocol/LanOffer'
   import type { SystemEntry } from '../protocol/SystemEntry'
+  import type { ModuleEntry } from '../protocol/ModuleEntry'
   import type { MasterTable } from './link'
   import AssetLibrary from './AssetLibrary.svelte'
   import GateChip from './GateChip.svelte'
   import { gate } from './gate.svelte'
   import {
-    confirmDanger, exportWorld, importWorld, installSystem, shareDiscover, shareImport, shareStart, shareStop,
+    confirmDanger, exportWorld, importWorld, installModule, installSystem, moduleRemove, modulesList, shareDiscover, shareImport, shareStart, shareStop,
     systemRemove, systemsList, worldCreate, worldDelete, worldOpen, worldPicture, worldsList,
   } from './worlds'
 
@@ -26,6 +27,7 @@
   let tab = $state<Tab>('worlds')
   let worlds = $state<WorldInfo[]>([])
   let systems = $state<SystemEntry[]>([])
+  let modules = $state<ModuleEntry[]>([])
   let pictures = $state<Record<string, string>>({})
   let query = $state('')
   let sort = $state<'recent' | 'name'>('recent')
@@ -39,7 +41,7 @@
   let offers = $state<LanOffer[] | null>(null)
 
   async function refresh() {
-    ;[worlds, systems] = await Promise.all([worldsList(), systemsList()])
+    ;[worlds, systems, modules] = await Promise.all([worldsList(), systemsList(), modulesList()])
     for (const w of worlds) {
       const key = `${w.id}/${w.picture}`
       if (w.picture && !pictures[key]) worldPicture(w).then((url) => url && (pictures = { ...pictures, [key]: url }), () => {})
@@ -160,6 +162,18 @@
   async function uninstall(s: SystemEntry) {
     if (await confirmDanger(`Удалить систему «${s.title}»?`)) await run(() => systemRemove(s.id))
   }
+  const installMod = (folder: boolean) => run(async () => {
+    const m = await installModule(folder)
+    if (m) table.flash(`Модуль «${m.title}» установлен. Включите его в мире: «Управление модулями».`)
+  })
+  async function uninstallMod(m: ModuleEntry) {
+    if (await confirmDanger(`Удалить модуль «${m.title}»? В мирах, где он включён, он перестанет работать; данные миров не пропадут.`)) {
+      await run(() => moduleRemove(m.id))
+    }
+  }
+  const systemTitle = (id: string) => systems.find((s) => s.id === id)?.title ?? id
+  const permLabel: Record<string, string> = { board: 'доска', sound: 'звук', scenes: 'сцены', chat: 'чат', rules: 'правила' }
+
   const used = (id: string) => worlds.filter((w) => w.systemId === id).length
 
   const ARTS = ['#8b2a1d,#2a1a12', '#3f6a4a,#12201a', '#2c4f8a,#111a2a', '#6a3a8a,#1a1022', '#8a6a1f,#221a0a', '#1f4a55,#0a1a1e']
@@ -256,9 +270,32 @@
     {:else if tab === 'modules'}
       <div class="toolbar">
         <p class="note grow">Установленные модули. Включаются в каждом мире отдельно — в окне «Управление модулями» на столе.</p>
-        <button class="b primary" disabled title="Модули ещё не поддерживаются">Установить модуль</button>
+        {#if !isDevMaster}
+          <button class="b" onclick={() => installMod(true)} disabled={busy}>Установить из папки</button>
+          <button class="b primary" onclick={() => installMod(false)} disabled={busy}>Установить из архива (.zip)</button>
+        {/if}
       </div>
-      <div class="empty">Модулей пока нет.</div>
+      {#each modules as m (m.id)}
+        <div class="sysrow" class:bad={m.problem}>
+          <div class="t">
+            <b>{m.title}</b>
+            {#if m.version}<span class="tag">{m.version}</span>{/if}
+            {#if m.builtin}<span class="tag">встроенный</span>{/if}
+            {#if m.problem}<span class="tag warn">не работает</span>{/if}
+            <p>{m.problem ?? m.description}</p>
+            <p class="dim">{[
+              m.systems.length ? `системы: ${m.systems.map(systemTitle).join(', ')}` : 'любая система',
+              m.permissions.length ? `права: ${m.permissions.map((p) => permLabel[p] ?? p).join(', ')}` : 'без особых прав',
+              m.author && `автор: ${m.author}`,
+            ].filter(Boolean).join(' · ')}</p>
+          </div>
+          {#if !m.builtin && !isDevMaster}
+            <button class="b sm" onclick={() => uninstallMod(m)} disabled={busy} title="Удалить модуль">Удалить</button>
+          {/if}
+        </div>
+      {:else}
+        <p class="note">Модулей не найдено.</p>
+      {/each}
     {:else if lib}
       <AssetLibrary inline table={master.table} link={master.link} {master} center={() => undefined} close={() => {}} />
     {/if}
@@ -372,7 +409,6 @@
   .toolbar .sort { max-width: 170px; }
   .grow { flex: 1; }
   .note { color: var(--muted); font-size: 12.5px; margin: 0; }
-  .empty { padding: 30px; text-align: center; color: var(--dim); border: 1px dashed var(--line); border-radius: 6px; }
 
   .worlds { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
   .wcard {

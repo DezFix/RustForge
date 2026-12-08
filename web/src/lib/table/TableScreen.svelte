@@ -60,6 +60,9 @@
   import Hotbar from './shell/Hotbar.svelte'
   import Sidebar from './shell/Sidebar.svelte'
   import PhoneShell, { type PhoneTab } from './shell/PhoneShell.svelte'
+  import PluginHost from './plugins/PluginHost.svelte'
+  import ModulesWindow from './plugins/ModulesWindow.svelte'
+  import SettingsWindow from './plugins/SettingsWindow.svelte'
   import TokenHud from './shell/TokenHud.svelte'
   import SoundEngine from './shell/SoundEngine.svelte'
   import RequestDialog from './shell/RequestDialog.svelte'
@@ -316,7 +319,10 @@
   }
 
   function openModules() {
-    ui.windows.open('modules', 'modules', 'Модули и система', undefined, { w: 420, h: 300 })
+    ui.windows.open('modules', 'modules', 'Управление модулями', undefined, { w: 540, h: 460 })
+  }
+  function openSettings() {
+    ui.windows.open('settings', 'settings', 'Параметры', undefined, { w: 400, h: 380 })
   }
 
   // ---------- инструменты слоёв ----------
@@ -616,6 +622,7 @@
         onEraseDrawing={(id) => link.send({ type: 'eraseDrawing', id })}
         onText={(at, screen) => (textAt = { at, screen, text: '' })}
       />
+      <PluginHost {table} {link} view={() => board?.view() ?? null} />
     {/if}
   </main>
 
@@ -731,7 +738,7 @@
       onScene={() => ui.windows.open('scene', 'scene', 'Настройки сцены', undefined, { w: 340, h: 640 })}
       onTemplate={(id) => board && dropTemplate(id, board.center().cell)}
       onSelectToken={(id) => (ui.selected = { kind: 'token', id })}
-      onModules={openModules} onHelp={() => (helpOpen = true)}
+      onModules={openModules} onSettings={openSettings} onHelp={() => (helpOpen = true)}
       onRecipes={table.gameSystem?.id === 'dnd5e' ? () => ui.windows.open('recipes', 'recipes', 'Книга рецептов', undefined, { w: 420, h: 560 }) : undefined}>
       {#snippet settings()}
         {#if isMaster}
@@ -797,7 +804,7 @@
           <LayersPanel {table} {link} onChange={() => master.history.touch()} />
         </div>
       {:else if win.kind === 'atmo' && master && isMaster && table.scene}
-        <AtmospherePanel scene={table.scene} lights={table.lights} walls={table.walls} {link} tab={(win.data?.tab as 'weather' | 'sound' | 'light') ?? 'weather'} bind:selectedSource
+        <AtmospherePanel weatherOn={table.pluginOn('weather')} scene={table.scene} lights={table.lights} walls={table.walls} {link} tab={(win.data?.tab as 'weather' | 'sound' | 'light') ?? 'weather'} bind:selectedSource
           roster={table.roster} reports={table.playbackReports}
           onClose={() => { preview = undefined; ui.windows.close(win.id) }} onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
           onLight={(light, patch) => master.actions.updateLight(light, patch)} onWall={(wall, patch) => master.actions.updateWall(wall, patch)}
@@ -823,34 +830,10 @@
         </div>
       {:else if win.kind === 'recipes'}
         <RecipesWindow {table} {link} />
-      {:else if win.kind === 'modules'}
-        <div class="pad mods">
-          <div class="mod"><b>Ядро RustForge</b><p>Сцены, токены, стены, свет, туман, чат, рисунки, окна.</p></div>
-          {#if table.gameSystem}
-            <div class="mod">
-              <b>Система: {table.gameSystem.title} {table.gameSystem.version}</b>
-              {#if table.gameSystem.readOnly}
-                <p class="warn">{table.gameSystem.readOnly}</p>
-              {:else if table.gameSystem.id === 'dnd5e'}
-                <p>Лист героя, бой, заклинания, инвентарь, отдых. Правила — SRD 5.2, CC‑BY‑4.0.</p>
-                {#if isMaster}
-                  <div class="setting">
-                    <b>Настройки системы</b>
-                    <label class="toggle">
-                      <input type="checkbox" checked={table.economyActive}
-                        onchange={(e) => link.send({ type: 'economy', action: { kind: 'setEconomy', enabled: e.currentTarget.checked } })} />
-                      Экономика мира
-                    </label>
-                    <p>Цены, покупки в лавках и создание предметов по рецептам. Пока выключена, игроки берут снаряжение свободно, а лавки не торгуют.</p>
-                  </div>
-                {/if}
-              {:else}
-                <p>Правила системы работают в песочнице на сервере стола.</p>
-              {/if}
-            </div>
-          {/if}
-          <p class="dim">Подключение и отключение модулей появится вместе с плагинами (этап 21).</p>
-        </div>
+      {:else if win.kind === 'modules' && isMaster}
+        <ModulesWindow {table} {link} onClose={() => ui.windows.close(win.id)} />
+      {:else if win.kind === 'settings'}
+        <SettingsWindow {table} {link} />
       {:else}
         <p class="gone">Окно недоступно.</p>
       {/if}
@@ -936,12 +919,6 @@
   .pad { padding: 10px 12px; }
   .sep { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
   .gone { color: var(--dim); text-align: center; margin: 24px 10px; }
-  .mods .mod { border-bottom: 1px solid var(--line); padding: 6px 0; }
-  .mods p { margin: 2px 0 0; color: var(--dim); font-size: 12.5px; }
-  .mods p.warn { color: #ffb09c; }
-  .mods .setting { margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: #0003; }
-  .mods .toggle { display: flex; align-items: center; gap: 6px; margin-top: 4px; cursor: pointer; }
-  .dim { color: var(--dim); }
   .shown { position: absolute; inset: 0; z-index: 80; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 30px; }
   .shown-box { position: relative; width: min(860px, 100%); max-height: 100%; overflow-y: auto; border-radius: 4px; }
   .shown-box .close { position: absolute; right: 8px; top: 8px; z-index: 3; color: #4a2e16; }

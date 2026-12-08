@@ -149,11 +149,11 @@ pub struct SystemPackage {
 }
 
 /// Файлы пакета, откуда бы он ни читался.
-trait Files {
+pub(crate) trait Files {
     fn read(&mut self, path: &str) -> Result<Vec<u8>>;
 }
 
-struct Dir(PathBuf);
+pub(crate) struct Dir(pub(crate) PathBuf);
 
 impl Files for Dir {
     fn read(&mut self, path: &str) -> Result<Vec<u8>> {
@@ -166,7 +166,7 @@ impl Files for Dir {
     }
 }
 
-struct Zip {
+pub(crate) struct Zip {
     archive: zip::ZipArchive<std::fs::File>,
     /// Папка внутри архива, где лежит `system.json` (пусто — корень).
     root: String,
@@ -187,8 +187,26 @@ impl Files for Zip {
     }
 }
 
+/// Открыть пакет — папку или ZIP-архив, где `manifest` лежит в корне или в
+/// единственной верхней папке.
+pub(crate) fn open_files(path: &Path, manifest: &str) -> Result<Box<dyn Files>> {
+    if path.is_dir() {
+        return Ok(Box::new(Dir(path.to_path_buf())));
+    }
+    let file = std::fs::File::open(path)?;
+    let archive = zip::ZipArchive::new(file).context("это не ZIP-архив")?;
+    let root = archive
+        .file_names()
+        .filter_map(|n| n.ok()?.strip_suffix(manifest).map(str::to_owned))
+        .filter(|r| r.is_empty() || (r.ends_with('/') && r.matches('/').count() == 1))
+        .min_by_key(|r| r.len())
+        .ok_or_else(|| anyhow!("в архиве нет {manifest}"))?
+        .to_owned();
+    Ok(Box::new(Zip { archive, root }))
+}
+
 /// Путь внутри пакета: только вниз, без `..` и абсолютных путей.
-fn safe_path(path: &str) -> Result<PathBuf> {
+pub(crate) fn safe_path(path: &str) -> Result<PathBuf> {
     let p = Path::new(path);
     ensure!(
         !path.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_))),
@@ -197,7 +215,7 @@ fn safe_path(path: &str) -> Result<PathBuf> {
     Ok(p.to_path_buf())
 }
 
-fn json<T: serde::de::DeserializeOwned>(files: &mut dyn Files, path: &str) -> Result<T> {
+pub(crate) fn json<T: serde::de::DeserializeOwned>(files: &mut dyn Files, path: &str) -> Result<T> {
     let bytes = files.read(path)?;
     serde_json::from_slice(&bytes).with_context(|| format!("ошибка в {path}"))
 }
@@ -205,21 +223,9 @@ fn json<T: serde::de::DeserializeOwned>(files: &mut dyn Files, path: &str) -> Re
 impl SystemPackage {
     /// Загрузить систему из папки или ZIP-архива.
     pub fn load(path: &Path) -> Result<Self> {
-        let result = if path.is_dir() {
-            Self::from_files(&mut Dir(path.to_path_buf()), path)
-        } else {
-            let file = std::fs::File::open(path)?;
-            let archive = zip::ZipArchive::new(file).context("это не ZIP-архив")?;
-            let root = archive
-                .file_names()
-                .filter_map(|n| n.ok()?.strip_suffix(MANIFEST).map(str::to_owned))
-                .filter(|r| r.is_empty() || (r.ends_with('/') && r.matches('/').count() == 1))
-                .min_by_key(|r| r.len())
-                .ok_or_else(|| anyhow!("в архиве нет {MANIFEST}"))?
-                .to_owned();
-            Self::from_files(&mut Zip { archive, root }, path)
-        };
-        result.with_context(|| format!("система {}", path.display()))
+        open_files(path, MANIFEST)
+            .and_then(|mut files| Self::from_files(&mut *files, path))
+            .with_context(|| format!("система {}", path.display()))
     }
 
     fn from_files(files: &mut dyn Files, source: &Path) -> Result<Self> {

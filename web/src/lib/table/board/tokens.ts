@@ -60,6 +60,7 @@ export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenL
   })
   plate.anchor.set(0.5, 0)
   plate.position.set(0, r + 6)
+  plate.visible = ctx.names()
   root.addChild(plate)
   if (shopOf(t)) {
     const coin = new Graphics()

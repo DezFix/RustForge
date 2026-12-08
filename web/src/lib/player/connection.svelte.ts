@@ -48,6 +48,11 @@ export class PlayerConnection {
       if (this.#ws) this.#send(this.#ws, msg)
     },
     mediaUrl: async (asset) => `/media/${encodeURIComponent(asset)}`,
+    pluginFile: async (id, path) => {
+      const r = await fetch(`/plugins/${encodeURIComponent(id)}/${path.split('/').map(encodeURIComponent).join('/')}`)
+      if (!r.ok) throw new Error(`Модуль ${id}: файл ${path} недоступен`)
+      return r.text()
+    },
     readSound: async (asset) => {
       const response = await fetch(`/media/${encodeURIComponent(asset)}`, {
         headers: { 'x-session': localStorage.getItem(TOKEN_KEY) ?? '' },

@@ -17,6 +17,9 @@ impl Table {
         draft: DrawingDraft,
     ) -> R {
         let mut inner = self.lock();
+        if actor != MASTER_ID && !inner.plugins.core_flag("playerDrawing") {
+            return Err("Мастер запретил игрокам рисовать на карте.".into());
+        }
         let scene_id = if actor == MASTER_ID {
             inner.scene(scene_id).ok_or("Такой сцены нет.")?;
             scene_id.to_owned()

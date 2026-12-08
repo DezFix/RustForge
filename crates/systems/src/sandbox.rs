@@ -109,6 +109,11 @@ impl Rules {
 
     /// То же для уже скомпилированного модуля.
     pub fn from_module(module: &Module, limits: Limits) -> Result<Self> {
+        Self::with_abi(module, limits, ABI_VERSION)
+    }
+
+    /// Модуль с другой версией интерфейса (`plugin.wasm` плагина).
+    pub fn with_abi(module: &Module, limits: Limits, abi: u32) -> Result<Self> {
         let module = module.clone();
         let mut linker = Linker::new(engine());
         linker
@@ -136,8 +141,8 @@ impl Rules {
             .map_err(|_| anyhow!("нет экспорта rf_abi_version"))?;
         let version = version.call(&mut store, ()).map_err(|e| anyhow!("{e:#}"))?;
         ensure!(
-            version == ABI_VERSION,
-            "модуль собран для интерфейса v{version}, ядро понимает v{ABI_VERSION}"
+            version == abi,
+            "модуль собран для интерфейса v{version}, ядро ждёт v{abi}"
         );
         for name in ["rf_alloc", "rf_call", "memory"] {
             ensure!(
@@ -174,8 +179,18 @@ impl Rules {
 
     /// Вызвать систему. `seed` задаёт кости ядра на этот вызов.
     pub fn call(&self, call: &Call, seed: u64) -> Result<Answer, CallError> {
-        let crashed = |e: wasmtime::Error| CallError::Crashed(describe(&e));
         let input = serde_json::to_vec(call).map_err(|e| CallError::Crashed(e.to_string()))?;
+        self.call_bytes(&input, seed)
+    }
+
+    /// Вызвать модуль с запросом в JSON (хуки плагинов).
+    pub fn call_json(&self, input: &Value, seed: u64) -> Result<Answer, CallError> {
+        let input = serde_json::to_vec(input).map_err(|e| CallError::Crashed(e.to_string()))?;
+        self.call_bytes(&input, seed)
+    }
+
+    fn call_bytes(&self, input: &[u8], seed: u64) -> Result<Answer, CallError> {
+        let crashed = |e: wasmtime::Error| CallError::Crashed(describe(&e));
         let (mut store, instance) = self.instantiate(seed).map_err(crashed)?;
         let output = (|| -> wasmtime::Result<Vec<u8>> {
             let memory = instance
@@ -185,7 +200,7 @@ impl Rules {
             let entry: TypedFunc<(u32, u32), u64> =
                 instance.get_typed_func(&mut store, "rf_call")?;
             let ptr = alloc.call(&mut store, input.len() as u32)?;
-            memory.write(&mut store, ptr as usize, &input)?;
+            memory.write(&mut store, ptr as usize, input)?;
             let packed = entry.call(&mut store, (ptr, input.len() as u32))?;
             read_packed(&memory, &store, packed)
         })()

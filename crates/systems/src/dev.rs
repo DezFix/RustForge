@@ -130,3 +130,32 @@ pub fn shared_dnd5e() -> &'static dyn GameSystem {
     static SYSTEM: OnceLock<Arc<dyn GameSystem>> = OnceLock::new();
     &**SYSTEM.get_or_init(dnd5e)
 }
+
+/// `plugin.wasm` «Генератора подземелий» (собирается один раз).
+pub fn dungeon_plugin_wasm() -> &'static [u8] {
+    static WASM: OnceLock<Vec<u8>> = OnceLock::new();
+    WASM.get_or_init(|| build_wasm("rustforge-dungeon-generator"))
+}
+
+/// Папка плагина «Генератор подземелий» с собранным `plugin.wasm`.
+pub fn dungeon_plugin_dir(dest: &Path) -> PathBuf {
+    std::fs::create_dir_all(dest).expect("папка плагина");
+    let src = workspace().join("modules/dungeon-generator/module.json");
+    std::fs::copy(src, dest.join("module.json")).expect("module.json");
+    std::fs::write(dest.join("plugin.wasm"), dungeon_plugin_wasm()).expect("plugin.wasm");
+    dest.to_path_buf()
+}
+
+/// Плагины из `modules/` для отладки и тестов: папки без сборки как есть,
+/// «Генератор подземелий» — со свежим `plugin.wasm` в `build`.
+pub fn plugins(build: &Path) -> crate::Plugins {
+    let mut plugins = crate::Plugins::new();
+    plugins.scan(&workspace().join("modules"));
+    plugins
+        .broken
+        .retain(|(path, _)| !path.ends_with("dungeon-generator"));
+    if let Err(e) = plugins.install(&dungeon_plugin_dir(&build.join("dungeon-generator"))) {
+        plugins.broken.push((build.to_path_buf(), format!("{e:#}")));
+    }
+    plugins
+}

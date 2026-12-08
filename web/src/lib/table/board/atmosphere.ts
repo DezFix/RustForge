@@ -1,11 +1,10 @@
-// Слои света и погоды: тьма и туман (холсты FogView), оттенок времени суток,
-// осадки. Плавные переходы и мерцание огня идут из общего цикла доски.
+// Слои света: тьма и туман (холсты FogView), оттенок времени суток. Осадки
+// рисует плагин «Погода». Плавные переходы и мерцание огня идут из цикла доски.
 import { CanvasSource, Graphics, Sprite, Texture } from 'pixi.js'
 import type { Scene } from '../../protocol/Scene'
 import type { VisionView } from '../../protocol/VisionView'
 import { FogView } from '../fogview'
-import { cellCenter, gridExtent, hexCorners } from '../grid'
-import { paintWeather } from '../weather'
+import { gridExtent } from '../grid'
 
 type Tone = [number, number, number, number, number]
 
@@ -16,8 +15,6 @@ export function sceneSize(s: Scene) {
 
 export class Atmosphere {
   readonly tint = new Graphics()
-  readonly weather = new Graphics()
-  readonly weatherMask = new Graphics()
   readonly dark = new Sprite()
   readonly fog = new Sprite()
   readonly #view = new FogView()
@@ -27,13 +24,13 @@ export class Atmosphere {
   #to: Tone = this.#from
   #changed = 0
   #toneScene = ''
-  #lastWeather = 0
+  #lastTint = 0
   #lastFog = 0
   /** Пауза между кадрами мерцания; растёт, если отрисовка тьмы дорогая (большая карта). */
   #fogGap = 70
 
   constructor() {
-    for (const layer of [this.tint, this.weather, this.weatherMask, this.dark, this.fog]) layer.eventMode = 'none'
+    for (const layer of [this.tint, this.dark, this.fog]) layer.eventMode = 'none'
   }
 
   #tone(now: number): Tone {
@@ -70,33 +67,11 @@ export class Atmosphere {
     }
   }
 
-  /** Погода у игрока — только в открытых клетках. */
-  maskWeather(scene: Scene, cells: [number, number][], isMaster: boolean) {
-    const mask = this.weatherMask
-    mask.clear()
-    this.weather.mask = !isMaster && scene.lighting.fog ? mask : null
-    if (!this.weather.mask) return
-    const grid = scene.grid
-    for (const [col, row] of cells) {
-      const center = cellCenter(grid, col, row)
-      if (grid.kind === 'hexRows' || grid.kind === 'hexCols') mask.poly(hexCorners(grid, center), true)
-      else mask.rect(center.x - grid.size / 2, center.y - grid.size / 2, grid.size, grid.size)
-    }
-    mask.fill(0xffffff)
-    if (cells.length === 0) this.weather.clear()
-  }
-
-  tickWeather(scene: Scene, vision: VisionView, isMaster: boolean, editing: boolean, now: number) {
-    if (now - this.#lastWeather < 38) return
-    this.#lastWeather = now
-    const { atmosphere, lighting } = scene
+  /** Плавный переход оттенка (кадр раз в ~40 мс). */
+  tickTint(scene: Scene, editing: boolean, now: number) {
+    if (now - this.#lastTint < 38 || now - this.#changed > 1550) return
+    this.#lastTint = now
     this.#paintTint(scene, editing, now)
-    if (!atmosphere || editing || (!isMaster && lighting.fog && !vision.revealed.length)) {
-      this.weather.clear()
-      return
-    }
-    const { w, h } = sceneSize(scene)
-    paintWeather(this.weather, atmosphere, w, h, now)
   }
 
   renderFog(scene: Scene, vision: VisionView, isMaster: boolean, editing: boolean) {

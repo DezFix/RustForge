@@ -166,7 +166,7 @@
   const layers = $derived(table.scene?.layers)
   const grid = () => table.scene!.grid
   const cell = () => table.scene?.grid.size ?? 70
-  const ctx: BoardCtx = { cell, scale: () => world?.scale.x || 1, editing: () => editing }
+  const ctx: BoardCtx = { cell, scale: () => world?.scale.x || 1, editing: () => editing, names: () => table.setting('core', 'tokenNames', true) }
   const drawTool = $derived(tool === 'drawFree' || tool === 'drawRect' || tool === 'drawEllipse')
 
   // ---------- инициализация ----------
@@ -208,7 +208,7 @@
       wallG.eventMode = 'none'
       drawG.eventMode = 'none'
       movementG.eventMode = 'none'
-      world.addChild(mapSprite, objectLayer, gridG, atmo.tint, atmo.dark, atmo.weatherMask, atmo.weather, drawingLayer, atmo.fog, movementG, wallG, doorLayer, lightLayer, chestLayer, soundLayer, tokenLayer, noteLayer, overlay, tplLayer, battleLayer, drawG, pingG)
+      world.addChild(mapSprite, objectLayer, gridG, atmo.tint, atmo.dark, drawingLayer, atmo.fog, movementG, wallG, doorLayer, lightLayer, chestLayer, soundLayer, tokenLayer, noteLayer, overlay, tplLayer, battleLayer, drawG, pingG)
       a.stage.addChild(world)
       a.stage.eventMode = 'static'
       a.stage.hitArea = a.screen
@@ -226,7 +226,7 @@
       loop.add('battle', (now) => table.scene && effects.tick(grid(), table.battleVisuals, now))
       loop.add('walks', (now) => motion.tick(now))
       loop.add('fog', (now) => table.scene && atmo.tickFog(table.scene, table.vision, isMaster, editing, now))
-      loop.add('weather', (now) => table.scene && atmo.tickWeather(table.scene, table.vision, isMaster, editing, now))
+      loop.add('tint', (now) => table.scene && atmo.tickTint(table.scene, editing, now))
       loop.add('hud', () => reportHud())
       loop.attach(a.ticker)
       app = a
@@ -325,13 +325,6 @@
     void scene.atmosphere
     void scene.lighting
     atmo.setTone(scene, editing)
-  })
-
-  $effect(() => {
-    const scene = table.scene
-    const cells = table.vision.revealed
-    if (!app || !scene) return
-    atmo.maskWeather(scene, cells, isMaster)
   })
 
   $effect(() => {
@@ -660,7 +653,7 @@
       const asset = t.image ?? (t.stat ? table.monsterArt[t.stat] : undefined)
       const artUrl = t.stat ? wikiArtUrl(`monster/${t.stat}`) : undefined
       const hpKey = t.hp ? `${t.hp.current}/${t.hp.max}/${t.hp.temp}` : (t.health ?? '')
-      const key = [t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id, meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id)].join('|')
+      const key = [t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id, meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id), table.setting('core', 'tokenNames', true)].join('|')
       const v = ensure(tokenViews, tokenLayer, t.id, (e) => onTokenDown(e, t.id))
       if (v.key !== key) {
         const builtIn = () => artUrl ? textures.image(`wiki:${artUrl}`, () => artUrl) : null
@@ -1224,6 +1217,12 @@
   }
 
   // ---------- для панелей ----------
+  /** Камера доски для плагинов: экран = (x, y) + точка сцены × scale. */
+  export function view(): { x: number; y: number; scale: number } | null {
+    if (!world) return null
+    return { x: world.position.x, y: world.position.y, scale: world.scale.x || 1 }
+  }
+
   export function zoomBy(f: number) {
     if (!app) return
     userMoved = true
