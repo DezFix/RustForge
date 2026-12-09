@@ -19,6 +19,9 @@ type R = Result<(), String>;
 
 impl Ctx<'_> {
     pub(crate) fn inventory_act(&self, actor: &str, id: &str, action: InventoryAction) -> R {
+        if let InventoryAction::Ground { item, quantity } = &action {
+            return self.drop_to_ground(actor, id, item, *quantity);
+        }
         // Предмет в бою тратит ресурс хода героя (зелье — бонусное действие).
         if let InventoryAction::Use { item, .. } = &action {
             let paid = {
@@ -108,6 +111,9 @@ impl Ctx<'_> {
             }
             InventoryAction::Drop { item, quantity } => {
                 take(bag, &item, quantity)?;
+            }
+            InventoryAction::Ground { .. } => {
+                return Err("Предмет кладётся на землю отдельно.".into());
             }
             InventoryAction::DraftQuantity { item, quantity } => {
                 if inner.dnd().economy_active && actor != MASTER_ID {

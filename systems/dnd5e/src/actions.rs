@@ -295,6 +295,11 @@ pub enum InventoryAction {
         item: String,
         quantity: u16,
     },
+    /// Положить на землю: на клетке героя появляется мешок, его подбирают как сундук.
+    Ground {
+        item: String,
+        quantity: u16,
+    },
     DraftQuantity {
         item: String,
         quantity: u16,

@@ -10,16 +10,12 @@
   "subtitle": "{derived.line}",
   "stats": [
    {
-    "label": "Хиты",
-    "value": "{derived.hp}/{derived.hpMax}",
-    "sub": "врем. {sheet.hp.temp}"
+    "label": "КЗ",
+    "value": "{derived.ac}",
+    "hint": "Класс защиты"
    },
    {
-    "label": "КД",
-    "value": "{derived.ac}"
-   },
-   {
-    "label": "Инициатива",
+    "label": "Иниц.",
     "value": "{derived.initiative|signed}",
     "click": {
      "type": "sheetRoll",
@@ -33,15 +29,77 @@
     }
    },
    {
-    "label": "Скорость",
-    "value": "{derived.speed}"
+    "label": "Скор.",
+    "value": "{derived.speed}",
+    "hint": "Скорость, фт"
    },
    {
-    "label": "Мастерство",
-    "value": "{derived.prof|signed}"
+    "label": "Мастер.",
+    "value": "{derived.prof|signed}",
+    "hint": "Бонус мастерства"
    }
-  ]
+  ],
+  "badge": "{sheet.level}"
  },
+ "side": [
+  {
+   "kind": "bar",
+   "label": "Хиты",
+   "value": "derived.hp",
+   "max": "derived.hpMax",
+   "extra": "+{sheet.hp.temp} врем.",
+   "path": "hp.current",
+   "tone": "hp"
+  },
+  {
+   "kind": "number",
+   "path": "hp.temp",
+   "label": "Временные хиты"
+  },
+  {
+   "kind": "value",
+   "label": "Спасброски от смерти",
+   "value": "✓ {sheet.hp.deathSuccesses}/3 · ✗ {sheet.hp.deathFailures}/3",
+   "when": "!derived.hp",
+   "click": {
+    "type": "sheetRoll",
+    "id": "$actor",
+    "roll": {
+     "kind": "deathSave"
+    },
+    "audience": {
+     "kind": "public"
+    }
+   }
+  },
+  {
+   "kind": "value",
+   "label": "Кости хитов",
+   "value": "{sheet.hp.diceUsed} из {sheet.level} потр. · к{derived.hitDie}"
+  },
+  {
+   "kind": "value",
+   "label": "Пассивная Внимательность",
+   "value": "{derived.passivePerception}"
+  },
+  {
+   "kind": "value",
+   "label": "Тёмное зрение",
+   "value": "{derived.darkvision} фт",
+   "when": "derived.darkvision"
+  },
+  {
+   "kind": "toggle",
+   "path": "inspiration",
+   "label": "Вдохновение"
+  },
+  {
+   "kind": "number",
+   "path": "xp",
+   "label": "Опыт",
+   "master": true
+  }
+ ],
  "actions": {
   "items": "derived.actions",
   "use": {
@@ -71,7 +129,7 @@
  "tabs": [
   {
    "id": "main",
-   "label": "Характеристики",
+   "label": "Навыки",
    "fields": [
     {
      "kind": "grid",
@@ -90,7 +148,9 @@
         "audience": {
          "kind": "public"
         }
-       }
+       },
+       "note": "спас {derived.saves.0.bonus|signed}",
+       "mark": "derived.saves.0.proficient"
       },
       {
        "label": "Ловкость",
@@ -106,7 +166,9 @@
         "audience": {
          "kind": "public"
         }
-       }
+       },
+       "note": "спас {derived.saves.1.bonus|signed}",
+       "mark": "derived.saves.1.proficient"
       },
       {
        "label": "Телосложение",
@@ -122,7 +184,9 @@
         "audience": {
          "kind": "public"
         }
-       }
+       },
+       "note": "спас {derived.saves.2.bonus|signed}",
+       "mark": "derived.saves.2.proficient"
       },
       {
        "label": "Интеллект",
@@ -138,7 +202,9 @@
         "audience": {
          "kind": "public"
         }
-       }
+       },
+       "note": "спас {derived.saves.3.bonus|signed}",
+       "mark": "derived.saves.3.proficient"
       },
       {
        "label": "Мудрость",
@@ -154,7 +220,9 @@
         "audience": {
          "kind": "public"
         }
-       }
+       },
+       "note": "спас {derived.saves.4.bonus|signed}",
+       "mark": "derived.saves.4.proficient"
       },
       {
        "label": "Харизма",
@@ -170,76 +238,17 @@
         "audience": {
          "kind": "public"
         }
-       }
+       },
+       "note": "спас {derived.saves.5.bonus|signed}",
+       "mark": "derived.saves.5.proficient"
       }
      ]
-    },
-    {
-     "kind": "counter",
-     "path": "hp.current",
-     "label": "Хиты",
-     "max": "derived.hpMax"
-    },
-    {
-     "kind": "number",
-     "path": "hp.temp",
-     "label": "Временные хиты"
-    },
-    {
-     "kind": "toggle",
-     "path": "inspiration",
-     "label": "Вдохновение"
-    },
-    {
-     "kind": "number",
-     "path": "xp",
-     "label": "Опыт",
-     "master": true
-    },
-    {
-     "kind": "value",
-     "label": "Кости хитов",
-     "value": "потрачено {sheet.hp.diceUsed} из {sheet.level} · к{derived.hitDie}"
-    },
-    {
-     "kind": "value",
-     "label": "Спасброски от смерти",
-     "value": "успехи {sheet.hp.deathSuccesses}/3 · провалы {sheet.hp.deathFailures}/3",
-     "when": "!derived.hp",
-     "click": {
-      "type": "sheetRoll",
-      "id": "$actor",
-      "roll": {
-       "kind": "deathSave"
-      },
-      "audience": {
-       "kind": "public"
-      }
-     }
-    },
-    {
-     "kind": "list",
-     "label": "Спасброски",
-     "items": "derived.saves",
-     "title": "{row.proficient|t:yes.} {row.ability|t:ability.}",
-     "value": "{row.bonus|signed}",
-     "click": {
-      "type": "sheetRoll",
-      "id": "$actor",
-      "roll": {
-       "kind": "save",
-       "ability": "$row.ability"
-      },
-      "audience": {
-       "kind": "public"
-      }
-     }
     },
     {
      "kind": "list",
      "label": "Навыки",
      "items": "derived.skills",
-     "title": "{row.prof|t:prof.} {row.skill|t:skill.}",
+     "title": "{row.skill|t:skill.}",
      "detail": "{row.skill|t:skillAbility.}",
      "value": "{row.bonus|signed}",
      "click": {
@@ -252,18 +261,9 @@
       "audience": {
        "kind": "public"
       }
-     }
-    },
-    {
-     "kind": "value",
-     "label": "Пассивное восприятие",
-     "value": "{derived.passivePerception}"
-    },
-    {
-     "kind": "value",
-     "label": "Тёмное зрение",
-     "value": "{derived.darkvision} фт",
-     "when": "derived.darkvision"
+     },
+     "compact": true,
+     "mark": "row.prof!=none"
     }
    ]
   },
@@ -380,27 +380,85 @@
    "label": "Инвентарь",
    "fields": [
     {
-     "kind": "value",
-     "label": "Монеты",
-     "value": "{sheet.coins.gp} зм · {sheet.coins.sp} см · {sheet.coins.cp} мм"
-    },
-    {
-     "kind": "value",
-     "label": "Вес",
-     "value": "{derived.carried} / {derived.capacity} фнт"
-    },
-    {
-     "kind": "list",
-     "label": "Снаряжение",
-     "items": "sheet.inventory",
-     "title": "{row.name}",
-     "detail": "{row.kind}",
-     "value": "×{row.qty}",
+     "kind": "items",
+     "items": "derived.bag",
+     "cells": 18,
      "empty": "Сумка пуста.",
+     "filters": [
+      {
+       "label": "Всё",
+       "when": ""
+      },
+      {
+       "label": "Оружие",
+       "when": "row.group=weapon"
+      },
+      {
+       "label": "Доспехи",
+       "when": "row.group=armor"
+      },
+      {
+       "label": "Расходники",
+       "when": "row.group=consumable"
+      },
+      {
+       "label": "Прочее",
+       "when": "row.group=other"
+      }
+     ],
+     "slots": [
+      {
+       "label": "Доспех",
+       "when": "row.slot=armor&row.equipped"
+      },
+      {
+       "label": "В руках",
+       "when": "row.slot=hand&row.equipped"
+      },
+      {
+       "label": "Щит",
+       "when": "row.slot=shield&row.equipped"
+      },
+      {
+       "label": "Кольцо",
+       "when": "row.slot=ring&row.equipped"
+      },
+      {
+       "label": "Плащ",
+       "when": "row.slot=cloak&row.equipped"
+      }
+     ],
+     "tally": "",
      "buttons": [
       {
+       "label": "Использовать",
+       "when": "row.usable&!row.charges",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "use",
+         "item": "$row.id",
+         "charges": 0
+        }
+       }
+      },
+      {
+       "label": "Потратить заряд",
+       "when": "row.usable&row.charges",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "use",
+         "item": "$row.id",
+         "charges": 1
+        }
+       }
+      },
+      {
        "label": "Надеть",
-       "when": "!row.equipped",
+       "when": "row.slot&!row.equipped",
        "click": {
         "type": "inventory",
         "hero": "$actor",
@@ -423,9 +481,112 @@
          "equipped": false
         }
        }
+      },
+      {
+       "label": "Настроиться",
+       "when": "row.attunement&!row.attuned",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "attune",
+         "item": "$row.id",
+         "attuned": true
+        }
+       }
+      },
+      {
+       "label": "Разорвать настройку",
+       "when": "row.attuned",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "attune",
+         "item": "$row.id",
+         "attuned": false
+        }
+       }
+      },
+      {
+       "label": "Передать",
+       "input": {
+        "kind": "choice",
+        "label": "Кому",
+        "options": "heroes"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "transfer",
+         "item": "$row.id",
+         "quantity": 1,
+         "to": "$input"
+        }
+       }
+      },
+      {
+       "label": "На землю",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "ground",
+         "item": "$row.id",
+         "quantity": 1
+        }
+       }
+      },
+      {
+       "label": "Выбросить",
+       "input": {
+        "kind": "number",
+        "label": "Сколько",
+        "max": "{row.qty}"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "drop",
+         "item": "$row.id",
+         "quantity": "$input"
+        }
+       }
       }
      ],
-     "open": true
+     "give": {
+      "type": "inventory",
+      "hero": "$actor",
+      "action": {
+       "kind": "transfer",
+       "item": "$row.id",
+       "quantity": 1,
+       "to": "$to"
+      }
+     },
+     "ground": {
+      "type": "inventory",
+      "hero": "$actor",
+      "action": {
+       "kind": "ground",
+       "item": "$row.id",
+       "quantity": 1
+      }
+     }
+    },
+    {
+     "kind": "bar",
+     "label": "Нагрузка, фнт",
+     "value": "derived.carried",
+     "max": "derived.capacity",
+     "tone": "load"
+    },
+    {
+     "kind": "value",
+     "label": "Монеты",
+     "value": "{sheet.coins.gp} зм · {sheet.coins.sp} см · {sheet.coins.cp} мм"
     },
     {
      "kind": "buttons",
@@ -471,7 +632,7 @@
   },
   {
    "id": "features",
-   "label": "Умения",
+   "label": "Особенности",
    "fields": [
     {
      "kind": "list",

@@ -314,7 +314,7 @@
       desk = { screen: 'builder', id: hero }
       return
     }
-    ui.windows.open(`sheet:${hero}`, 'sheet', c.name || 'Герой', { hero }, { w: 760, h: 640 })
+    ui.windows.open(`sheet:${hero}`, 'sheet', c.name || 'Герой', { hero }, { w: 880, h: 660 })
   }
 
   function openEncounter() {

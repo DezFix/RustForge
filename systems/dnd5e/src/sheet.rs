@@ -294,6 +294,36 @@ pub enum Proficiency {
     Expert,
 }
 
+/// Предмет сумки, как его рисует сетка инвентаря.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct BagItem {
+    pub id: String,
+    pub name: String,
+    pub qty: u16,
+    pub equipped: bool,
+    /// Картинка мира, если задана.
+    #[serde(default)]
+    pub image: String,
+    /// Ключ иллюстрации по умолчанию (`item/dagger`).
+    pub art: String,
+    /// `weapon`, `armor`, `consumable`, `other` — для фильтров.
+    pub group: String,
+    /// Куда надевается: `armor`, `hand`, `shield`, `ring`, `cloak` или пусто.
+    pub slot: String,
+    /// «Оружие · обычное».
+    pub kind: String,
+    pub info: String,
+    /// «0,5 фнт · 50 зм».
+    pub meta: String,
+    /// Заряды «2 / 3» или пусто.
+    pub charges: String,
+    pub usable: bool,
+    pub attuned: bool,
+    pub attunement: bool,
+}
+
 /// Посчитанные значения листа.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -320,6 +350,9 @@ pub struct Derived {
     /// Переносимый вес: Сила × 15, фнт.
     #[serde(default)]
     pub capacity: u16,
+    /// Сумка для сетки инвентаря: те же предметы с разделом, местом и подписями.
+    #[serde(default)]
+    pub bag: Vec<BagItem>,
     pub saves: Vec<SaveLine>,
     pub skills: Vec<SkillLine>,
     pub attacks: Vec<Attack>,

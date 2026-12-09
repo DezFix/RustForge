@@ -4832,3 +4832,95 @@ fn pause_stops_players_but_not_chat_or_master() {
     assert_eq!(col(&t), start + 2);
     assert!(!t.snapshot(&anya, None).paused);
 }
+
+#[test]
+fn hero_drops_item_into_a_bag_on_the_ground_and_picks_it_up() {
+    use rustforge_dnd5e::actions::EconomyAction::{Loot, OpenChest};
+    use rustforge_dnd5e::actions::InventoryAction;
+    use rustforge_dnd5e::economy::Chest;
+
+    let (t, _dir) = table();
+    let owner = t.join("Аня", "", "test").unwrap().player.id;
+    new_hero(&t, &owner, "hero", CharacterStart::Random);
+    t.act(&owner, Dnd5eMsg::FinishCharacter { id: "hero".into() });
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::Inventory {
+            hero: "hero".into(),
+            action: InventoryAction::Add {
+                article: "item/dagger".into(),
+                quantity: 2,
+            },
+        },
+    );
+    let ground = |t: &Table| {
+        let dagger = t
+            .snapshot(&owner, None)
+            .characters
+            .hero(0)
+            .sheet
+            .inventory
+            .iter()
+            .find(|i| i.item.ends_with("dagger"))
+            .map(|i| i.id.clone());
+        Dnd5eMsg::Inventory {
+            hero: "hero".into(),
+            action: InventoryAction::Ground {
+                item: dagger.unwrap_or_default(),
+                quantity: 1,
+            },
+        }
+    };
+    // Без токена на сцене класть некуда.
+    t.act(&owner, ground(&t));
+    assert!(t.snapshot(MASTER_ID, None).content.objects.is_empty());
+
+    let scene = active(&t);
+    let mut token = draft("Герой", Some(&owner), false);
+    token.character = Some("hero".into());
+    create(&t, &scene, token);
+    let daggers = |t: &Table| {
+        t.snapshot(&owner, None)
+            .characters
+            .hero(0)
+            .sheet
+            .inventory
+            .iter()
+            .filter(|i| i.item.ends_with("dagger"))
+            .map(|i| i.qty)
+            .sum::<u16>()
+    };
+    let before = daggers(&t);
+    t.act(&owner, ground(&t));
+    t.act(&owner, ground(&t));
+    assert_eq!(daggers(&t), before - 2);
+    let view = t.snapshot(&owner, None);
+    assert_eq!(
+        view.content.objects.len(),
+        1,
+        "второй предмет ложится в тот же мешок"
+    );
+    let bag = &view.content.objects[0];
+    let chest = bag.system.get::<Chest>("chest").unwrap();
+    assert_eq!(chest.loot[0].quantity, 2);
+
+    t.act(
+        &owner,
+        Dnd5eMsg::Economy {
+            action: Box::new(OpenChest {
+                chest: bag.id.clone(),
+            }),
+        },
+    );
+    t.act(
+        &owner,
+        Dnd5eMsg::Economy {
+            action: Box::new(Loot {
+                chest: bag.id.clone(),
+                hero: "hero".into(),
+                article: chest.loot[0].article.clone(),
+            }),
+        },
+    );
+    assert_eq!(daggers(&t), before - 1);
+}

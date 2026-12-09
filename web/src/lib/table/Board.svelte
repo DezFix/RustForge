@@ -16,7 +16,7 @@
      и ведёт ввод. Все анимации идут через один общий цикл BoardLoop. -->
 <script lang="ts">
   import { fill } from '../sheet/layout'
-  import { ACTOR_MIME, MONSTER_MIME } from './shell/catalog'
+  import { ACTOR_MIME, BAG_MIME, MONSTER_MIME, readBag } from './shell/catalog'
   import type { Intent } from '../intent'
   import { chestOf, shopOf } from '../economy/data'
   import { onMount } from 'svelte'
@@ -1341,13 +1341,34 @@
   // ---------- перетаскивание из каталога ----------
   function onDragOver(e: DragEvent) {
     const types = e.dataTransfer?.types ?? []
+    if (types.includes(BAG_MIME)) {
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+      return
+    }
     if (types.includes(TEMPLATE_MIME) || (onDropActor && types.includes(ACTOR_MIME)) || (onDropMonster && types.includes(MONSTER_MIME))) {
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
     }
   }
 
+  /** Предмет из сумки: на токен другого героя — передать, иначе — на землю. */
+  function dropBag(e: DragEvent): boolean {
+    const bag = readBag(e)
+    if (!bag || !app) return false
+    e.preventDefault()
+    const rect = app.canvas.getBoundingClientRect()
+    const cell = cellAt(grid(), world.toLocal({ x: e.clientX - rect.left, y: e.clientY - rect.top }))
+    const onto = table.tokens.find((t) => t.character && t.character !== bag.actor
+      && cell.col >= t.col && cell.col < t.col + Math.max(1, t.size) && cell.row >= t.row && cell.row < t.row + Math.max(1, t.size))
+    const template = onto ? bag.give : bag.ground
+    if (template === undefined) return true
+    link.send(fill(template, { record: null, row: bag.row, lang: {}, vars: { actor: bag.actor, to: onto?.character } }) as Intent)
+    return true
+  }
+
   function onDrop(e: DragEvent) {
+    if (dropBag(e)) return
     const id = e.dataTransfer?.getData(TEMPLATE_MIME)
     const actor = e.dataTransfer?.getData(ACTOR_MIME)
     const monster = e.dataTransfer?.getData(MONSTER_MIME)

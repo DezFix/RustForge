@@ -289,6 +289,160 @@ pub fn carried_weight(sheet: &Sheet) -> f32 {
     (total * 10.0).round() / 10.0
 }
 
+/// Сумка для сетки инвентаря: раздел, место на теле и подписи каждого предмета.
+pub fn bag(sheet: &Sheet) -> Vec<crate::sheet::BagItem> {
+    use crate::srd::{ArmorKind, ItemKind};
+    sheet
+        .inventory
+        .iter()
+        .map(|it| {
+            let srd = rules::item(&it.item);
+            let magic = it.instance.as_ref();
+            let template = magic.map(|m| &m.template);
+            let lower = format!(
+                "{} {} {}",
+                it.name,
+                it.kind.as_deref().unwrap_or(""),
+                template.map_or("", |t| t.kind.as_str())
+            )
+            .to_lowercase();
+            let shield = srd
+                .and_then(|i| i.armor.as_ref())
+                .is_some_and(|a| a.category == ArmorKind::Shield)
+                || lower.contains("щит");
+            let consumable = template.is_some_and(|t| t.consumable)
+                || ["зелье", "свиток", "potion", "scroll", "эликсир"]
+                    .iter()
+                    .any(|w| lower.contains(w));
+            let group = match srd.map(|i| &i.kind) {
+                _ if consumable => "consumable",
+                Some(ItemKind::Weapon) | Some(ItemKind::Ammo) => "weapon",
+                Some(ItemKind::Armor) => "armor",
+                _ if it.damage.is_some() || template.is_some_and(|t| t.damage.is_some()) => {
+                    "weapon"
+                }
+                _ if it.armor.is_some() || template.is_some_and(|t| t.armor.is_some()) => "armor",
+                _ if lower.contains("оружие") => "weapon",
+                _ if lower.contains("доспех") => "armor",
+                _ => "other",
+            };
+            let slot = if shield {
+                "shield"
+            } else if group == "armor" {
+                "armor"
+            } else if group == "weapon" || srd.is_some_and(|i| i.kind == ItemKind::Focus) {
+                "hand"
+            } else if lower.contains("кольц") || lower.contains("ring") {
+                "ring"
+            } else if lower.contains("плащ") || lower.contains("cloak") || lower.contains("мантия")
+            {
+                "cloak"
+            } else {
+                ""
+            };
+            let weight = srd.map_or(it.weight.unwrap_or(0.0), |i| i.weight);
+            let cost = srd
+                .map(|i| i.cost.clone())
+                .or_else(|| it.cost.clone())
+                .or_else(|| template.map(|t| t.cost.clone()))
+                .unwrap_or_default();
+            let mut meta = Vec::new();
+            if weight > 0.0 {
+                meta.push(format!("{} фнт", weight.to_string().replace('.', ",")));
+            }
+            if !cost.is_empty() {
+                meta.push(cost);
+            }
+            let kind_name = match srd.map(|i| &i.kind) {
+                Some(ItemKind::Weapon) => "Оружие",
+                Some(ItemKind::Armor) if shield => "Щит",
+                Some(ItemKind::Armor) => "Доспех",
+                Some(ItemKind::Ammo) => "Боеприпасы",
+                Some(ItemKind::Tool) => "Инструмент",
+                Some(ItemKind::Focus) => "Фокусировка",
+                Some(ItemKind::Pack) => "Набор",
+                Some(ItemKind::Gear) => "Снаряжение",
+                None => "",
+            };
+            let kind = match template {
+                Some(t) if !t.rarity.is_empty() => format!("{} · {}", t.kind, t.rarity),
+                Some(t) => t.kind.clone(),
+                None => it.kind.clone().unwrap_or_else(|| kind_name.into()),
+            };
+            let mut info = srd.map(|i| i.summary.clone()).unwrap_or_default();
+            if let Some(m) = magic {
+                info = m.description.clone();
+            }
+            let damage = it.damage.clone().or_else(|| {
+                srd.and_then(|i| i.weapon.as_ref())
+                    .map(|w| w.damage.clone())
+            });
+            if info.is_empty() {
+                if let Some(d) = damage {
+                    info = format!("Урон {d}");
+                } else if let Some(a) = it
+                    .armor
+                    .or_else(|| srd.and_then(|i| i.armor.as_ref()).map(|a| a.base))
+                {
+                    info = format!("КЗ {a}");
+                }
+            }
+            BagItemDraft {
+                art: if it.item.is_empty() {
+                    String::new()
+                } else if it.item.contains('/') {
+                    it.item.clone()
+                } else {
+                    format!("item/{}", it.item)
+                },
+                group,
+                slot,
+                kind,
+                info,
+                meta: meta.join(" · "),
+            }
+            .finish(it)
+        })
+        .collect()
+}
+
+struct BagItemDraft {
+    art: String,
+    group: &'static str,
+    slot: &'static str,
+    kind: String,
+    info: String,
+    meta: String,
+}
+
+impl BagItemDraft {
+    fn finish(self, it: &crate::sheet::InventoryItem) -> crate::sheet::BagItem {
+        let magic = it.instance.as_ref();
+        crate::sheet::BagItem {
+            id: it.id.clone(),
+            name: it.name.clone(),
+            qty: it.qty,
+            equipped: it.equipped,
+            image: it.image.clone().unwrap_or_default(),
+            art: self.art,
+            group: self.group.into(),
+            slot: self.slot.into(),
+            kind: self.kind,
+            info: self.info,
+            meta: self.meta,
+            charges: magic
+                .filter(|m| m.template.max_charges > 0)
+                .map(|m| format!("{} / {}", m.charges, m.template.max_charges))
+                .unwrap_or_default(),
+            usable: magic.is_some_and(|m| {
+                m.template.consumable || m.template.max_charges > 0 || m.template.formula.is_some()
+            }),
+            attuned: magic.is_some_and(|m| m.attuned),
+            attunement: magic.is_some_and(|m| m.template.attunement),
+        }
+    }
+}
+
 pub fn derive(sheet: &Sheet) -> Derived {
     let ctx = Ctx::new(sheet);
     let level = ctx.level;
@@ -577,6 +731,7 @@ pub fn derive(sheet: &Sheet) -> Derived {
         darkvision,
         passive_perception: (10 + perception).max(0) as u8,
         carried: carried_weight(sheet),
+        bag: bag(sheet),
         capacity: u16::from(scores[Ability::Str.index()]) * 15,
         saves,
         skills,

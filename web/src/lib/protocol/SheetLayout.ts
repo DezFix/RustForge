@@ -2,6 +2,7 @@
 import type { SheetActions } from "./SheetActions";
 import type { SheetHeader } from "./SheetHeader";
 import type { SheetTab } from "./SheetTab";
+import type { SheetWidget } from "./SheetWidget";
 
 /**
  * Разметка листа.
@@ -14,7 +15,12 @@ data: string,
 /**
  * Намерение правки листа (`"$data"` — правимые данные целиком).
  */
-edit?: unknown, header: SheetHeader, tabs: Array<SheetTab>, 
+edit?: unknown, header: SheetHeader, 
+/**
+ * Колонка слева от вкладок, видна всегда (хиты, защита, состояния).
+ * Пусто — лист без колонки, показатели шапки сверху.
+ */
+side?: Array<SheetWidget>, tabs: Array<SheetTab>, 
 /**
  * Откуда берутся действия персонажа и как их выполнять.
  */

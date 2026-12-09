@@ -69,8 +69,8 @@
 
 <style>
   .wrap { display: contents; }
-  .ask { flex-basis: 100%; order: 10; display: flex; flex-direction: column; gap: 4px; padding: 8px; margin-top: 4px; background: #f6efe2; border: 1px solid #8a7550; border-radius: 5px; }
-  .l { font-size: 12px; color: #6a5a48; }
+  .ask { flex-basis: 100%; order: 10; display: flex; flex-direction: column; gap: 4px; padding: 8px; margin-top: 4px; background: #0006; border: 1px solid var(--line); border-radius: 5px; }
+  .l { font-size: 12px; color: var(--muted); }
   .row { display: flex; gap: 4px; justify-content: flex-end; }
-  input, select { width: 100%; font: 13px var(--sans); background: #fff; color: #2a2420; border: 1px solid #b29a6e; border-radius: 3px; padding: 3px 5px; }
+  input, select { width: 100%; font: 13px var(--sans); background: #0008; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 3px 5px; }
 </style>

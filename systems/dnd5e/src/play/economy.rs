@@ -249,6 +249,86 @@ impl Ctx<'_> {
         self.save_shop(&mut inner, si, ti, token, Some((hi, hero)))
     }
 
+    /// Предмет из сумки ложится мешком на клетку героя на текущей сцене.
+    /// Рядом уже лежит мешок — предмет добавляется в него.
+    pub(crate) fn drop_to_ground(&self, actor: &str, hero: &str, item: &str, quantity: u16) -> R {
+        let mut inner = self.lock();
+        let (hi, mut hero) = inner.economy_hero(actor, hero)?;
+        let scene_id = inner.active.clone();
+        let si = inner
+            .scenes
+            .iter()
+            .position(|sd| sd.scene.id == scene_id)
+            .ok_or("Нет текущей сцены.")?;
+        let (cx, cy, cell) = {
+            let sd = &inner.scenes[si];
+            let token = sd
+                .tokens
+                .iter()
+                .find(|t| t.character.as_deref() == Some(hero.id.as_str()))
+                .ok_or("Героя нет на текущей сцене: поставьте его токен на карту.")?;
+            let g = &sd.scene.grid;
+            let cell = g.size as f32;
+            let half = f32::from(token.size.max(1)) / 2.0;
+            (
+                g.offset_x + (token.col as f32 + half) * cell,
+                g.offset_y + (token.row as f32 + half) * cell,
+                cell,
+            )
+        };
+        let taken = take(&mut hero.sheet.inventory, item, quantity)?;
+        let article = article_id(&taken)
+            .ok_or("Свой предмет нельзя положить на землю — его можно только выбросить.")?;
+        let name = rules::item(article.strip_prefix("item/").unwrap_or(&article))
+            .map(|i| i.name.to_string())
+            .unwrap_or_else(|| taken.name.clone());
+        let near = inner.scenes[si].objects.iter().position(|o| {
+            chest_of(o).is_some_and(|c| c.opened && !c.hidden && !c.locked && c.name == BAG)
+                && ((o.x + o.w / 2.0 - cx).abs() < cell && (o.y + o.h / 2.0 - cy).abs() < cell)
+        });
+        let size = (cell * 0.6).max(10.0);
+        let (oi, mut object) = match near {
+            Some(oi) => (Some(oi), inner.scenes[si].objects[oi].clone()),
+            None => (
+                None,
+                SceneObject {
+                    id: inner.fresh_id(None)?,
+                    asset: String::new(),
+                    x: cx - size / 2.0,
+                    y: cy - size / 2.0,
+                    w: size,
+                    h: size,
+                    system: Default::default(),
+                },
+            ),
+        };
+        let mut chest = chest_of(&object).unwrap_or(Chest {
+            name: BAG.into(),
+            hidden: false,
+            locked: false,
+            opened: true,
+            loot: Vec::new(),
+        });
+        match chest.loot.iter_mut().find(|s| s.article == article) {
+            Some(stock) => stock.quantity = stock.quantity.saturating_add(taken.qty),
+            None => chest.loot.push(Stock {
+                article,
+                name,
+                quantity: taken.qty,
+            }),
+        }
+        set_chest(&mut object, Some(&chest));
+        hero.derived = derive(&hero.sheet);
+        let oi = match oi {
+            Some(oi) => oi,
+            None => {
+                inner.scenes[si].objects.push(object.clone());
+                inner.scenes[si].objects.len() - 1
+            }
+        };
+        self.save_chest(&mut inner, si, oi, object, Some((hi, hero)))
+    }
+
     fn create_chest(&self, id: Option<String>, scene: &str, x: f32, y: f32) -> R {
         let mut inner = self.lock();
         let sd = inner.scene(scene).ok_or("Такой сцены нет.")?;
@@ -671,6 +751,9 @@ impl EconomyWorld for World {
             .ok_or_else(|| "Сундук недоступен.".into())
     }
 }
+
+/// Имя мешка, который появляется, когда герой кладёт предмет на землю.
+const BAG: &str = "Мешок";
 
 fn used_count(offer: &Offer) -> usize {
     offer.used.iter().map(|item| usize::from(item.qty)).sum()

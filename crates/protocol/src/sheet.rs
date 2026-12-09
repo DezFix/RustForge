@@ -36,6 +36,10 @@ pub struct SheetLayout {
     pub edit: Option<Value>,
     #[serde(default)]
     pub header: SheetHeader,
+    /// Колонка слева от вкладок, видна всегда (хиты, защита, состояния).
+    /// Пусто — лист без колонки, показатели шапки сверху.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub side: Vec<SheetWidget>,
     #[serde(default)]
     pub tabs: Vec<SheetTab>,
     /// Откуда берутся действия персонажа и как их выполнять.
@@ -60,6 +64,9 @@ pub struct SheetHeader {
     /// Шаблон строки под именем.
     #[serde(default)]
     pub subtitle: String,
+    /// Шаблон значка на портрете (уровень).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub badge: String,
     #[serde(default)]
     pub stats: Vec<SheetCell>,
 }
@@ -97,6 +104,22 @@ pub struct SheetCell {
     #[ts(optional, type = "unknown")]
     pub click: Option<Value>,
     /// Показать, только если значение по пути истинно (`!путь` — ложно).
+    #[serde(default)]
+    pub when: String,
+    /// Шаблон второй мелкой строки (спасбросок под характеристикой).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// Выделить ячейку, если значение по пути истинно (владение).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+}
+
+/// Отбор строк: подпись и условие на строку (`row.group=weapon`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SheetFilter {
+    pub label: String,
     #[serde(default)]
     pub when: String,
 }
@@ -234,6 +257,70 @@ pub enum SheetWidget {
         /// запись — сама строка, `"$actor"` — персонаж.
         #[serde(default)]
         open: bool,
+        /// Строки кнопками в две колонки (навыки).
+        #[serde(default)]
+        compact: bool,
+        /// Выделить строку, если значение по пути истинно (владение).
+        #[serde(default)]
+        mark: String,
+    },
+    /// Полоса «значение из наибольшего» (хиты, нагрузка). С `path` —
+    /// поле «−/+» правит значение (путь от `data`).
+    Bar {
+        #[serde(default)]
+        label: String,
+        /// Путь к значению от корня записи.
+        value: String,
+        /// Путь к наибольшему.
+        max: String,
+        /// Шаблон подписи справа (временные хиты).
+        #[serde(default)]
+        extra: String,
+        #[serde(default)]
+        path: String,
+        /// Цвет: `hp` (красный) или `load` (зелёный, краснеет при переполнении).
+        #[serde(default)]
+        tone: String,
+        #[serde(default)]
+        when: String,
+    },
+    /// Чипы из массива строк (состояния, концентрация).
+    Chips {
+        items: String,
+        title: String,
+        #[serde(default)]
+        when: String,
+    },
+    /// Сетка предметов с картинками, ряд надетого и карточка выбранного.
+    Items {
+        /// Путь к массиву предметов. Поля строки: `id`, `name`, `qty`,
+        /// `image` (картинка мира), `art` (ключ иллюстрации), `kind`,
+        /// `info`, `meta`, `charges`.
+        items: String,
+        #[serde(default)]
+        filters: Vec<SheetFilter>,
+        /// Ряд надетого: в ячейке — первая строка, подходящая под условие.
+        #[serde(default)]
+        slots: Vec<SheetFilter>,
+        /// Шаблон подписи справа от ряда надетого.
+        #[serde(default)]
+        tally: String,
+        /// Кнопки карточки; двойной щелчок — первая видимая без ввода.
+        #[serde(default)]
+        buttons: Vec<SheetButton>,
+        /// Перетащили на чужого героя (`"$to"` — его id).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "unknown")]
+        give: Option<Value>,
+        /// Перетащили на карту.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "unknown")]
+        ground: Option<Value>,
+        /// Сколько ячеек показывать хотя бы (пустые — свободное место).
+        #[serde(default)]
+        cells: u16,
+        #[serde(default)]
+        empty: String,
     },
     /// Ряд кнопок (на листе предмета).
     Buttons { buttons: Vec<SheetButton> },

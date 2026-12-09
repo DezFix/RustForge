@@ -56,11 +56,13 @@ export function truthy(v: unknown): boolean {
   return !!v
 }
 
-/** Проверить условие `when`: `путь`, `!путь`, `путь=значение`; части
+/** Проверить условие `when`: `путь`, `!путь`, `путь=значение`, `путь!=значение`; части
  *  через `&` должны выполняться все. Пустое — истина. */
 export function when(cond: string | undefined, scope: Scope): boolean {
   if (!cond) return true
   return cond.split('&').every((part) => {
+    const ne = part.indexOf('!=')
+    if (ne > 0) return String(lookup(scope, part.slice(0, ne).trim()) ?? '') !== part.slice(ne + 2).trim()
     const eq = part.indexOf('=')
     if (eq > 0) return String(lookup(scope, part.slice(0, eq).trim()) ?? '') === part.slice(eq + 1).trim()
     const not = part.startsWith('!')

@@ -12,4 +12,8 @@ portrait: string,
 /**
  * Шаблон строки под именем.
  */
-subtitle: string, stats: Array<SheetCell>, };
+subtitle: string, 
+/**
+ * Шаблон значка на портрете (уровень).
+ */
+badge?: string, stats: Array<SheetCell>, };

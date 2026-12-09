@@ -3,7 +3,7 @@
 /**
  * Действие с инвентарём героя.
  */
-export type InventoryAction = { "kind": "add", article: string, quantity: number, } | { "kind": "addCustom", name: string, weight: number, cost: string, damage: string | null, armor: number | null, } | { "kind": "drop", item: string, quantity: number, } | { "kind": "draftQuantity", item: string, quantity: number, } | { "kind": "transfer", item: string, quantity: number, to: string, } | { "kind": "equip", item: string, equipped: boolean, } | { "kind": "attune", item: string, attuned: boolean, } | { "kind": "image", item: string, asset: string | null, } | { "kind": "recharge", item: string, } | { "kind": "use", item: string, 
+export type InventoryAction = { "kind": "add", article: string, quantity: number, } | { "kind": "addCustom", name: string, weight: number, cost: string, damage: string | null, armor: number | null, } | { "kind": "drop", item: string, quantity: number, } | { "kind": "ground", item: string, quantity: number, } | { "kind": "draftQuantity", item: string, quantity: number, } | { "kind": "transfer", item: string, quantity: number, to: string, } | { "kind": "equip", item: string, equipped: boolean, } | { "kind": "attune", item: string, attuned: boolean, } | { "kind": "image", item: string, asset: string | null, } | { "kind": "recharge", item: string, } | { "kind": "use", item: string, 
 /**
  * Устарело: заклинание свитка хранится в самом свитке.
  */

@@ -192,6 +192,65 @@ body.player #navigation .scene:not(.active) { display: none; }
 .rows h5 { margin: 10px 0 2px; font: 700 13px var(--head); color: #5b1d13; text-transform: uppercase; letter-spacing: .5px; display: flex; justify-content: space-between; }
 .pips { display: inline-flex; gap: 3px; } .pips i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #8b2a1d; display: inline-block; }
 .pips i.f { background: #8b2a1d; }
+/* Лист героя в тёмной теме стола */
+.sheet.hs { background: var(--panel-solid); color: var(--text); flex-direction: row; gap: 0; }
+.hs-side { width: 210px; flex: none; padding: 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 7px; background: #0003; overflow: auto; }
+.hs-portrait { position: relative; height: 150px; border: 1px solid var(--line-hi); border-radius: 6px; background: radial-gradient(circle at 50% 35%, #6b4a32, #1d1612); display: grid; place-items: center; font: 700 48px var(--head); color: #e8d5b0; }
+.hs-lvl { position: absolute; right: -6px; bottom: -6px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 14px var(--sans); display: grid; place-items: center; border: 2px solid var(--panel-solid); }
+.sheet.hs h1 { margin: 2px 0 0; font: 700 18px var(--head); color: var(--accent-2); }
+.sheet.hs .sub { color: var(--dim); font-size: 12px; }
+.hs-xp { height: 4px; background: #0008; border-radius: 2px; } .hs-xp i { display: block; height: 100%; background: var(--accent-2); border-radius: 2px; }
+.hs-hpbar { position: relative; height: 26px; background: #0009; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.hs-hpbar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #7d1f18, #b8352a); }
+.hs-hpbar b, .hs-hpbar small { position: relative; } .hs-hpbar b { font-size: 15px; } .hs-hpbar small { color: #9fd3ff; font-size: 11px; }
+.hs-hpbtn { display: flex; gap: 4px; margin-top: 4px; } .hs-hpbtn input { flex: 1; min-width: 0; text-align: center; background: #0008; border: 1px solid var(--line); border-radius: 4px; color: var(--text); }
+.hs-hpbtn button { width: 30px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font-weight: 700; }
+.hs-big { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.hs-big > div { text-align: center; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 3px 0; }
+.hs-big b { display: block; font-size: 17px; } .hs-big small { font-size: 10px; color: var(--dim); text-transform: uppercase; }
+.hs-shield { border-radius: 5px 5px 14px 14px !important; border-color: var(--accent-2) !important; }
+.hs-line { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--dim); border-bottom: 1px solid #ffffff10; padding-bottom: 3px; } .hs-line b { color: var(--text); }
+.hs-tog { background: none; border: 1px solid var(--line); border-radius: 4px; color: var(--dim); padding: 0 6px; } .hs-tog.on { color: var(--accent-2); border-color: var(--accent-2); }
+.hs-cond { display: flex; flex-wrap: wrap; gap: 4px; } .hs-cond .chip { font-size: 11px; } .chip.warn { border-color: #b4533c; color: #f0a8a0; }
+.hs-death { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 11.5px; color: var(--dim); } .hs-death > span:first-child { width: 100%; }
+.hs-death .pips i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid; display: inline-block; }
+.pips.ok i { border-color: #6fbf73; } .pips.ok i.f { background: #6fbf73; } .pips.bad i { border-color: #d0453a; } .pips.bad i.f { background: #d0453a; }
+.hs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
+.hs-abil { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; padding: 8px; }
+.hs-abil button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); padding: 4px 0 3px; display: grid; justify-items: center; }
+.hs-abil button:hover { border-color: var(--accent); }
+.hs-abil small { font-size: 10px; color: var(--dim); text-transform: uppercase; } .hs-abil b { font-size: 20px; line-height: 1.1; }
+.hs-abil span { font-size: 11px; color: var(--dim); background: #0006; border-radius: 8px; padding: 0 6px; } .hs-abil em { font-style: normal; font-size: 10.5px; color: var(--dim); margin-top: 2px; }
+.hs-abil .prof em { color: var(--accent-2); }
+.sheet.hs nav { border-bottom: 1px solid var(--line); padding: 0 8px; }
+.sheet.hs nav button { color: var(--dim); } .sheet.hs nav button.on { color: #fff; border-bottom-color: var(--accent); }
+.hs-skills { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.hs-skills button { display: flex; align-items: center; gap: 6px; background: #ffffff08; border: 1px solid transparent; border-radius: 4px; color: var(--text); padding: 4px 6px; text-align: left; }
+.hs-skills button:hover { border-color: var(--line-hi); } .hs-skills i { font-style: normal; color: var(--dim); } .hs-skills .prof i { color: var(--accent-2); }
+.hs-skills small { margin-left: auto; color: var(--dim); font-size: 11px; } .hs-skills b { width: 28px; text-align: right; }
+.hs-hint { color: var(--dim); font-size: 12px; margin: 8px 0 0; }
+.inv-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .inv-tools .f { max-width: 170px; }
+.inv-worn { display: flex; gap: 6px; align-items: center; margin: 8px 0; padding: 6px; background: #0004; border: 1px solid var(--line); border-radius: 6px; }
+.inv-slot { width: 52px; height: 56px; border: 1px dashed var(--line); border-radius: 6px; display: grid; justify-items: center; align-content: center; gap: 1px; }
+.inv-slot.full { border-style: solid; border-color: var(--accent-2); background: #c9aa7114; } .inv-slot.att { box-shadow: 0 0 0 2px #9b7bff55 inset; }
+.inv-slot small { font-size: 9.5px; color: var(--dim); } .ico { font-size: 24px; line-height: 1; } .ico.dim { opacity: .25; filter: grayscale(1); } .ico.big { font-size: 34px; }
+.inv-att { margin-left: auto; font-size: 11.5px; color: var(--dim); } .inv-att b { color: #b9a4ff; }
+.inv-body { display: grid; grid-template-columns: 1fr 210px; gap: 8px; }
+.inv-grid { display: grid; grid-template-columns: repeat(auto-fill, 52px); gap: 5px; align-content: start; }
+.inv-grid .cell { position: relative; width: 52px; height: 52px; border: 1px solid var(--line); border-radius: 6px; background: radial-gradient(circle at 50% 40%, #3a3532, #1e1c1b); display: grid; place-items: center; cursor: grab; }
+.inv-grid .cell:hover { border-color: var(--line-hi); } .inv-grid .cell.sel { border-color: var(--accent); box-shadow: 0 0 8px #ff640066; }
+.inv-grid .cell.empty { background: #0003; border-style: dashed; cursor: default; }
+.cell .q { position: absolute; right: 3px; bottom: 1px; font-size: 11px; text-shadow: 0 0 3px #000; } .cell .ch { position: absolute; left: 3px; top: 1px; font-size: 8px; font-style: normal; color: #9fd3ff; letter-spacing: -1px; }
+.inv-card { background: #0005; border: 1px solid var(--line); border-radius: 6px; padding: 8px; display: grid; gap: 6px; align-content: start; font-size: 12.5px; }
+.ic-head { display: flex; gap: 8px; align-items: center; } .ic-head small { display: block; color: var(--dim); }
+.inv-card p { margin: 0; color: #cfc7be; } .ic-meta { display: flex; gap: 8px; color: var(--dim); font-size: 11.5px; }
+.ic-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; } .ic-acts .btn { padding: 4px 6px; font-size: 12px; } .ic-acts small { color: var(--dim); }
+.ic-give { display: flex; gap: 4px; flex-wrap: wrap; }
+.inv-foot { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.inv-weight { position: relative; flex: 1; height: 20px; background: #0008; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; display: grid; place-items: center; font-size: 11.5px; }
+.inv-weight i { position: absolute; inset: 0 auto 0 0; background: #5b7a3a; } .inv-weight span { position: relative; }
+.inv-coins { display: flex; gap: 6px; align-items: center; } .coin { font-weight: 600; } .coin small { color: var(--dim); font-weight: 400; }
+.coin.gp { color: #e6c35c; } .coin.sp { color: #c8ccd4; } .coin.cp { color: #c98a5a; }
 .cp-sheet { background: #101418; color: #d8f3ff; }
 .cp-sheet .top { border-bottom-color: #00e1ff66; }
 .cp-sheet h1 { color: #ff2e88; font-family: var(--sans); letter-spacing: 1px; text-transform: uppercase; }
@@ -707,57 +766,108 @@ body.scene-world #calendar { display: flex; }
 
 <!-- ===== Окна ===== -->
 <template id="tpl-sheet-dnd5e">
-  <div class="sheet">
-    <div class="top">
-      <div class="portrait">Л</div>
-      <div style="flex:1">
-        <h1>Лира Звёздный Шёпот</h1>
-        <div class="sub">Эльф · Волшебник 5 · Мудрец · Опыт 6 500 / 14 000</div>
-        <div class="stats">
-          <div class="stat"><b>24/31</b><small>Хиты</small></div>
-          <div class="stat"><b>13</b><small>КЗ</small></div>
-          <div class="stat"><b>+3</b><small>Инициатива</small></div>
-          <div class="stat"><b>30</b><small>Скорость</small></div>
-          <div class="stat"><b>+3</b><small>Мастерство</small></div>
+  <!-- Лист героя: тёмная тема стола. Слева — колонка героя (всегда видна), справа — характеристики и вкладки. -->
+  <div class="sheet hs">
+    <aside class="hs-side">
+      <div class="hs-portrait">Л<span class="hs-lvl">5</span></div>
+      <h1>Лира Звёздный Шёпот</h1>
+      <div class="sub">Эльф · Волшебник 5 · Мудрец</div>
+      <div class="hs-xp" title="Опыт 6 500 / 14 000"><i style="width:46%"></i></div>
+      <div class="hs-hp">
+        <div class="hs-hpbar"><i style="width:77%"></i><b>24 / 31</b><small>+5 врем.</small></div>
+        <div class="hs-hpbtn"><button title="Урон">−</button><input value="" placeholder="0" /><button title="Лечение">+</button></div>
+      </div>
+      <div class="hs-big">
+        <div class="hs-shield" title="Класс защиты"><b>13</b><small>КЗ</small></div>
+        <div class="hs-cell"><b>+3</b><small>Иниц.</small></div>
+        <div class="hs-cell"><b>30</b><small>Скор.</small></div>
+        <div class="hs-cell"><b>+3</b><small>Мастер.</small></div>
+      </div>
+      <div class="hs-line"><span>Кости хитов</span><b>3 / 5 к6</b></div>
+      <div class="hs-line"><span>Пассивная Внимат.</span><b>11</b></div>
+      <div class="hs-line"><span>Вдохновение</span><button class="hs-tog on">★</button></div>
+      <div class="hs-cond"><span class="chip">Концентрация: Доспехи мага</span><span class="chip warn">Отравлен</span></div>
+      <div class="hs-death" title="Показывается при 0 хитов"><span>Спасброски от смерти</span><span class="pips ok"><i class="f"></i><i></i><i></i></span><span class="pips bad"><i class="f"></i><i></i><i></i></span></div>
+    </aside>
+    <div class="hs-main">
+      <div class="hs-abil">
+        <button><small>Сила</small><b>−1</b><span>8</span><em>спас −1</em></button>
+        <button><small>Ловкость</small><b>+3</b><span>16</span><em>спас +3</em></button>
+        <button><small>Телосл.</small><b>+1</b><span>13</span><em>спас +1</em></button>
+        <button class="prof"><small>Интеллект</small><b>+4</b><span>18</span><em>спас +7 ●</em></button>
+        <button class="prof"><small>Мудрость</small><b>+1</b><span>12</span><em>спас +4 ●</em></button>
+        <button><small>Харизма</small><b>+0</b><span>10</span><em>спас +0</em></button>
+      </div>
+      <nav><button data-pane="a">Навыки</button><button data-pane="b">Действия</button><button data-pane="c">Заклинания</button><button class="on" data-pane="d">Инвентарь</button><button data-pane="e">Особенности</button><button data-pane="f">Биография</button></nav>
+
+      <div class="pane" data-pane="a">
+        <div class="hs-skills">
+          <button class="prof"><i>●</i>Магия<small>Инт</small><b>+7</b></button>
+          <button class="prof"><i>●</i>История<small>Инт</small><b>+7</b></button>
+          <button><i>○</i>Атлетика<small>Сил</small><b>−1</b></button>
+          <button><i>○</i>Акробатика<small>Лов</small><b>+3</b></button>
+          <button class="prof"><i>●</i>Анализ<small>Инт</small><b>+7</b></button>
+          <button><i>○</i>Внимательность<small>Мдр</small><b>+1</b></button>
+          <button><i>○</i>Скрытность<small>Лов</small><b>+3</b></button>
+          <button><i>○</i>Убеждение<small>Хар</small><b>+0</b></button>
         </div>
+        <p class="hs-hint">Щелчок — бросок в чат. ● — владение навыком.</p>
       </div>
+      <div class="pane" data-pane="b"><div class="hs-hint">Действия — как в окне «Действия»: Атака, Сотворить, Выпить; кружки показывают, что осталось в этом ходу.</div></div>
+      <div class="pane" data-pane="c"><div class="hs-hint">Заклинания по кругам с ячейками-кружками, кнопка «Сотворить».</div></div>
+
+      <div class="pane on" data-pane="d">
+        <div class="inv-tools">
+          <input class="f" placeholder="Поиск предмета" />
+          <div class="chips"><span class="chip on">Всё</span><span class="chip">Оружие</span><span class="chip">Доспехи</span><span class="chip">Расходники</span><span class="chip">Прочее</span></div>
+        </div>
+        <div class="inv-worn">
+          <div class="inv-slot full" title="Доспех"><span class="ico">🥋</span><small>Доспех</small></div>
+          <div class="inv-slot full" title="В руках"><span class="ico">🪄</span><small>В руках</small></div>
+          <div class="inv-slot" title="Щит / вторая рука"><span class="ico dim">✋</span><small>2-я рука</small></div>
+          <div class="inv-slot full att" title="Настроен (1/3)"><span class="ico">💍</span><small>Кольцо</small></div>
+          <div class="inv-slot" title="Плащ"><span class="ico dim">🧥</span><small>Плащ</small></div>
+          <div class="inv-att">Настройка <b>1 / 3</b></div>
+        </div>
+        <div class="inv-body">
+          <div class="inv-grid">
+            <div class="cell"><span class="ico">🗡️</span><b class="q">1</b></div>
+            <div class="cell sel"><span class="ico">🧪</span><b class="q">2</b></div>
+            <div class="cell"><span class="ico">📜</span><b class="q">1</b></div>
+            <div class="cell"><span class="ico">📕</span></div>
+            <div class="cell"><span class="ico">🕯️</span><b class="q">5</b></div>
+            <div class="cell"><span class="ico">🪢</span></div>
+            <div class="cell"><span class="ico">🍞</span><b class="q">7</b></div>
+            <div class="cell"><span class="ico">💎</span><b class="q">3</b></div>
+            <div class="cell"><span class="ico">🔮</span><i class="ch">●●○</i></div>
+            <div class="cell empty"></div><div class="cell empty"></div><div class="cell empty"></div>
+            <div class="cell empty"></div><div class="cell empty"></div><div class="cell empty"></div>
+            <div class="cell empty"></div><div class="cell empty"></div><div class="cell empty"></div>
+          </div>
+          <div class="inv-card">
+            <div class="ic-head"><span class="ico big">🧪</span><div><b>Зелье лечения</b><small>Расходник · обычное</small></div></div>
+            <p>Восстанавливает 2к4+2 хита. Выпить — бонусное действие.</p>
+            <div class="ic-meta"><span>×2</span><span>0,5 фнт</span><span>50 зм</span></div>
+            <div class="ic-acts">
+              <button class="btn primary">Выпить</button>
+              <button class="btn">Передать ▾</button>
+              <button class="btn">Выбросить</button>
+              <button class="btn">Продать <small>25 зм</small></button>
+            </div>
+            <div class="ic-give">
+              <span class="chip">Торин</span><span class="chip">Мира</span><span class="chip">Кейл</span>
+            </div>
+          </div>
+        </div>
+        <div class="inv-foot">
+          <div class="inv-weight" title="Нагрузка"><i style="width:15%"></i><span>Вес 18 / 120 фнт</span></div>
+          <div class="inv-coins"><span class="coin gp">43 <small>зм</small></span><span class="coin sp">12 <small>см</small></span><span class="coin cp">7 <small>мм</small></span><button class="btn">±</button></div>
+        </div>
+        <p class="hs-hint">Перетащите предмет на портрет или токен другого героя — передать; на карту — выбросить (на земле появится мешок, его можно подобрать); в окно лавки — продать. Двойной щелчок — использовать или надеть.</p>
+      </div>
+      <div class="pane" data-pane="e"><div class="hs-hint">Черты народа, класса и предыстории карточками; у ограниченных — кружки зарядов.</div></div>
+      <div class="pane" data-pane="f"><p>Выросла в библиотеке Серебряного шпиля…</p></div>
     </div>
-    <nav><button class="on" data-pane="a">Характеристики</button><button data-pane="b">Действия</button><button data-pane="c">Заклинания</button><button data-pane="d">Инвентарь</button><button data-pane="e">Эффекты</button><button data-pane="f">Биография</button></nav>
-    <div class="pane on" data-pane="a">
-      <div class="abil">
-        <button><small>Сил</small><b>−1</b>8</button><button><small>Лов</small><b>+3</b>16</button><button><small>Тел</small><b>+1</b>13</button>
-        <button><small>Инт</small><b>+4</b>18</button><button><small>Мдр</small><b>+1</b>12</button><button><small>Хар</small><b>+0</b>10</button>
-      </div>
-      <div class="rows"><h5>Навыки <small style="font-weight:400">щелчок — бросок</small></h5>
-        <div class="r"><span class="n">Магия</span><small>Инт</small><b>+7</b></div>
-        <div class="r"><span class="n">История</span><small>Инт</small><b>+7</b></div>
-        <div class="r"><span class="n">Внимательность</span><small>Мдр</small><b>+1</b></div>
-      </div>
-    </div>
-    <div class="pane" data-pane="b">
-      <div class="rows"><h5>Действие <span class="pips" title="Действие этого хода"><i class="f"></i></span></h5>
-        <div class="r"><span class="n">Кинжал<br><small>+6 · 1к4+3 колющий · 20/60 фт</small></span><button class="use">Атака</button></div>
-        <div class="r"><span class="n">Огненный снаряд<br><small>+7 · 2к10 огонь · 120 фт</small></span><button class="use">Атака</button></div>
-        <h5>Бонусное действие <span class="pips"><i class="f"></i></span></h5>
-        <div class="r"><span class="n">Зелье лечения ×2<br><small>2к4+2 · выпить</small></span><button class="use alt">Выпить</button></div>
-        <h5>Реакция <span class="pips"><i class="f"></i></span></h5>
-        <div class="r"><span class="n">Щит<br><small>+5 КЗ до начала хода · ячейка 1 круга</small></span><button class="use alt">Применить</button></div>
-      </div>
-    </div>
-    <div class="pane" data-pane="c">
-      <div class="rows"><h5>1 круг <span class="pips"><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span></h5>
-        <div class="r"><span class="n">Волшебная стрела<br><small>3 дротика · 1к4+1 силовое</small></span><button class="use">Сотворить</button></div>
-        <div class="r"><span class="n">Щит<br><small>реакция</small></span><button class="use alt">Сотворить</button></div>
-        <h5>3 круг <span class="pips"><i class="f"></i><i class="f"></i></span></h5>
-        <div class="r"><span class="n">Огненный шар<br><small>сфера 20 фт · Лов СЛ 15 · 8к6 огонь</small></span><button class="use" data-open="tmpl">Сотворить</button></div>
-      </div>
-    </div>
-    <div class="pane" data-pane="d"><div class="rows"><h5>Снаряжение <small style="font-weight:400">вес 18 / 120</small></h5>
-      <div class="r"><span class="n">Посох (надет)</span><button class="use alt">Снять</button></div>
-      <div class="r"><span class="n">Зелье лечения ×2</span><button class="use">Выпить</button></div>
-      <div class="r"><span class="n">Книга заклинаний</span></div></div></div>
-    <div class="pane" data-pane="e"><div class="rows"><h5>Активные эффекты</h5><div class="r"><span class="n">Доспехи мага<br><small>КЗ 13 + Лов · 8 часов</small></span></div></div></div>
-    <div class="pane" data-pane="f"><p>Выросла в библиотеке Серебряного шпиля…</p></div>
   </div>
 </template>
 
@@ -1320,7 +1430,7 @@ function renderDirs() {
 /* ---------- окна ---------- */
 let zTop = 0
 const WINDOWS = {
-  sheet: () => ({ title: sys === 'dnd5e' ? 'Лира Звёздный Шёпот' : 'Вектор', tpl: sys === 'dnd5e' ? '#tpl-sheet-dnd5e' : '#tpl-sheet-cyber', w: 560, h: 520, extra: ['Токен', ['Отдых', 'rest'], ['Уровень', 'levelup'], ['Конструктор', null, 'heroes']] }),
+  sheet: () => ({ title: sys === 'dnd5e' ? 'Лира Звёздный Шёпот' : 'Вектор', tpl: sys === 'dnd5e' ? '#tpl-sheet-dnd5e' : '#tpl-sheet-cyber', w: sys === 'dnd5e' ? 820 : 560, h: sys === 'dnd5e' ? 620 : 520, extra: ['Токен', ['Отдых', 'rest'], ['Уровень', 'levelup'], ['Конструктор', null, 'heroes']] }),
   gate: () => ({ title: 'Врата', tpl: '#tpl-gate', w: 460, h: 330 }),
   invite: () => ({ title: 'Пригласить игроков', tpl: '#tpl-invite', w: 470, h: 200 }),
   newworld: () => ({ title: 'Новый мир', tpl: '#tpl-newworld', w: 560, h: 400 }),

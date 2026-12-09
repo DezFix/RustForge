@@ -11,7 +11,7 @@
   import type { TableLink } from '../table/state.svelte'
   import ActionList from './ActionList.svelte'
   import SheetFields from './SheetFields.svelte'
-  import { ITEM_MIME } from '../table/shell/catalog'
+  import { BAG_MIME, ITEM_MIME, readBag } from '../table/shell/catalog'
   import { fill, get, render, set, toAct, tr, when, type Scope, type SheetAct, type SheetCtx } from './layout'
 
   let { record, sheets, link, readOnly = false, isMaster = false, heroes = [], acts: given, onAct }: {
@@ -56,7 +56,8 @@
 
   /** Предмет из каталога брошен на лист: система получает свой шаблон `drop`. */
   let taking = $state(false)
-  const takes = (e: DragEvent) => !readOnly && layout.drop !== undefined && !!e.dataTransfer?.types.includes(ITEM_MIME)
+  const takes = (e: DragEvent) => !readOnly && ((layout.drop !== undefined && !!e.dataTransfer?.types.includes(ITEM_MIME))
+    || !!e.dataTransfer?.types.includes(BAG_MIME))
   function over(e: DragEvent) {
     if (!takes(e)) return
     e.preventDefault()
@@ -65,6 +66,14 @@
   }
   function take(e: DragEvent) {
     taking = false
+    const bag = readBag(e)
+    if (bag) {
+      // Предмет из сумки другого героя — передать этому.
+      e.preventDefault()
+      if (bag.actor !== record.id && bag.give !== undefined)
+        link.send(fill(bag.give, { record: null, row: bag.row, lang: {}, vars: { actor: bag.actor, to: record.id } }) as Intent)
+      return
+    }
     const item = e.dataTransfer?.getData(ITEM_MIME)
     if (!takes(e) || !item) return
     e.preventDefault()
@@ -74,71 +83,106 @@
   const cellClick = (c: SheetCell) => (c.click !== undefined && !readOnly ? () => link.send(fill(c.click, scope) as Intent) : undefined)
 </script>
 
-<div class="sheet" class:taking role="region" aria-label="Лист персонажа" ondragover={over} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) taking = false }} ondrop={take}>
-  <header class="top">
-    {#if portrait && typeof portrait === 'object'}
-      <Medallion portrait={portrait as Portrait} color={String(get(data, 'color') || '#5b1d13')} name={record.name} {link} size={84} ring="#8a7550" />
-    {:else}
-      <div class="portrait">{(record.name || '?').slice(0, 1)}</div>
-    {/if}
-    <div class="who">
+<div class="sheet" class:taking class:split={(layout.side ?? []).length > 0} role="region" aria-label="Лист персонажа" ondragover={over} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) taking = false }} ondrop={take}>
+  {#snippet face(size: number)}
+    <div class="face">
+      {#if portrait && typeof portrait === 'object'}
+        <Medallion portrait={portrait as Portrait} color={String(get(data, 'color') || '#5b1d13')} name={record.name} {link} {size} ring="#7a6f68" />
+      {:else}
+        <div class="portrait" style:width={`${size}px`} style:height={`${size}px`}>{(record.name || '?').slice(0, 1)}</div>
+      {/if}
+      {#if layout.header.badge && r(layout.header.badge)}<span class="badge">{r(layout.header.badge)}</span>{/if}
+    </div>
+  {/snippet}
+  {#snippet stats(list: SheetCell[])}
+    <div class="stats">
+      {#each list.filter((c) => when(c.when, scope)) as c (c.label)}
+        {@const click = cellClick(c)}
+        <div class="stat" title={r(c.hint)}>
+          {#if click}<button class="v clk" onclick={click}>{r(c.value)}</button>{:else}<b class="v">{r(c.value)}</b>{/if}
+          <small>{t(c.label)}</small>
+          {#if c.sub}<i>{r(c.sub)}</i>{/if}
+        </div>
+      {/each}
+    </div>
+  {/snippet}
+
+  {#if (layout.side ?? []).length}
+    <aside class="side">
+      {@render face(150)}
       <h1>{record.name || 'Безымянный'}</h1>
       {#if layout.header.subtitle}<div class="sub">{r(layout.header.subtitle)}</div>{/if}
-      <div class="stats">
-        {#each layout.header.stats.filter((c) => when(c.when, scope)) as c (c.label)}
-          {@const click = cellClick(c)}
-          <div class="stat" title={r(c.hint)}>
-            {#if click}<button class="v clk" onclick={click}>{r(c.value)}</button>{:else}<b class="v">{r(c.value)}</b>{/if}
-            <small>{t(c.label)}</small>
-            {#if c.sub}<i>{r(c.sub)}</i>{/if}
-          </div>
-        {/each}
+      <SheetFields fields={layout.side ?? []} {scope} {data} {ctx} edit={layout.edit ? edit : undefined} />
+      {@render stats(layout.header.stats)}
+    </aside>
+  {:else}
+    <header class="top">
+      {@render face(84)}
+      <div class="who">
+        <h1>{record.name || 'Безымянный'}</h1>
+        {#if layout.header.subtitle}<div class="sub">{r(layout.header.subtitle)}</div>{/if}
+        {@render stats(layout.header.stats)}
       </div>
-    </div>
-  </header>
-
-  {#if layout.tabs.length > 1}
-    <nav>
-      {#each layout.tabs as tb (tb.id)}
-        <button class:on={current?.id === tb.id} onclick={() => (tab = tb.id)}>{t(tb.label)}</button>
-      {/each}
-    </nav>
+    </header>
   {/if}
 
-  {#if current}
-    <div class="pane">
-      <SheetFields fields={current.fields} {scope} {data} {ctx} edit={layout.edit ? edit : undefined} />
-      {#if current.actions}
-        <h5>Действия</h5>
-        <ActionList actor={record.id} {acts} {readOnly} onUse={onAct} groups={layout.actions?.groups ?? []} />
-        {#if !acts.length}<p class="dim">Действий нет.</p>{/if}
-      {/if}
-    </div>
-  {/if}
+  <div class="main">
+    {#if layout.tabs.length > 1}
+      <nav>
+        {#each layout.tabs as tb (tb.id)}
+          <button class:on={current?.id === tb.id} onclick={() => (tab = tb.id)}>{t(tb.label)}</button>
+        {/each}
+      </nav>
+    {/if}
+
+    {#if current}
+      <div class="pane">
+        <SheetFields fields={current.fields} {scope} {data} {ctx} edit={layout.edit ? edit : undefined} />
+        {#if current.actions}
+          <h5>Действия</h5>
+          <ActionList actor={record.id} {acts} {readOnly} onUse={onAct} groups={layout.actions?.groups ?? []} />
+          {#if !acts.length}<p class="dim">Действий нет.</p>{/if}
+        {/if}
+      </div>
+    {/if}
+  </div>
 </div>
 
 <style>
-  .sheet { background: #ece3d2; color: #2a2420; min-height: 100%; display: flex; flex-direction: column; }
-  .sheet.taking { outline: 3px dashed #8b2a1d; outline-offset: -3px; }
-  .top { display: flex; gap: 10px; padding: 10px; border-bottom: 2px solid #b29a6e; align-items: flex-start; }
-  .portrait { width: 84px; height: 84px; flex: none; border: 2px solid #8a7550; border-radius: 4px; background: radial-gradient(circle at 50% 35%, #b98a5a, #4c3222); display: grid; place-items: center; font: 700 34px var(--serif); color: #f3e5c8; }
+  .sheet { background: var(--panel-solid); color: var(--text); min-height: 100%; display: flex; flex-direction: column; }
+  .sheet.split { flex-direction: row; align-items: stretch; }
+  .sheet.taking { outline: 3px dashed var(--accent); outline-offset: -3px; }
+  .side { width: 220px; flex: none; padding: 10px; border-right: 1px solid var(--line); background: #0003; display: flex; flex-direction: column; gap: 6px; }
+  .side .face { align-self: center; }
+  .side h1 { font-size: 18px; text-align: center; }
+  .side .sub { text-align: center; }
+  .side .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 2px; }
+  .side .stat { min-width: 0; padding: 2px 0; }
+  .side .stat:first-child { border-color: var(--brass); border-radius: 5px 5px 14px 14px; }
+  .top { display: flex; gap: 10px; padding: 10px; border-bottom: 1px solid var(--line); align-items: flex-start; }
+  .face { position: relative; flex: none; }
+  .portrait { border: 1px solid var(--line-hi); border-radius: 6px; background: radial-gradient(circle at 50% 35%, #6b4a32, #1d1612); display: grid; place-items: center; font: 700 40px var(--serif); color: #e8d5b0; }
+  .badge { position: absolute; right: -4px; bottom: -4px; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 13px; background: var(--accent); color: #fff; font: 700 13px var(--sans); display: grid; place-items: center; border: 2px solid var(--panel-solid); }
   .who { flex: 1; min-width: 0; }
-  h1 { margin: 0; font: 700 22px var(--serif); color: #5b1d13; }
-  .sub { color: #6a5a48; font-size: 12.5px; }
-  .stats { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-  .stat { border: 1px solid #b29a6e; border-radius: 4px; padding: 2px 8px; background: #f6efe2; text-align: center; min-width: 58px; display: flex; flex-direction: column; align-items: center; }
-  .stat small { font-size: 10.5px; color: #6a5a48; text-transform: uppercase; }
-  .stat i { font-size: 11px; color: #6a5a48; font-style: normal; }
-  .v { font-size: 17px; font-weight: 700; color: #2a2420; }
-  button.v { background: none; border: 0; padding: 0; font: inherit; font-size: 17px; font-weight: 700; color: #7a1a12; cursor: pointer; border-bottom: 1px dotted #8b2a1d; }
-  nav { display: flex; border-bottom: 1px solid #b29a6e; padding: 0 8px; flex-wrap: wrap; }
-  nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 6px 10px; color: #6a5a48; font-weight: 600; cursor: pointer; }
-  nav button.on { color: #5b1d13; border-bottom-color: #8b2a1d; }
+  h1 { margin: 0; font: 700 21px var(--serif); color: var(--brass); }
+  .sub { color: var(--muted); font-size: 12px; }
+  .stats { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+  .stat { border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; background: var(--panel-2); text-align: center; min-width: 54px; display: flex; flex-direction: column; align-items: center; }
+  .stat small { font-size: 9.5px; color: var(--muted); text-transform: uppercase; }
+  .stat i { font-size: 11px; color: var(--muted); font-style: normal; }
+  .v { font-size: 17px; font-weight: 700; color: var(--text); }
+  button.v { background: none; border: 0; padding: 0; font: inherit; font-size: 17px; font-weight: 700; color: var(--brass-hi); cursor: pointer; border-bottom: 1px dotted var(--brass); }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  nav { display: flex; border-bottom: 1px solid var(--line); padding: 0 8px; flex-wrap: wrap; }
+  nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 7px 10px; color: var(--muted); font-weight: 600; cursor: pointer; }
+  nav button:hover { color: var(--text); }
+  nav button.on { color: #fff; border-bottom-color: var(--accent); }
   .pane { padding: 8px 10px 14px; }
-  h5 { margin: 12px 0 2px; font: 700 12px var(--sans); color: #5b1d13; text-transform: uppercase; letter-spacing: .5px; }
-  .dim { color: #6a5a48; font-size: 12.5px; }
-  /* Список действий на пергаменте. */
-  .pane :global(h5) { color: #5b1d13; }
-  .pane :global(.r .n small) { color: #6a5a48; }
-  .pane :global(.r svg) { color: #8b2a1d; }
+  h5 { margin: 12px 0 2px; font: 600 12px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; }
+  .dim { color: var(--muted); font-size: 12.5px; }
+  .side :global(.r) { font-size: 12.5px; padding: 3px 0; }
+  @media (max-width: 620px) {
+    .sheet.split { flex-direction: column; }
+    .side { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  }
 </style>
