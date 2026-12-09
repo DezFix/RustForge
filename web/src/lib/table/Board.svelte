@@ -1068,7 +1068,8 @@
     const pick = table.attackPick
     if (pick && !e.altKey) {
       e.stopPropagation()
-      if (pick.source !== id) {
+      // Своим токеном можно выбрать только действие из списка (лечение себя).
+      if (pick.source !== id || pick.run !== undefined) {
         table.attackPick = null
         if (pick.run !== undefined) link.send(fill(pick.run, { record: null, lang: {}, vars: { target: id } }) as Intent)
         else if (pick.attack) link.send({ type: 'battle', action: { kind: 'attack', source: pick.source, target: id, attack: pick.attack } })

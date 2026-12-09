@@ -502,6 +502,7 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
     let level_up = || Dnd5eMsg::LevelUp {
         id: "hero".into(),
         roll_hp: false,
+        subclass: None,
     };
     let mut owner_events = t.subscribe();
     t.act(&player, level_up());
@@ -2116,6 +2117,7 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
         Dnd5eMsg::LevelUp {
             id: "h".into(),
             roll_hp: true,
+            subclass: None,
         },
     );
     let before = t.snapshot(MASTER_ID, None).characters.hero(0).clone();
@@ -5075,4 +5077,97 @@ fn player_attacks_from_hero_token_placed_before_claiming_the_hero() {
     assert!(!denied(&seen(&mut rx, MASTER_ID)), "первая атака в бою");
     t.act(MASTER_ID, attack());
     assert!(denied(&seen(&mut rx, MASTER_ID)), "второй атаки за ход нет");
+}
+
+#[test]
+fn single_target_spells_damage_with_save_heal_and_never_miss() {
+    use rustforge_dnd5e::sheet::SpellStats;
+    use rustforge_dnd5e::srd::Ability;
+    use rustforge_protocol::combat::TokenHp;
+
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    new_hero(&t, &anya, "mage", CharacterStart::Random);
+    t.act(&anya, Dnd5eMsg::FinishCharacter { id: "mage".into() });
+    {
+        let mut inner = t.lock();
+        let i = inner
+            .characters
+            .iter()
+            .position(|h| h.id == "mage")
+            .unwrap();
+        let mut hero = inner.characters.hero(i);
+        hero.sheet.cantrips.push("sacred-flame".into());
+        hero.sheet
+            .spells
+            .extend(["healing-word".into(), "magic-missile".into()]);
+        hero.derived.spellcasting = Some(SpellStats {
+            ability: Ability::Int,
+            dc: 30,
+            attack: 5,
+            slots: [9, 0, 0, 0, 0, 0, 0, 0, 0],
+            pact_level: 0,
+            cantrips_max: 0,
+            prepared_max: 4,
+            max_level: 1,
+        });
+        hero.derived.actions = rustforge_dnd5e::casting::hero_actions(&hero.sheet, &hero.derived);
+        inner.characters[i] = hero.to_record().unwrap();
+    }
+    let mut me = draft("Маг", Some(&anya), false);
+    me.character = Some("mage".into());
+    create(&t, &scene, me);
+    let mut foe = draft("Гоблин", None, false);
+    foe.col = 3;
+    foe.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 100,
+            max: 100,
+            temp: 0,
+        },
+    );
+    create(&t, &scene, foe);
+    let tokens = t.snapshot(MASTER_ID, None).content.tokens;
+    let foe = tokens
+        .iter()
+        .find(|x| x.character.is_none())
+        .unwrap()
+        .id
+        .clone();
+    let hp = |t: &Table| {
+        t.snapshot(MASTER_ID, None)
+            .content
+            .tokens
+            .iter()
+            .find(|x| x.id == foe)
+            .unwrap()
+            .resources["hp"]
+            .current
+    };
+    let cast = |spell: &str, target: &str| Dnd5eMsg::UseAction {
+        hero: "mage".into(),
+        action: format!("spell:{spell}"),
+        target: Some(target.into()),
+        placement: None,
+        cell: None,
+        choice: None,
+    };
+    let mut rx = t.subscribe();
+    // СЛ 30: гоблин почти наверняка проваливает спасбросок.
+    t.act(&anya, cast("sacred-flame", &foe));
+    assert!(!denied(&seen(&mut rx, &anya)));
+    let after_flame = hp(&t);
+    assert!(after_flame < 100, "священное пламя ранит цель");
+    t.act(&anya, cast("magic-missile", &foe));
+    assert!(!denied(&seen(&mut rx, &anya)));
+    assert!(
+        hp(&t) <= after_flame - 6,
+        "волшебная стрела не промахивается"
+    );
+    let wounded = hp(&t);
+    t.act(&anya, cast("healing-word", &foe));
+    assert!(!denied(&seen(&mut rx, &anya)));
+    assert!(hp(&t) > wounded, "целебное слово лечит цель");
 }

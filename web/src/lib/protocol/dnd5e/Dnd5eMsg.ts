@@ -15,7 +15,11 @@ import type { TrapRule } from "./TrapRule";
 /**
  * Намерение игровой системы D&D 5e. Права проверяет сервер.
  */
-export type Dnd5eMsg = { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "levelUp", id: string, rollHp: boolean, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, 
+export type Dnd5eMsg = { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "levelUp", id: string, rollHp: boolean, 
+/**
+ * Подкласс, если герой выбирает его на этом уровне (с 3-го).
+ */
+subclass?: string, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, 
 /**
  * Клетка для призыва: `[столбец, строка]`.
  */

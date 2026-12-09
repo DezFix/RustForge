@@ -69,6 +69,10 @@ pub enum Dnd5eMsg {
     LevelUp {
         id: String,
         roll_hp: bool,
+        /// Подкласс, если герой выбирает его на этом уровне (с 3-го).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        subclass: Option<String>,
     },
     /// Бросок с листа героя: формулу считает сервер.
     SheetRoll {
@@ -236,6 +240,7 @@ mod tests {
             Dnd5eMsg::LevelUp {
                 id: "hero".into(),
                 roll_hp: false,
+                subclass: None,
             }
         );
         assert_eq!(ClientMsg::from(msg), core);

@@ -20,6 +20,21 @@ pub(crate) struct AreaRule {
     pub rounds: u32,
 }
 
+/// Заклинание по одной цели без броска атаки: урон со спасброском,
+/// лечение или «Волшебная стрела». Решает сервер ([`crate::play`]).
+pub fn targeted(sp: &crate::srd::Spell) -> bool {
+    sp.damage.is_some()
+        && !sp.attack
+        && sp.range != "На себя"
+        && area_rule(&sp.id).is_none()
+        && (sp.save.is_some() || heals(sp) || sp.id == "magic-missile")
+}
+
+/// Заклинание восстанавливает хиты.
+pub fn heals(sp: &crate::srd::Spell) -> bool {
+    sp.summary.contains("восстанавлива")
+}
+
 pub(crate) fn area_rule(id: &str) -> Option<AreaRule> {
     use AreaShape::*;
     let (shape, feet, range, damage) = match id {
@@ -262,7 +277,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
                 ActionAim::Cell
             } else if area.is_some() {
                 ActionAim::Area
-            } else if sp.attack && sp.damage.is_some() {
+            } else if sp.attack && sp.damage.is_some() || targeted(sp) {
                 ActionAim::Token
             } else {
                 ActionAim::None

@@ -1795,6 +1795,17 @@ impl Ctx<'_> {
                     placement: placement.ok_or("Поставьте шаблон области на карту.")?,
                 },
             ),
+            ("spell", crate::casting::ActionAim::Token)
+                if rules::spell(id).is_some_and(crate::casting::targeted) =>
+            {
+                let source = token.ok_or(NO_TOKEN)?;
+                let target = target()?;
+                let cost =
+                    rules::spell(id).map_or(crate::casting::ACTION, crate::casting::spell_cost);
+                self.with_cost(actor, Some(&source), cost, || {
+                    self.cast_target(actor, &source, &target, id)
+                })
+            }
             ("spell", crate::casting::ActionAim::Token) => self.battle_act(
                 actor,
                 BattleAction::Attack {
@@ -1813,6 +1824,159 @@ impl Ctx<'_> {
             ("dash", _) => self.dash(actor, &token.ok_or(NO_TOKEN)?),
             _ => Err("Неизвестное действие.".into()),
         }
+    }
+
+    /// Заклинание по одной цели без броска атаки: спасбросок цели против СЛ
+    /// героя (урон целиком или половина при успехе, если так в описании),
+    /// лечение цели или «Волшебная стрела» без промаха.
+    fn cast_target(&self, actor: &str, source: &str, target: &str, spell_id: &str) -> R {
+        let mut inner = self.lock();
+        let (si, caster) = inner.battle_source(actor, source)?;
+        let ti = inner.scenes[si]
+            .tokens
+            .iter()
+            .position(|t| t.id == target)
+            .ok_or("Цели больше нет на сцене.")?;
+        let goal = inner.scenes[si].tokens[ti].clone();
+        let spell = rules::spell(spell_id).ok_or("Нет такого заклинания.")?;
+        let hero = inner
+            .hero_on(&caster)
+            .ok_or("Выберите героя с этим заклинанием.")?;
+        if !known_spell(&hero, spell_id) {
+            return Err("Герой не подготовил это заклинание.".into());
+        }
+        if hero.derived.hp == 0 {
+            return Err("Герой не может действовать при нуле хитов.".into());
+        }
+        let stats = hero
+            .derived
+            .spellcasting
+            .clone()
+            .ok_or("У героя нет СЛ заклинаний.")?;
+        let slot = cast_slot(&inner, &caster, spell_id)?;
+        let grid = inner.scenes[si].scene.grid.clone();
+        let px = grid.size as f32 / grid.feet.max(1) as f32;
+        let (from, to) = (center(&grid, &caster), center(&grid, &goal));
+        let reach = if spell.range == "Касание" {
+            Some(5)
+        } else {
+            range_in(&spell.range).map(|(normal, _)| normal)
+        };
+        // Касание — соседняя клетка (с запасом на диагональ).
+        if let Some(feet) = reach
+            && goal.id != caster.id
+            && geo::dist(from, to) > (f32::from(feet) + f32::from(grid.feet as u16) * 0.5) * px
+        {
+            return Err(format!("Цель дальше {feet} фт."));
+        }
+        let walls = segs(&inner.scenes[si].walls, |b| b.sight);
+        if goal.id != caster.id && geo::blocked(from, to, &walls) {
+            return Err("Цель закрыта стеной.".into());
+        }
+        let formula = spell.damage.clone().ok_or("У заклинания нет броска.")?;
+        let heal = crate::casting::heals(spell);
+        // Лечение прибавляет модификатор базовой характеристики заклинателя.
+        let formula = if heal {
+            let m = i32::from(hero.derived.mods[stats.ability.index()]);
+            match m {
+                0 => formula,
+                m if m > 0 => format!("{formula}+{m}"),
+                m => format!("{formula}-{}", -m),
+            }
+        } else {
+            formula
+        };
+        let roll = Formula::parse(&formula)?.roll(&mut inner.rng);
+        let amount = roll.total.clamp(0, i32::from(u16::MAX)) as u16;
+        let mut edits = Changes::default();
+        let mut reports = Vec::new();
+        let scene_id = inner.scenes[si].scene.id.clone();
+        let line = if heal {
+            if goal.hp().is_some() {
+                edits.apply_hp(
+                    &mut inner,
+                    (si, ti),
+                    HpChange::Heal(amount),
+                    false,
+                    &mut reports,
+                )?;
+            }
+            format!("{} восстанавливает {amount} хитов", goal.name)
+        } else if let Some(ability) = spell.save {
+            let (pass, save_roll) = save(&mut inner, &goal, ability, stats.dc)?;
+            let half = spell.summary.contains("половин") || spell.text.contains("половину урона");
+            let base = if pass {
+                if half { amount / 2 } else { 0 }
+            } else {
+                amount
+            };
+            let damage = adjust_damage(
+                &inner,
+                &goal,
+                base,
+                damage_kind(&spell.summary.to_lowercase()),
+            );
+            if damage > 0 && goal.hp().is_some() {
+                edits.apply_hp(
+                    &mut inner,
+                    (si, ti),
+                    HpChange::Damage(damage),
+                    false,
+                    &mut reports,
+                )?;
+            }
+            format!(
+                "{} {} против СЛ {}, {} · {damage} урона",
+                goal.name,
+                save_roll.map_or_else(|| "автопровал".into(), |r| r.to_string()),
+                stats.dc,
+                if pass { "успех" } else { "провал" },
+            )
+        } else {
+            let damage = adjust_damage(
+                &inner,
+                &goal,
+                amount,
+                damage_kind(&spell.summary.to_lowercase()),
+            );
+            if damage > 0 && goal.hp().is_some() {
+                edits.apply_hp(
+                    &mut inner,
+                    (si, ti),
+                    HpChange::Damage(damage),
+                    false,
+                    &mut reports,
+                )?;
+            }
+            format!("{} получает {damage} урона", goal.name)
+        };
+        let public =
+            scene_id == inner.active && inner.player_sees(source) && inner.player_sees(target);
+        let slot_note = slot.map_or(String::new(), |(_, l)| format!(" · ячейка {l} круга"));
+        let mut records = vec![entry(
+            &inner,
+            actor,
+            if public {
+                Audience::Public
+            } else {
+                Audience::Master
+            },
+            ChatBody::Roll {
+                label: Some(format!(
+                    "{} · {}{slot_note}: {line}",
+                    caster.name, spell.name
+                )),
+                roll,
+                effect: None,
+            },
+            0,
+        )];
+        for mut report in reports {
+            report.id = inner.next_chat.saturating_add(records.len() as u32);
+            records.push(report);
+        }
+        spend_cast_slot(&inner, &mut edits, slot);
+        self.commit_battle(&mut inner, edits, &records, None)
     }
 
     /// Заклинание без цели и области: тратит ячейку, бросает эффект в летопись.

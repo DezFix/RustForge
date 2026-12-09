@@ -116,7 +116,11 @@ impl Ctx<'_> {
                 id,
                 master_controlled,
             } => self.set_character_control(actor, &id, master_controlled),
-            Dnd5eMsg::LevelUp { id, roll_hp } => self.level_up_character(actor, &id, roll_hp),
+            Dnd5eMsg::LevelUp {
+                id,
+                roll_hp,
+                subclass,
+            } => self.level_up_character(actor, &id, roll_hp, subclass),
             Dnd5eMsg::SheetRoll { id, roll, audience } => {
                 self.sheet_roll(actor, &id, roll, audience)
             }
@@ -425,7 +429,13 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    fn level_up_character(&self, actor: &str, id: &str, roll_hp: bool) -> R {
+    fn level_up_character(
+        &self,
+        actor: &str,
+        id: &str,
+        roll_hp: bool,
+        subclass: Option<String>,
+    ) -> R {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
         let current = inner.hero(i);
@@ -446,6 +456,19 @@ impl Ctx<'_> {
             .map_or(average_hp(die), |r| r.total.clamp(1, i32::from(die)) as u8);
         let mut c = current;
         level_up(&mut c.sheet, gain)?;
+        if let Some(sub) = subclass.filter(|s| !s.is_empty()) {
+            let class = rules::class(&c.sheet.class).ok_or("Неизвестный класс.")?;
+            if c.sheet.level < 3 {
+                return Err("Подкласс выбирается с 3 уровня.".into());
+            }
+            if !c.sheet.subclass.is_empty() && c.sheet.subclass != sub {
+                return Err("Подкласс уже выбран.".into());
+            }
+            if !class.subclasses.iter().any(|s| s.id == sub) {
+                return Err("У этого класса нет такого подкласса.".into());
+            }
+            c.sheet.subclass = sub;
+        }
         c.derived = derive(&c.sheet);
         inner.set_hero(i, c.clone());
         inner.persist(|s| s.save_character(&c.id, &c));

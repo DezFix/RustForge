@@ -468,7 +468,10 @@ export class TableState {
   /** Может ли текущий участник двигать токен (сервер всё равно проверит). */
   canMove(t: Token): boolean {
     if (!this.me) return false
-    return this.me.isMaster || (!t.hidden && t.owner === this.me.id && !this.character(t.character)?.masterControlled)
+    if (this.me.isMaster) return true
+    // Токен героя слушается владельца героя, даже если у самого токена владельца нет.
+    const hero = this.character(t.character)
+    return !t.hidden && (t.owner === this.me.id || (!!hero && hero.owner === this.me.id)) && !hero?.masterControlled
   }
 
   /** Доступно ли перемещение по карте в текущем ходу. */
