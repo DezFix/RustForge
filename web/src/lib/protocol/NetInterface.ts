@@ -3,4 +3,8 @@
 /**
  * Сетевой интерфейс ПК мастера, по которому игроки могут подключиться.
  */
-export type NetInterface = { name: string, ip: string, };
+export type NetInterface = { name: string, ip: string, 
+/**
+ * Подпись для мастера: «Локальная сеть», «Radmin VPN», «ZeroTier», «Hamachi»…
+ */
+label: string, };

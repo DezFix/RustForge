@@ -1544,6 +1544,8 @@ pub struct DieRoll {
 pub struct NetInterface {
     pub name: String,
     pub ip: String,
+    /// Подпись для мастера: «Локальная сеть», «Radmin VPN», «ZeroTier», «Hamachi»…
+    pub label: String,
 }
 
 /// Мир в списке библиотеки (окно мастера).

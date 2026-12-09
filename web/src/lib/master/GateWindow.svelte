@@ -17,6 +17,14 @@
     setTimeout(() => (copied = false), 1500)
   }
   const close = () => (gate.window = null)
+  const net = $derived(gate.status?.interfaces.find((i) => i.ip === gate.iface))
+  const netNote = $derived(
+    !net || net.label === 'Локальная сеть'
+      ? 'Игроки в той же сети (Wi‑Fi, роутер) открывают ссылку или наводят камеру телефона на код.'
+      : net.label.startsWith('Служебный')
+        ? 'Этот адаптер служебный: выберите локальную сеть или Radmin VPN / ZeroTier / Hamachi.'
+        : `Ссылка для сети ${net.label}: игроки должны быть подключены к той же сети ${net.label}.`,
+  )
 </script>
 
 {#snippet qrBox()}
@@ -44,7 +52,7 @@
       <label class="lbl">Сеть
         <select class="f" bind:value={gate.iface} disabled={!gate.status?.interfaces.length}>
           {#each gate.status?.interfaces ?? [] as i (i.ip)}
-            <option value={i.ip}>{i.name} · {i.ip}</option>
+            <option value={i.ip}>{i.label} · {i.ip} ({i.name})</option>
           {:else}
             <option value="">нет подключения к сети</option>
           {/each}
@@ -58,7 +66,7 @@
       {@render qrBox()}
       <div class="col">
         {@render linkBox()}
-        <p class="note">Игроки в той же сети открывают ссылку или наводят камеру телефона на код.</p>
+        <p class="note">{netNote}</p>
         <div class="lbl">В сети · {gate.players.length}</div>
         <div class="chips">
           {#each gate.players as p (p.id)}
@@ -76,6 +84,7 @@
       {@render qrBox()}
       <div class="col">
         {@render linkBox()}
+        {#if net}<div class="lbl">Сеть: <b class="pw">{net.label}</b></div>{/if}
         <div class="lbl">Слово-пропуск: <b class="pw">{gate.password || 'без пароля'}</b></div>
         <p class="note">Игрок открывает ссылку, называет имя и слово-пропуск, затем выбирает героя.</p>
         {#if !gate.running}

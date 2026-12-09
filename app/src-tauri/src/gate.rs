@@ -138,24 +138,53 @@ pub fn qr_svg(text: String) -> Result<String, String> {
         .build())
 }
 
-/// IPv4-адреса ПК в локальной сети: сначала настоящие адаптеры, виртуальные — в конце.
+/// IPv4-адреса ПК: сначала локальная сеть, затем виртуальные сети для игры
+/// (Radmin VPN, ZeroTier, Hamachi), служебные адаптеры (WSL, Hyper-V…) — в конце.
 fn interfaces() -> Vec<NetInterface> {
     let Ok(list) = local_ip_address::list_afinet_netifas() else {
         return Vec::new();
     };
-    let mut out: Vec<NetInterface> = list
+    let mut out: Vec<(u8, NetInterface)> = list
         .into_iter()
         .filter_map(|(name, ip)| match ip {
-            IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_link_local() => Some(NetInterface {
-                name,
-                ip: v4.to_string(),
-            }),
+            IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_link_local() => {
+                let (rank, label) = classify(&name, v4.octets());
+                Some((
+                    rank,
+                    NetInterface {
+                        name,
+                        ip: v4.to_string(),
+                        label: label.to_owned(),
+                    },
+                ))
+            }
             _ => None,
         })
         .collect();
-    out.sort_by_key(|i| is_virtual(&i.name));
-    out.dedup_by(|a, b| a.ip == b.ip);
-    out
+    out.sort_by_key(|(rank, _)| *rank);
+    out.dedup_by(|a, b| a.1.ip == b.1.ip);
+    out.into_iter().map(|(_, i)| i).collect()
+}
+
+/// Что это за сеть: порядок в списке и подпись для мастера.
+fn classify(name: &str, octets: [u8; 4]) -> (u8, &'static str) {
+    let n = name.to_lowercase();
+    if n.contains("radmin") || octets[0] == 26 {
+        return (1, "Radmin VPN");
+    }
+    if n.contains("zerotier") {
+        return (1, "ZeroTier");
+    }
+    if n.contains("hamachi") || octets[0] == 25 {
+        return (1, "Hamachi");
+    }
+    if n.contains("tailscale") || (octets[0] == 100 && (64..128).contains(&octets[1])) {
+        return (1, "Tailscale");
+    }
+    if is_virtual(&n) {
+        return (2, "Служебный адаптер — игроки сюда не попадут");
+    }
+    (0, "Локальная сеть")
 }
 
 fn is_virtual(name: &str) -> bool {
@@ -164,12 +193,14 @@ fn is_virtual(name: &str) -> bool {
         "vethernet",
         "virtual",
         "vmware",
+        "virtualbox",
         "wsl",
         "hyper-v",
         "docker",
         "loopback",
         "vpn",
         "tap",
+        "bluetooth",
     ]
     .iter()
     .any(|k| n.contains(k))
@@ -190,5 +221,18 @@ mod tests {
         assert!(is_virtual("vEthernet (WSL)"));
         assert!(!is_virtual("Wi-Fi"));
         assert!(!is_virtual("Ethernet"));
+    }
+
+    #[test]
+    fn game_networks_are_labeled() {
+        assert_eq!(classify("Radmin VPN", [26, 1, 2, 3]), (1, "Radmin VPN"));
+        assert_eq!(classify("Ethernet 3", [26, 1, 2, 3]).1, "Radmin VPN");
+        assert_eq!(
+            classify("ZeroTier One [abcd]", [10, 147, 0, 2]).1,
+            "ZeroTier"
+        );
+        assert_eq!(classify("Hamachi", [25, 9, 9, 9]).1, "Hamachi");
+        assert_eq!(classify("Wi-Fi", [192, 168, 1, 5]), (0, "Локальная сеть"));
+        assert_eq!(classify("vEthernet (WSL)", [172, 20, 0, 1]).0, 2);
     }
 }

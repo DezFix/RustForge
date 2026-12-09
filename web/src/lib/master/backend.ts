@@ -52,7 +52,7 @@ function dev(): Backend {
     running: true,
     port: Number(location.port) || 80,
     password: '',
-    interfaces: [{ name: 'отладка', ip: location.hostname }],
+    interfaces: [{ name: 'отладка', ip: location.hostname, label: 'Локальная сеть' }],
     players: [],
   })
 
