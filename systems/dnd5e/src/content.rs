@@ -190,6 +190,36 @@ mod tests {
         }
     }
 
+    /// Конструктор встречи считает опыт по ПО из таблицы: она и опыт в статблоках
+    /// должны совпадать (импорт уже терял тысячи в «13 000»).
+    #[test]
+    fn monster_xp_matches_challenge_table() {
+        let meta = &crate::rules::srd().meta;
+        for m in monsters() {
+            let table = meta.cr_xp.get(&m.cr).copied();
+            let ok = table == Some(m.xp) || (m.cr == "0" && m.xp == 0);
+            assert!(
+                ok,
+                "{}: ПО {} опыт {} (по таблице {table:?})",
+                m.id, m.cr, m.xp
+            );
+        }
+        let budget = &meta.xp_budget;
+        assert_eq!(budget.len(), 20, "бюджет на уровни 1–20");
+        assert_eq!(budget[0], [50, 75, 100]);
+        assert_eq!(budget[19], [6400, 13200, 22000]);
+        for (i, row) in budget.iter().enumerate() {
+            assert!(row[0] < row[1] && row[1] < row[2], "уровень {}", i + 1);
+            if i > 0 {
+                assert!(
+                    (0..3).all(|k| row[k] > budget[i - 1][k]),
+                    "уровень {}",
+                    i + 1
+                );
+            }
+        }
+    }
+
     /// Встроенная галерея заменена картинками webp: идентификаторы прежние
     /// (на них ссылаются сохранённые герои), у каждого есть файл, старых svg нет.
     #[test]

@@ -155,6 +155,13 @@ pub struct SrdMeta {
     pub languages: Vec<String>,
     /// Опыт, нужный для уровней 1–20.
     pub xp: Vec<u32>,
+    /// Бюджет опыта встречи на одного персонажа по уровню 1–20:
+    /// низкая, средняя и высокая сложность (SRD 5.2, «Combat Encounters»).
+    #[serde(default)]
+    pub xp_budget: Vec<[u32; 3]>,
+    /// Опыт за существо по показателю опасности («1/2» → 100).
+    #[serde(default)]
+    pub cr_xp: std::collections::BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

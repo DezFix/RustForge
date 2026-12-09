@@ -281,8 +281,9 @@ def parse_monster(ru, en, text):
         cr_raw = clean_inline(m.group(1)) if m else ""
     cr_m = re.search(r"([0-9/]+)", cr_raw)
     cr = cr_m.group(1) if cr_m else "0"
-    xp_m = re.search(r"ОО\s*(\d+)", cr_raw)
-    xp = int(xp_m.group(1)) if xp_m else 0
+    # «ОО 13 000, или 15 000 в логове»: тысячи отделены пробелом.
+    xp_m = re.search(r"ОО\s*(\d[\d\s  ]*)", cr_raw)
+    xp = int(re.sub(r"\D", "", xp_m.group(1))) if xp_m else 0
 
     sections = {"Особенности": "traits", "Действия": "actions", "Бонусные действия": "bonus", "Реакции": "reactions", "Легендарные действия": "legendary"}
     parsed = {k: [] for k in sections.values()}

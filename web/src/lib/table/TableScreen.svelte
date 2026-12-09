@@ -75,6 +75,7 @@
   import ActionsWindow from './shell/ActionsWindow.svelte'
   import FormsWindow from '../hero/FormsWindow.svelte'
   import PartyWindow from '../hero/PartyWindow.svelte'
+  import EncounterWindow from '../hero/EncounterWindow.svelte'
   import SheetWindow from './shell/SheetWindow.svelte'
   import ArticleWindow from './shell/ArticleWindow.svelte'
   import { APP_NAME } from '../brand'
@@ -304,6 +305,10 @@
     ui.windows.open(`sheet:${hero}`, 'sheet', c.name || 'Герой', { hero }, { w: 760, h: 640 })
   }
 
+  function openEncounter() {
+    ui.windows.open('encounter', 'encounter', 'Конструктор встречи', undefined, { w: 760, h: 440 })
+  }
+
   function openParty() {
     ui.windows.open('party', 'party', 'Сводка партии', undefined, { w: 780, h: 360 })
   }
@@ -511,6 +516,23 @@
     })
     ui.selected = { kind: 'token', id }
     table.flash(`«${t.name}» на карте — пока скрыт от игроков.`)
+  }
+
+  /** Группа из конструктора встречи: квадратом вокруг центра видимой части карты, скрытой. */
+  function placeGroup(group: MonsterToken[]) {
+    if (!master || !board || !group.length) return
+    const center = board.center().cell
+    const step = Math.max(...group.map((t) => t.size))
+    const side = Math.ceil(Math.sqrt(group.length))
+    group.forEach((t, i) => {
+      const col = center.col + ((i % side) - Math.floor(side / 2)) * step
+      const row = center.row + (Math.floor(i / side) - Math.floor(side / 2)) * step
+      master!.actions.createToken({
+        name: t.name, col, row, size: t.size, color: t.color, owner: null, hidden: true, character: null,
+        resources: { hp: { current: t.hp, max: t.hp, temp: 0 } }, bars: ['hp'], conditions: [], stat: t.stat,
+      })
+    })
+    table.flash(`Встреча на карте: ${group.length} — пока скрыта от игроков.`)
   }
 
   function calibrate(rect: { x: number; y: number; w: number; h: number }) {
@@ -856,7 +878,7 @@
         place: (t) => (pendingSound = t),
         preview: (t) => { if (t) void sound?.enable(); preview = t },
       }}
-      onSheet={openSheet} onArticle={openArticle} onHeroes={() => (desk = { screen: 'list' })} onParty={isMaster ? openParty : undefined} onWiki={() => (wikiOpen = true)}
+      onSheet={openSheet} onArticle={openArticle} onHeroes={() => (desk = { screen: 'list' })} onParty={isMaster ? openParty : undefined} onEncounter={isMaster ? openEncounter : undefined} onWiki={() => (wikiOpen = true)}
       onScene={() => ui.windows.open('scene', 'scene', 'Настройки сцены', undefined, { w: 340, h: 640 })}
       onTemplate={(id) => board && dropTemplate(id, board.center().cell)}
       onSelectToken={(id) => (ui.selected = { kind: 'token', id })}
@@ -919,6 +941,8 @@
           onEdit={(id) => { wikiOpen = true; table.wikiTarget = id }}
           onTemplate={setTemplate}
           onToken={isMaster ? placeMonster : undefined} />
+      {:else if win.kind === 'encounter' && isMaster}
+        <EncounterWindow {table} {link} onPlace={placeGroup} />
       {:else if win.kind === 'party' && isMaster}
         <PartyWindow {table} {link} onSheet={openSheet} />
       {:else if win.kind === 'forms' && isMaster}

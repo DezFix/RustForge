@@ -14,4 +14,13 @@ source: string, abilities: Array<AbilityInfo>, skills: Array<SkillInfo>, schools
 /**
  * Опыт, нужный для уровней 1–20.
  */
-xp: Array<number>, };
+xp: Array<number>, 
+/**
+ * Бюджет опыта встречи на одного персонажа по уровню 1–20:
+ * низкая, средняя и высокая сложность (SRD 5.2, «Combat Encounters»).
+ */
+xpBudget: Array<[number, number, number]>, 
+/**
+ * Опыт за существо по показателю опасности («1/2» → 100).
+ */
+crXp: { [key in string]: number }, };
