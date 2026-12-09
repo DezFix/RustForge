@@ -4,7 +4,7 @@ members = ["crates/*", "app/src-tauri", "systems/dnd5e", "systems/simple-d6", "m
 default-members = ["crates/*", "systems/dnd5e", "modules/dungeon-generator"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 
