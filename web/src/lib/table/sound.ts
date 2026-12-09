@@ -17,6 +17,15 @@ export class SceneSound {
   #scope = ''
   #voices = new Map<string, Voice>()
   #buffers = new Map<string, Promise<AudioBuffer>>()
+  /** Общая громкость этого устройства, 0…1. */
+  #volume = 1
+  #muted = false
+
+  setVolume(v: number) {
+    this.#volume = Math.min(1, Math.max(0, v))
+    if (this.#context && this.#output) this.#output.gain.setTargetAtTime(this.#muted ? 0 : this.#volume, this.#context.currentTime, 0.05)
+    for (const voice of this.#voices.values()) if (voice.media) voice.media.volume = (voice.track.gain / 100) * this.#volume
+  }
 
   constructor(private read: (asset: string) => Promise<ArrayBuffer>) {}
 
@@ -54,7 +63,8 @@ export class SceneSound {
   mix(scope: string, tracks: AudibleTrack[], muted: boolean, ended: (track: AudibleTrack) => void, failed: (track: AudibleTrack) => void, report: (track: AudibleTrack, status: PlaybackStatus) => void) {
     if (!this.#context || !this.#output) return
     const now = this.#context.currentTime
-    this.#output.gain.setTargetAtTime(muted ? 0 : 1, now, 0.09)
+    this.#muted = muted
+    this.#output.gain.setTargetAtTime(muted ? 0 : this.#volume, now, 0.09)
     if (this.#scope !== scope) {
       for (const voice of this.#voices.values()) this.#fade(voice)
       this.#voices.clear()
@@ -76,7 +86,7 @@ export class SceneSound {
         if (voice.media) {
           voice.media.loop = track.looping
           voice.media.muted = muted
-          voice.media.volume = track.gain / 100
+          voice.media.volume = (track.gain / 100) * this.#volume
         }
         this.#levels(voice)
       } else if (!muted || track.startedAt != null) {
@@ -101,7 +111,7 @@ export class SceneSound {
     const media = new Audio()
     voice.media = media
     media.muted = muted
-    media.volume = track.gain / 100
+    media.volume = (track.gain / 100) * this.#volume
     media.loop = track.looping
     const current = () => this.#voices.get(track.id) === voice
     let finished = false

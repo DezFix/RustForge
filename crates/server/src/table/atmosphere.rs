@@ -210,6 +210,13 @@ impl Inner {
                 tracks.push(audible(&source.track, gain, pan, None));
             }
         }
+        // Звук на карте рядом с героем заглушает общий звук сцены: дорожка
+        // остаётся с громкостью 0, чтобы после ухода продолжиться с того же места.
+        if tracks.iter().any(|t| t.started_at.is_none())
+            && let Some(scene_track) = tracks.iter_mut().find(|t| t.started_at.is_some())
+        {
+            scene_track.gain = 0;
+        }
         tracks
     }
 

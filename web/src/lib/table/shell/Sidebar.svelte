@@ -63,6 +63,8 @@
       ready: boolean
       muted: boolean
       previewId?: string
+      volume: number
+      setVolume: (v: number) => void
       toggle: () => void
       audio: (a: AudioAction) => void
       place: (t: AudioTrack, radius: number) => void
@@ -330,6 +332,10 @@
           <div class="sect">Звук и экран</div>
           <div class="col">
             <button class="b sm" class:primary={!sound.ready || sound.muted} onclick={sound.toggle}><Icon name="sound" size={14} />{sound.ready && !sound.muted ? 'Выключить звук' : 'Включить звук'}</button>
+            <label class="vol">Громкость · {Math.round(sound.volume * 100)}%
+              <input type="range" min="0" max="100" step="5" value={Math.round(sound.volume * 100)}
+                oninput={(e) => sound.setVolume((e.currentTarget as HTMLInputElement).valueAsNumber / 100)} aria-label="Громкость" />
+            </label>
             <button class="b sm" onclick={() => { ui.windows.forget(); table.flash('Положения окон сброшены.') }}><Icon name="window" size={14} />Сбросить положения окон</button>
             <button class="b sm" onclick={onHelp}>Горячие клавиши (?)</button>
           </div>
@@ -381,6 +387,8 @@
   .lib { max-height: 45%; display: flex; flex-direction: column; border-top: 1px solid var(--seam); overflow: auto; }
   .b.on { border-color: var(--brass); }
   .row { display: flex; gap: 4px; margin-bottom: 6px; }
+  .vol { display: grid; gap: 3px; font-size: 12.5px; color: var(--dim); }
+  .vol input { width: 100%; accent-color: var(--brass); }
   .jrow { display: flex; align-items: center; gap: 4px; }
   .jrow .item { flex: 1; min-width: 0; }
   .col { display: flex; flex-direction: column; gap: 6px; padding: 6px 2px; }

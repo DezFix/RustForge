@@ -515,6 +515,7 @@
   }
 
   // ---------- звуки на карте ----------
+  let lastSoundClick = { id: '', at: 0 }
   $effect(() => {
     const sources = isMaster ? table.scene?.audio?.sources ?? [] : []
     if (!app) return
@@ -523,7 +524,12 @@
       const id = s.track.id
       ids.add(id)
       const v = ensure(soundViews, soundLayer, id, (event) => {
-        if (tool !== 'select' || event.button !== 0) return
+        if (event.button !== 0) return
+        // Щелчок инструментом «Выбор» или двойной щелчок любым — открыть редактор звука.
+        const now = performance.now()
+        const double = lastSoundClick.id === id && now - lastSoundClick.at < 400
+        lastSoundClick = { id, at: now }
+        if (tool !== 'select' && !double) return
         event.stopPropagation()
         onSelectSound?.(id)
       })

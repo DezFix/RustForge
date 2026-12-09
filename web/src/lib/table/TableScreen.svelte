@@ -120,6 +120,8 @@
   let muted = $state(false)
   let preview = $state<AudioTrack>()
   let pendingSound = $state<AudioTrack>()
+  /** Громкость звука на этом устройстве, 0…1. */
+  let volume = $state(1)
   /** Радиус звука, который ставится на карту, футы. */
   let pendingRadius = 30
   let selectedSource = $state('')
@@ -350,6 +352,7 @@
   function openAtmosphere(tab: 'weather' | 'sound' | 'light') {
     // Звук живёт во вкладке «Звук» боковой панели, погода и свет — в окне «Атмосфера».
     if (tab === 'sound') {
+      ui.collapsed = false
       ui.tab = 'sound'
       return
     }
@@ -710,7 +713,7 @@
 
 <svelte:window onkeydown={onKey} onresize={onResize} onorientationchange={onResize} />
 <input class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" bind:this={filePick} onchange={pickObject} />
-<SoundEngine bind:this={sound} {table} {link} {isMaster} bind:ready={soundReady} bind:muted bind:preview />
+<SoundEngine bind:this={sound} {table} {link} {isMaster} bind:ready={soundReady} bind:muted bind:preview bind:volume />
 
 <div class="screen vtt" class:edit={editing} class:phone style:--side={ui.collapsed ? '46px' : '320px'}>
 
@@ -892,7 +895,8 @@
 
     <Sidebar {table} {link} {ui} {master} target={selToken ?? null} bind:selectedSource
       sound={{
-        ready: soundReady, muted, previewId: preview?.id,
+        ready: soundReady, muted, previewId: preview?.id, volume,
+        setVolume: (v) => (volume = v),
         toggle: () => sound?.toggle(),
         audio: (a) => sound?.audioAction(a),
         place: (t, r) => { pendingRadius = r; pendingSound = t },

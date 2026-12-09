@@ -861,3 +861,53 @@ fn heroes_scout_fog_by_walking() {
     // Открытое остаётся открытым и после перезапуска стола.
     assert!(!t.lock().store.fog(&scene).unwrap().is_empty());
 }
+
+#[test]
+fn map_sound_nearby_mutes_scene_music() {
+    use rustforge_protocol::atmosphere::{AudioAction, AudioTrack, SoundSource};
+    let (t, _d, scene, anya) = setup();
+    let distant = t.join("Дима", "", "x").unwrap().player.id;
+    let sound = |action| ClientMsg::Audio {
+        scene_id: scene.clone(),
+        action: Box::new(action),
+    };
+    let track = |id: &str, asset: &str| AudioTrack {
+        id: id.into(),
+        name: id.into(),
+        asset: asset.into(),
+        volume: 80,
+        looping: true,
+    };
+    t.act(
+        MASTER_ID,
+        sound(AudioAction::SaveTrack {
+            track: track("tavern", "ambient:tavern"),
+        }),
+    );
+    t.act(
+        MASTER_ID,
+        sound(AudioAction::Play {
+            id: "tavern".into(),
+        }),
+    );
+    assert_eq!(t.snapshot(&anya, None).sound_mix[0].gain, 80);
+    t.act(
+        MASTER_ID,
+        sound(AudioAction::SaveSource {
+            source: SoundSource {
+                track: track("fire", "ambient:night-camp"),
+                x: 470.0,
+                y: 105.0,
+                radius: 45,
+                enabled: true,
+                hidden: false,
+            },
+        }),
+    );
+    let mix = t.snapshot(&anya, None).sound_mix;
+    let gain = |id: &str| mix.iter().find(|x| x.id == id).unwrap().gain;
+    assert_eq!(gain("tavern"), 0, "музыка сцены стихла");
+    assert!(gain("fire") > 0);
+    // У игрока без токена рядом музыка сцены играет как прежде.
+    assert_eq!(t.snapshot(&distant, None).sound_mix[0].gain, 80);
+}

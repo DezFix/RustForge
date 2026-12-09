@@ -16,6 +16,7 @@
     ready = $bindable(false),
     muted = $bindable(false),
     preview = $bindable(),
+    volume = $bindable(1),
   }: {
     table: TableState
     link: TableLink
@@ -24,10 +25,20 @@
     muted?: boolean
     /** Трек, который мастер слушает у себя. */
     preview?: AudioTrack
+    /** Общая громкость на этом устройстве, 0…1 (запоминается). */
+    volume?: number
   } = $props()
 
   const engine = new SceneSound((asset) => link.readSound(asset))
   onDestroy(() => engine.dispose())
+  {
+    const saved = Number(localStorage.getItem('rustforge.volume'))
+    if (localStorage.getItem('rustforge.volume') !== null && Number.isFinite(saved)) volume = saved
+  }
+  $effect(() => {
+    engine.setVolume(volume)
+    localStorage.setItem('rustforge.volume', String(volume))
+  })
   let mediaReport = $state<{ id: string; startedAt: number | null; status: PlaybackStatus }>()
 
   export async function enable() {

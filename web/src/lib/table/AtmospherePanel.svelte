@@ -96,6 +96,12 @@
   function editSource(old: SoundSource, patch: Partial<SoundSource>) {
     onAudio({ kind: 'saveSource', source: { ...old, ...patch } })
   }
+  /** Прокрутить к редактору звука, выбранного на карте. */
+  function reveal(el: HTMLElement, _id: string) {
+    const go = () => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    go()
+    return { update: go }
+  }
   const num = (e: Event) => (e.currentTarget as HTMLInputElement).valueAsNumber
   const text = (e: Event) => (e.currentTarget as HTMLInputElement).value
 </script>
@@ -227,6 +233,8 @@
       </select>
     {/if}
     {#if source}
+      <div class="srcedit" use:reveal={source.track.id}>
+      <b>Редактор: {source.track.name}</b>
       <label class="field">Радиус, фт <input class="f num" type="number" min="1" max="1000" value={source.radius} onchange={(e) => editSource(source, { radius: num(e) })} /></label>
       <label class="field">Громкость <input type="range" min="0" max="100" value={source.track.volume} onchange={(e) => editSource(source, { track: { ...source.track, volume: num(e) } })} /></label>
       <div class="row">
@@ -237,6 +245,7 @@
       <div class="row">
         <button class="b" onclick={() => onPreview(previewId === source.track.id ? undefined : source.track)}>{previewId === source.track.id ? 'Остановить прослушивание' : 'Прослушать'}</button>
         <button class="b ghost" onclick={() => onAudio({ kind: 'remove', id: source.track.id })}>Удалить источник</button>
+      </div>
       </div>
     {/if}
   {/if}
@@ -261,6 +270,7 @@
   .upload { display: grid; gap: 7px; font: 14px var(--serif); color: var(--brass-hi); }
   .more summary { cursor: pointer; color: var(--dim); font-size: 13px; }
   .more[open] { display: grid; gap: 6px; }
+  .srcedit { display: grid; gap: 7px; border: 1px solid var(--brass); border-radius: 5px; padding: 8px; }
   .card { border: 1px solid var(--line); border-radius: 5px; padding: 8px; background: #0003; }
   .where { display: grid; gap: 4px; }
   .where .off { opacity: .5; }
