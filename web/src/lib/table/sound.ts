@@ -1,5 +1,6 @@
 import type { AudibleTrack } from '../protocol/AudibleTrack'
 import type { PlaybackStatus } from '../protocol/PlaybackStatus'
+import { ambientUrl, isAmbient } from './ambient'
 
 type Voice = {
   track: AudibleTrack
@@ -134,7 +135,10 @@ export class SceneSound {
     const asset = voice.track.asset
     let pending = this.#buffers.get(asset)
     if (!pending) {
-      pending = this.read(asset).then((bytes) => ctx.decodeAudioData(bytes))
+      const bytes = isAmbient(asset)
+        ? fetch(ambientUrl(asset)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`нет файла ${asset}`))))
+        : this.read(asset)
+      pending = bytes.then((b) => ctx.decodeAudioData(b))
       this.#buffers.set(asset, pending)
       pending.catch(() => this.#buffers.delete(asset))
       if (this.#buffers.size > 5) this.#buffers.delete(this.#buffers.keys().next().value!)

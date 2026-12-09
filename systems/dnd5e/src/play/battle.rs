@@ -512,7 +512,7 @@ impl Ctx<'_> {
             } else {
                 HpChange::Damage(amount)
             };
-            self.resolve_hp_locked(&mut inner, id, change)?;
+            self.resolve_hp_locked(&mut inner, id, change, false)?;
             drop(inner);
             let verb = if heal {
                 format!("+{amount} хитов")
@@ -846,10 +846,32 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    pub(crate) fn resolve_hp_locked(&self, inner: &mut World, id: &str, change: HpChange) -> R {
+    pub(crate) fn resolve_hp_locked(
+        &self,
+        inner: &mut World,
+        id: &str,
+        change: HpChange,
+        revive: bool,
+    ) -> R {
         let pos = inner.find_token(id).ok_or("Такого токена нет.")?;
         let mut edits = Changes::default();
         let mut records = Vec::new();
+        // Мастер возвращает погибшего героя к жизни, просто вернув ему хиты:
+        // счётчики спасбросков от смерти обнуляются до лечения.
+        if revive
+            && matches!(change, HpChange::Heal(n) if n > 0)
+            && let Some(i) = inner
+                .token(id)
+                .and_then(|t| t.character.as_deref())
+                .and_then(|c| inner.hero_index(c))
+        {
+            let mut hero = inner.hero(i);
+            if hero.sheet.hp.life_status() == Some("Мёртв") {
+                hero.sheet.hp.death_failures = 0;
+                hero.sheet.hp.death_successes = 0;
+                edits.heroes.insert(i, hero_record(&hero));
+            }
+        }
         edits.apply_hp(inner, pos, change, false, &mut records)?;
         self.commit_battle(inner, edits, &records, None)
     }

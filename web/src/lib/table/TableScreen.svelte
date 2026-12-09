@@ -86,6 +86,7 @@
     master,
     banner,
     settings: settingsExtra,
+    exit,
     desk = $bindable(null),
     heroId = null,
     onChoose,
@@ -97,6 +98,8 @@
     banner?: Snippet
     /** Кнопки приложения во вкладке «Настройки». */
     settings?: Snippet
+    /** Выход из мира — внизу вкладки «Настройки». */
+    exit?: Snippet
     /** Стол героев поверх экрана (список, конструктор). */
     desk?: HeroView | null
     /** Герой, которым играет игрок. */
@@ -760,8 +763,10 @@
               {#each [1, 3, 5] as n (n)}
                 <button class="opt sq" class:on={ui.fogBrush.size === n} onclick={() => (ui.fogBrush = { ...ui.fogBrush, size: n })} title="Кисть {n} клет." aria-label="Кисть {n} клеток">{n}</button>
               {/each}
-              {#if master && !table.scene?.lighting.fog}
-                <button class="opt" onclick={() => master.actions.setLighting({ fog: true })} title="Сейчас туман у игроков выключен">вкл.</button>
+              {#if master && table.scene}
+                {@const fogOn = table.scene.lighting.fog}
+                <button class="opt" class:on={fogOn} onclick={() => master.actions.setLighting({ fog: !fogOn })}
+                  title={fogOn ? 'Туман у игроков включён — выключить' : 'Туман у игроков выключен — включить'}>{fogOn ? 'туман вкл.' : 'туман выкл.'}</button>
               {/if}
             {/if}
             <button class="opt sq" onclick={() => board?.fitScene()} title="Показать всю сцену (Home)" aria-label="Показать всю сцену"><Icon name="fit" size={18} /></button>
@@ -885,11 +890,13 @@
       onModules={openModules} onSettings={openSettings} onHelp={() => (helpOpen = true)}
       onRecipes={table.gameSystem?.id === 'dnd5e' ? () => ui.windows.open('recipes', 'recipes', 'Книга рецептов', undefined, { w: 420, h: 560 }) : undefined}>
       {#snippet settings()}
+        {@render settingsExtra?.()}
         {#if isMaster}
           <button class="b sm" disabled={!table.characters.some((c) => table.tokens.some((t) => t.character === c.id))} onclick={() => (groupRest = true)}>Отдых группы</button>
+          <button class="b sm" onclick={() => (assetsOpen = true)}><Icon name="image" size={14} />Медиатека</button>
         {/if}
-        {@render settingsExtra?.()}
       {/snippet}
+      {#snippet footer()}{@render exit?.()}{/snippet}
     </Sidebar>
   </div>
 

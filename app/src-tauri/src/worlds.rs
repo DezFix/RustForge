@@ -48,6 +48,7 @@ impl Worlds {
         let data = app.path().app_data_dir()?;
         let root = data.join("worlds");
         std::fs::create_dir_all(&root)?;
+        purge_deleted(&root);
         let settings = data.join("settings.json");
         let own_systems = data.join("systems");
         let systems = Arc::new(load_systems(app, &own_systems));
@@ -318,8 +319,13 @@ fn backup_worlds(
     Ok(ids.len())
 }
 
+/// Метка «мир удалён, но база была занята».
+const DELETED_MARK: &str = ".deleted";
+
 fn world_exists(root: &Path, id: &str) -> bool {
-    valid_id(id) && root.join(id).join(DB_FILE).is_file()
+    valid_id(id)
+        && root.join(id).join(DB_FILE).is_file()
+        && !root.join(id).join(DELETED_MARK).exists()
 }
 
 fn valid_id(id: &str) -> bool {
@@ -334,6 +340,9 @@ fn list_ids(root: &Path) -> Vec<String> {
         .flatten()
         .filter_map(|e| {
             let id = e.file_name().to_string_lossy().into_owned();
+            if e.path().join(DELETED_MARK).exists() {
+                return None;
+            }
             let db = e.path().join(DB_FILE);
             let m = std::fs::metadata(&db).and_then(|m| m.modified()).ok()?;
             valid_id(&id).then_some((id, m))
@@ -417,15 +426,45 @@ pub async fn world_open(
     worlds.info(&id).map_err(err)
 }
 
+/// Удалить мир. Открытый мир сначала закрывается: открывается другой (или
+/// создаётся пустой, если миров больше нет). Если Windows ещё держит файл
+/// базы, папка помечается и удаляется при следующем запуске.
 #[tauri::command]
-pub fn world_delete(worlds: State<'_, Worlds>, id: String) -> Result<(), String> {
+pub async fn world_delete(
+    worlds: State<'_, Worlds>,
+    gate: State<'_, Gate>,
+    id: String,
+) -> Result<(), String> {
     if !world_exists(&worlds.root, &id) {
         return Err("Такого мира нет.".into());
     }
     if worlds.current_id() == id {
-        return Err("Нельзя удалить открытый мир — сначала откройте другой.".into());
+        let next = match list_ids(&worlds.root).into_iter().find(|w| *w != id) {
+            Some(next) => next,
+            None => world_create(worlds.clone(), String::new(), None, None)?.id,
+        };
+        let table = worlds.switch(&next).map_err(err)?;
+        gate.reopen_with(table).await?;
     }
-    std::fs::remove_dir_all(worlds.root.join(&id)).map_err(err)
+    let dir = worlds.root.join(&id);
+    for _ in 0..10 {
+        if std::fs::remove_dir_all(&dir).is_ok() || !dir.exists() {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    std::fs::write(dir.join(DELETED_MARK), b"").map_err(err)?;
+    tracing::warn!("мир {id} занят — будет удалён при следующем запуске");
+    Ok(())
+}
+
+/// Удалить миры, помеченные к удалению (их база была занята).
+fn purge_deleted(root: &Path) {
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        if e.path().join(DELETED_MARK).is_file() {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// Сохранить открытый мир архивом.

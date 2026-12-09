@@ -125,6 +125,9 @@ impl Table {
     }
 }
 
+/// Встроенный эмбиент: файл `ambient/<id>.ogg` из веб-интерфейса.
+const AMBIENT_PREFIX: &str = "ambient:";
+
 impl Inner {
     fn check_track(&self, track: &mut AudioTrack, playlist: bool) -> R {
         track.name = track.name.trim().chars().take(80).collect();
@@ -138,6 +141,10 @@ impl Inner {
                 })
             {
                 return Err("Введите прямую HTTPS-ссылку на аудио без логина и пароля.".into());
+            }
+        } else if let Some(id) = track.asset.strip_prefix(AMBIENT_PREFIX) {
+            if id.is_empty() || id.len() > 40 || !rustforge_core::is_simple_id(id) {
+                return Err("Неизвестный встроенный фон.".into());
             }
         } else if !rustforge_storage::is_sound_asset(&track.asset)
             || self.store.asset_path(&track.asset).is_none()

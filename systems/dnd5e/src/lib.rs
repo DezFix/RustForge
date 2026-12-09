@@ -219,7 +219,8 @@ impl GameSystem for Dnd5e {
     }
 
     fn change_hp(&self, host: &dyn Host, world: &mut World, token: &str, change: HpChange) -> R {
-        Ctx { host }.resolve_hp_locked(world, token, change)
+        // Хиты напрямую меняет только мастер: лечение поднимает и погибшего героя.
+        Ctx { host }.resolve_hp_locked(world, token, change, true)
     }
 
     /// к20 плюс бонус: у героя — из листа, у монстра — из бестиария.

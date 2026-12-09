@@ -50,6 +50,7 @@
     onRecipes,
     onHelp,
     settings,
+    footer,
     selectedSource = $bindable(''),
   }: {
     table: TableState
@@ -89,6 +90,8 @@
     onHelp: () => void
     /** Кнопки приложения во вкладке настроек (врата, выход). */
     settings?: Snippet
+    /** Выход из мира — в самом низу настроек. */
+    footer?: Snippet
     selectedSource?: string
   } = $props()
 
@@ -309,14 +312,22 @@
       {:else if current.id === 'settings'}
         <div class="scroll">
           <div class="folder"><Icon name="user" size={14} />{table.me?.name ?? ''}{isMaster ? ' · мастер' : ''}</div>
+          {#if settings}
+            <div class="sect">Игра</div>
+            <div class="col">{@render settings()}</div>
+          {/if}
+          <div class="sect">Звук и экран</div>
           <div class="col">
-            {@render settings?.()}
-            <button class="b sm" onclick={sound.toggle}><Icon name="sound" size={14} />{sound.ready && !sound.muted ? 'Выключить звук' : 'Включить звук'}</button>
+            <button class="b sm" class:primary={!sound.ready || sound.muted} onclick={sound.toggle}><Icon name="sound" size={14} />{sound.ready && !sound.muted ? 'Выключить звук' : 'Включить звук'}</button>
             <button class="b sm" onclick={() => { ui.windows.forget(); table.flash('Положения окон сброшены.') }}><Icon name="window" size={14} />Сбросить положения окон</button>
             <button class="b sm" onclick={onHelp}>Горячие клавиши (?)</button>
+          </div>
+          <div class="sect">{isMaster ? 'Мир' : 'Параметры'}</div>
+          <div class="col">
             <button class="b sm" onclick={onSettings}><Icon name="gear" size={14} />Настроить параметры</button>
             {#if isMaster}<button class="b sm" onclick={onModules}><Icon name="box" size={14} />Управление модулями</button>{/if}
           </div>
+          {#if footer}<div class="col exit">{@render footer()}</div>{/if}
         </div>
       {/if}
     </div>
@@ -360,5 +371,7 @@
   .b.on { border-color: var(--brass); }
   .row { display: flex; gap: 4px; margin-bottom: 6px; }
   .col { display: flex; flex-direction: column; gap: 6px; padding: 6px 2px; }
+  .sect { margin: 10px 2px 0; font: 600 11px var(--sans); letter-spacing: .8px; text-transform: uppercase; color: var(--brass); border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  .col.exit { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
   @media (max-width: 900px) { .sidebar:not(.collapsed) { width: min(310px, 80vw); } }
 </style>

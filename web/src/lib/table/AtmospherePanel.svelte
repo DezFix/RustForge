@@ -13,6 +13,7 @@
   import type { Wall } from '../protocol/Wall'
   import { newId } from './state.svelte'
   import { daylight } from './daylight'
+  import { AMBIENT_PREFIX, ambientTracks } from './ambient'
 
   let { scene, lights, walls, link, tab = $bindable('weather'), selectedSource = $bindable(''), weatherOn = false,
     onClose, onLight, onWall, onChange, onAudio, onPlace, onPreview, previewId, roster, reports }: {
@@ -46,6 +47,15 @@
     failed: 'Ошибка воспроизведения', ended: 'Завершено',
   }
 
+  let ambientId = $state<string>(ambientTracks[0].id)
+  function addAmbient() {
+    const a = ambientTracks.find((t) => t.id === ambientId)
+    if (!a) return
+    if (previewId) onPreview()
+    pending = { id: newId(), name: a.name, asset: AMBIENT_PREFIX + a.id, volume: 60, looping: true }
+    error = ''
+  }
+
   function addLink() {
     try {
       const url = new URL(address.trim())
@@ -55,7 +65,7 @@
       error = ''
       address = ''
     } catch {
-      error = 'Введите прямую HTTPS-ссылку на аудиофайл или поток без логина и пароля.'
+      error = 'Введите прямую HTTPS-ссылку на аудиофайл (YouTube и стриминги не подходят).'
     }
   }
 
@@ -133,11 +143,19 @@
       </div>
     {:else}<p class="dim">На сцене нет дверей.</p>{/each}
   {:else}
+    <form class="draft" onsubmit={(e) => { e.preventDefault(); addAmbient() }}>
+      <label class="upload">Встроенный фон (зациклен)
+        <select class="f" bind:value={ambientId}>
+          {#each ambientTracks as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+        </select>
+      </label>
+      <button class="b">Выбрать фон</button>
+    </form>
     <label class="upload">{busy ? 'Загрузка…' : 'Загрузить звук WAV, MP3 или Ogg'}
       <input type="file" aria-label="Загрузить звук" accept=".mp3,.ogg,.wav,audio/mpeg,audio/ogg,audio/wav" disabled={busy} onchange={upload} />
     </label>
     <form class="draft" onsubmit={(e) => { e.preventDefault(); addLink() }}>
-      <label class="upload">Прямая HTTPS-ссылка на аудио
+      <label class="upload">Прямая HTTPS-ссылка на файл .mp3/.ogg (не YouTube)
         <input class="f" type="text" inputmode="url" placeholder="https://…" bind:value={address} />
       </label>
       <button class="b" disabled={busy || !address.trim()}>Добавить по ссылке</button>

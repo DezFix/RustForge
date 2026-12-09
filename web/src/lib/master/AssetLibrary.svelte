@@ -154,7 +154,7 @@
   <div class="inline" aria-label="Медиатека">{@render content()}</div>
 {:else}
   <dialog bind:this={dialog} onclose={close} aria-label="Библиотека мастера">
-    <header><h2>Библиотека мастера</h2><button class="b" onclick={close}>Закрыть</button></header>
+    <header><h2>Медиатека</h2><button class="b" onclick={close}>Закрыть</button></header>
     {@render content()}
   </dialog>
 {/if}

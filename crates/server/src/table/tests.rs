@@ -910,7 +910,12 @@ fn death_save_is_persistent_and_only_available_on_the_owners_turn() {
         restored.lock().token(&id).unwrap().health.as_deref(),
         Some("Мёртв")
     );
-    assert!(restored.resolve_hp(&id, HpChange::Heal(10)).is_err());
+    // Мастер поднимает погибшего героя, вернув ему хиты.
+    restored.resolve_hp(&id, HpChange::Heal(10)).unwrap();
+    let hp = restored.lock().characters.hero(0).sheet.hp;
+    assert!(hp.current.is_none_or(|c| c > 0));
+    assert_eq!((hp.death_successes, hp.death_failures), (0, 0));
+    assert!(restored.lock().token(&id).unwrap().health.is_none());
 }
 
 #[test]

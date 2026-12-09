@@ -31,10 +31,12 @@
 <div class="app" class:hidden={view !== 'table'}>
   <TableScreen bind:this={screen} table={master.table} link={master.link} {master} bind:desk>
     {#snippet settings()}
-      <button class="b sm" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={14} />Герои</button>
       <GateChip compact />
-      <button class="b sm" onclick={() => (gate.window = 'invite')}>Пригласить</button>
-      <button class="b sm" onclick={() => (view = 'home')} title="Миры, системы, медиатека"><Icon name="back" size={14} />Главная</button>
+      <button class="b sm primary" onclick={() => (gate.window = 'invite')}>Пригласить игроков</button>
+      <button class="b sm" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={14} />Герои</button>
+    {/snippet}
+    {#snippet exit()}
+      <button class="b sm" onclick={() => (view = 'home')} title="Миры, системы, медиатека"><Icon name="back" size={14} />Главная — выйти из мира</button>
     {/snippet}
   </TableScreen>
 </div>

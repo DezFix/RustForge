@@ -62,7 +62,7 @@ export const LAYERS: LayerDef[] = [
       { id: 'chest', icon: 'chest', title: 'Сундук', key: 'C', board: 'chest' },
       { id: 'erase', icon: 'trash', title: 'Ластик', key: 'E', board: 'erase' },
       { id: 'calibrate', icon: 'grid', title: 'Калибровка сетки: рамка по одной клетке', key: 'G', board: 'calibrate' },
-      { id: 'assets', icon: 'plus', title: 'Библиотека ассетов', action: 'assets' },
+      { id: 'assets', icon: 'image', title: 'Медиатека (картинки и карточки с главного экрана)', action: 'assets' },
     ],
   },
   {
