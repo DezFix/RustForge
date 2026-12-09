@@ -47,6 +47,24 @@ impl Ctx<'_> {
                 drop(inner);
                 return run();
             };
+            // Герой тратит ресурсы хода, даже когда за него действует мастер;
+            // мастеру без счёта — только монстры и НПЦ.
+            let hero_token = inner
+                .token(token)
+                .is_some_and(|t| inner.hero_at(t).is_some());
+            if actor == MASTER_ID
+                && hero_token
+                && let Some(res) = combat
+                    .budgets
+                    .get(token)
+                    .and_then(|list| list.iter().find(|r| r.id == cost))
+                && res.left == 0
+            {
+                return Err(format!(
+                    "Нет ресурса «{}»: он уже потрачен в этом ходу.",
+                    res.label
+                ));
+            }
             let mut paid = combat.clone();
             paid.spend(actor == MASTER_ID, token, cost, 1)?;
             if paid.budgets == combat.budgets {
@@ -1717,13 +1735,20 @@ impl Ctx<'_> {
                 .into_iter()
                 .find(|a| a.id == action)
                 .ok_or("У героя нет такого действия.")?;
-            let token = inner
-                .active_scene()
-                .tokens
-                .iter()
-                .filter(|t| t.character.as_deref() == Some(hero))
-                .find(|t| inner.controls_token(actor, t))
-                .map(|t| t.id.clone());
+            let of_hero = |sd: &rustforge_system_api::SceneData| {
+                sd.tokens
+                    .iter()
+                    .filter(|t| t.character.as_deref() == Some(hero))
+                    .find(|t| inner.controls_token(actor, t))
+                    .map(|t| t.id.clone())
+            };
+            // Мастер может смотреть не ту сцену, где играют: его герой
+            // действует с любой сцены, где стоит токен.
+            let token = of_hero(inner.active_scene()).or_else(|| {
+                (actor == MASTER_ID)
+                    .then(|| inner.scenes.iter().find_map(of_hero))
+                    .flatten()
+            });
             (found, token)
         };
         if let Some(why) = found.unavailable {

@@ -5011,3 +5011,68 @@ fn hands_hold_two_one_handed_or_one_two_handed_weapon() {
     let bag = &t.snapshot(&owner, None).characters.hero(0).derived.bag;
     assert!(bag.iter().any(|b| b.main) && bag.iter().any(|b| b.off));
 }
+
+#[test]
+fn player_attacks_from_hero_token_placed_before_claiming_the_hero() {
+    let (t, _dir) = table();
+    let owner = t.join("Аня", "", "test").unwrap().player.id;
+    new_hero(&t, &owner, "hero", CharacterStart::Random);
+    t.act(&owner, Dnd5eMsg::FinishCharacter { id: "hero".into() });
+    let scene = active(&t);
+    // Мастер поставил токен героя без владельца.
+    let mut tok = draft("Герой", None, false);
+    tok.character = Some("hero".into());
+    create(&t, &scene, tok);
+    let mut foe = draft("Гоблин", None, false);
+    foe.col = 2;
+    create(&t, &scene, foe);
+    let view = t.snapshot(&owner, None);
+    let foe = view
+        .content
+        .tokens
+        .iter()
+        .find(|x| x.character.is_none())
+        .unwrap()
+        .id
+        .clone();
+    let weapon = view
+        .characters
+        .hero(0)
+        .derived
+        .actions
+        .iter()
+        .find(|a| a.id.starts_with("weapon:"))
+        .expect("у героя есть оружие")
+        .id
+        .clone();
+    let mut rx = t.subscribe();
+    t.act(
+        &owner,
+        Dnd5eMsg::UseAction {
+            hero: "hero".into(),
+            action: weapon.clone(),
+            target: Some(foe.clone()),
+            placement: None,
+            cell: None,
+            choice: None,
+        },
+    );
+    let msgs = seen(&mut rx, &owner);
+    assert!(!denied(&msgs), "атака отклонена: {msgs:?}");
+
+    // В бою у героя одно действие за ход — и когда за него бьёт мастер.
+    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    let attack = || Dnd5eMsg::UseAction {
+        hero: "hero".into(),
+        action: weapon.clone(),
+        target: Some(foe.clone()),
+        placement: None,
+        cell: None,
+        choice: None,
+    };
+    seen(&mut rx, MASTER_ID);
+    t.act(MASTER_ID, attack());
+    assert!(!denied(&seen(&mut rx, MASTER_ID)), "первая атака в бою");
+    t.act(MASTER_ID, attack());
+    assert!(denied(&seen(&mut rx, MASTER_ID)), "второй атаки за ход нет");
+}

@@ -602,11 +602,17 @@ impl World {
     }
 
     pub fn controls_token(&self, actor: &str, token: &rustforge_protocol::Token) -> bool {
+        // Токен героя слушается владельца героя, даже если сам токен
+        // поставили до того, как игрок взял героя (у токена нет владельца).
         actor == MASTER_ID
-            || (token.owner.as_deref() == Some(actor)
-                && self
-                    .hero_at(token)
-                    .is_none_or(|hero| !hero.master_controlled))
+            || match self.hero_at(token) {
+                Some(hero) => {
+                    !hero.master_controlled
+                        && (token.owner.as_deref() == Some(actor)
+                            || hero.owner.as_deref() == Some(actor))
+                }
+                None => token.owner.as_deref() == Some(actor),
+            }
     }
 
     pub fn heroes(&self) -> Vec<HeroSummary> {
