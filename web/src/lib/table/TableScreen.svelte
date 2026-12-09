@@ -74,6 +74,7 @@
   import RequestDialog from './shell/RequestDialog.svelte'
   import ActionsWindow from './shell/ActionsWindow.svelte'
   import FormsWindow from '../hero/FormsWindow.svelte'
+  import PartyWindow from '../hero/PartyWindow.svelte'
   import SheetWindow from './shell/SheetWindow.svelte'
   import ArticleWindow from './shell/ArticleWindow.svelte'
   import { APP_NAME } from '../brand'
@@ -301,6 +302,10 @@
       return
     }
     ui.windows.open(`sheet:${hero}`, 'sheet', c.name || 'Герой', { hero }, { w: 760, h: 640 })
+  }
+
+  function openParty() {
+    ui.windows.open('party', 'party', 'Сводка партии', undefined, { w: 780, h: 360 })
   }
 
   function openActions(token: Token) {
@@ -851,7 +856,7 @@
         place: (t) => (pendingSound = t),
         preview: (t) => { if (t) void sound?.enable(); preview = t },
       }}
-      onSheet={openSheet} onArticle={openArticle} onHeroes={() => (desk = { screen: 'list' })} onWiki={() => (wikiOpen = true)}
+      onSheet={openSheet} onArticle={openArticle} onHeroes={() => (desk = { screen: 'list' })} onParty={isMaster ? openParty : undefined} onWiki={() => (wikiOpen = true)}
       onScene={() => ui.windows.open('scene', 'scene', 'Настройки сцены', undefined, { w: 340, h: 640 })}
       onTemplate={(id) => board && dropTemplate(id, board.center().cell)}
       onSelectToken={(id) => (ui.selected = { kind: 'token', id })}
@@ -914,6 +919,8 @@
           onEdit={(id) => { wikiOpen = true; table.wikiTarget = id }}
           onTemplate={setTemplate}
           onToken={isMaster ? placeMonster : undefined} />
+      {:else if win.kind === 'party' && isMaster}
+        <PartyWindow {table} {link} onSheet={openSheet} />
       {:else if win.kind === 'forms' && isMaster}
         {@const c = table.character(win.data?.hero as string)}
         {#if c}<FormsWindow {c} {table} {link} />{:else}<p class="gone">Героя больше нет.</p>{/if}

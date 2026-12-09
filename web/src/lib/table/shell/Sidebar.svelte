@@ -39,6 +39,7 @@
     onSheet,
     onArticle,
     onHeroes,
+    onParty,
     onWiki,
     onScene,
     onTemplate,
@@ -69,6 +70,8 @@
     onArticle: (id: string, kind?: 'article' | 'item') => void
     /** Список героев, конструктор. */
     onHeroes: () => void
+    /** Сводка партии (мастер). */
+    onParty?: () => void
     /** Полная вики (поиск, правка). */
     onWiki: () => void
     /** Настройки сцены (окно). */
@@ -211,6 +214,7 @@
           onFile={(id, folder) => file(id, folder)} onOpen={openActor} onDrag={dragActorEntry}>
           {#snippet tools()}
             <button class="b sm" onclick={onHeroes} title={isMaster ? 'Все герои, конструктор' : 'Мои герои, конструктор'}>+ Создать</button>
+            {#if isMaster && onParty}<button class="b sm" onclick={onParty} title="Все герои: хиты, КЗ, спасброски, состояния">Партия</button>{/if}
             {#if isMaster}<button class="b sm" class:on={bestiary} onclick={() => (bestiary = !bestiary)} title="Заготовки токенов: новые и удаление">Заготовки</button>{/if}
           {/snippet}
           {#snippet row(e)}
