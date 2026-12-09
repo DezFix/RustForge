@@ -98,6 +98,31 @@ impl Worlds {
         self.info(&id).map_err(err)
     }
 
+    /// Копия всех миров архивами в `<данные>/backups/перед-<версия>-<время>`.
+    /// Открытый мир сохраняется через свой стол, остальные открываются на время.
+    pub async fn backup_all(&self, version: &str) -> Result<PathBuf, String> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let data = self.root.parent().unwrap_or(&self.root);
+        let dest = data
+            .join("backups")
+            .join(format!("перед-{version}-{stamp}"));
+        let root = self.root.clone();
+        let (current_id, table) = (self.current_id(), self.current());
+        let out = dest.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            backup_worlds(&root, &out, &current_id, |path| {
+                table.with_store(|s| rustforge_storage::export_world(s, path))
+            })
+        })
+        .await
+        .map_err(err)?
+        .map_err(|e| format!("Не удалось сохранить копию миров: {e:#}"))?;
+        Ok(dest)
+    }
+
     fn registry(&self) -> Arc<rustforge_systems::Registry> {
         self.systems
             .read()
@@ -270,6 +295,27 @@ fn load_plugins(app: &AppHandle, own: &Path) -> rustforge_systems::Plugins {
         tracing::warn!("модуль {} не загружен: {reason}", path.display());
     }
     plugins
+}
+
+/// Каждый мир из `root` — архивом `<id>.zip` в `dest`. Открытый мир (`current`)
+/// сохраняет `export_current`: его база занята столом.
+fn backup_worlds(
+    root: &Path,
+    dest: &Path,
+    current: &str,
+    export_current: impl FnOnce(&Path) -> Result<()>,
+) -> Result<usize> {
+    std::fs::create_dir_all(dest)?;
+    let ids = list_ids(root);
+    let mut export_current = Some(export_current);
+    for id in &ids {
+        let file = dest.join(format!("{id}.zip"));
+        match export_current.take_if(|_| id == current) {
+            Some(export) => export(&file)?,
+            None => rustforge_storage::export_world(&Store::open(&root.join(id))?, &file)?,
+        }
+    }
+    Ok(ids.len())
 }
 
 fn world_exists(root: &Path, id: &str) -> bool {
@@ -690,4 +736,35 @@ pub fn plugin_file(worlds: State<'_, Worlds>, id: String, path: String) -> Resul
         .plugin_file(&id, &path)
         .ok_or("Модуль не включён или файла нет.")?;
     String::from_utf8(bytes).map_err(|_| "Файл модуля — не текст.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_world_is_saved_before_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("worlds");
+        let open = Store::open(&root.join("open-world")).unwrap();
+        open.set_meta("name", "Открытый").unwrap();
+        let other = Store::open(&root.join("closed-world")).unwrap();
+        other.set_meta("name", "Закрытый").unwrap();
+        drop(other);
+
+        let dest = dir.path().join("backups/перед-0.2.0");
+        let n = backup_worlds(&root, &dest, "open-world", |path| {
+            rustforge_storage::export_world(&open, path)
+        })
+        .unwrap();
+        assert_eq!(n, 2);
+        for (id, name) in [("open-world", "Открытый"), ("closed-world", "Закрытый")]
+        {
+            let back = dir.path().join("restored").join(id);
+            std::fs::create_dir_all(back.parent().unwrap()).unwrap();
+            rustforge_storage::import_world(&dest.join(format!("{id}.zip")), &back).unwrap();
+            let store = Store::open(&back).unwrap();
+            assert_eq!(store.meta("name").unwrap().as_deref(), Some(name));
+        }
+    }
 }

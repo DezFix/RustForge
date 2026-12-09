@@ -23,8 +23,16 @@
     ],
     "security": { "csp": null }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE0NzQ2QjMzREEwRjZGMzYKUldRMmJ3L2FNMnQwcEhscjA5bENTM3dKV2NOTHRUekt3Y1p2OFVKODU5Wmp2N25YSUxWaG9Ta24K",
+      "endpoints": ["https://github.com/DezFix/RustForge/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis"],
     "resources": { "gen/systems/": "systems/", "gen/modules/": "modules/" },
     "windows": { "nsis": { "languages": ["Russian"] } },

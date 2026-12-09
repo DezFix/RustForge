@@ -100,6 +100,13 @@ function dev(): Backend {
           if (!r.ok) throw await r.text()
           return (await r.json()) as T
         }
+        // В отладке обновлений нет; `?update=0.2.0` показывает, как выглядит новая версия.
+        case 'update_check': {
+          const v = new URLSearchParams(location.search).get('update')
+          return (v ? { version: v, current: '0.1.0', notes: 'Проверка вида: так выглядит список изменений.' } : null) as T
+        }
+        case 'update_install':
+          throw 'В отладке обновление недоступно: соберите приложение.'
         case 'gate_status':
         case 'gate_open':
         case 'gate_close':

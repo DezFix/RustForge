@@ -13,6 +13,7 @@
   import type { MasterTable } from './link'
   import AssetLibrary from './AssetLibrary.svelte'
   import GateChip from './GateChip.svelte'
+  import UpdateBar from './UpdateBar.svelte'
   import { gate } from './gate.svelte'
   import {
     confirmDanger, exportWorld, importWorld, installModule, installSystem, moduleRemove, modulesList, shareDiscover, shareImport, shareStart, shareStop,
@@ -200,6 +201,7 @@
     <button class="b sm" onclick={() => (gate.window = 'invite')}>Пригласить</button>
     <button class="b sm primary" onclick={onPlay} disabled={!lib}><Icon name="play" size={14} />К столу</button>
   </div>
+  <UpdateBar />
 
   <div class="stage">
     {#if tab === 'worlds'}

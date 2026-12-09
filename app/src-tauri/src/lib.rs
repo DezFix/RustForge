@@ -3,6 +3,7 @@
 mod gate;
 mod sharing;
 mod table;
+mod updates;
 mod worlds;
 
 use tauri::Manager;
@@ -11,6 +12,7 @@ pub fn run() {
     tracing_subscriber::fmt().init();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let worlds = worlds::Worlds::init(app.handle())?;
             app.manage(worlds);
@@ -47,6 +49,8 @@ pub fn run() {
             sharing::share_stop,
             sharing::share_discover,
             sharing::share_import,
+            updates::update_check,
+            updates::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение");
