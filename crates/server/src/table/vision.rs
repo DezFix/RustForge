@@ -246,7 +246,9 @@ impl Table {
     pub(super) fn sync_players_locked(&self, inner: &mut Inner, walk: Option<(&str, &[[i32; 2]])>) {
         let mut out = Vec::new();
         // Нажимные плиты отзываются на любое перемещение токенов.
-        inner.update_plates(&mut out);
+        for (si, traps) in inner.update_plates(&mut out) {
+            self.spring_linked_traps(inner, si, traps);
+        }
         remember_seen(inner);
 
         // Мастеру: вид каждой сцены, если что-то в нём поменялось.
@@ -583,11 +585,15 @@ fn fog_asset(sd: &SceneData) -> Option<String> {
     ))
 }
 
-/// Память тумана: добавить к ней клетки активной сцены, которые токены игроков видят сейчас.
+/// Память тумана: добавить к ней клетки активной сцены, которые токены игроков
+/// видят сейчас. При тумане войны те же клетки открываются насовсем —
+/// герои сами разведывают карту, просто двигаясь по ней.
 fn remember_seen(inner: &mut Inner) {
     let w: &World = inner;
     let sd = w.active_scene();
-    if !sd.scene.lighting.vision {
+    let l = sd.scene.lighting;
+    let (vision, fog) = (l.vision, l.fog && l.scout);
+    if !vision && !fog || sd.scene.map_kind == rustforge_protocol::travel::MapKind::World {
         return;
     }
     let key = vision_key(sd, w);
@@ -596,15 +602,35 @@ fn remember_seen(inner: &mut Inner) {
     }
     let view = View::new(sd, w);
     let g = &sd.scene.grid;
-    let fresh: Vec<[i32; 2]> = (0..g.cols as i32)
-        .flat_map(|col| (0..g.rows as i32).map(move |row| [col, row]))
-        .filter(|c| !sd.explored.contains(c) && view.sees_cell(*c))
-        .collect();
+    let cells = || (0..g.cols as i32).flat_map(|col| (0..g.rows as i32).map(move |row| [col, row]));
+    let fresh: Vec<[i32; 2]> = if vision {
+        cells()
+            .filter(|c| !sd.explored.contains(c) && view.sees_cell(*c))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let scouted: Vec<[i32; 2]> = if fog {
+        cells()
+            .filter(|c| !sd.revealed.contains(c) && view.scouts(cell_center(g, c[0], c[1], 1)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let id = sd.scene.id.clone();
     let Some(sd) = inner.scene_mut(&id) else {
         return;
     };
     sd.explored_key = Some(key);
+    if !scouted.is_empty() {
+        sd.revealed.extend(scouted);
+        sd.vision_key = None;
+        let cells = sd.fog_cells();
+        inner.persist(|s| s.save_fog(&id, &cells));
+    }
+    let Some(sd) = inner.scene_mut(&id) else {
+        return;
+    };
     if fresh.is_empty() {
         return;
     }
@@ -780,6 +806,19 @@ impl<'a> View<'a> {
     }
 
     /// Видит ли точку хоть один токен игроков.
+    /// Разведка тумана: точку видит хоть один токен игрока. С динамическим
+    /// зрением — по его правилам, без него — в пределах 60 футов, сквозь стены не видно.
+    fn scouts(&self, q: Pt) -> bool {
+        if self.lighting.vision {
+            return self.seen(q);
+        }
+        let g = &self.sd.scene.grid;
+        let reach = 60.0 * g.size as f32 / g.feet.max(1) as f32;
+        self.eyes
+            .iter()
+            .any(|(e, _, _)| geo::dist(*e, q) <= reach && !geo::blocked(*e, q, &self.sight_walls))
+    }
+
     fn seen(&self, q: Pt) -> bool {
         if !self.lighting.vision {
             return true;

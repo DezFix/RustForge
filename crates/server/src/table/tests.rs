@@ -2890,6 +2890,7 @@ fn combat_movement_routes_around_walls_and_only_shares_budget_with_owner() {
             scene_id: scene.clone(),
             lighting: Lighting {
                 fog: true,
+                scout: false,
                 ..Lighting::default()
             },
         },

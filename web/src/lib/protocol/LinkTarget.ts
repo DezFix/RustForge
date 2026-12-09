@@ -3,4 +3,4 @@
 /**
  * Цель связи.
  */
-export type LinkTarget = { "kind": "door", id: string, } | { "kind": "light", id: string, };
+export type LinkTarget = { "kind": "door", id: string, } | { "kind": "light", id: string, } | { "kind": "trap", id: string, };

@@ -87,7 +87,7 @@ impl Table {
 
     /// Ловушки сработали на `moved`: разрядить, показать и отдать системе
     /// (спасбросок, урон). Итог приходит, когда токен дошёл на экране.
-    fn spring_traps(
+    pub(super) fn spring_traps(
         &self,
         state: &mut Inner,
         si: usize,

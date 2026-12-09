@@ -785,3 +785,66 @@ fn secret_door_is_a_wall_for_players_until_a_hero_finds_it() {
         .unwrap();
     assert!(wall.door.is_some_and(|d| d.open && !d.secret));
 }
+
+#[test]
+fn lever_springs_linked_trap_on_whoever_pulls_it() {
+    use rustforge_protocol::{Note, NoteDraft, NoteMechanism};
+    let d = tempfile::tempdir().unwrap();
+    let (t, scene, anya) = setup(d.path());
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateNote {
+            scene_id: scene.clone(),
+            id: Some("darts".into()),
+            note: NoteDraft {
+                x: 595.0,
+                y: 595.0,
+                title: "Дротики".into(),
+                text: String::new(),
+                mechanism: Some(NoteMechanism::Trap {
+                    armed: true,
+                    found: None,
+                }),
+            },
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateMechanism {
+            scene_id: scene.clone(),
+            id: Some("lever".into()),
+            mechanism: MechanismDraft {
+                kind: MechanismKind::Lever,
+                col: 2,
+                row: 1,
+                label: String::new(),
+                hidden: false,
+                links: vec![MechanismLink {
+                    target: LinkTarget::Trap { id: "darts".into() },
+                    on: LinkAction::On,
+                    off: LinkAction::Nothing,
+                }],
+            },
+        },
+    );
+    let note = |id: &str| -> Note {
+        t.snapshot(MASTER_ID, None)
+            .notes
+            .into_iter()
+            .find(|n| n.id == id)
+            .unwrap()
+    };
+    let lever = t.snapshot(MASTER_ID, None).content.mechanisms;
+    assert_eq!(lever[0].links.len(), 1, "связь с ловушкой сохранилась");
+    t.act(
+        &anya,
+        ClientMsg::UseMechanism {
+            id: "lever".into(),
+            token: Some("hero".into()),
+        },
+    );
+    assert!(matches!(
+        note("darts").mechanism,
+        Some(NoteMechanism::Trap { armed: false, .. })
+    ));
+}

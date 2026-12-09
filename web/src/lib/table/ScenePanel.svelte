@@ -159,6 +159,7 @@
       onclick={() => link.send({ type: 'resetExplored', sceneId: scene.id })}>Сбросить память тумана</button>
   {/if}
   {#if lighting.fog}
+    <label class="chk" title="Клетки, которые видят токены игроков, открываются насовсем"><input type="checkbox" checked={lighting.scout} onchange={(e) => actions.setLighting({ scout: (e.currentTarget as HTMLInputElement).checked })} />Герои открывают туман сами</label>
     <div class="row fogrow">
       <button class="b grow" onclick={() => actions.fogAll(true)}>Открыть всё</button>
       <button class="b grow" onclick={() => actions.fogAll(false)}>Закрыть всё</button>

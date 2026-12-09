@@ -24,6 +24,10 @@
   ]
 
   const doors = $derived(table.walls.filter((w) => w.door))
+  const traps = $derived(table.notes.filter((n) => n.mechanism?.kind === 'trap'))
+  /** Подпись действия для цели связи. */
+  const word = (kind: string, a: (typeof ACTIONS)[number]) =>
+    kind === 'door' ? a.door : kind === 'trap' ? (a.id === 'on' || a.id === 'toggle' ? 'сработать' : 'ничего') : a.light
   const check = $derived(table.mechanismCheck?.id === m.id ? table.mechanismCheck : null)
   const hint = $derived(m.kind === 'lever' ? 'Каждый рывок переключает положение; оно сохраняется.'
     : m.kind === 'button' ? 'Нажатие выполняет действия «при включении».'
@@ -45,6 +49,10 @@
       const w = table.walls.find((x) => x.id === l.target.id)
       return w ? `Дверь ${cellOf((w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2)}` : 'Дверь удалена'
     }
+    if (l.target.kind === 'trap') {
+      const n = table.notes.find((x) => x.id === l.target.id)
+      return n ? `Ловушка «${n.title || 'без названия'}» ${cellOf(n.x, n.y)}` : 'Ловушка удалена'
+    }
     const light = table.lights.find((x) => x.id === l.target.id)
     return light ? `Свет ${cellOf(light.x, light.y)}` : 'Свет удалён'
   }
@@ -58,7 +66,7 @@
     const [kind, id] = sel.value.split(':')
     sel.value = ''
     if (!id) return
-    const target = kind === 'door' ? { kind: 'door' as const, id } : { kind: 'light' as const, id }
+    const target = kind === 'door' ? { kind: 'door' as const, id } : kind === 'trap' ? { kind: 'trap' as const, id } : { kind: 'light' as const, id }
     if (m.links.some((l) => l.target.kind === target.kind && l.target.id === id)) return
     save({ links: [...m.links, { target, on: 'on', off: m.kind === 'button' ? 'nothing' : 'off' }] })
   }
@@ -82,28 +90,29 @@
 <div class="ph left">Связи</div>
 {#each m.links as l, i (l.target.kind + l.target.id)}
   <div class="link">
-    <div class="tgt"><Icon name={l.target.kind === 'door' ? 'door' : 'light'} size={14} />{targetName(l)}
+    <div class="tgt"><Icon name={l.target.kind === 'door' ? 'door' : l.target.kind === 'trap' ? 'bolt' : 'light'} size={14} />{targetName(l)}
       <button class="b sm ghost" title="Убрать связь" aria-label="Убрать связь" onclick={() => save({ links: m.links.filter((_, j) => j !== i) })}><Icon name="close" size={12} /></button></div>
     <div class="two">
       <label><span class="lab">{m.kind === 'button' ? 'При нажатии' : 'При включении'}</span>
         <select class="f" value={l.on} onchange={(e) => setLink(i, { on: (e.currentTarget as HTMLSelectElement).value as LinkAction })}>
-          {#each ACTIONS as a (a.id)}<option value={a.id}>{l.target.kind === 'door' ? a.door : a.light}</option>{/each}
+          {#each ACTIONS as a (a.id)}<option value={a.id}>{word(l.target.kind, a)}</option>{/each}
         </select></label>
       {#if m.kind !== 'button'}
         <label><span class="lab">При выключении</span>
           <select class="f" value={l.off} onchange={(e) => setLink(i, { off: (e.currentTarget as HTMLSelectElement).value as LinkAction })}>
-            {#each ACTIONS as a (a.id)}<option value={a.id}>{l.target.kind === 'door' ? a.door : a.light}</option>{/each}
+            {#each ACTIONS as a (a.id)}<option value={a.id}>{word(l.target.kind, a)}</option>{/each}
           </select></label>
       {/if}
     </div>
   </div>
 {:else}
-  <p class="hint">Связей нет. Добавьте дверь или свет этой сцены.</p>
+  <p class="hint">Связей нет. Добавьте дверь, свет или ловушку этой сцены. Ловушка срабатывает на того, кто задействовал механизм.</p>
 {/each}
 <select class="f" onchange={addLink} aria-label="Добавить связь">
   <option value="">+ Связать с…</option>
   {#each doors as w (w.id)}{#if !linked('door', w.id)}<option value="door:{w.id}">Дверь {cellOf((w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2)}</option>{/if}{/each}
   {#each table.lights as l (l.id)}{#if !linked('light', l.id)}<option value="light:{l.id}">Свет {cellOf(l.x, l.y)}</option>{/if}{/each}
+  {#each traps as n (n.id)}{#if !linked('trap', n.id)}<option value="trap:{n.id}">Ловушка «{n.title || 'без названия'}» {cellOf(n.x, n.y)}</option>{/if}{/each}
 </select>
 
 <button class="b wide" onclick={() => link.send({ type: 'checkMechanism', id: m.id })}><Icon name="check" size={15} />Проверить связи</button>

@@ -146,16 +146,34 @@ pub struct TokenVision {
 }
 
 /// Освещение и туман сцены.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Lighting {
-    /// Ручной туман войны: игроки видят только открытые мастером клетки.
+    /// Туман войны: игроки видят только открытые клетки.
     pub fog: bool,
+    /// Токены игроков сами открывают туман там, куда смотрят (иначе — только мастер).
+    #[serde(default = "yes")]
+    pub scout: bool,
     /// Динамическое зрение: игроки видят только то, что видят их токены.
     pub vision: bool,
     /// Тьма сцены, 0…1. От 0.5 и выше без света и тёмного зрения ничего не видно.
     pub darkness: f32,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Self {
+            fog: false,
+            scout: true,
+            vision: false,
+            darkness: 0.0,
+        }
+    }
 }
 
 impl Lighting {

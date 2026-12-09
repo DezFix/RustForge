@@ -21,7 +21,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { untrack, type Snippet } from 'svelte'
   import Icon from '../ui/Icon.svelte'
   import AppWindow from '../ui/AppWindow.svelte'
   import Board, { type Cell, type ScreenRect, type Selection, type Tool } from './Board.svelte'
@@ -168,16 +168,21 @@
   })
 
   // В слое правки выбранное открывает окно свойств; в игре лавка и сундук — окно торговли.
+  // Окно открывается только при смене выделения: «Закрыть» не открывает его снова.
   $effect(() => {
     const s = selected
-    if (!s) return
-    if (editing) {
-      const title = s.kind === 'token' ? `Токен: ${selToken?.name ?? ''}` : s.kind === 'object' ? (chestOf(selObject) ? 'Сундук' : 'Объект')
-        : s.kind === 'note' ? 'Заметка' : s.kind === 'wall' ? (selWall?.door ? 'Дверь' : 'Стена') : s.kind === 'mechanism' ? 'Механизм' : 'Свет'
-      ui.windows.open('props', 'props', title, undefined, { w: 320, h: 420 })
-    } else if (shopOf(selToken) || chestOf(selObject)) {
-      ui.windows.open('economy', 'economy', shopOf(selToken) ? `Лавка: ${selToken?.name}` : 'Сундук', undefined, { w: 360, h: 480 })
-    }
+    const key = s ? `${s.kind}:${s.id}` : ''
+    const ed = editing
+    if (!key) return
+    untrack(() => {
+      if (ed) {
+        const title = s!.kind === 'token' ? `Токен: ${selToken?.name ?? ''}` : s!.kind === 'object' ? (chestOf(selObject) ? 'Сундук' : 'Объект')
+          : s!.kind === 'note' ? 'Заметка' : s!.kind === 'wall' ? (selWall?.door ? 'Дверь' : 'Стена') : s!.kind === 'mechanism' ? 'Механизм' : 'Свет'
+        ui.windows.open('props', 'props', title, undefined, { w: 320, h: 420 })
+      } else if (shopOf(selToken) || chestOf(selObject)) {
+        ui.windows.open('economy', 'economy', shopOf(selToken) ? `Лавка: ${selToken?.name}` : 'Сундук', undefined, { w: 360, h: 480 })
+      }
+    })
   })
 
   // Сменилась сцена — история правок прежней сцены неприменима.

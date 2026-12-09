@@ -9,7 +9,7 @@ use rustforge_protocol::mechanism::{
     LinkAction, LinkTarget, MAX_LINKS, Mechanism, MechanismCheck, MechanismDraft, MechanismKind,
     MechanismLink,
 };
-use rustforge_protocol::{Audience, ChatBody, ClientMsg, MASTER_ID, ServerMsg};
+use rustforge_protocol::{Audience, ChatBody, ClientMsg, MASTER_ID, NoteMechanism, ServerMsg};
 
 use super::vision::{View, cell_center};
 use super::{Inner, Outbound, Table, Visibility};
@@ -161,7 +161,8 @@ impl Table {
             MechanismKind::Plate => unreachable!("плиту проверили выше"),
         };
         let mut out = Vec::new();
-        set_state(&mut inner, si, mi, on, fire, &mut out);
+        let traps = set_state(&mut inner, si, mi, on, fire, token, &mut out);
+        self.spring_linked_traps(&mut inner, si, traps);
         let public = !m.hidden;
         drop(inner);
         for o in out {
@@ -205,7 +206,8 @@ impl Table {
 impl Inner {
     /// Нажимные плиты всех сцен: включена та, на которой стоит токен.
     /// Изменения дверей и света — мастеру сразу, игрокам — общей рассылкой.
-    pub(super) fn update_plates(&mut self, out: &mut Vec<Outbound>) {
+    pub(super) fn update_plates(&mut self, out: &mut Vec<Outbound>) -> Vec<(usize, LinkedTraps)> {
+        let mut sprung = Vec::new();
         let now = std::time::Instant::now();
         self.walking.retain(|_, until| *until > now);
         for si in 0..self.scenes.len() {
@@ -215,28 +217,65 @@ impl Inner {
                 if m.kind != MechanismKind::Plate {
                     continue;
                 }
-                let pressed = sd
+                let on_plate = sd
                     .tokens
                     .iter()
-                    .any(|t| !self.walking.contains_key(&t.id) && covers(t, m.col, m.row));
+                    .find(|t| !self.walking.contains_key(&t.id) && covers(t, m.col, m.row))
+                    .map(|t| t.id.clone());
+                let pressed = on_plate.is_some();
                 if pressed != m.on {
-                    set_state(self, si, mi, pressed, Some(pressed), out);
+                    let traps = set_state(
+                        self,
+                        si,
+                        mi,
+                        pressed,
+                        Some(pressed),
+                        on_plate.as_deref(),
+                        out,
+                    );
+                    if !traps.is_empty() {
+                        sprung.push((si, traps));
+                    }
                 }
             }
+        }
+        sprung
+    }
+}
+
+/// Ловушки, которые механизм запустил: индексы заметок и токен-жертва.
+pub(super) type LinkedTraps = Vec<(usize, String)>;
+
+impl Table {
+    /// Запустить ловушки, связанные с механизмом, на задействовавший его токен.
+    pub(super) fn spring_linked_traps(&self, inner: &mut Inner, si: usize, traps: LinkedTraps) {
+        for (note, token) in traps {
+            let Some(t) = inner.scenes[si]
+                .tokens
+                .iter()
+                .find(|t| t.id == token)
+                .cloned()
+            else {
+                continue;
+            };
+            self.spring_traps(inner, si, &t, &[note], 0);
         }
     }
 }
 
 /// Поставить механизму состояние `on` и выполнить связи (`fire`: `true` —
-/// действия «вкл», `false` — «выкл», `None` — ничего).
+/// действия «вкл», `false` — «выкл», `None` — ничего). Возвращает заряженные
+/// ловушки, которые надо запустить на `activator`.
 fn set_state(
     inner: &mut Inner,
     si: usize,
     mi: usize,
     on: bool,
     fire: Option<bool>,
+    activator: Option<&str>,
     out: &mut Vec<Outbound>,
-) {
+) -> LinkedTraps {
+    let mut traps = LinkedTraps::new();
     let scene_id = inner.scenes[si].scene.id.clone();
     let m = {
         let m = &mut inner.scenes[si].mechanisms[mi];
@@ -251,7 +290,7 @@ fn set_state(
             mechanism: m.clone(),
         },
     ));
-    let Some(fire) = fire else { return };
+    let Some(fire) = fire else { return traps };
     for link in &m.links {
         let action = if fire { link.on } else { link.off };
         let flip = |now: bool| match action {
@@ -310,8 +349,23 @@ fn set_state(
                     },
                 ));
             }
+            LinkTarget::Trap { id } => {
+                // Ловушка только срабатывает: «выкл» и «ничего» её не трогают.
+                if !matches!(action, LinkAction::On | LinkAction::Toggle) {
+                    continue;
+                }
+                let Some(token) = activator else { continue };
+                let sd = &inner.scenes[si];
+                if let Some(i) = sd.notes.iter().position(|n| {
+                    &n.id == id
+                        && matches!(n.mechanism, Some(NoteMechanism::Trap { armed: true, .. }))
+                }) {
+                    traps.push((i, token.to_owned()));
+                }
+            }
         }
     }
+    traps
 }
 
 fn find(inner: &Inner, id: &str) -> Option<(usize, usize)> {
@@ -342,9 +396,13 @@ fn mechanism_from(
         let ok = match &link.target {
             LinkTarget::Door { id } => sd.walls.iter().any(|w| &w.id == id && w.door.is_some()),
             LinkTarget::Light { id } => sd.lights.iter().any(|l| &l.id == id),
+            LinkTarget::Trap { id } => sd
+                .notes
+                .iter()
+                .any(|n| &n.id == id && matches!(n.mechanism, Some(NoteMechanism::Trap { .. }))),
         };
         if !ok {
-            return Err("Связь ведёт к двери или свету не на этой сцене.".into());
+            return Err("Связь ведёт к двери, свету или ловушке не на этой сцене.".into());
         }
         if !links.iter().any(|l| l.target == link.target) {
             links.push(link);
@@ -382,6 +440,10 @@ fn check(sd: &SceneData, m: &Mechanism) -> MechanismCheck {
         LinkAction::Off => "погаснет",
         LinkAction::Toggle => "зажжётся или погаснет",
     };
+    let trap_word = |a: LinkAction| match a {
+        LinkAction::On | LinkAction::Toggle => "сработает на того, кто задействовал механизм",
+        _ => "ничего",
+    };
     let (on_word, off_word) = match m.kind {
         MechanismKind::Lever => ("при включении", Some("при выключении")),
         MechanismKind::Button => ("при нажатии", None),
@@ -410,6 +472,16 @@ fn check(sd: &SceneData, m: &Mechanism) -> MechanismCheck {
                 Some(l) => (format!("Свет ({})", place(l.x, l.y)), &light_word),
                 None => {
                     broken.push(format!("Свет {id} не найден на сцене."));
+                    continue;
+                }
+            },
+            LinkTarget::Trap { id } => match sd.notes.iter().find(|n| &n.id == id) {
+                Some(n) => (
+                    format!("Ловушка «{}» ({})", n.title.trim(), place(n.x, n.y)),
+                    &trap_word,
+                ),
+                None => {
+                    broken.push(format!("Ловушка {id} не найдена на сцене."));
                     continue;
                 }
             },

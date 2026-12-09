@@ -89,6 +89,8 @@ fn lighting(t: &Table, scene: &str, fog: bool, vision: bool, darkness: f32) {
             scene_id: scene.into(),
             lighting: Lighting {
                 fog,
+                // Эти тесты проверяют ручной туман мастера.
+                scout: false,
                 vision,
                 darkness,
             },
@@ -837,4 +839,25 @@ fn fog_memory_keeps_seen_cells_until_reset() {
     // Без динамического зрения памяти тумана нет.
     lighting(&t, &scene, false, false, 0.0);
     assert!(explored(&t).is_empty());
+}
+
+#[test]
+fn heroes_scout_fog_by_walking() {
+    let (t, _d, scene, anya) = setup();
+    // Гоблин в 35 футах — в пределах 60 футов разведки без динамического зрения.
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetLighting {
+            scene_id: scene.clone(),
+            lighting: Lighting {
+                fog: true,
+                ..Lighting::default()
+            },
+        },
+    );
+    assert_eq!(names(&t, &anya), ["Арвен", "Гоблин"]);
+    let revealed = t.lock().active_scene().revealed.clone();
+    assert!(revealed.contains(&[1, 1]) && revealed.contains(&[8, 1]));
+    // Открытое остаётся открытым и после перезапуска стола.
+    assert!(!t.lock().store.fog(&scene).unwrap().is_empty());
 }
