@@ -40,6 +40,20 @@
     }
   }
 
+  // Браузер не даёт играть звук без жеста человека: у игрока звук включается
+  // при первом щелчке или нажатии клавиши в окне стола.
+  $effect(() => {
+    if (isMaster || ready) return
+    const first = () => void enable()
+    const opts = { once: true, capture: true } as const
+    window.addEventListener('pointerdown', first, opts)
+    window.addEventListener('keydown', first, opts)
+    return () => {
+      window.removeEventListener('pointerdown', first, opts)
+      window.removeEventListener('keydown', first, opts)
+    }
+  })
+
   export function toggle() {
     if (ready) muted = !muted
     else void enable()

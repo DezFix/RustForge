@@ -752,6 +752,9 @@
 
   <!-- Интерфейс поверх доски: пустые места пропускают щелчки к карте. -->
   <div class="hud-layer">
+    {#if !isMaster && !soundReady && table.soundMix.length}
+      <button class="b primary sound-ask" onclick={() => sound?.enable()}><Icon name="sound" size={15} />Мастер включил музыку — включить звук</button>
+    {/if}
     {#if isMaster && table.gameSystem?.readOnly}
       <div class="read-only" role="alert">
         <strong>Только чтение · {table.gameSystem.title} {table.gameSystem.version}</strong>
@@ -1044,6 +1047,7 @@
 </div>
 
 <style>
+  .sound-ask { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 40; pointer-events: auto; box-shadow: 0 4px 16px #000a; }
   .hidden { display: none; }
   .screen { height: 100%; position: relative; overflow: hidden; background: #0b0a09; }
   .stage { position: absolute; inset: 0; }
