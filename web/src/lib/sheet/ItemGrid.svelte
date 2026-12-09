@@ -35,9 +35,10 @@
     ctx.link.send(fill(template, { ...s, vars: { ...s.vars, input } }) as Intent)
   }
 
-  /** Двойной щелчок — первая кнопка без ввода (использовать, надеть). */
+  /** Двойной щелчок — основная кнопка (использовать, надеть, снять); у
+   *  остальных вещей ничего не происходит. */
   function quick(row: Row) {
-    const b = shown(w.buttons, at(row)).find((x) => !x.input)
+    const b = shown(w.buttons, at(row)).find((x) => x.primary && !x.input)
     if (b) send(b.click, at(row))
   }
 

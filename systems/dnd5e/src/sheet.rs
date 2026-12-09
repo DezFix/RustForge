@@ -322,6 +322,11 @@ pub struct BagItem {
     pub usable: bool,
     pub attuned: bool,
     pub attunement: bool,
+    /// Надетое в правой и левой руке (двуручное занимает обе).
+    #[serde(default)]
+    pub main: bool,
+    #[serde(default)]
+    pub off: bool,
 }
 
 /// Посчитанные значения листа.

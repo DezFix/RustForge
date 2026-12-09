@@ -31,4 +31,8 @@ meta: string,
 /**
  * Заряды «2 / 3» или пусто.
  */
-charges: string, usable: boolean, attuned: boolean, attunement: boolean, };
+charges: string, usable: boolean, attuned: boolean, attunement: boolean, 
+/**
+ * Надетое в правой и левой руке (двуручное занимает обе).
+ */
+main: boolean, off: boolean, };

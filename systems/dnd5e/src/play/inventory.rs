@@ -153,7 +153,8 @@ impl Ctx<'_> {
                 let can_equip = rules::item(&slot.item)
                     .is_some_and(|i| matches!(i.kind, ItemKind::Armor | ItemKind::Weapon))
                     || slot.damage.is_some()
-                    || slot.armor.is_some();
+                    || slot.armor.is_some()
+                    || slot.instance.is_some();
                 if equipped && !can_equip {
                     return Err("Этот предмет нельзя надеть или взять как оружие.".into());
                 }
@@ -166,6 +167,9 @@ impl Ctx<'_> {
                     return Err("Сначала настройтесь на предмет.".into());
                 }
                 slot.equipped = equipped;
+                if equipped {
+                    free_hands(bag, &item);
+                }
             }
             InventoryAction::Attune { item, attuned } => {
                 let count = bag
@@ -482,6 +486,40 @@ impl InventoryWorld for World {
                     item.equipped = false;
                 }
             }
+        }
+    }
+}
+
+/// Только что надетый предмет вытесняет лишнее: второй доспех и то, что
+/// не помещается в две руки (снимается то, что надето раньше всего).
+fn free_hands(bag: &mut [InventoryItem], put_on: &str) {
+    use crate::hero::{hands, is_body_armor};
+    let Some(new) = bag.iter().find(|i| i.id == put_on).cloned() else {
+        return;
+    };
+    if is_body_armor(&new) {
+        for it in bag.iter_mut() {
+            if it.id != put_on && it.equipped && is_body_armor(it) {
+                it.equipped = false;
+            }
+        }
+    }
+    let need = hands(&new);
+    if need == 0 {
+        return;
+    }
+    let mut used: u8 = bag
+        .iter()
+        .filter(|i| i.equipped && i.id != put_on)
+        .map(hands)
+        .sum();
+    for it in bag.iter_mut() {
+        if used + need <= 2 {
+            break;
+        }
+        if it.id != put_on && it.equipped && hands(it) > 0 {
+            used -= hands(it);
+            it.equipped = false;
         }
     }
 }

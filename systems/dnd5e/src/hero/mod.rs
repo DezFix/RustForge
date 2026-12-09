@@ -291,6 +291,81 @@ pub fn carried_weight(sheet: &Sheet) -> f32 {
 
 /// Сумка для сетки инвентаря: раздел, место на теле и подписи каждого предмета.
 pub fn bag(sheet: &Sheet) -> Vec<crate::sheet::BagItem> {
+    let mut items = bag_items(sheet);
+    // Руки: надетое оружие и щит по порядку сумки; двуручное занимает обе.
+    let (mut main, mut off) = (false, false);
+    for (b, it) in items.iter_mut().zip(&sheet.inventory) {
+        if !it.equipped {
+            continue;
+        }
+        match hands(it) {
+            2 if !main && !off => (b.main, b.off, main, off) = (true, true, true, true),
+            1 if is_shield(it) && !off => (b.off, off) = (true, true),
+            1 if !main => (b.main, main) = (true, true),
+            1 if !off => (b.off, off) = (true, true),
+            _ => {}
+        }
+    }
+    items
+}
+
+/// Сколько рук занимает предмет: щит и одноручное — 1, двуручное — 2, прочее — 0.
+pub fn hands(it: &crate::sheet::InventoryItem) -> u8 {
+    use crate::srd::{ItemKind, WeaponProperty};
+    if is_shield(it) {
+        return 1;
+    }
+    match rules::item(&it.item) {
+        Some(i) if i.kind == ItemKind::Weapon => {
+            let two = i
+                .weapon
+                .as_ref()
+                .is_some_and(|w| w.properties.contains(&WeaponProperty::TwoHanded));
+            if two { 2 } else { 1 }
+        }
+        Some(_) => 0,
+        None if it.damage.is_some()
+            || it
+                .instance
+                .as_ref()
+                .is_some_and(|m| m.template.damage.is_some()) =>
+        {
+            let name = it.name.to_lowercase();
+            if name.contains("двуруч") { 2 } else { 1 }
+        }
+        None => 0,
+    }
+}
+
+pub fn is_shield(it: &crate::sheet::InventoryItem) -> bool {
+    use crate::srd::ArmorKind;
+    match rules::item(&it.item) {
+        Some(i) => i
+            .armor
+            .as_ref()
+            .is_some_and(|a| a.category == ArmorKind::Shield),
+        None => it.armor.is_some() && it.name.to_lowercase().contains("щит"),
+    }
+}
+
+/// Доспех на тело (не щит).
+pub fn is_body_armor(it: &crate::sheet::InventoryItem) -> bool {
+    if is_shield(it) {
+        return false;
+    }
+    match rules::item(&it.item) {
+        Some(i) => i.armor.is_some(),
+        None => {
+            it.armor.is_some()
+                || it
+                    .instance
+                    .as_ref()
+                    .is_some_and(|m| m.template.armor.is_some())
+        }
+    }
+}
+
+fn bag_items(sheet: &Sheet) -> Vec<crate::sheet::BagItem> {
     use crate::srd::{ArmorKind, ItemKind};
     sheet
         .inventory
@@ -439,6 +514,8 @@ impl BagItemDraft {
             }),
             attuned: magic.is_some_and(|m| m.attuned),
             attunement: magic.is_some_and(|m| m.template.attunement),
+            main: false,
+            off: false,
         }
     }
 }

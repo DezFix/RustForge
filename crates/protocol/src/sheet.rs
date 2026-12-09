@@ -140,6 +140,9 @@ pub struct SheetButton {
     /// Кнопка только для мастера.
     #[serde(default)]
     pub master: bool,
+    /// Основная кнопка: её нажимает двойной щелчок по предмету в сетке.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub primary: bool,
     /// Что спросить перед отправкой (значение подставляется как `"$input"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -305,7 +308,7 @@ pub enum SheetWidget {
         /// Шаблон подписи справа от ряда надетого.
         #[serde(default)]
         tally: String,
-        /// Кнопки карточки; двойной щелчок — первая видимая без ввода.
+        /// Кнопки карточки; двойной щелчок — первая видимая основная (`primary`).
         #[serde(default)]
         buttons: Vec<SheetButton>,
         /// Перетащили на чужого героя (`"$to"` — его id).

@@ -4924,3 +4924,90 @@ fn hero_drops_item_into_a_bag_on_the_ground_and_picks_it_up() {
     );
     assert_eq!(daggers(&t), before - 1);
 }
+
+#[test]
+fn hands_hold_two_one_handed_or_one_two_handed_weapon() {
+    use rustforge_dnd5e::actions::InventoryAction;
+
+    let (t, _dir) = table();
+    let owner = t.join("Аня", "", "test").unwrap().player.id;
+    new_hero(&t, &owner, "hero", CharacterStart::Random);
+    t.act(&owner, Dnd5eMsg::FinishCharacter { id: "hero".into() });
+    for article in [
+        "item/dagger",
+        "item/handaxe",
+        "item/greatsword",
+        "item/shield",
+    ] {
+        t.act(
+            MASTER_ID,
+            Dnd5eMsg::Inventory {
+                hero: "hero".into(),
+                action: InventoryAction::Add {
+                    article: article.into(),
+                    quantity: 1,
+                },
+            },
+        );
+    }
+    let sheet = |t: &Table| t.snapshot(&owner, None).characters.hero(0).sheet.clone();
+    // Снять всё, что надето в начальном наборе.
+    for it in sheet(&t).inventory.iter().filter(|i| i.equipped) {
+        t.act(
+            &owner,
+            Dnd5eMsg::Inventory {
+                hero: "hero".into(),
+                action: InventoryAction::Equip {
+                    item: it.id.clone(),
+                    equipped: false,
+                },
+            },
+        );
+    }
+    let id = |t: &Table, name: &str| {
+        sheet(t)
+            .inventory
+            .iter()
+            .rev()
+            .find(|i| i.item.ends_with(name))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let equip = |t: &Table, name: &str| {
+        let item = id(t, name);
+        t.act(
+            &owner,
+            Dnd5eMsg::Inventory {
+                hero: "hero".into(),
+                action: InventoryAction::Equip {
+                    item,
+                    equipped: true,
+                },
+            },
+        );
+    };
+    let worn = |t: &Table| {
+        let mut names: Vec<String> = sheet(t)
+            .inventory
+            .iter()
+            .filter(|i| i.equipped && rustforge_dnd5e::hero::hands(i) > 0)
+            .map(|i| i.item.clone())
+            .collect();
+        names.sort();
+        names
+    };
+    equip(&t, "dagger");
+    equip(&t, "handaxe");
+    assert_eq!(worn(&t).len(), 2, "два одноручных — в обеих руках");
+    equip(&t, "greatsword");
+    assert_eq!(worn(&t).len(), 1, "двуручное вытесняет оба");
+    assert!(worn(&t)[0].ends_with("greatsword"));
+    equip(&t, "shield");
+    equip(&t, "dagger");
+    let now = worn(&t);
+    assert_eq!(now.len(), 2, "щит и кинжал: {now:?}");
+    assert!(now.iter().any(|i| i.ends_with("shield")) && now.iter().any(|i| i.ends_with("dagger")));
+    let bag = &t.snapshot(&owner, None).characters.hero(0).derived.bag;
+    assert!(bag.iter().any(|b| b.main) && bag.iter().any(|b| b.off));
+}

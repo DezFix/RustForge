@@ -412,12 +412,12 @@
        "when": "row.slot=armor&row.equipped"
       },
       {
-       "label": "В руках",
-       "when": "row.slot=hand&row.equipped"
+       "label": "Правая рука",
+       "when": "row.main"
       },
       {
-       "label": "Щит",
-       "when": "row.slot=shield&row.equipped"
+       "label": "Левая рука",
+       "when": "row.off"
       },
       {
        "label": "Кольцо",
@@ -441,7 +441,8 @@
          "item": "$row.id",
          "charges": 0
         }
-       }
+       },
+       "primary": true
       },
       {
        "label": "Потратить заряд",
@@ -454,7 +455,8 @@
          "item": "$row.id",
          "charges": 1
         }
-       }
+       },
+       "primary": true
       },
       {
        "label": "Надеть",
@@ -467,7 +469,8 @@
          "item": "$row.id",
          "equipped": true
         }
-       }
+       },
+       "primary": true
       },
       {
        "label": "Снять",
@@ -480,7 +483,8 @@
          "item": "$row.id",
          "equipped": false
         }
-       }
+       },
+       "primary": true
       },
       {
        "label": "Настроиться",
