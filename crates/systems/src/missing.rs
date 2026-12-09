@@ -94,6 +94,7 @@ impl GameSystem for MissingSystem {
                 owner: hero.owner.clone(),
                 draft: false,
                 folder: None,
+                look: None,
             },
             darkvision: 0,
             resources: Default::default(),

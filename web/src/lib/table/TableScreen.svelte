@@ -73,6 +73,7 @@
   import SoundEngine from './shell/SoundEngine.svelte'
   import RequestDialog from './shell/RequestDialog.svelte'
   import ActionsWindow from './shell/ActionsWindow.svelte'
+  import FormsWindow from '../hero/FormsWindow.svelte'
   import SheetWindow from './shell/SheetWindow.svelte'
   import ArticleWindow from './shell/ArticleWindow.svelte'
   import { APP_NAME } from '../brand'
@@ -145,7 +146,7 @@
   const selLight = $derived(selected?.kind === 'light' ? table.lights.find((l) => l.id === selected.id) : undefined)
   const selMechanism = $derived(selected?.kind === 'mechanism' ? table.mechanisms.find((m) => m.id === selected.id) : undefined)
   /** HUD — у выбранного токена в игре. */
-  const hudToken = $derived(!editing && selToken && ui.tool === 'select' && !table.areaTemplate && !table.attackPick ? selToken : undefined)
+  const hudToken = $derived(!editing && selToken && ui.tool === 'select' && !table.areaTemplate && !table.attackPick && !table.summonPick ? selToken : undefined)
 
   // Выделение пропало (удалили) — сбросить. Только что созданное ещё не пришло от сервера.
   let selSeen = false
@@ -312,6 +313,11 @@
     ui.windows.open(`token:${token.id}`, 'token', `Токен: ${token.name}`, { token: token.id }, { w: 330, h: 520 })
   }
 
+  function openForms(hero: string) {
+    const c = table.character(hero)
+    ui.windows.open(`forms:${hero}`, 'forms', `Формы: ${c?.name || 'герой'}`, { hero }, { w: 440, h: 600 })
+  }
+
   function openRequest(hero: string | null) {
     ui.windows.open('request', 'request', 'Запросить бросок', { heroes: hero ? [hero] : [] }, { w: 360, h: 440 })
   }
@@ -456,7 +462,13 @@
   function dropTemplate(templateId: string, cell: Cell) {
     const t = table.templates.find((x) => x.id === templateId)
     if (!t || !master) return
-    const id = master.actions.createToken({ name: t.name, col: cell.col, row: cell.row, size: t.size, color: t.color, owner: null, hidden: false, character: null, resources: {}, bars: [], conditions: [], stat: null })
+    // НПЦ: портрет, хиты и бестиарий переходят токену, КЗ и атаки система берёт по ссылке на заготовку.
+    const npc = t.npc
+    const id = master.actions.createToken({
+      name: t.name, col: cell.col, row: cell.row, size: t.size, color: t.color, owner: null, hidden: false, character: null,
+      resources: { ...(npc?.resources ?? {}) }, bars: [...(npc?.bars ?? [])], conditions: [], stat: npc?.stat ?? null,
+      image: t.img ?? undefined, template: t.id,
+    })
     ui.selected = { kind: 'token', id }
   }
 
@@ -469,10 +481,25 @@
     ui.selected = { kind: 'token', id }
   }
 
-  /** Монстр из вики — токеном в центр видимой части карты (скрытым: мастер сам решит, когда показать). */
-  function placeMonster(t: MonsterToken) {
+  /** Существо из бестиария брошено в клетку: статья с размером и хитами может ещё не прийти. */
+  let monsterDrop = $state<{ stat: string; cell: Cell } | null>(null)
+  function dropMonster(stat: string, cell: Cell) {
+    monsterDrop = { stat, cell }
+    if (!table.wikiCache[`monster/${stat}`]) link.send({ type: 'wikiOpen', id: `monster/${stat}` })
+  }
+  $effect(() => {
+    if (!monsterDrop) return
+    const t = table.wikiCache[`monster/${monsterDrop.stat}`]?.use.token
+    if (!t) return
+    const cell = monsterDrop.cell
+    monsterDrop = null
+    placeMonster(t, cell)
+  })
+
+  /** Монстр из вики — токеном в клетку или в центр видимой части карты (скрытым: мастер сам решит, когда показать). */
+  function placeMonster(t: MonsterToken, at?: Cell) {
     if (!master || !board) return
-    const cell = board.center().cell
+    const cell = at ?? board.center().cell
     const id = master.actions.createToken({
       name: t.name, col: cell.col, row: cell.row, size: t.size, color: t.color, owner: null, hidden: true, character: null,
       resources: { hp: { current: t.hp, max: t.hp, temp: 0 } }, bars: ['hp'], conditions: [], stat: t.stat,
@@ -540,6 +567,10 @@
   const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
   const helpTools = $derived(LAYERS.filter((l) => isMaster || l.player).flatMap((l) => l.tools.filter((t) => t.key && (isMaster || !t.master)).map((t) => ({ key: t.key!, title: `${l.title}: ${t.title}` }))))
 
+  function togglePause() {
+    link.send({ type: 'setPaused', paused: !table.paused })
+  }
+
   function onKey(e: KeyboardEvent) {
     if (assetsOpen) return
     const el = e.target as HTMLElement
@@ -603,6 +634,11 @@
       master.actions.updateToken(selToken, { hidden })
       table.flash(hidden ? `«${selToken.name}» скрыт от игроков` : `«${selToken.name}» виден игрокам`)
     }
+    if (e.key === ' ' && isMaster && !e.repeat) {
+      e.preventDefault()
+      togglePause()
+      return
+    }
     if (e.key === 'Home') board?.fitScene()
     if (e.key === '+' || e.key === '=') board?.zoomBy(1.25)
     if (e.key === '-' || e.key === '_') board?.zoomBy(0.8)
@@ -614,6 +650,7 @@
       if (ui.toolDef?.board !== 'select') ui.setTool(ui.layerDef.tools.find((t) => t.board)?.id ?? 'select')
       clearArea()
       table.attackPick = null
+      table.summonPick = null
       table.combatReward = null
       pendingSound = undefined
       textAt = null
@@ -658,6 +695,7 @@
         onPlace={(t, cell, at) => (t === 'sound' ? placeSound(at) : place(t, cell, at))}
         onDropTemplate={dropTemplate}
         onDropActor={isMaster ? dropActor : undefined}
+        onDropMonster={isMaster ? dropMonster : undefined}
         onCalibrate={calibrate}
         fogBrush={ui.fogBrush}
         wallBlocks={ui.wallBlocks}
@@ -741,6 +779,16 @@
           Шаблон «{table.areaTemplate.label}» · {table.areaTemplate.area.shape === 'cone' || table.areaTemplate.area.shape === 'line' ? 'щелчок — начало, второй — направление' : 'щелчок — поставить'}. Esc или правая кнопка — убрать.
         {/if}
       </div>
+    {:else if table.summonPick}
+      {@const pick = table.summonPick}
+      <div class="hint" role="dialog" aria-label="Призыв">
+        <Icon name="paw" size={16} /><b>{pick.label}</b>
+        <select class="f sm" aria-label="Кого призвать" value={pick.choice} onchange={(e) => (pick.choice = (e.currentTarget as HTMLSelectElement).value)}>
+          {#each pick.choices as ch (ch.id)}<option value={ch.id}>{ch.name}</option>{/each}
+        </select>
+        <span>щёлкните по свободной клетке рядом с героем</span>
+        <button class="b sm ghost" onclick={() => (table.summonPick = null)}>Отмена</button>
+      </div>
     {:else if table.attackPick}
       <div class="hint" role="status">Выберите цель атаки — щёлкните по токену. <button class="b sm ghost" onclick={() => (table.attackPick = null)}>Отмена</button></div>
     {:else if askedMechanism && mechanismAsk}
@@ -776,7 +824,14 @@
       </form>
     {/if}
 
-    <div class="bl"><PlayersList {table} /></div>
+    <div class="bl"><PlayersList {table} onPause={isMaster ? togglePause : undefined} /></div>
+    {#if table.paused}
+      <div class="paused" role="status">
+        <Icon name="hourglass" size={22} />
+        <span>Пауза</span>
+        {#if isMaster}<button class="b sm" onclick={togglePause}><Icon name="play" size={13} />Продолжить</button>{/if}
+      </div>
+    {/if}
     {#if !isWorld}
       <div class="bc"><Hotbar {table} {play} onSheet={openSheet} onArticle={(id) => openArticle(id, 'item')} /></div>
     {/if}
@@ -826,7 +881,7 @@
 
   {#if hudToken && hudRect}
     <TokenHud token={hudToken} rect={hudRect} {table} {link} {ui} actions={isMaster ? master?.actions : undefined}
-      onSheet={openSheet} onSettings={openTokenSettings} onActions={openActions} onRequest={openRequest} />
+      onSheet={openSheet} onSettings={openTokenSettings} onActions={openActions} onRequest={openRequest} onForms={openForms} />
   {/if}
 
   {#snippet trapRules(n: Note)}<TrapEditor note={n} {link} />{/snippet}
@@ -859,6 +914,9 @@
           onEdit={(id) => { wikiOpen = true; table.wikiTarget = id }}
           onTemplate={setTemplate}
           onToken={isMaster ? placeMonster : undefined} />
+      {:else if win.kind === 'forms' && isMaster}
+        {@const c = table.character(win.data?.hero as string)}
+        {#if c}<FormsWindow {c} {table} {link} />{:else}<p class="gone">Героя больше нет.</p>{/if}
       {:else if win.kind === 'request' && isMaster}
         <RequestDialog {table} {link} heroes={(win.data?.heroes as string[]) ?? []} onDone={() => ui.windows.close(win.id)} />
       {:else if win.kind === 'scene' && master && isMaster}
@@ -965,7 +1023,11 @@
   .nav-slot.world { left: 8px; }
   .saved { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px 2px 8px; }
   .turn { border-color: var(--accent); color: #ffb27a; background: var(--panel); }
-  .bl { position: absolute; left: 8px; bottom: 8px; z-index: 20; }
+  .bl { position: absolute; left: 8px; bottom: 8px; z-index: 21; }
+  .paused { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 25; display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-radius: 6px;
+    background: rgba(16, 12, 9, .9); border: 1px solid var(--brass); box-shadow: 0 0 0 1px #000, 0 8px 24px rgba(0, 0, 0, .7); color: var(--brass-hi); font: 600 20px var(--serif); letter-spacing: 2px; text-transform: uppercase; pointer-events: auto; }
+  .paused :global(svg) { animation: pause-turn 2.4s ease-in-out infinite; }
+  @keyframes pause-turn { 0%, 40% { transform: rotate(0); } 50%, 90% { transform: rotate(180deg); } 100% { transform: rotate(360deg); } }
   .bc { position: absolute; left: calc((100% - var(--side)) / 2); bottom: 8px; transform: translateX(-50%); z-index: 20; }
   .zoom { position: absolute; right: var(--side); bottom: 8px; z-index: 20; display: flex; flex-direction: column; gap: 3px; }
   .zoom.hidden { display: none; }

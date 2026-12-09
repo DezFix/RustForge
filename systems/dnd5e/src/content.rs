@@ -163,3 +163,87 @@ pub fn magic_items() -> &'static [MagicItem] {
             .unwrap_or_else(|e| panic!("content/srd/magic-items.json: {e}"))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Размер в SRD стоит в роде типа («большая аберрация»), импорт должен
+    /// переносить его в `size`, иначе крупные существа встают в одну клетку.
+    #[test]
+    fn monster_sizes_come_from_the_statblock() {
+        let cells = |id: &str| monsters().iter().find(|m| m.id == id).unwrap().cells();
+        assert_eq!(cells("aboleth"), 2);
+        assert_eq!(cells("ogre"), 2);
+        assert_eq!(cells("balor"), 3);
+        assert_eq!(cells("tarrasque"), 4);
+        assert_eq!(cells("goblin-warrior"), 1);
+        let stems = ["крошечн", "маленьк", "больш", "огромн", "громадн"];
+        for m in monsters() {
+            let first = m.kind.split_whitespace().next().unwrap_or("");
+            assert!(
+                !stems.iter().any(|s| first.starts_with(s)),
+                "{}: {}",
+                m.id,
+                m.kind
+            );
+        }
+    }
+
+    /// Встроенная галерея заменена картинками webp: идентификаторы прежние
+    /// (на них ссылаются сохранённые герои), у каждого есть файл, старых svg нет.
+    #[test]
+    fn gallery_portraits_keep_ids_and_have_pictures() {
+        let ids: Vec<&str> = crate::rules::gallery()
+            .iter()
+            .map(|g| g.id.as_str())
+            .collect();
+        let before = [
+            "elf-archer",
+            "dwarf-warrior",
+            "human-knight",
+            "old-wizard",
+            "tiefling-warlock",
+            "halfling-rogue",
+            "orc-barbarian",
+            "dragonborn-red",
+            "gnome-tinker",
+            "goliath",
+            "priestess",
+            "druid",
+            "bard",
+            "monk",
+            "hooded-ranger",
+            "sorceress",
+            "paladin",
+            "masked-rogue",
+            "drow",
+            "shield-maiden",
+            "dwarf-priest",
+            "young-mage",
+            "elf-noble",
+            "dragonborn-bronze",
+            "dragonborn-blue",
+            "half-orc-ranger",
+            "tiefling-bard",
+            "sellsword",
+        ];
+        for id in before {
+            assert!(ids.contains(&id), "пропал портрет {id}");
+        }
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/public/portraits");
+        for id in &ids {
+            assert!(
+                dir.join(format!("{id}.webp")).is_file(),
+                "нет картинки {id}.webp"
+            );
+        }
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            let (id, ext) = name.rsplit_once('.').unwrap();
+            assert_eq!(ext, "webp", "лишний файл {name}");
+            assert!(ids.contains(&id), "картинка {name} не в галерее");
+        }
+    }
+}

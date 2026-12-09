@@ -11,6 +11,8 @@ use crate::worlds::Worlds;
 
 /// Предел размера картинки.
 const MAX_IMAGE_BYTES: usize = 40 * 1024 * 1024;
+/// Картинка в Universal VTT лежит в base64 — файл на треть больше картинки.
+const MAX_UVTT_BYTES: usize = 60 * 1024 * 1024;
 
 /// Снимок стола: сцена `scene_id` (или активная).
 #[tauri::command]
@@ -58,6 +60,25 @@ pub fn upload_image(worlds: State<'_, Worlds>, request: Request<'_>) -> Result<M
         table.set_map(&scene, image.clone())?;
     }
     Ok(image)
+}
+
+/// Импорт карты Universal VTT (`.dd2vtt`, `.uvtt`) на сцену из заголовка `x-scene`.
+/// Возвращает строку для мастера: сколько стен, дверей и света пришло.
+#[tauri::command]
+pub fn import_uvtt(worlds: State<'_, Worlds>, request: Request<'_>) -> Result<String, String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Ожидались байты файла карты.".into());
+    };
+    if bytes.len() > MAX_UVTT_BYTES {
+        return Err("Файл карты больше 60 МБ.".into());
+    }
+    let scene = request
+        .headers()
+        .get("x-scene")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("Не указана сцена.")?;
+    let done = worlds.current().import_uvtt(scene, bytes)?;
+    Ok(done.summary())
 }
 
 #[tauri::command]

@@ -8,6 +8,9 @@ import { History } from '../table/history.svelte'
 import { TableState, type TableLink } from '../table/state.svelte'
 import type { MasterCtl } from '../table/TableScreen.svelte'
 
+/** Файлы карт Universal VTT: картинка, сетка, стены, двери и свет одним файлом. */
+const UVTT = ['dd2vtt', 'uvtt', 'df2vtt']
+
 export interface MasterTable extends MasterCtl {
   table: TableState
   link: TableLink
@@ -92,6 +95,15 @@ export function openMasterTable(): MasterTable {
       const bytes = new Uint8Array(await file.arrayBuffer())
       const headers: Record<string, string> = { 'x-ext': ext }
       if (sceneId) headers['x-scene'] = sceneId
+      if (sceneId && UVTT.includes(ext)) {
+        try {
+          table.flash(await backend.invoke<string>('import_uvtt', bytes, { headers }))
+          history.touch()
+        } catch (e) {
+          table.flash(String(e))
+        }
+        return null
+      }
       try {
         const img = await backend.invoke<MapImage>('upload_image', bytes, { headers })
         history.touch()

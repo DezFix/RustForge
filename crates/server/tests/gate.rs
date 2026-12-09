@@ -141,6 +141,7 @@ async fn join_play_and_reconnect() {
         stat: None,
         image: None,
         vision: None,
+        template: None,
     };
     table.act(
         MASTER_ID,

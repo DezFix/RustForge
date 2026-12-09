@@ -5,10 +5,12 @@
 
 pub(crate) mod battle;
 mod economy;
+mod forms;
 mod heroes;
 mod inventory;
 mod progress;
 mod requests;
+mod summons;
 mod traps;
 
 pub(crate) use battle::{BattleChanges, walking_speed};
@@ -207,6 +209,7 @@ pub(crate) fn hero_card(c: &Character) -> HeroCard {
             owner: c.owner.clone(),
             draft: c.draft,
             folder: None,
+            look: crate::hero::forms::active(&c.sheet).and_then(crate::hero::forms::look),
         },
         darkvision: c.derived.darkvision,
         resources: [(HP.to_owned(), token_hp(c))].into(),

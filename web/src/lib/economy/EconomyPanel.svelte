@@ -89,7 +89,7 @@
         {#each chest?.loot ?? [] as stock (stock.article)}
           <div class="line">
             <button class="entry" onclick={() => { article = stock.article; quantity = stock.quantity }}>{stock.name}<small>{stock.quantity} шт.</small></button>
-            <button class="b sq ghost" aria-label={`Убрать ${stock.name}`}
+            <button class="b sq ghost" title="Убрать из сундука" aria-label={`Убрать ${stock.name}`}
               onclick={() => object && send({ kind: 'setLoot', chest: object.id, article: stock.article, quantity: 0 })}><Icon name="trash" size={15} /></button>
           </div>
         {/each}
@@ -113,7 +113,7 @@
     <header>
       <Icon name={chest ? 'chest' : 'coins'} size={21} />
       <h3>{chest?.name ?? token?.name}</h3>
-      <button class="b sq ghost" aria-label="Закрыть витрину или сундук" onclick={onClose}><Icon name="close" size={15} /></button>
+      <button class="b sq ghost" title="Закрыть" aria-label="Закрыть витрину или сундук" onclick={onClose}><Icon name="close" size={15} /></button>
     </header>
     {#if heroes.length > 1}
       <select class="f" aria-label="Герой для торговли и добычи" value={hero?.id} onchange={(e) => (heroId = e.currentTarget.value)}>

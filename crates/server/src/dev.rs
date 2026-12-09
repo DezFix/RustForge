@@ -117,6 +117,18 @@ pub async fn upload(
     }
 }
 
+pub async fn import_uvtt(
+    State(state): State<AppState>,
+    Query(q): Query<UploadQuery>,
+    body: Bytes,
+) -> Response {
+    let scene = q.scene.unwrap_or_default();
+    match state.table.import_uvtt(&scene, &body) {
+        Ok(done) => axum::Json(done.summary()).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
+    }
+}
+
 pub async fn upload_sound(State(state): State<AppState>, body: Bytes) -> Response {
     match state.table.put_sound(&body) {
         Ok(asset) => axum::Json(asset).into_response(),

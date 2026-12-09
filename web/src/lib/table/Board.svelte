@@ -16,7 +16,7 @@
      и ведёт ввод. Все анимации идут через один общий цикл BoardLoop. -->
 <script lang="ts">
   import { fill } from '../sheet/layout'
-  import { ACTOR_MIME } from './shell/catalog'
+  import { ACTOR_MIME, MONSTER_MIME } from './shell/catalog'
   import type { Intent } from '../intent'
   import { chestOf, shopOf } from '../economy/data'
   import { onMount } from 'svelte'
@@ -42,7 +42,7 @@
   import { TokenMotion, drawToken, stepCells } from './board/tokens'
   import { DOOR, WALL, drawDoor, drawLight, drawMechanism, drawNote, drawTrapMark, drawObject, drawSound, drawWalls, wallAt } from './board/props'
   import { Atmosphere, sceneSize } from './board/atmosphere'
-  import { BattleEffects, drawArea, drawPings, drawRuler } from './board/marks'
+  import { BattleEffects, drawArea, drawPath, drawPings, drawRuler } from './board/marks'
   import { drawDrawing, hitDrawing } from './board/drawings'
 
   let {
@@ -61,6 +61,7 @@
     onPlace,
     onDropTemplate,
     onDropActor,
+    onDropMonster,
     onCalibrate,
     fogBrush = { reveal: true, size: 1 },
     wallBlocks = { movement: true, sight: true, light: true, sound: true },
@@ -96,6 +97,8 @@
     onDropTemplate?: (templateId: string, cell: Cell) => void
     /** Персонаж из каталога брошен на карту (мастер ставит его токен). */
     onDropActor?: (actorId: string, cell: Cell) => void
+    /** Существо бестиария брошено на карту (`stat` — id без `monster/`). */
+    onDropMonster?: (stat: string, cell: Cell) => void
     onCalibrate?: (rect: { x: number; y: number; w: number; h: number }) => void
     fogBrush?: FogBrush
     /** Что задерживают новые стены. */
@@ -154,6 +157,17 @@
 
   /** Своя линейка (рисуется сразу, остальным уходит с троттлингом). */
   let myRuler = $state<[number, number, number, number] | null>(null)
+  /** Клетка, куда сейчас тянут токен (для предпросмотра маршрута). */
+  let dragTarget = $state<{ id: string; size: number; to: [number, number] } | null>(null)
+  let previewSentAt = 0
+  let previewTimer: ReturnType<typeof setTimeout> | undefined
+  function sendPreview() {
+    previewTimer = undefined
+    const t = dragTarget
+    if (!t) return
+    previewSentAt = performance.now()
+    link.send({ type: 'previewPath', id: t.id, col: t.to[0], row: t.to[1] })
+  }
   let calib = $state<{ a: Pt; b: Pt } | null>(null)
   let dragId = $state<string | null>(null)
   /** Рисунок, который ведут сейчас. */
@@ -740,8 +754,9 @@
     const seen = new Set<string>()
     for (const t of list) {
       seen.add(t.id)
-      const portrait = table.hero(t.character)?.portrait ?? null
-      const pkey = portrait ? (portrait.kind === 'gallery' ? portrait.id : portrait.asset) : ''
+      const heroCard = table.hero(t.character)
+      const portrait = heroCard?.look ?? heroCard?.portrait ?? null
+      const pkey = portrait ? JSON.stringify(portrait) : ''
       const asset = t.image ?? (t.stat ? table.monsterArt[t.stat] : undefined)
       const artUrl = t.stat ? wikiArtUrl(`monster/${t.stat}`) : undefined
       const hpKey = t.bars.map((id) => { const v = t.resources[id]; return v ? `${id}:${v.current}/${v.max}/${v.temp}` : id }).join(',') + (t.health ?? '')
@@ -861,6 +876,11 @@
     for (const child of [...overlay.children]) if (child !== keep) child.destroy({ children: true })
     for (const [, r] of others) drawRuler(ctx, overlay, grid(), r.points, r.color)
     if (mine) drawRuler(ctx, overlay, grid(), mine, color)
+    const target = dragTarget
+    const pv = table.pathPreview
+    if (target && pv && pv.token === target.id && pv.to[0] === target.to[0] && pv.to[1] === target.to[1]) {
+      drawPath(ctx, overlay, grid(), pv.path, target.size, pv.feet, pv.reachable, pv.to)
+    }
     if (c) {
       const g = new Graphics()
       const x = Math.min(c.a.x, c.b.x)
@@ -1003,6 +1023,10 @@
     if (mode.kind !== 'tokenDrag') return
     mode.ghost.destroy({ children: true })
     mode = { kind: 'none' }
+    dragTarget = null
+    clearTimeout(previewTimer)
+    previewTimer = undefined
+    table.pathPreview = null
   }
 
   $effect(() => {
@@ -1095,6 +1119,12 @@
       return
     }
     if (e.button !== 0) return
+    const summon = table.summonPick
+    if (summon && !e.altKey) {
+      table.summonPick = null
+      link.send(fill(summon.run, { record: null, lang: {}, vars: { cell: [c.col, c.row], choice: summon.choice } }) as Intent)
+      return
+    }
     if (table.areaTemplate && !e.altKey) {
       templateClick(local)
       return
@@ -1189,6 +1219,20 @@
       const p = world.toLocal(e.global)
       mode.ghost.visible = true
       mode.ghost.position.set(p.x + mode.dx, p.y + mode.dy)
+      const dragged = mode.id
+      const token = table.tokens.find((t) => t.id === dragged)
+      if (token) {
+        const to = cellAt(grid(), { x: p.x + mode.dx, y: p.y + mode.dy }, token.size)
+        const same = dragTarget?.id === token.id && dragTarget.to[0] === to.col && dragTarget.to[1] === to.row
+        if (!same && (to.col !== token.col || to.row !== token.row)) {
+          dragTarget = { id: token.id, size: token.size, to: [to.col, to.row] }
+          if (performance.now() - previewSentAt > 60) sendPreview()
+          else previewTimer ??= setTimeout(sendPreview, 60)
+        } else if (!same) {
+          dragTarget = null
+          table.pathPreview = null
+        }
+      }
     } else if (mode.kind === 'drag') {
       const p = world.toLocal(e.global)
       const views = { object: objectViews, note: noteViews, light: lightViews }[mode.what]
@@ -1291,7 +1335,7 @@
   // ---------- перетаскивание из каталога ----------
   function onDragOver(e: DragEvent) {
     const types = e.dataTransfer?.types ?? []
-    if (types.includes(TEMPLATE_MIME) || (onDropActor && types.includes(ACTOR_MIME))) {
+    if (types.includes(TEMPLATE_MIME) || (onDropActor && types.includes(ACTOR_MIME)) || (onDropMonster && types.includes(MONSTER_MIME))) {
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
     }
@@ -1300,12 +1344,14 @@
   function onDrop(e: DragEvent) {
     const id = e.dataTransfer?.getData(TEMPLATE_MIME)
     const actor = e.dataTransfer?.getData(ACTOR_MIME)
-    if ((!id && !actor) || !app || !table.scene) return
+    const monster = e.dataTransfer?.getData(MONSTER_MIME)
+    if ((!id && !actor && !monster) || !app || !table.scene) return
     e.preventDefault()
     const rect = app.canvas.getBoundingClientRect()
     const p = world.toLocal({ x: e.clientX - rect.left, y: e.clientY - rect.top })
     if (id) onDropTemplate?.(id, cellAt(grid(), p))
     else if (actor) onDropActor?.(actor, cellAt(grid(), p))
+    else if (monster) onDropMonster?.(monster, cellAt(grid(), p))
   }
 
   // ---------- для панелей ----------

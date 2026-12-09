@@ -87,10 +87,30 @@ pub enum Dnd5eMsg {
         #[serde(default)]
         #[ts(optional)]
         placement: Option<combat::PlacedArea>,
+        /// Клетка для призыва: `[столбец, строка]`.
+        #[serde(default)]
+        #[ts(optional)]
+        cell: Option<[i32; 2]>,
+        /// Что выбрано из `choices` действия (существо призыва).
+        #[serde(default)]
+        #[ts(optional)]
+        choice: Option<String>,
+    },
+    /// Отпустить призванное существо (владелец героя или мастер).
+    Dismiss {
+        token: String,
     },
     /// Узнать КЗ и скорость токена (ответ — событие `tokenDefense`).
     TokenDefense {
         token: String,
+    },
+    /// Сменить форму героя (`None` — вернуть свой облик). Владелец или мастер;
+    /// в бою стоит бонусное действие.
+    ChangeForm {
+        hero: String,
+        #[serde(default)]
+        #[ts(optional)]
+        form: Option<String>,
     },
     /// Действие с инвентарём героя.
     Inventory {
@@ -135,6 +155,16 @@ pub enum Dnd5eMsg {
         hide_dc: bool,
         #[serde(default)]
         heroes: Vec<String>,
+    },
+    /// Задать формы героя целиком.
+    SetForms {
+        hero: String,
+        forms: Vec<crate::sheet::HeroForm>,
+    },
+    /// Добавить герою форму по существу бестиария (`wolf`).
+    AddBeastForm {
+        hero: String,
+        beast: String,
     },
     /// Поставить героя из библиотеки на сцену.
     PlaceLibraryHero {

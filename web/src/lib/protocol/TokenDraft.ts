@@ -5,4 +5,4 @@ import type { TokenVision } from "./TokenVision";
 /**
  * Поля токена, которые задаёт мастер при создании и правке.
  */
-export type TokenDraft = { image?: string, name: string, col: number, row: number, size: number, color: string, owner: string | null, hidden: boolean, character: string | null, resources: { [key in string]: ResourceValue }, bars: Array<string>, conditions: Array<string>, stat: string | null, vision?: TokenVision, };
+export type TokenDraft = { image?: string, name: string, col: number, row: number, size: number, color: string, owner: string | null, hidden: boolean, character: string | null, resources: { [key in string]: ResourceValue }, bars: Array<string>, conditions: Array<string>, stat: string | null, vision?: TokenVision, template?: string, };

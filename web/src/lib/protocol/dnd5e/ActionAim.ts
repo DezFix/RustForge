@@ -3,4 +3,4 @@
 /**
  * На что направлено действие.
  */
-export type ActionAim = "none" | "token" | "area";
+export type ActionAim = "none" | "token" | "area" | "cell";

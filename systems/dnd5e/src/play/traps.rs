@@ -182,21 +182,37 @@ impl Ctx<'_> {
         let sheet = inner.hero_on(&t);
         let mut found = Vec::new();
         let mut records = Vec::new();
-        for ni in 0..inner.scenes[si].notes.len() {
-            let n = &inner.scenes[si].notes[ni];
-            if !matches!(n.mechanism, Some(NoteMechanism::Trap { armed: true, found }) if found != Some(true))
-            {
-                continue;
+        // Ловушки в порядке, в каком герой к ним подходит: заметил — встал.
+        let mut near: Vec<(usize, usize)> = (0..inner.scenes[si].notes.len())
+            .filter_map(|ni| {
+                let n = &inner.scenes[si].notes[ni];
+                if !matches!(n.mechanism, Some(NoteMechanism::Trap { armed: true, found }) if found != Some(true))
+                {
+                    return None;
+                }
+                let rule = trap_of(n)?;
+                rule.detect_dc?;
+                let checked: Vec<String> = n.system.get(CHECKED).unwrap_or_default();
+                let reach = f32::from(rule.detect_radius) * per_foot + grid.size as f32 / 2.0;
+                if checked.contains(&t.id) {
+                    return None;
+                }
+                let first = steps
+                    .iter()
+                    .position(|p| (p.0 - n.x).hypot(p.1 - n.y) <= reach)?;
+                Some((ni, first))
+            })
+            .collect();
+        near.sort_by_key(|&(_, first)| first);
+        let mut stop = steps.len().saturating_sub(1);
+        for (ni, first) in near {
+            if first > stop {
+                break;
             }
+            let n = &inner.scenes[si].notes[ni];
             let Some(rule) = trap_of(n) else { continue };
             let Some(dc) = rule.detect_dc else { continue };
             let mut checked: Vec<String> = n.system.get(CHECKED).unwrap_or_default();
-            let reach = f32::from(rule.detect_radius) * per_foot + grid.size as f32 / 2.0;
-            if checked.contains(&t.id)
-                || !steps.iter().any(|p| (p.0 - n.x).hypot(p.1 - n.y) <= reach)
-            {
-                continue;
-            }
             let bonus = sheet.as_ref().map_or(0, |c| {
                 c.derived
                     .skills
@@ -216,6 +232,7 @@ impl Ctx<'_> {
                     armed: true,
                     found: Some(true),
                 });
+                stop = stop.min(first);
             }
             records.push(entry(
                 inner,
@@ -242,7 +259,11 @@ impl Ctx<'_> {
                     MASTER_ID,
                     Audience::Whisper { to: vec![owner] },
                     ChatBody::Text {
-                        text: format!("{} замечает ловушку!", t.name),
+                        text: if first + 1 < steps.len() {
+                            format!("{} замечает ловушку и останавливается!", t.name)
+                        } else {
+                            format!("{} замечает ловушку!", t.name)
+                        },
                     },
                     records.len() as u32,
                 ));
@@ -266,7 +287,7 @@ impl Ctx<'_> {
             let mut checked: Vec<String> = w.system.get(SECRET_CHECKED).unwrap_or_default();
             let mid = ((w.x1 + w.x2) / 2.0, (w.y1 + w.y2) / 2.0);
             if checked.contains(&t.id)
-                || !steps
+                || !steps[..=stop]
                     .iter()
                     .any(|p| (p.0 - mid.0).hypot(p.1 - mid.1) <= reach)
             {
@@ -316,10 +337,19 @@ impl Ctx<'_> {
         if found.is_empty() && doors.is_empty() {
             return Ok(());
         }
+        // Заметил ловушку — ход прерывается там, где заметил.
+        let halted = (stop + 1 < path.len()).then(|| {
+            let mut halted = t.clone();
+            [halted.col, halted.row] = path[stop];
+            halted
+        });
         let scene_id = inner.scenes[si].scene.id.clone();
         inner
             .store
             .transaction(|store| {
+                if let Some(halted) = &halted {
+                    store.save_token(&scene_id, halted)?;
+                }
                 for (_, note) in &found {
                     store.save_note(&scene_id, note)?;
                 }
@@ -329,6 +359,9 @@ impl Ctx<'_> {
                 Ok(())
             })
             .map_err(|e| format!("Не удалось сохранить находку: {e}"))?;
+        if let Some(halted) = halted {
+            inner.scenes[si].tokens[ti] = halted;
+        }
         for (ni, note) in found {
             inner.scenes[si].notes[ni] = note.clone();
             self.send(Outbound::to(

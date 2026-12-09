@@ -1,87 +1,24 @@
-# Картинки для следующего раздела плана
+# Картинки для Codex: бестиарий
 
-Нужны для раздела PLAN.md «После переработки: игровые механики».
+Иллюстрации есть у 49 существ из 330. У остальных на токене и в вики видна только буква. Нужны картинки существ, которые чаще всего попадают на стол.
 
-Общие требования:
-- формат WebP;
-- без текста и подписей, без водяных знаков;
-- стиль как у текущих картинок проекта: тёмное фэнтези, масло и гравюра.
+Требования те же, что раньше:
+- путь `systems/dnd5e/content/images/monster__<id>.webp`, квадрат около 256×256, как у существующих `monster__*.webp`;
+- WebP, без текста и водяных знаков, тёмное фэнтези, масло и гравюра;
+- id — ровно как в списке (это id статей бестиария SRD);
+- код не трогать.
 
-Не трогай код. Положи файлы по путям ниже, остальное подключит Claude.
+## 1. Звери для форм и призыва (24)
 
-## 1. Галерея портретов: замена с теми же именами (28 штук)
+Фамильяры: lizard, octopus.
+Скакуны: camel.
+Формы друида и обычные звери: lion, tiger, polar-bear, saber-toothed-tiger, giant-boar, giant-badger, giant-goat, giant-hyena, hyena, jackal, deer, eagle, vulture, mule, draft-horse, elephant, rhinoceros, giant-constrictor-snake, venomous-snake, giant-wolf-spider, giant-scorpion.
 
-Путь: `web/public/portraits/<id>.webp`. Квадрат 512×512. Лицо и плечи по центру: портрет обрезается кругом. Фон тёмный, но не чёрный.
+## 2. Частые противники (30)
 
-Имена файлов менять нельзя: по ним герои уже сохранены в мирах. Файлы `.svg` рядом не трогай.
+Люди: bandit-captain, cultist, guard, knight, mage, priest, scout, spy, noble, commoner.
+Нежить: wight, wraith, specter, shadow, mummy, vampire-spawn.
+Чудовища: gargoyle, harpy, hell-hound, manticore, basilisk, medusa, wererat, stirge, rust-monster, ochre-jelly.
+Великаны и драконы: hill-giant, ettin, young-green-dragon, young-black-dragon.
 
-| id | кто |
-|---|---|
-| elf-archer | Эльфийка-лучница |
-| dwarf-warrior | Дварф-воин |
-| human-knight | Рыцарь |
-| old-wizard | Старый маг |
-| tiefling-warlock | Тифлинг-колдун |
-| halfling-rogue | Полурослик-плут |
-| orc-barbarian | Орк-варвар |
-| dragonborn-red | Красный драконорождённый |
-| gnome-tinker | Гном-изобретатель |
-| goliath | Голиаф |
-| priestess | Жрица |
-| druid | Друид |
-| bard | Бард |
-| monk | Монах |
-| hooded-ranger | Следопыт в капюшоне |
-| sorceress | Чародейка |
-| paladin | Паладин |
-| masked-rogue | Плут в маске |
-| drow | Дроу |
-| shield-maiden | Воительница |
-| dwarf-priest | Дварф-жрец |
-| young-mage | Юная волшебница |
-| elf-noble | Эльф-аристократ |
-| dragonborn-bronze | Бронзовый драконорождённый |
-| dragonborn-blue | Синий драконорождённый |
-| half-orc-ranger | Орчиха-охотница |
-| tiefling-bard | Тифлинг-бард |
-| sellsword | Наёмник |
-
-## 2. Механизмы на карте (6 штук)
-
-Путь: `web/public/art/mechanisms/<имя>.webp`. Квадрат 256×256, прозрачный фон. Вид строго сверху, как токен на карте подземелья. Два состояния одного механизма рисуются в одном ракурсе и масштабе, чтобы при переключении менялась только деталь.
-
-| файл | что |
-|---|---|
-| lever-off.webp | Рычаг на каменной плите, ручка влево (выключен) |
-| lever-on.webp | Тот же рычаг, ручка вправо (включён) |
-| button-up.webp | Каменная кнопка в стене или полу, выступает |
-| button-down.webp | Та же кнопка, утоплена, слабое свечение по краю |
-| plate-up.webp | Нажимная плита в полу, чуть приподнята, с узором |
-| plate-down.webp | Та же плита, утоплена |
-
-## 3. Предметы генератора подземелий (4 штуки)
-
-Путь: `web/public/art/objects/<имя>.webp`. Квадрат 256×256, прозрачный фон, вид сверху.
-
-| файл | что |
-|---|---|
-| torch.webp | Настенный факел в держателе, огонь |
-| brazier.webp | Жаровня на полу с углями |
-| chest-closed.webp | Сундук закрыт |
-| chest-open.webp | Тот же сундук открыт, внутри монеты |
-
-## 4. Звери для форм героя и призыва (28 штук)
-
-Путь: `systems/dnd5e/content/images/monster__<id>.webp`. Квадрат около 256×256, как у существующих `monster__*.webp`. id — ровно как в списке: это id статей бестиария SRD.
-
-Формы друида: wolf, brown-bear, black-bear, panther, giant-eagle, ape, crocodile, boar, constrictor-snake, giant-toad, elk.
-
-Фамильяры: owl, cat, bat, raven, hawk, frog, rat, spider, weasel, pseudodragon, imp, sprite, quasit.
-
-Скакуны и животные: warhorse, riding-horse, pony, mastiff.
-
-Уже есть, их рисовать не нужно: dire-wolf, giant-spider, skeleton, zombie и другие `monster__*` в той же папке.
-
-## 5. Уже лежит и ломает тест
-
-Файлы `systems/dnd5e/content/images/school__*.webp` (8 штук). Статей школ магии в системе нет, поэтому падает тест `bundled_artwork_matches_srd_articles`. Если эти картинки задуманы для школ магии, скажи Claude: он подключит их к статьям. Если нет, удали их.
+Уже есть, рисовать не нужно: все `monster__*.webp` в папке, а также `school__*.webp`. Школы — запасные иллюстрации заклинаний.

@@ -19,7 +19,33 @@ type R = Result<(), String>;
 
 const MAX_LABEL: usize = 60;
 
+/// Шаг анимации хода на клиенте (`Board.svelte`), мс.
+pub(super) const WALK_STEP_MS: u64 = 150;
+
 impl Table {
+    /// Токен пошёл по маршруту из `steps` шагов: плиты почувствуют его, когда
+    /// он дойдёт на экране, а не в миг, когда сервер принял ход. Без рантайма
+    /// tokio (тесты) плиты срабатывают сразу.
+    pub(super) fn hold_plates(&self, inner: &mut Inner, token: &str, steps: usize) {
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        if steps == 0 {
+            return;
+        }
+        let delay = std::time::Duration::from_millis(WALK_STEP_MS * steps as u64 + 50);
+        inner
+            .walking
+            .insert(token.to_owned(), std::time::Instant::now() + delay);
+        let me = self.me.clone();
+        rt.spawn(async move {
+            tokio::time::sleep(delay).await;
+            if let Some(table) = me.upgrade() {
+                table.sync_players();
+            }
+        });
+    }
+
     /// Правка механизмов мастером.
     pub(super) fn mechanism_act(&self, msg: ClientMsg) -> R {
         match msg {
@@ -180,6 +206,8 @@ impl Inner {
     /// Нажимные плиты всех сцен: включена та, на которой стоит токен.
     /// Изменения дверей и света — мастеру сразу, игрокам — общей рассылкой.
     pub(super) fn update_plates(&mut self, out: &mut Vec<Outbound>) {
+        let now = std::time::Instant::now();
+        self.walking.retain(|_, until| *until > now);
         for si in 0..self.scenes.len() {
             for mi in 0..self.scenes[si].mechanisms.len() {
                 let sd = &self.scenes[si];
@@ -187,7 +215,10 @@ impl Inner {
                 if m.kind != MechanismKind::Plate {
                     continue;
                 }
-                let pressed = sd.tokens.iter().any(|t| covers(t, m.col, m.row));
+                let pressed = sd
+                    .tokens
+                    .iter()
+                    .any(|t| !self.walking.contains_key(&t.id) && covers(t, m.col, m.row));
                 if pressed != m.on {
                     set_state(self, si, mi, pressed, Some(pressed), out);
                 }

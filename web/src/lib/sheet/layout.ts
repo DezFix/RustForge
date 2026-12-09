@@ -130,8 +130,10 @@ export interface SheetAct {
   name: string
   detail: string
   group: string
-  aim: 'none' | 'token' | 'area'
+  aim: 'none' | 'token' | 'area' | 'cell'
   area?: Area
+  /** Из чего выбирать для `aim: cell` (существа призыва). */
+  choices: { id: string; name: string }[]
   unavailable?: string | null
   ranged: boolean
   /** Подпись кнопки. */
@@ -154,7 +156,8 @@ export function toAct(raw: Record<string, unknown>): SheetAct {
     area: (raw.area as Area | null | undefined) ?? undefined,
     unavailable: (raw.unavailable as string | null | undefined) ?? null,
     ranged: !!raw.ranged,
-    verb: aim === 'area' ? 'Наложить' : aim === 'token' && group !== 'spell' ? 'Атаковать' : VERBS[group] ?? 'Выполнить',
+    choices: Array.isArray(raw.choices) ? (raw.choices as { id: string; name: string }[]) : [],
+    verb: aim === 'cell' ? 'Призвать' : aim === 'area' ? 'Наложить' : aim === 'token' && group !== 'spell' ? 'Атаковать' : VERBS[group] ?? 'Выполнить',
   }
 }
 

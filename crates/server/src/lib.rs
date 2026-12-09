@@ -110,6 +110,7 @@ pub async fn start(config: ServerConfig, table: Arc<Table>) -> std::io::Result<S
     let app = app
         .route("/dev/master", get(dev::master_ws))
         .route("/dev/upload", axum::routing::post(dev::upload))
+        .route("/dev/uvtt", axum::routing::post(dev::import_uvtt))
         .route(
             "/dev/sound",
             axum::routing::post(dev::upload_sound)

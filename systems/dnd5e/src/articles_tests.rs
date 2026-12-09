@@ -39,6 +39,19 @@ fn bundled_artwork_matches_srd_articles() {
             .to_str()
             .unwrap()
             .replace("__", "/");
+        // Картинки школ — запасные иллюстрации заклинаний своей школы.
+        if let Some(school) = id.strip_prefix("school/") {
+            assert!(
+                crate::rules::srd().spells.iter().any(|sp| {
+                    serde_json::to_value(sp.school)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                        == Some(school.to_owned())
+                }),
+                "нет школы {school}"
+            );
+            continue;
+        }
         sections.push(
             wiki.get(&id)
                 .unwrap_or_else(|| panic!("no article for {id}"))

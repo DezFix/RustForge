@@ -13,6 +13,9 @@
   import HeroCard from './HeroCard.svelte'
   import PortraitPicker from './PortraitPicker.svelte'
   import type { Play } from '../table/shell/play.svelte'
+  import NpcEditor from './NpcEditor.svelte'
+  import { npcPortrait } from './npc'
+  import { newId } from '../table/state.svelte'
 
   let {
     table,
@@ -36,7 +39,10 @@
   const actions = $derived(new HeroActions(table, link))
   const me = $derived(table.me)
   const isMaster = $derived(!!me?.isMaster)
-  const open = $derived(view && view.screen !== 'list' ? table.character(view.id) : undefined)
+  const open = $derived(view && view.screen !== 'list' && view.screen !== 'npc' ? table.character(view.id) : undefined)
+  const npcId = $derived(isMaster && view?.screen === 'npc' ? view.id : null)
+  const npcName = $derived(npcId ? table.templates.find((t) => t.id === npcId)?.name || 'Новый НПЦ' : '')
+  const npcs = $derived(isMaster ? [...table.templates].sort((a, b) => a.name.localeCompare(b.name, 'ru')) : [])
   const readOnly = $derived(!isMaster && !!open?.masterControlled)
   let levelUp = $state(false)
   let resting = $state(false)
@@ -63,11 +69,11 @@
 
   // Героя удалили или отдали другому — назад к списку.
   $effect(() => {
-    if (view && view.screen !== 'list' && !open) {
+    if (view && view.screen !== 'list' && view.screen !== 'npc' && !open) {
       const id = view.id
       // Только что созданный герой ещё в пути — подождём ответа сервера.
       const t = setTimeout(() => {
-        if (view && view.screen !== 'list' && view.id === id && !table.character(id)) view = { screen: 'list' }
+        if (view && view.screen !== 'list' && view.screen !== 'npc' && view.id === id && !table.character(id)) view = { screen: 'list' }
       }, 2000)
       return () => clearTimeout(t)
     }
@@ -112,11 +118,13 @@
     <span class="crumbs">
       <button class="lnk" onclick={() => (view = { screen: 'list' })}>Герои</button>
       {#if open}<span class="sepc">›</span><b>{open.sheet?.name || open.name || 'Новый герой'}</b>{/if}
+      {#if npcId}<span class="sepc">›</span><b>НПЦ: {npcName}</b>{/if}
     </span>
     <span class="sp"></span>
     <button class="b sm" onclick={() => importer.click()}><Icon name="upload" size={14} />Импорт</button>
     <button class="b sm" onclick={() => create('random')}><Icon name="dice" size={14} />Случайный герой</button>
     <button class="b sm primary" onclick={() => create('blank')}><Icon name="plus" size={14} />Новый герой</button>
+    {#if isMaster}<button class="b sm" onclick={() => (view = { screen: 'npc', id: newId() })} title="Персонаж мастера без класса и уровней: из бестиария, сюжетный или неполный лист"><Icon name="user" size={14} />Новый НПЦ</button>{/if}
   </div>
 
   <div class="cols">
@@ -131,10 +139,23 @@
       {:else}
         <p class="wait small">Героев пока нет.</p>
       {/each}
+      {#if isMaster}
+        <h4 class="sec">НПЦ мастера</h4>
+        {#each npcs as n (n.id)}
+          <button class="hrow" class:on={npcId === n.id} onclick={() => (view = { screen: 'npc', id: n.id })}>
+            <Medallion portrait={npcPortrait(n)} color={n.color} name={n.name} {link} size={46} />
+            <span class="n">{n.name}<small>{n.note || 'НПЦ'}{n.npc?.resources?.hp ? ` · хиты ${n.npc.resources.hp.max}` : ''}</small></span>
+          </button>
+        {:else}
+          <p class="wait small">НПЦ пока нет: «Новый НПЦ» вверху.</p>
+        {/each}
+      {/if}
     </div>
 
     <div class="stage">
-      {#if open && view?.screen === 'builder' && !readOnly}
+      {#if npcId}
+        {#key npcId}<NpcEditor {table} {link} id={npcId} onDeleted={() => (view = { screen: 'list' })} />{/key}
+      {:else if open && view?.screen === 'builder' && !readOnly}
         <Builder c={open} {table} {link} {actions} onSheet={() => (view = { screen: 'sheet', id: open.id })} />
       {:else if open && (view?.screen === 'sheet' || readOnly)}
         {#if table.gameSystem?.sheets?.actor}
@@ -200,6 +221,8 @@
             {/if}
           {/if}
         </div>
+      {:else if npcId}
+        <p class="wait small">НПЦ без владельца: его видит только мастер. Перетащите его из вкладки «Персонажи» на карту — токен получит хиты, КЗ и атаки.</p>
       {:else}
         <p class="wait small">Здесь будет карточка выбранного героя.</p>
       {/if}

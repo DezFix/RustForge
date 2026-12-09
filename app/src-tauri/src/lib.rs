@@ -26,6 +26,7 @@ pub fn run() {
             table::table_snapshot,
             table::table_send,
             table::upload_image,
+            table::import_uvtt,
             table::upload_sound,
             table::media,
             worlds::worlds_list,

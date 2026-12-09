@@ -155,9 +155,9 @@
     </button>
   {/each}
   <div class="page">
-    <button onclick={() => turn(-1)} aria-label="Предыдущая страница"><Icon name="chev" size={12} /></button>
+    <button onclick={() => turn(-1)} aria-label="Предыдущая страница" title="Предыдущая страница"><Icon name="chev" size={12} /></button>
     <b>{page + 1}</b>
-    <button onclick={() => turn(1)} aria-label="Следующая страница" class="down"><Icon name="chev" size={12} /></button>
+    <button onclick={() => turn(1)} aria-label="Следующая страница" title="Следующая страница" class="down"><Icon name="chev" size={12} /></button>
   </div>
 </div>
 

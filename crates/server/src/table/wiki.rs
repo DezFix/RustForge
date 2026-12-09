@@ -335,6 +335,7 @@ impl Table {
                     size: 1,
                     color: "#5a3a2a".into(),
                     note: article.meta.subtitle.chars().take(60).collect(),
+                    ..Default::default()
                 },
             )?;
         }
@@ -346,6 +347,11 @@ impl Table {
                     size: t.size,
                     color: t.color.clone(),
                     note: t.note.clone(),
+                    npc: rustforge_protocol::TemplateNpc {
+                        stat: Some(t.stat.clone()),
+                        ..Default::default()
+                    },
+                    ..Default::default()
                 },
             )?;
         }

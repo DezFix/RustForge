@@ -34,7 +34,7 @@
         {@const hero = table.hero(t!.character)}
         {@const dead = lifeStatus(t!) === 'Мёртв'}
         <button class="cb" class:active={c.turn === x.token} class:defeated={dead} class:hid={t!.hidden} onclick={() => onSelect(x.token)}>
-          <Medallion portrait={hero?.portrait} color={t!.color} name={t!.name} {link} size={34} />
+          <Medallion portrait={hero?.look ?? hero?.portrait} color={t!.color} name={t!.name} {link} size={34} />
           <span class="nm">{t!.name}{t!.owner && t!.owner === table.me?.id ? ' (вы)' : ''}
             <small>
               {#if lifeStatus(t!)}{lifeStatus(t!)}
@@ -63,7 +63,7 @@
     {/if}
     <div class="foot">
       {#if isMaster}
-        <button class="b primary" onclick={() => link.send({ type: 'nextTurn' })}>Следующий ход →</button>
+        <button class="b primary" onclick={() => link.send({ type: 'nextTurn' })}>Следующий ход<Icon name="chevr" size={14} /></button>
       {:else if myTurn}
         <button class="b ember" onclick={() => link.send({ type: 'nextTurn' })}>Конец хода</button>
       {:else}

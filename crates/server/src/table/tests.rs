@@ -65,6 +65,7 @@ fn draft(name: &str, owner: Option<&str>, hidden: bool) -> TokenDraft {
         stat: None,
         image: None,
         vision: None,
+        template: None,
     }
 }
 
@@ -2011,6 +2012,28 @@ fn gallery_portrait_is_locked_to_one_hero() {
     t.act(&dima, Dnd5eMsg::DeleteCharacter { id: "d".into() });
     set(&anya, "a", "elf-archer");
     assert_eq!(portrait("a"), gallery("elf-archer"));
+    // Загруженный портрет остаётся у героя рядом с галереей.
+    let asset = t.put_asset(b"RIFF    WEBP", "webp").unwrap();
+    let mut sheet = t
+        .snapshot(MASTER_ID, None)
+        .characters
+        .heroes()
+        .into_iter()
+        .find(|c| c.id == "a")
+        .unwrap()
+        .system
+        .sheet;
+    sheet.portrait = Some(Portrait::Upload {
+        asset: asset.clone(),
+    });
+    t.act(
+        &anya,
+        Dnd5eMsg::UpdateCharacter {
+            id: "a".into(),
+            sheet: Box::new(sheet),
+        },
+    );
+    assert_eq!(portrait("a"), Some(Portrait::Upload { asset }));
 }
 
 #[test]
@@ -3666,6 +3689,7 @@ fn catalog_folders_survive_edits_and_restart() {
                 size: 1,
                 color: "#336633".into(),
                 note: String::new(),
+                ..Default::default()
             },
         },
     );
@@ -3712,6 +3736,7 @@ fn catalog_folders_survive_edits_and_restart() {
                 size: 1,
                 color: "#336633".into(),
                 note: String::new(),
+                ..Default::default()
             },
         },
     );
@@ -4293,4 +4318,511 @@ fn chat_card_buttons_check_who_may_press_them() {
     assert!(denied(&seen(&mut rx, MASTER_ID)));
     press(MASTER_ID, "half", vec![ogre]);
     assert_eq!(hp(), 55);
+}
+
+#[test]
+fn hero_forms_keep_identity_cost_a_bonus_action_and_survive_reopening() {
+    let (t, dir) = table();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let scene = active(&t);
+    new_hero(&t, &anya, "h", CharacterStart::Random);
+    t.act(&anya, Dnd5eMsg::FinishCharacter { id: "h".into() });
+    let mut tok = draft("Герой", None, false);
+    tok.character = Some("h".into());
+    create(&t, &scene, tok);
+    let mut goblin = draft("Гоблин", None, false);
+    goblin.stat = Some("goblin".into());
+    goblin.col = 5;
+    create(&t, &scene, goblin);
+    let hero = |t: &Table| t.snapshot(MASTER_ID, None).characters.hero(0);
+    let before = hero(&t);
+    let mut rx = t.subscribe();
+
+    // Формы назначает только мастер; игрок не добавит их правкой листа.
+    t.act(
+        &anya,
+        Dnd5eMsg::AddBeastForm {
+            hero: "h".into(),
+            beast: "wolf".into(),
+        },
+    );
+    assert!(denied(&seen(&mut rx, &anya)));
+    let mut sheet = before.sheet.clone();
+    sheet.forms = vec![rustforge_dnd5e::sheet::HeroForm {
+        id: "x".into(),
+        name: "Дракон".into(),
+        ..Default::default()
+    }];
+    t.act(
+        &anya,
+        Dnd5eMsg::UpdateCharacter {
+            id: "h".into(),
+            sheet: Box::new(sheet),
+        },
+    );
+    assert!(hero(&t).sheet.forms.is_empty());
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::AddBeastForm {
+            hero: "h".into(),
+            beast: "wolf".into(),
+        },
+    );
+    let wolf = hero(&t).sheet.forms[0].clone();
+    assert_eq!(wolf.name, "Волк");
+
+    // Владелец меняет форму в бою: это бонусное действие в свой ход.
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene.clone(),
+        },
+    );
+    let hero_token = t
+        .snapshot(MASTER_ID, None)
+        .content
+        .tokens
+        .into_iter()
+        .find(|x| x.name == "Герой")
+        .unwrap()
+        .id;
+    while t.snapshot(MASTER_ID, None).combat.unwrap().turn.as_deref() != Some(&hero_token) {
+        t.act(MASTER_ID, ClientMsg::NextTurn);
+    }
+    let order = t.snapshot(MASTER_ID, None).combat.unwrap().order;
+    let change = |form: Option<&str>| Dnd5eMsg::ChangeForm {
+        hero: "h".into(),
+        form: form.map(Into::into),
+    };
+    seen(&mut rx, &anya);
+    t.act(&anya, change(Some(&wolf.id)));
+    assert!(!denied(&seen(&mut rx, &anya)));
+    let now = hero(&t);
+    assert_eq!(now.sheet.form, wolf.id);
+    assert_eq!(now.derived.ac, wolf.ac.unwrap());
+    assert_eq!(now.derived.speed, 40);
+    assert_eq!(now.derived.attacks[0].name, wolf.attacks[0].name);
+    assert!(
+        now.derived
+            .actions
+            .iter()
+            .any(|a| a.name == wolf.attacks[0].name)
+    );
+    // Личность, инвентарь, опыт, хиты и место в инициативе — свои.
+    assert_eq!(now.sheet.name, before.sheet.name);
+    assert_eq!(now.sheet.portrait, before.sheet.portrait);
+    assert_eq!(now.sheet.inventory, before.sheet.inventory);
+    assert_eq!(now.sheet.xp, before.sheet.xp);
+    assert_eq!(now.derived.hp_max, before.derived.hp_max);
+    assert_eq!(now.derived.scores[3..], before.derived.scores[3..]);
+    assert_eq!(t.snapshot(MASTER_ID, None).combat.unwrap().order, order);
+    // Облик токена видят все, портрет героя не меняется.
+    let summary = t
+        .snapshot(&anya, None)
+        .heroes
+        .into_iter()
+        .find(|h| h.id == "h")
+        .unwrap();
+    assert_eq!(
+        summary.look,
+        Some(Portrait::Art {
+            article: "monster/wolf".into()
+        })
+    );
+    assert_eq!(summary.portrait, before.sheet.portrait);
+    let bonus = t
+        .snapshot(&anya, None)
+        .combat
+        .unwrap()
+        .resources
+        .into_iter()
+        .find(|r| r.id == "bonus")
+        .unwrap()
+        .left;
+    assert_eq!(bonus, 0);
+    t.act(&anya, change(None));
+    assert!(
+        denied(&seen(&mut rx, &anya)),
+        "второго бонусного действия нет"
+    );
+    assert_eq!(hero(&t).sheet.form, wolf.id);
+
+    // Форма сохраняется в мире.
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    assert_eq!(hero(&t).sheet.form, wolf.id);
+    assert_eq!(hero(&t).derived.speed, 40);
+
+    // Мастер снимает форму, удалив её; вне боя смена бесплатна.
+    t.act(MASTER_ID, ClientMsg::EndCombat);
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::SetForms {
+            hero: "h".into(),
+            forms: Vec::new(),
+        },
+    );
+    let back = hero(&t);
+    assert!(back.sheet.form.is_empty());
+    assert_eq!(back.derived.speed, before.derived.speed);
+    assert_eq!(back.derived.ac, before.derived.ac);
+}
+
+#[test]
+fn summons_check_spell_slot_range_and_cell_and_survive_reopening() {
+    use rustforge_dnd5e::sheet::SpellStats;
+    use rustforge_dnd5e::srd::Ability;
+    use rustforge_dnd5e::summons::Summon;
+
+    let (t, dir) = table();
+    let scene = active(&t);
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let boris = t.join("Борис", "", "y").unwrap().player.id;
+    new_hero(&t, &anya, "mage", CharacterStart::Random);
+    t.act(&anya, Dnd5eMsg::FinishCharacter { id: "mage".into() });
+    {
+        let mut inner = t.lock();
+        let i = inner
+            .characters
+            .iter()
+            .position(|h| h.id == "mage")
+            .unwrap();
+        let mut hero = inner.characters.hero(i);
+        hero.sheet
+            .spells
+            .extend(["find-familiar".into(), "find-steed".into()]);
+        hero.derived.spellcasting = Some(SpellStats {
+            ability: Ability::Int,
+            dc: 13,
+            attack: 5,
+            slots: [2, 1, 0, 0, 0, 0, 0, 0, 0],
+            pact_level: 0,
+            cantrips_max: 0,
+            prepared_max: 4,
+            max_level: 2,
+        });
+        hero.derived.actions = rustforge_dnd5e::casting::hero_actions(&hero.sheet, &hero.derived);
+        inner.characters[i] = hero.to_record().unwrap();
+    }
+    let mut tok = draft("Маг", Some(&anya), false);
+    tok.character = Some("mage".into());
+    create(&t, &scene, tok);
+    let summon = |spell: &str, creature: &str, cell: [i32; 2]| Dnd5eMsg::UseAction {
+        hero: "mage".into(),
+        action: format!("spell:{spell}"),
+        target: None,
+        placement: None,
+        cell: Some(cell),
+        choice: Some(creature.into()),
+    };
+    let summoned = |t: &Table| -> Vec<(rustforge_protocol::Token, Summon)> {
+        t.snapshot(MASTER_ID, None)
+            .content
+            .tokens
+            .into_iter()
+            .filter_map(|x| {
+                let s = x.system.get("summon")?;
+                Some((x, s))
+            })
+            .collect()
+    };
+    let mut rx = t.subscribe();
+
+    // Действие призыва объявляет существ на выбор.
+    let hero = t.snapshot(&anya, None).characters.hero(0);
+    let familiar = hero
+        .derived
+        .actions
+        .iter()
+        .find(|a| a.id == "spell:find-familiar")
+        .unwrap();
+    assert!(
+        familiar
+            .choices
+            .iter()
+            .any(|c| c.id == "owl" && c.name == "Сова")
+    );
+
+    // Чужое существо, далеко, занято — отказ.
+    for bad in [
+        summon("find-familiar", "wolf", [2, 1]),
+        summon("find-familiar", "owl", [9, 9]),
+        summon("find-familiar", "owl", [1, 1]),
+    ] {
+        t.act(&anya, bad);
+        assert!(denied(&seen(&mut rx, &anya)));
+    }
+    assert!(summoned(&t).is_empty());
+
+    // Вне боя фамильяр призывается ритуалом: ячейка цела.
+    t.act(&anya, summon("find-familiar", "owl", [2, 1]));
+    assert!(!denied(&seen(&mut rx, &anya)));
+    let list = summoned(&t);
+    assert_eq!(list.len(), 1);
+    let (owl, info) = &list[0];
+    assert_eq!(owl.stat.as_deref(), Some("owl"));
+    assert_eq!(owl.owner.as_deref(), Some(anya.as_str()));
+    assert_eq!((owl.col, owl.row), (2, 1));
+    assert_eq!(info.hero, "mage");
+    assert_eq!(info.term, "пока не отпустят");
+    assert_eq!(
+        t.snapshot(&anya, None).characters.hero(0).sheet.slots_used,
+        [0; 9]
+    );
+    assert!(
+        t.snapshot(&anya, None)
+            .content
+            .tokens
+            .iter()
+            .any(|x| x.id == owl.id),
+        "владелец видит фамильяра"
+    );
+
+    // Новый фамильяр заменяет прежнего; скакун стоит ячейку 2 круга.
+    t.act(&anya, summon("find-familiar", "cat", [1, 2]));
+    t.act(&anya, summon("find-steed", "warhorse", [3, 3]));
+    assert!(!denied(&seen(&mut rx, &anya)));
+    let mut names: Vec<_> = summoned(&t)
+        .into_iter()
+        .map(|(x, _)| x.stat.unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["cat", "warhorse"]);
+    assert_eq!(
+        t.snapshot(&anya, None).characters.hero(0).sheet.slots_used[1],
+        1
+    );
+    t.act(&anya, summon("find-steed", "elk", [5, 1]));
+    assert!(denied(&seen(&mut rx, &anya)), "ячеек 2 круга больше нет");
+
+    // Призыв переживает повторное открытие мира; отпускает владелец или мастер.
+    drop(t);
+    let t = Table::open(Store::open(dir.path()).unwrap(), dnd5e()).unwrap();
+    let list = summoned(&t);
+    assert_eq!(list.len(), 2);
+    let cat = list
+        .iter()
+        .find(|(x, _)| x.stat.as_deref() == Some("cat"))
+        .unwrap()
+        .0
+        .id
+        .clone();
+    let mut rx = t.subscribe();
+    t.act(&boris, Dnd5eMsg::Dismiss { token: cat.clone() });
+    assert!(denied(&seen(&mut rx, &boris)));
+    t.act(&anya, Dnd5eMsg::Dismiss { token: cat });
+    assert!(!denied(&seen(&mut rx, &anya)));
+    assert_eq!(summoned(&t).len(), 1);
+}
+
+/// НПЦ мастера — заготовка с неполным листом: КЗ и атаки берутся из неё,
+/// токен ссылается на заготовку, а игроки заготовок не получают.
+#[test]
+fn npc_template_gives_its_token_armor_and_attacks() {
+    use rustforge_dnd5e::actions::{AttackChoice, BattleAction};
+    use rustforge_protocol::combat::TokenHp;
+    use rustforge_protocol::{TemplateDraft, TemplateNpc};
+
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let mut data = rustforge_protocol::SystemData::default();
+    data.set("ac", Some(&17));
+    data.set(
+        "attacks",
+        Some(&serde_json::json!([
+            { "name": "Посох старосты", "bonus": 30, "damage": "1d4+1", "kind": "дробящий" }
+        ])),
+    );
+    let hp = TokenHp {
+        current: 22,
+        max: 22,
+        temp: 0,
+    };
+    t.act(
+        MASTER_ID,
+        ClientMsg::SaveTemplate {
+            id: Some("elder".into()),
+            template: TemplateDraft {
+                name: "Староста Ивар".into(),
+                size: 1,
+                color: "#336633".into(),
+                note: "сюжетный НПЦ".into(),
+                npc: TemplateNpc {
+                    resources: [("hp".to_string(), hp), ("bogus".to_string(), hp)].into(),
+                    bars: vec!["hp".into(), "bogus".into()],
+                    notes: "Знает, где вход в склеп.".into(),
+                    data,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        },
+    );
+    let saved = t.snapshot(MASTER_ID, None).templates;
+    let npc = &saved.iter().find(|x| x.id == "elder").unwrap().system.npc;
+    assert_eq!(
+        npc.resources.keys().collect::<Vec<_>>(),
+        ["hp"],
+        "чужие ресурсы отброшены"
+    );
+    assert_eq!(npc.bars, ["hp"]);
+    assert!(
+        t.snapshot(&anya, None).templates.is_empty(),
+        "игроку НПЦ не уходят"
+    );
+
+    let mut elder = draft("Староста Ивар", None, false);
+    elder.template = Some("elder".into());
+    elder.resources = npc.resources.clone();
+    let mut target = draft("Цель", None, false);
+    target.col = 2;
+    target.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 40,
+            max: 40,
+            temp: 0,
+        },
+    );
+    for (id, token) in [("ivar", elder), ("target", target)] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token,
+            },
+        );
+    }
+    let mut rx = t.subscribe();
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::TokenDefense {
+            token: "ivar".into(),
+        },
+    );
+    let ac = seen(&mut rx, MASTER_ID)
+        .iter()
+        .filter_map(event)
+        .find_map(|e| match e {
+            Dnd5eEvent::TokenDefense { defense, .. } => Some((defense.ac, defense.ac_note)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(ac.0, 17);
+    assert!(ac.1.contains("лист НПЦ"), "{}", ac.1);
+
+    // Бонус +30 у атаки НПЦ: попадает всегда, кроме естественной 1.
+    let hits = (0..8)
+        .filter_map(|_| {
+            t.act(
+                MASTER_ID,
+                Dnd5eMsg::Battle {
+                    action: Box::new(BattleAction::Attack {
+                        source: "ivar".into(),
+                        target: "target".into(),
+                        attack: AttackChoice::Monster("Посох старосты".into()),
+                    }),
+                },
+            );
+            seen(&mut rx, MASTER_ID).into_iter().find_map(|m| match m {
+                ServerMsg::Chat { entry } => match entry.body {
+                    ChatBody::Strike { outcome } => Some(outcome),
+                    _ => None,
+                },
+                _ => None,
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(hits.len(), 8, "каждая атака даёт исход");
+    assert!(hits.iter().filter(|o| o.hit).count() >= 6);
+    assert!(
+        hits.iter().all(|o| o.roll.formula.contains("30")),
+        "{:?}",
+        hits[0].roll.formula
+    );
+}
+
+/// Пауза: игроки не двигают токены и не действуют, но говорят и бросают кубы;
+/// мастер действует как обычно. Пауза видна в снимке у всех.
+#[test]
+fn pause_stops_players_but_not_chat_or_master() {
+    use rustforge_dnd5e::actions::{AttackChoice, BattleAction};
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    create(&t, &scene, draft("Путник", Some(&anya), false));
+    let id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
+    let col = |t: &Table| t.snapshot(MASTER_ID, None).content.tokens[0].col;
+    let start = col(&t);
+
+    let mut rx = t.subscribe();
+    t.act(&anya, ClientMsg::SetPaused { paused: true });
+    assert!(denied(&seen(&mut rx, &anya)), "паузу ставит только мастер");
+    t.act(MASTER_ID, ClientMsg::SetPaused { paused: true });
+    assert!(
+        seen(&mut rx, &anya)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::Paused { paused: true }))
+    );
+    assert!(t.snapshot(&anya, None).paused);
+
+    t.act(
+        &anya,
+        ClientMsg::MoveToken {
+            id: id.clone(),
+            col: start + 2,
+            row: 1,
+        },
+    );
+    assert!(denied(&seen(&mut rx, &anya)), "на паузе токен стоит");
+    assert_eq!(col(&t), start);
+    t.act(
+        &anya,
+        Dnd5eMsg::Battle {
+            action: Box::new(BattleAction::Attack {
+                source: id.clone(),
+                target: id.clone(),
+                attack: AttackChoice::Weapon(0),
+            }),
+        },
+    );
+    let reasons: Vec<String> = seen(&mut rx, &anya)
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMsg::Denied { reason } => Some(reason),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reasons, ["Игра на паузе."], "действия системы тоже стоят");
+    t.act(
+        &anya,
+        ClientMsg::Say {
+            text: "Ждём".into(),
+            audience: Audience::Public,
+        },
+    );
+    assert!(!denied(&seen(&mut rx, &anya)), "чат работает и на паузе");
+
+    t.act(
+        MASTER_ID,
+        ClientMsg::MoveToken {
+            id: id.clone(),
+            col: start + 1,
+            row: 1,
+        },
+    );
+    assert_eq!(col(&t), start + 1, "мастер двигает и на паузе");
+    t.act(MASTER_ID, ClientMsg::SetPaused { paused: false });
+    t.act(
+        &anya,
+        ClientMsg::MoveToken {
+            id,
+            col: start + 2,
+            row: 1,
+        },
+    );
+    assert_eq!(col(&t), start + 2);
+    assert!(!t.snapshot(&anya, None).paused);
 }

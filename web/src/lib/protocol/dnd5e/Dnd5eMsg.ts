@@ -5,6 +5,7 @@ import type { TokenDraft } from "../TokenDraft";
 import type { BattleAction } from "./BattleAction";
 import type { CharacterStart } from "./CharacterStart";
 import type { EconomyAction } from "./EconomyAction";
+import type { HeroForm } from "./HeroForm";
 import type { InventoryAction } from "./InventoryAction";
 import type { ProgressAction } from "./ProgressAction";
 import type { Sheet } from "./Sheet";
@@ -14,4 +15,12 @@ import type { TrapRule } from "./TrapRule";
 /**
  * Намерение игровой системы D&D 5e. Права проверяет сервер.
  */
-export type Dnd5eMsg = { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "levelUp", id: string, rollHp: boolean, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, } | { "type": "tokenDefense", token: string, } | { "type": "inventory", hero: string, action: InventoryAction, } | { "type": "economy", action: EconomyAction, } | { "type": "setTrap", note: string, rule: TrapRule | null, } | { "type": "battle", action: BattleAction, } | { "type": "progress", action: ProgressAction, } | { "type": "answerRequest", entry: number, hero: string, } | { "type": "requestRoll", roll: SheetRoll, dc?: number, hideDc: boolean, heroes: Array<string>, } | { "type": "placeLibraryHero", sceneId: string, id: string, sheet: Sheet, token: TokenDraft, };
+export type Dnd5eMsg = { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "levelUp", id: string, rollHp: boolean, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, 
+/**
+ * Клетка для призыва: `[столбец, строка]`.
+ */
+cell?: [number, number], 
+/**
+ * Что выбрано из `choices` действия (существо призыва).
+ */
+choice?: string, } | { "type": "dismiss", token: string, } | { "type": "tokenDefense", token: string, } | { "type": "changeForm", hero: string, form?: string, } | { "type": "inventory", hero: string, action: InventoryAction, } | { "type": "economy", action: EconomyAction, } | { "type": "setTrap", note: string, rule: TrapRule | null, } | { "type": "battle", action: BattleAction, } | { "type": "progress", action: ProgressAction, } | { "type": "answerRequest", entry: number, hero: string, } | { "type": "requestRoll", roll: SheetRoll, dc?: number, hideDc: boolean, heroes: Array<string>, } | { "type": "setForms", hero: string, forms: Array<HeroForm>, } | { "type": "addBeastForm", hero: string, beast: string, } | { "type": "placeLibraryHero", sceneId: string, id: string, sheet: Sheet, token: TokenDraft, };

@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { Portrait } from '../protocol/Portrait'
   import type { TableLink } from '../table/state.svelte'
+  import { wikiArtUrl } from '../wiki/art'
 
   let {
     portrait,
@@ -28,6 +29,10 @@
     }
     if (p.kind === 'gallery') {
       src = `/portraits/${p.id}.webp`
+      return
+    }
+    if (p.kind === 'art') {
+      src = wikiArtUrl(p.article) ?? null
       return
     }
     let live = true

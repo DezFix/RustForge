@@ -209,6 +209,16 @@ impl Table {
                     }
                 }
             }),
+            ClientMsg::ResetExplored { scene_id } => {
+                let mut inner = self.lock();
+                let sd = inner.scene_mut(&scene_id).ok_or("Такой сцены нет.")?;
+                sd.explored.clear();
+                sd.explored_key = None;
+                sd.vision_key = None;
+                inner.persist(|s| s.save_explored(&scene_id, &[]));
+                self.sync_players_locked(&mut inner, None);
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -237,6 +247,7 @@ impl Table {
         let mut out = Vec::new();
         // Нажимные плиты отзываются на любое перемещение токенов.
         inner.update_plates(&mut out);
+        remember_seen(inner);
 
         // Мастеру: вид каждой сцены, если что-то в нём поменялось.
         for si in 0..inner.scenes.len() {
@@ -572,6 +583,38 @@ fn fog_asset(sd: &SceneData) -> Option<String> {
     ))
 }
 
+/// Память тумана: добавить к ней клетки активной сцены, которые токены игроков видят сейчас.
+fn remember_seen(inner: &mut Inner) {
+    let w: &World = inner;
+    let sd = w.active_scene();
+    if !sd.scene.lighting.vision {
+        return;
+    }
+    let key = vision_key(sd, w);
+    if sd.explored_key == Some(key) {
+        return;
+    }
+    let view = View::new(sd, w);
+    let g = &sd.scene.grid;
+    let fresh: Vec<[i32; 2]> = (0..g.cols as i32)
+        .flat_map(|col| (0..g.rows as i32).map(move |row| [col, row]))
+        .filter(|c| !sd.explored.contains(c) && view.sees_cell(*c))
+        .collect();
+    let id = sd.scene.id.clone();
+    let Some(sd) = inner.scene_mut(&id) else {
+        return;
+    };
+    sd.explored_key = Some(key);
+    if fresh.is_empty() {
+        return;
+    }
+    sd.explored.extend(fresh);
+    sd.vision_key = None;
+    let mut cells: Vec<_> = sd.explored.iter().copied().collect();
+    cells.sort_unstable();
+    inner.persist(|s| s.save_explored(&id, &cells));
+}
+
 /// Отпечаток всего, от чего зависит вид сцены у мастера.
 fn vision_key(sd: &SceneData, inner: &World) -> u64 {
     let mut h = DefaultHasher::new();
@@ -829,6 +872,13 @@ impl<'a> View<'a> {
             },
             eyes,
             lights,
+            explored: if self.lighting.vision {
+                let mut cells: Vec<_> = self.sd.explored.iter().copied().collect();
+                cells.sort_unstable();
+                cells
+            } else {
+                Vec::new()
+            },
             doors: if is_master {
                 Vec::new()
             } else {
@@ -843,7 +893,7 @@ impl<'a> View<'a> {
     }
 }
 
-fn wall_from(id: String, d: WallDraft) -> Result<Wall, String> {
+pub(super) fn wall_from(id: String, d: WallDraft) -> Result<Wall, String> {
     let ok = [d.x1, d.y1, d.x2, d.y2]
         .iter()
         .all(|v| v.is_finite() && v.abs() < 100_000.0);
@@ -866,7 +916,7 @@ fn wall_from(id: String, d: WallDraft) -> Result<Wall, String> {
     })
 }
 
-fn light_from(id: String, d: LightDraft) -> Result<Light, String> {
+pub(super) fn light_from(id: String, d: LightDraft) -> Result<Light, String> {
     let ok = [d.x, d.y]
         .iter()
         .all(|v| v.is_finite() && v.abs() < 100_000.0);

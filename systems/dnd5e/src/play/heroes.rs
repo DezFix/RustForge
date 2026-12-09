@@ -164,6 +164,11 @@ impl Ctx<'_> {
             CharacterStart::Import { sheet } => {
                 let base = import_base(&sheet);
                 let mut s = sanitize(*sheet, &base);
+                if !is_master {
+                    // Формы назначает мастер.
+                    s.forms.clear();
+                    s.form.clear();
+                }
                 s.portrait = inner.check_portrait(None, s.portrait.take()).ok().flatten();
                 inner.clean_imported_items(&mut s.inventory);
                 let draft = !derive(&s).issues.is_empty();
@@ -214,6 +219,9 @@ impl Ctx<'_> {
             new.hp.death_failures = 0;
         }
         new.resources_spent = old.resources_spent;
+        // Формы меняются только своими намерениями.
+        new.forms = old.forms;
+        new.form = old.form;
         if actor != MASTER_ID {
             new.xp = old.xp;
         }
@@ -550,7 +558,7 @@ impl Ctx<'_> {
     // ------------------------------------------------------------------
 
     /// Разослать изменения героя: лист — владельцу и мастеру, сводку — всем.
-    fn character_changed(&self, c: &Character) {
+    pub(super) fn character_changed(&self, c: &Character) {
         // Токены героя показывают его хиты.
         let mut inner = self.lock();
         let Some(c) = inner.hero_by_id(&c.id) else {
@@ -666,6 +674,7 @@ impl HeroWorld for World {
                 }
                 Ok(Some(Portrait::Gallery { id }))
             }
+            Some(Portrait::Art { .. }) => Err("Такой портрет выбрать нельзя.".into()),
             Some(Portrait::Upload { asset }) => {
                 if self.store.asset_path(&asset).is_none() {
                     return Err("Картинка портрета не найдена.".into());

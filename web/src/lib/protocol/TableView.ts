@@ -22,6 +22,10 @@ import type { TemplateData } from "./TemplateData";
  */
 export type TableView = { me: Me, 
 /**
+ * Игра на паузе: игроки не двигают токены и не действуют.
+ */
+paused: boolean, 
+/**
  * Сцена, которую показывает клиент (у игрока — всегда активная).
  */
 content: SceneContent, 

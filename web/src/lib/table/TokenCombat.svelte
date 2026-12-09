@@ -9,6 +9,7 @@
   import type { TableLink, TableState } from './state.svelte'
   import { CONDITIONS, hex } from './conditions'
   import { armorEffects, effectName } from './battle'
+  import type { NpcSheet } from '../protocol/dnd5e/NpcSheet'
 
   let { token, table, link, isMaster }: { token: Token; table: TableState; link: TableLink; isMaster: boolean } = $props()
 
@@ -18,6 +19,8 @@
   const hp = $derived(token.resources.hp)
   const inCombat = $derived(table.combat?.order.find((x) => x.token === token.id))
   const monster = $derived(token.stat ? table.wikiCache[`monster/${token.stat}`]?.use.token : undefined)
+  /** Атаки НПЦ мастера — из его заготовки (игрокам заготовки не приходят). */
+  const npcAttacks = $derived(((table.templates.find((x) => x.id === token.template)?.npc?.data as Partial<NpcSheet> | undefined)?.attacks ?? []))
   const hero = $derived(table.character(token.character))
   // КЗ и скорость считает сервер: спрашиваем при каждом изменении токена.
   const defense = $derived(table.defense[token.id])
@@ -139,10 +142,16 @@
     </div>
   {/if}
 
-  {#if isMaster && monster?.attacks.length}
+  {#if isMaster && (npcAttacks.length || monster?.attacks.length)}
     <div class="orn"></div>
     <div class="atks">
-      {#each monster.attacks as a (a.name)}
+      {#each npcAttacks as a (a.name)}
+        <button class="atk" onclick={() => pick({ kind: 'monster', id: a.name })} title="Выбрать цель">
+          <span class="an">{a.name}</span>
+          <span class="dim small">{sign(a.bonus)} · {a.damage}{a.kind ? ` ${a.kind}` : ''}</span>
+        </button>
+      {/each}
+      {#each (monster?.attacks ?? []).filter((m) => !npcAttacks.some((n) => n.name === m.name)) as a (a.name)}
         <button class="atk" onclick={() => attack(a)} title={a.bonus !== null && a.damage ? 'Выбрать цель' : 'Бросить попадание и урон'}>
           <span class="an">{a.name}</span>
           <span class="dim small">{a.bonus !== null ? sign(a.bonus) : a.save ?? ''}{a.damage ? ` · ${a.damage}` : ''}</span>

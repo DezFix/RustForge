@@ -103,6 +103,10 @@ pub fn make_token(
         legacy_hp: d.legacy_hp,
         conditions,
         stat: d.stat,
+        // Ссылка на заготовку — только если она есть (иначе система не найдёт КЗ и атаки).
+        template: d
+            .template
+            .filter(|id| world.templates.iter().any(|t| &t.id == id)),
         health,
         system: Default::default(),
         effects: Vec::new(),

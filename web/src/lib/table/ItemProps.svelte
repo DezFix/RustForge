@@ -41,7 +41,7 @@
 
 {#if object}
   <div class="head"><Icon name="map" size={16} /><span class="serif">Объект</span><span class="sp"></span>
-    {#if onClose}<button class="b ghost sq" onclick={onClose}><Icon name="close" size={16} /></button>{/if}</div>
+    {#if onClose}<button class="b ghost sq" title="Закрыть" aria-label="Закрыть" onclick={onClose}><Icon name="close" size={16} /></button>{/if}</div>
   <div class="two">
     <label><span class="lab">X</span><input class="f" type="number" value={object.x} onchange={(e) => actions.updateObject(object, { x: num(e) })} /></label>
     <label><span class="lab">Y</span><input class="f" type="number" value={object.y} onchange={(e) => actions.updateObject(object, { y: num(e) })} /></label>
@@ -55,7 +55,7 @@
   </div>
 {:else if note}
   <div class="head"><span class="pin"></span><span class="serif">Заметка мастера</span><span class="sp"></span>
-    {#if onClose}<button class="b ghost sq" onclick={onClose}><Icon name="close" size={16} /></button>{/if}</div>
+    {#if onClose}<button class="b ghost sq" title="Закрыть" aria-label="Закрыть" onclick={onClose}><Icon name="close" size={16} /></button>{/if}</div>
   <p class="muted small">Игроки её не видят.</p>
   <label class="fld"><span class="lab">Механизм</span>
     <select class="f" value={note.mechanism?.kind ?? ''} onchange={(e) => {

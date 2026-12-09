@@ -171,6 +171,10 @@ impl Store {
         })
     }
 
+    pub fn delete_token(&self, id: &str) -> Res {
+        self.op(StoreOp::DeleteToken { id: id.into() })
+    }
+
     pub fn save_object(&self, scene_id: &str, object: &SceneObject) -> Res {
         self.op(StoreOp::SaveObject {
             scene: scene_id.into(),
@@ -410,6 +414,7 @@ fn build_world(data: WorldData, system: &Arc<dyn GameSystem>, codec: &StateCodec
             .collect(),
         chat: VecDeque::from(data.chat),
         next_chat: data.next_chat,
+        paused: data.paused,
         rng: fastrand::Rng::with_seed(data.rng),
         system: system.clone(),
         sees_token,
@@ -443,6 +448,7 @@ fn export_world(world: World, codec: &StateCodec) -> (WorldData, Vec<StoreOp>) {
         players: Vec::new(),
         chat: world.chat.into(),
         next_chat: world.next_chat,
+        paused: world.paused,
         rng: world.rng.get_seed(),
         ..WorldData::default()
     };

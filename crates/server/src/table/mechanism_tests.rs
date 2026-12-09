@@ -30,6 +30,7 @@ fn token(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
         stat: None,
         image: None,
         vision: None,
+        template: None,
     }
 }
 
@@ -301,6 +302,26 @@ fn button_fires_and_plate_holds_while_a_token_stands_on_it() {
     assert!(t.snapshot(&anya, None).content.mechanisms.is_empty());
 }
 
+/// Плита срабатывает, когда идущий токен дошёл до неё на экране, а не в миг,
+/// когда сервер принял ход.
+#[tokio::test]
+async fn plate_waits_until_the_walking_token_arrives() {
+    let dir = tempfile::tempdir().unwrap();
+    let (t, scene, anya) = setup(dir.path());
+    place(&t, &scene, "plate", MechanismKind::Plate, 1, 4, false);
+    t.act(
+        &anya,
+        ClientMsg::MoveToken {
+            id: "hero".into(),
+            col: 1,
+            row: 4,
+        },
+    );
+    assert!(!door_open(&t), "токен ещё в пути");
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    assert!(door_open(&t), "дошёл — плита нажата");
+}
+
 #[test]
 fn master_checks_links_before_the_game() {
     let dir = tempfile::tempdir().unwrap();
@@ -507,6 +528,74 @@ fn trap_rule_rolls_a_save_and_deals_damage_only_to_its_target() {
                 && text.contains("против СЛ 30, провал")))));
     // Правила ловушки игроку не уходят.
     assert!(t.snapshot(&anya, None).notes.is_empty());
+}
+
+/// Герой идёт по коридору прямо на ловушку, но замечает её за две клетки:
+/// ход прерывается там, где он её заметил, и ловушка не срабатывает.
+#[test]
+fn noticing_a_trap_on_the_way_stops_the_walk_before_it() {
+    use rustforge_protocol::{NoteDraft, NoteMechanism};
+    let dir = tempfile::tempdir().unwrap();
+    let (t, scene, anya) = setup(dir.path());
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateNote {
+            scene_id: scene.clone(),
+            id: Some("pit".into()),
+            note: NoteDraft {
+                x: 70.0 + 35.0,
+                y: 70.0 * 6.0 + 35.0,
+                title: "Яма".into(),
+                text: String::new(),
+                mechanism: Some(NoteMechanism::Trap {
+                    armed: true,
+                    found: None,
+                }),
+            },
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::System(serde_json::json!({
+            "type": "setTrap",
+            "note": "pit",
+            "rule": { "save": "dex", "dc": 13, "damage": "2d10", "detectDc": 1, "detectRadius": 10 },
+        })),
+    );
+    t.act(
+        &anya,
+        ClientMsg::MoveToken {
+            id: "hero".into(),
+            col: 1,
+            row: 8,
+        },
+    );
+    let snap = t.snapshot(MASTER_ID, None);
+    let hero = snap.content.tokens.iter().find(|x| x.id == "hero").unwrap();
+    assert_eq!([hero.col, hero.row], [1, 4], "встал там, где заметил");
+    let pit = snap.notes.iter().find(|n| n.id == "pit").unwrap();
+    assert!(
+        matches!(
+            pit.mechanism,
+            Some(NoteMechanism::Trap {
+                armed: true,
+                found: Some(true)
+            })
+        ),
+        "ловушка замечена и не сработала"
+    );
+    // Второй ход прямо через неё — уже без проверки: ловушка срабатывает и останавливает.
+    t.act(
+        &anya,
+        ClientMsg::MoveToken {
+            id: "hero".into(),
+            col: 1,
+            row: 8,
+        },
+    );
+    let snap = t.snapshot(MASTER_ID, None).content;
+    let hero = snap.tokens.iter().find(|x| x.id == "hero").unwrap();
+    assert_eq!([hero.col, hero.row], [1, 6], "ловушка остановила движение");
 }
 
 #[test]

@@ -10,6 +10,7 @@
   import type { MasterActions } from '../actions'
   import { CONDITIONS, hex } from '../conditions'
   import type { TableUi } from '../ui.svelte'
+  import { summonOf } from '../../economy/data'
 
   let {
     token,
@@ -22,6 +23,7 @@
     onSettings,
     onActions,
     onRequest,
+    onForms,
   }: {
     token: Token
     rect: ScreenRect
@@ -34,6 +36,8 @@
     onSettings: (token: Token) => void
     onActions: (token: Token) => void
     onRequest: (hero: string | null) => void
+    /** Окно форм героя (мастер). */
+    onForms?: (hero: string) => void
   } = $props()
 
   const isMaster = $derived(!!actions && (table.me?.isMaster ?? false))
@@ -50,6 +54,16 @@
   const fight = $derived(!!table.combat && table.combat.sceneId === table.scene?.id)
   const targeted = $derived(ui.targets.includes(token.id))
   let palette = $state(false)
+  /** Формы героя D&D: список видят владелец и мастер. */
+  const sheet = $derived(table.gameSystem?.id === 'dnd5e' ? table.character(token.character)?.sheet : undefined)
+  let formsOpen = $state(false)
+  /** Призванное существо: кто, чем и до какого срока. */
+  const summon = $derived(table.gameSystem?.id === 'dnd5e' ? summonOf(token) : undefined)
+  function changeForm(form: string | null) {
+    formsOpen = false
+    if (!hero || (sheet?.form ?? '') === (form ?? '')) return
+    link.send({ type: 'changeForm', hero: hero.id, ...(form ? { form } : {}) })
+  }
   let hpText = $state('')
   $effect(() => {
     hpText = hp ? `${hp.current} / ${hp.max}` : ''
@@ -91,8 +105,11 @@
   {:else if token.health && !mine}
     <div class="bar top"><span class="hp ro">{token.health}</span></div>
   {/if}
-  {#if second && (isMaster || mine)}
-    <div class="bar bot"><span class="hp ro" title={label(second.id)}>{label(second.id)}: {second.current} / {second.max}</span></div>
+  {#if (summon || second) && (isMaster || mine)}
+    <div class="bar bot">
+      {#if second}<span class="hp ro" title={label(second.id)}>{label(second.id)}: {second.current} / {second.max}</span>{/if}
+      {#if summon}<span class="hp ro sum" title="Призванное существо">Призвал {summon.heroName} · {summon.spellName} · {summon.term}</span>{/if}
+    </div>
   {/if}
   <div class="colL">
     {#if isMaster && actions}
@@ -128,8 +145,29 @@
       <button class="hb" class:on={inCombat} data-tip={inCombat ? 'Вывести из боя' : 'В бой'} aria-label={inCombat ? 'Вывести из боя' : 'В бой'}
         onclick={() => link.send({ type: inCombat ? 'leaveCombat' : 'joinCombat', token: token.id })}><Icon name="swords" /></button>
     {/if}
+    {#if summon && (isMaster || mine)}
+      <button class="hb" data-tip="Отпустить существо" aria-label="Отпустить существо"
+        onclick={() => link.send({ type: 'dismiss', token: token.id })}><Icon name="close" /></button>
+    {/if}
     {#if isMaster || mine}
       <button class="hb" data-tip="Действия: атака, заклинание, предмет" aria-label="Действия" onclick={() => onActions(token)}><Icon name="bolt" /></button>
+    {/if}
+    {#if hero && sheet && (isMaster || mine) && (isMaster || sheet.forms.length > 0)}
+      <div class="wrap">
+        <button class="hb" class:on={formsOpen || !!sheet.form} data-tip="Сменить форму" aria-label="Сменить форму" aria-expanded={formsOpen}
+          onclick={() => (formsOpen = !formsOpen)}><Icon name="paw" /></button>
+        {#if formsOpen}
+          <div class="menu" role="menu" aria-label="Формы героя">
+            <button role="menuitemradio" aria-checked={!sheet.form} class:on={!sheet.form} onclick={() => changeForm(null)}>Свой облик</button>
+            {#each sheet.forms as f (f.id)}
+              <button role="menuitemradio" aria-checked={sheet.form === f.id} class:on={sheet.form === f.id} onclick={() => changeForm(f.id)}>{f.name}</button>
+            {/each}
+            {#if isMaster && onForms}
+              <button class="edit" onclick={() => { formsOpen = false; onForms(hero.id) }}>Назначить формы…</button>
+            {/if}
+          </div>
+        {/if}
+      </div>
     {/if}
     {#if isMaster}
       <button class="hb" data-tip="Запросить проверку или спасбросок" aria-label="Запросить бросок" onclick={() => onRequest(hero?.id ?? null)}><Icon name="shield" /></button>
@@ -148,7 +186,9 @@
   .flipR .colL { right: calc(100% + 56px); }
   .bar { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .bar.top { bottom: calc(100% + 6px); }
-  .bar.bot { top: calc(100% + 6px); }
+  /* Ниже боковых колонок кнопок (до четырёх по 36 px) и имени токена на карте. */
+  .bar.bot { top: max(calc(100% + 22px), calc(50% + 86px)); gap: 4px; z-index: 1; }
+  .hp.sum { font-weight: 500; font-size: 13px; background: #000e; border-color: #80603c; }
   .hp { width: 84px; text-align: center; background: #000c; border: 1px solid var(--line); border-radius: 4px; color: #fff; font: 600 14px var(--sans); padding: 3px; }
   .hp.ro { display: block; width: auto; min-width: 70px; white-space: nowrap; padding: 3px 8px; }
   .meter { display: block; width: 84px; height: 4px; background: #2a0f0b; border-radius: 2px; }
@@ -161,5 +201,11 @@
   .palette button { width: 30px; height: 30px; display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--dim); cursor: pointer; padding: 0; }
   .palette button.on { color: var(--c); border-color: var(--c); }
   .palette svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .menu { position: absolute; left: calc(100% + 6px); top: 0; min-width: 170px; display: flex; flex-direction: column; padding: 4px; background: #000d; border: 1px solid var(--line); border-radius: 6px; }
+  .flipR .menu, .flipR .palette { left: auto; right: calc(100% + 6px); }
+  .menu button { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--text); text-align: left; padding: 5px 8px; cursor: pointer; white-space: nowrap; font: 14px var(--sans); }
+  .menu button:hover { border-color: var(--line); }
+  .menu button.on { color: var(--accent); border-color: var(--accent); }
+  .menu .edit { color: var(--dim); border-top: 1px solid var(--line); border-radius: 0; margin-top: 3px; }
   @media (pointer: coarse) { .hb { width: 44px; height: 44px; } }
 </style>

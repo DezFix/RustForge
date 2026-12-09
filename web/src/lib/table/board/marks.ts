@@ -28,6 +28,58 @@ export function drawRuler(ctx: BoardCtx, layer: Container, grid: Grid, p: [numbe
   layer.addChild(g, label)
 }
 
+/** Маршрут перетаскиваемого токена: клетки, через которые он пройдёт (с его
+ *  размером), линия хода и длина у конца; недоступная клетка — красным. */
+export function drawPath(ctx: BoardCtx, layer: Container, grid: Grid, path: [number, number][], size: number, feet: number, reachable: boolean, to: [number, number]) {
+  const g = new Graphics()
+  const k = ctx.scale()
+  const cell = ctx.cell()
+  const w = Math.max(cell * 0.06, 3 / k)
+  const gold = 0xe8c574
+  const red = 0xc9473b
+  const square = grid.kind === 'square' || grid.kind === 'none'
+  const mark = (col: number, row: number, color: number, alpha: number) => {
+    if (square) {
+      g.rect(grid.offsetX + col * grid.size, grid.offsetY + row * grid.size, grid.size, grid.size)
+        .fill({ color, alpha }).stroke({ width: Math.max(1, 1.5 / k), color, alpha: 0.7 })
+    } else {
+      const c = cellCenter(grid, col, row)
+      g.circle(c.x, c.y, grid.size * 0.45).fill({ color, alpha }).stroke({ width: Math.max(1, 1.5 / k), color, alpha: 0.7 })
+    }
+  }
+  const style = { fontFamily: SERIF, fontSize: Math.max(cell * 0.3, 16 / k), stroke: { color: 0x000000, width: Math.max(4, 4 / k) } }
+  if (!reachable || path.length < 2) {
+    for (let dc = 0; dc < size; dc++) for (let dr = 0; dr < size; dr++) mark(to[0] + dc, to[1] + dr, red, 0.28)
+    const end = cellCenter(grid, to[0], to[1], size)
+    const label = new Text({ text: 'Не пройти', style: { ...style, fill: 0xff9a8a } })
+    label.anchor.set(0.5, 1.2)
+    label.position.set(end.x, end.y - (size * grid.size) / 2)
+    layer.addChild(g, label)
+    return
+  }
+  const seen = new Set<string>()
+  for (const [col, row] of path.slice(1)) {
+    for (let dc = 0; dc < size; dc++) for (let dr = 0; dr < size; dr++) {
+      const key = `${col + dc}:${row + dr}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      mark(col + dc, row + dr, gold, 0.16)
+    }
+  }
+  const pts = path.map(([col, row]) => cellCenter(grid, col, row, size))
+  for (const [width, color, alpha] of [[w + 3, 0x000000, 0.6], [w, gold, 1]] as const) {
+    g.moveTo(pts[0].x, pts[0].y)
+    for (const p of pts.slice(1)) g.lineTo(p.x, p.y)
+    g.stroke({ width, color, alpha, join: 'round', cap: 'round' })
+  }
+  const end = pts[pts.length - 1]
+  g.circle(end.x, end.y, w * 1.8).fill({ color: gold })
+  const label = new Text({ text: `${feet} фт`, style: { ...style, fill: 0xf0d388 } })
+  label.anchor.set(0.5, 1.2)
+  label.position.set(end.x, end.y - (size * grid.size) / 2)
+  layer.addChild(g, label)
+}
+
 /** Область заклинания: сфера, куб, цилиндр от точки; конус и линия — с направлением. */
 export function drawArea(ctx: BoardCtx, layer: Container, grid: Grid, shape: string, feet: number, label: string, o: Pt, tgt: Pt | null, color: number) {
   const k = grid.size / Math.max(1, grid.feet)

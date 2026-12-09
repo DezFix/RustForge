@@ -24,7 +24,7 @@
   } = $props()
 
   const MOVE = 'application/x-rustforge-catalog'
-  const LIMIT = 300
+  const LIMIT = 400
 
   let query = $state('')
   let made = $state<string[]>([])

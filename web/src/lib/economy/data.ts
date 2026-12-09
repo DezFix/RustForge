@@ -6,10 +6,16 @@ import type { Token } from '../protocol/Token'
 import type { Chest } from '../protocol/dnd5e/Chest'
 import type { Recipe } from '../protocol/dnd5e/Recipe'
 import type { Shop } from '../protocol/dnd5e/Shop'
+import type { Summon } from '../protocol/dnd5e/Summon'
 
 /** Магазин на токене. */
 export function shopOf(token: Token | null | undefined): Shop | undefined {
   return (token as { shop?: Shop | null } | null | undefined)?.shop ?? undefined
+}
+
+/** Кто и чем призвал существо на токене. */
+export function summonOf(token: Token | null | undefined): Summon | undefined {
+  return (token as { summon?: Summon | null } | null | undefined)?.summon ?? undefined
 }
 
 /** Сундук на объекте сцены. */

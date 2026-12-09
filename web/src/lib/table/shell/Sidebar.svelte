@@ -23,7 +23,10 @@
   import Compendium from './Compendium.svelte'
   import RollTables from './RollTables.svelte'
   import ScenesTab from './ScenesTab.svelte'
-  import { dragActor, dragItem, type CatalogEntry } from './catalog'
+  import { dragActor, dragItem, MONSTER_MIME, type CatalogEntry } from './catalog'
+  import { wikiArtUrl } from '../../wiki/art'
+  import { npcPortrait } from '../../hero/npc'
+  import type { Portrait } from '../../protocol/Portrait'
   import { TEMPLATE_MIME } from '../Board.svelte'
 
   let {
@@ -106,7 +109,7 @@
 
   // Оглавление вики нужно журналу, предметам и компендию.
   $effect(() => {
-    if (['items', 'journal', 'compendium'].includes(current.id) && !table.wikiCatalog) link.send({ type: 'wikiCatalog' })
+    if ((['items', 'journal', 'compendium'].includes(current.id) || (current.id === 'actors' && isMaster)) && !table.wikiCatalog) link.send({ type: 'wikiCatalog' })
   })
 
   let query = $state('')
@@ -123,7 +126,7 @@
     group: a.id.startsWith('world/') ? undefined : a.id.startsWith('magic/') ? 'Магические предметы SRD' : 'Снаряжение SRD',
   })))
 
-  type ActorEntry = CatalogEntry & { kind: 'hero' | 'template'; ref: string; color: string }
+  type ActorEntry = CatalogEntry & { kind: 'hero' | 'template' | 'monster'; ref: string; color: string; portrait?: Portrait | null }
   let bestiary = $state(false)
   /** Герои (видят все) и заготовки токенов мастера; id с приставкой — они из разных каталогов. */
   const actors = $derived<ActorEntry[]>([
@@ -133,7 +136,12 @@
     })),
     ...(isMaster ? table.templates.map((t) => ({
       id: `tpl:${t.id}`, ref: t.id, kind: 'template' as const, name: t.name, color: t.color, folder: t.folder ?? null,
-      sub: t.note || `заготовка ${t.size}×${t.size}`,
+      sub: t.note || (t.npc?.resources?.hp ? `НПЦ · хиты ${t.npc.resources.hp.max}` : `заготовка ${t.size}×${t.size}`), portrait: npcPortrait(t),
+    })) : []),
+    // Бестиарий SRD — неподвижной папкой, только у мастера.
+    ...(isMaster ? catalog.filter((a) => a.id.startsWith('monster/')).map((a) => ({
+      id: a.id, ref: a.id.slice('monster/'.length), kind: 'monster' as const, name: a.title, color: '#5a1f18',
+      sub: a.subtitle, group: 'Бестиарий SRD',
     })) : []),
   ])
 
@@ -144,6 +152,7 @@
 
   function openActor(e: ActorEntry) {
     if (e.kind === 'template') return onTemplate(e.ref)
+    if (e.kind === 'monster') return onArticle(e.id)
     const full = table.character(e.ref)
     if (!full) return table.flash('Лист видит владелец и мастер.')
     onSheet(e.ref)
@@ -151,6 +160,7 @@
 
   function dragActorEntry(ev: DragEvent, e: ActorEntry) {
     if (e.kind === 'template') ev.dataTransfer?.setData(TEMPLATE_MIME, e.ref)
+    else if (e.kind === 'monster') ev.dataTransfer?.setData(MONSTER_MIME, e.ref)
     else dragActor(ev, e.ref)
   }
   const worldIds = new Set(WORLD_SECTIONS.map((s) => s.id))
@@ -201,12 +211,18 @@
           onFile={(id, folder) => file(id, folder)} onOpen={openActor} onDrag={dragActorEntry}>
           {#snippet tools()}
             <button class="b sm" onclick={onHeroes} title={isMaster ? 'Все герои, конструктор' : 'Мои герои, конструктор'}>+ Создать</button>
-            {#if isMaster}<button class="b sm" class:on={bestiary} onclick={() => (bestiary = !bestiary)} title="Заготовки токенов: новые и удаление">Бестиарий</button>{/if}
+            {#if isMaster}<button class="b sm" class:on={bestiary} onclick={() => (bestiary = !bestiary)} title="Заготовки токенов: новые и удаление">Заготовки</button>{/if}
           {/snippet}
           {#snippet row(e)}
             {#if e.kind === 'hero'}
               {@const h = table.heroes.find((x) => x.id === e.ref)}
               {#if h}<Medallion portrait={h.portrait} color={h.color} name={h.name} {link} size={32} />{/if}
+            {:else if e.kind === 'template' && e.portrait}
+              <Medallion portrait={e.portrait} color={e.color} name={e.name} {link} size={32} />
+            {:else if e.kind === 'monster' && (table.monsterArt[e.ref] || wikiArtUrl(e.id))}
+              {@const own = table.monsterArt[e.ref]}
+              {#if own}{#await link.mediaUrl(own) then src}<img class="av img" {src} alt="" />{/await}
+              {:else}<img class="av img" src={wikiArtUrl(e.id)} alt="" />{/if}
             {:else}
               <span class="av tpl" style="background:{e.color}">{(e.name.trim()[0] ?? '?').toUpperCase()}</span>
             {/if}
@@ -216,7 +232,7 @@
         {#if isMaster && bestiary}
           <div class="lib"><LibraryPanel {table} {link} onPlace={onTemplate} /></div>
         {/if}
-        <p class="hint pad">{isMaster ? 'Перетащите героя или заготовку на карту, героя — в хотбар; на папку — разложить.' : 'Перетащите героя в хотбар, чтобы открывать лист одной клавишей.'}</p>
+        <p class="hint pad">{isMaster ? 'Перетащите героя, заготовку или существо из бестиария на карту, героя — в хотбар; на папку — разложить.' : 'Перетащите героя в хотбар, чтобы открывать лист одной клавишей.'}</p>
 
       {:else if current.id === 'items'}
         <Catalog entries={items} label="Поиск предмета" filing={isMaster} empty={table.wikiCatalog ? 'Предметов пока нет.' : 'Загружаем…'}
@@ -323,6 +339,7 @@
   .lnk { background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 4px 6px; font: inherit; }
   .item.lnk:hover { background: #ffffff10; }
   .lnk:disabled { cursor: default; opacity: .7; }
+  .av.img { object-fit: cover; padding: 0; }
   .av { width: 32px; height: 32px; border-radius: 4px; border: 1px solid var(--line); background: #333; display: grid; place-items: center; flex: none; color: var(--brass); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .nm small { display: block; color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

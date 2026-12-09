@@ -1,0 +1,231 @@
+//! Призыв: герой сотворяет заклинание призыва, выбирает существо и клетку.
+//! Сервер проверяет заклинание, ячейку (или ритуал вне боя), дальность и
+//! свободную клетку, ставит связанный токен существа и записывает, кто и до
+//! какого срока его призвал. Токен хранится в сцене, поэтому призыв
+//! восстанавливается при повторном открытии мира.
+
+use super::battle::{NO_TOKEN, known_spell, spend_cast_slot};
+use super::*;
+use crate::rules;
+use crate::summons::{SUMMON, Summon, SummonRule};
+use rustforge_protocol::{MASTER_ID, ServerMsg, TokenDraft};
+
+impl Ctx<'_> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn summon(
+        &self,
+        actor: &str,
+        hero: &str,
+        rule: &SummonRule,
+        creature: &str,
+        cell: [i32; 2],
+        source: &str,
+        ritual: bool,
+    ) -> R {
+        let mut inner = self.lock();
+        let i = inner.editable(actor, hero)?;
+        let c = inner.hero(i);
+        let spell = rules::spell(rule.spell).ok_or("Нет такого заклинания.")?;
+        if !known_spell(&c, rule.spell) {
+            return Err("Герой не знает этого заклинания.".into());
+        }
+        if c.derived.hp == 0 {
+            return Err("Герой не может действовать при нуле хитов.".into());
+        }
+        if !rule.creatures.contains(&creature) {
+            return Err(format!("«{}» не призывает такое существо.", spell.name));
+        }
+        let m = crate::summons::creature(creature).ok_or("Такого существа нет в бестиарии.")?;
+        let slot = if ritual {
+            None
+        } else {
+            crate::casting::slot_for(&c.sheet, &c.derived, spell.level)?
+        };
+        let (si, ti) = inner.find_token(source).ok_or(NO_TOKEN)?;
+        let scene = &inner.scenes[si];
+        if scene.scene.id != inner.active {
+            return Err(NO_TOKEN.into());
+        }
+        let from = &scene.tokens[ti];
+        let grid = scene.scene.grid.clone();
+        let size = i32::from(m.cells());
+        let [col, row] = cell;
+        if col < 0 || row < 0 || col + size > grid.cols as i32 || row + size > grid.rows as i32 {
+            return Err("Клетка за краем карты.".into());
+        }
+        // Расстояние по клеткам: 5 фт за клетку, диагональ тоже 5 фт.
+        let gap = |a: i32, a_size: i32, b: i32, b_size: i32| {
+            (b - (a + a_size - 1)).max(a - (b + b_size - 1)).max(0)
+        };
+        let cells = gap(from.col, i32::from(from.size), col, size).max(gap(
+            from.row,
+            i32::from(from.size),
+            row,
+            size,
+        ));
+        if cells * 5 > i32::from(rule.range) {
+            return Err(format!(
+                "Слишком далеко: «{}» призывает не дальше {} фт.",
+                spell.name, rule.range
+            ));
+        }
+        let busy = scene.tokens.iter().any(|t| {
+            let s = i32::from(t.size);
+            col < t.col + s && t.col < col + size && row < t.row + s && t.row < row + size
+        });
+        if busy {
+            return Err("Клетка занята.".into());
+        }
+        // Новое существо того же заклинания заменяет прежнее.
+        let previous: Vec<(String, String)> = inner
+            .scenes
+            .iter()
+            .flat_map(|sd| {
+                sd.tokens.iter().filter_map(|t| {
+                    let s: Summon = t.system.get(SUMMON)?;
+                    (s.hero == hero && s.spell == rule.spell)
+                        .then(|| (sd.scene.id.clone(), t.id.clone()))
+                })
+            })
+            .collect();
+        if let Some(combat) = &inner.combat
+            && previous
+                .iter()
+                .any(|(_, id)| combat.order.iter().any(|x| &x.token == id))
+        {
+            return Err("Прежнее существо в бою: сначала выведите его из боя.".into());
+        }
+        let campaign = scene.scene.campaign_id.clone();
+        let until = rule.minutes.and_then(|minutes| {
+            let (_, campaign) = inner.campaign_clock(&campaign).ok()?;
+            Some(campaign.calendar.minute.saturating_add(minutes))
+        });
+        let hero_name = hero_name(&c);
+        let summon = Summon {
+            hero: hero.to_owned(),
+            hero_name: hero_name.clone(),
+            spell: rule.spell.to_owned(),
+            spell_name: spell.name.clone(),
+            until,
+            term: crate::summons::term(until),
+        };
+        let mut resources = std::collections::BTreeMap::new();
+        resources.insert(
+            HP.to_owned(),
+            TokenHp {
+                current: m.hp,
+                max: m.hp,
+                temp: 0,
+            },
+        );
+        let draft = TokenDraft {
+            name: format!("{} ({hero_name})", m.name),
+            col,
+            row,
+            size: m.cells(),
+            color: c.sheet.color.clone(),
+            owner: c.owner.clone(),
+            hidden: false,
+            character: None,
+            resources,
+            bars: vec![HP.to_owned()],
+            legacy_hp: None,
+            conditions: Vec::new(),
+            stat: Some(m.id.clone()),
+            image: None,
+            vision: None,
+            template: None,
+        };
+        let id = inner.fresh_id(None)?;
+        let mut token = self.host.make_token(&inner, id, draft, &grid)?;
+        token.system.set(SUMMON, Some(&summon));
+        let scene_id = inner.scenes[si].scene.id.clone();
+        inner
+            .store
+            .transaction(|s| {
+                for (_, old) in &previous {
+                    s.delete_token(old)?;
+                }
+                s.save_token(&scene_id, &token)
+            })
+            .map_err(|e| {
+                tracing::error!("не удалось призвать существо: {e:#}");
+                "Не удалось сохранить призыв.".to_owned()
+            })?;
+        for (scene, old) in &previous {
+            if let Some(sd) = inner.scene_mut(scene) {
+                sd.tokens.retain(|t| &t.id != old);
+            }
+        }
+        inner.scenes[si].tokens.push(token.clone());
+        let mut edits = Changes::default();
+        spend_cast_slot(&inner, &mut edits, slot.map(|l| (i, l)));
+        let how = if ritual {
+            " ритуалом".to_owned()
+        } else {
+            slot.map_or_else(String::new, |l| format!(" (ячейка {l} круга)"))
+        };
+        let text = format!(
+            "{hero_name} призывает: {} — «{}»{how}. Срок: {}.",
+            m.name, spell.name, summon.term
+        );
+        let record = entry(&inner, actor, Audience::Public, ChatBody::Text { text }, 0);
+        self.commit_changes(&mut inner, edits, &[record], None, false)?;
+        drop(inner);
+        for (scene_id, id) in previous {
+            self.send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::TokenRemove { scene_id, id },
+            ));
+        }
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::TokenUpsert { scene_id, token },
+        ));
+        Ok(())
+    }
+
+    /// Отпустить призванное существо: владелец героя-призывателя или мастер.
+    pub(crate) fn dismiss(&self, actor: &str, token: &str) -> R {
+        let mut inner = self.lock();
+        let (si, ti) = inner.find_token(token).ok_or("Такого токена нет.")?;
+        let t = &inner.scenes[si].tokens[ti];
+        let summon: Summon = t.system.get(SUMMON).ok_or("Это не призванное существо.")?;
+        if actor != MASTER_ID {
+            inner.editable(actor, &summon.hero)?;
+        }
+        if inner
+            .combat
+            .as_ref()
+            .is_some_and(|c| c.order.iter().any(|x| x.token == token))
+        {
+            return Err("Существо в бою: сначала выведите его из боя.".into());
+        }
+        let name = t.name.clone();
+        inner.store.delete_token(token).map_err(|e| {
+            tracing::error!("не удалось отпустить существо: {e:#}");
+            "Не удалось отпустить существо.".to_owned()
+        })?;
+        inner.scenes[si].tokens.remove(ti);
+        let scene_id = inner.scenes[si].scene.id.clone();
+        let record = entry(
+            &inner,
+            actor,
+            Audience::Public,
+            ChatBody::Text {
+                text: format!("{} отпускает: {name}.", summon.hero_name),
+            },
+            0,
+        );
+        self.commit_changes(&mut inner, Changes::default(), &[record], None, false)?;
+        drop(inner);
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::TokenRemove {
+                scene_id,
+                id: token.to_owned(),
+            },
+        ));
+        Ok(())
+    }
+}

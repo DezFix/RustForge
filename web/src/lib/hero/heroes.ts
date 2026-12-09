@@ -7,7 +7,8 @@ import type { SheetRoll } from '../protocol/dnd5e/SheetRoll'
 import { newId, type TableLink, type TableState } from '../table/state.svelte'
 
 /** Что показывает стол героев. */
-export type HeroView = { screen: 'list' } | { screen: 'builder'; id: string } | { screen: 'sheet'; id: string; levelUp?: boolean }
+/** `npc` — НПЦ мастера (заготовка токена с неполным листом). */
+export type HeroView = { screen: 'list' } | { screen: 'builder'; id: string } | { screen: 'sheet'; id: string; levelUp?: boolean } | { screen: 'npc'; id: string }
 
 export const STEPS = ['Вид', 'Класс', 'Предыстория', 'Характеристики', 'Навыки', 'Снаряжение', 'Заклинания', 'Облик и история', 'Итог']
 

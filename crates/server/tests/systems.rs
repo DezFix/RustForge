@@ -123,6 +123,7 @@ fn place(
                 conditions: Vec::new(),
                 stat: None,
                 vision: None,
+                template: None,
             },
         },
     );

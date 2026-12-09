@@ -76,6 +76,12 @@ function dev(): Backend {
           if (!r.ok) throw await r.text()
           return (await r.json()) as T
         }
+        case 'import_uvtt': {
+          const headers = (opts?.headers ?? {}) as Record<string, string>
+          const r = await fetch(`/dev/uvtt?scene=${encodeURIComponent(headers['x-scene'] ?? '')}`, { method: 'POST', body: args as Uint8Array<ArrayBuffer> })
+          if (!r.ok) throw await r.text()
+          return (await r.json()) as T
+        }
         case 'plugin_file': {
           const path = String(a.path).split('/').map(encodeURIComponent).join('/')
           const r = await fetch(`/plugins/${encodeURIComponent(String(a.id))}/${path}`)

@@ -35,6 +35,7 @@ fn draft(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
         stat: None,
         image: None,
         vision: None,
+        template: None,
     }
 }
 
@@ -776,4 +777,64 @@ fn fogged_monsters_stay_out_of_initiative() {
             .iter()
             .any(|m| matches!(m, ServerMsg::Combat { combat: Some(c) } if c.order.len() == 2))
     );
+}
+
+#[test]
+fn fog_memory_keeps_seen_cells_until_reset() {
+    let (t, d, scene, anya) = setup();
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene.clone(),
+            id: Some("door".into()),
+            wall: wall(Some(Door::default())),
+        },
+    );
+    lighting(&t, &scene, false, true, 0.0);
+    let explored = |t: &Table| t.snapshot(&anya, None).content.vision.explored;
+    let left = explored(&t);
+    assert!(left.contains(&[1, 1]));
+    assert!(!left.contains(&[8, 1]), "за закрытой дверью ещё не были");
+
+    let door = |open: bool| ClientMsg::UpdateWall {
+        id: "door".into(),
+        wall: wall(Some(Door {
+            open,
+            locked: false,
+            secret: false,
+        })),
+    };
+    t.act(MASTER_ID, door(true));
+    assert!(explored(&t).contains(&[8, 1]));
+    t.act(MASTER_ID, door(false));
+    // Дверь закрылась, гоблина не видно, но комната за ней осталась в памяти.
+    assert_eq!(names(&t, &anya), ["Арвен"]);
+    assert!(explored(&t).contains(&[8, 1]));
+    let saved = Store::open(d.path()).unwrap().explored(&scene).unwrap();
+    assert!(saved.contains(&[8, 1]), "память тумана сохраняется в мире");
+
+    // Сбросить может только мастер.
+    t.act(
+        &anya,
+        ClientMsg::ResetExplored {
+            scene_id: scene.clone(),
+        },
+    );
+    assert!(explored(&t).contains(&[8, 1]));
+    t.act(
+        MASTER_ID,
+        ClientMsg::ResetExplored {
+            scene_id: scene.clone(),
+        },
+    );
+    let after = explored(&t);
+    assert!(
+        after.contains(&[1, 1]),
+        "что видно сейчас, сразу запоминается"
+    );
+    assert!(!after.contains(&[8, 1]));
+
+    // Без динамического зрения памяти тумана нет.
+    lighting(&t, &scene, false, false, 0.0);
+    assert!(explored(&t).is_empty());
 }

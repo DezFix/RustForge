@@ -22,6 +22,11 @@ pub struct HeroSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub folder: Option<String>,
+    /// Как герой выглядит на токене сейчас, если не как на портрете
+    /// (например, в другой форме). Портрет при этом остаётся портретом героя.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub look: Option<Portrait>,
 }
 
 /// Портрет героя.
@@ -33,4 +38,6 @@ pub enum Portrait {
     Gallery { id: String },
     /// Своя картинка, уже обрезанная в круг (ассет мира).
     Upload { asset: String },
+    /// Иллюстрация статьи системы (`monster/wolf`): облик формы или существа.
+    Art { article: String },
 }

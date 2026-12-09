@@ -24,6 +24,21 @@ ROOT = Path(__file__).resolve().parent.parent
 SRD = ROOT / "systems" / "dnd5e" / "content" / "srd"
 
 SIZE = ["Крошечный", "Маленький", "Средний", "Большой", "Огромный", "Громадный"]
+# Размер в подзаголовке стоит в роде типа: «большая аберрация», «огромное исчадие».
+SIZE_STEMS = ["крошечн", "маленьк", "средн", "больш", "огромн", "громадн"]
+
+
+def split_size(sub):
+    """«Большая аберрация» → («Большой», «аберрация»); «средний или маленький
+    гуманоид» — первый размер, тип без изменений."""
+    words = sub.split()
+    first = words[0].lower() if words else ""
+    for stem, size in zip(SIZE_STEMS, SIZE):
+        if first.startswith(stem):
+            if len(words) > 2 and words[1].lower() == "или":
+                return size, sub
+            return size, " ".join(words[1:])
+    return "Средний", sub
 SCHOOL = {
     "Ограждение": "abjuration",
     "Вызов": "conjuration",
@@ -222,8 +237,7 @@ def parse_monsters(src):
 def parse_monster(ru, en, text):
     sub = re.search(r"^\*(.+?)\*$", text, re.M)
     sub = sub.group(1) if sub else ""
-    size = next((s for s in SIZE if s.lower() in sub.lower()), "Средний")
-    rest = re.sub(rf"^{re.escape(size)}\s*", "", sub, flags=re.I)
+    size, rest = split_size(sub)
     kind, _, align = rest.partition(",")
     kind = kind.strip().lower() or "существо"
     align = align.strip() or "без мировоззрения"

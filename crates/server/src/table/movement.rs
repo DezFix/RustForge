@@ -12,6 +12,16 @@ use super::{Inner, Outbound, SceneData, Table, Visibility};
 type Cell = [i32; 2];
 const FEET_PER_STEP: u16 = 5;
 
+/// Сработавшие ловушки, о которых объявят, когда токен дойдёт.
+struct SprungTraps {
+    scene_id: String,
+    token: String,
+    name: String,
+    /// Владелец, которому показать «ловушка остановила движение».
+    owner: Option<String>,
+    notes: Vec<String>,
+}
+
 #[derive(Default)]
 pub(super) struct ShownMovement {
     master: Option<MovementView>,
@@ -19,17 +29,75 @@ pub(super) struct ShownMovement {
 }
 
 impl Table {
+    /// Сохранить шаг токена по маршруту `path`. Система может остановить токен
+    /// раньше (герой заметил ловушку): тогда `path` и `moved` обрезаются по
+    /// месту, где он встал; возвращается, на сколько шагов короче вышло.
+    /// Ловушка на конце маршрута срабатывает, только если токен до неё дошёл.
     pub(super) fn save_walk(
         &self,
         state: &mut Inner,
         (si, ti): (usize, usize),
-        moved: &Token,
-        path: &[Cell],
+        moved: &mut Token,
+        path: &mut Vec<Cell>,
         traps: &[usize],
         combat: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
+        {
+            let inner = &mut state.world;
+            let sd = &mut inner.scenes[si];
+            inner
+                .store
+                .transaction(|store| {
+                    store.save_token(&sd.scene.id, moved)?;
+                    if let Some(state) = combat {
+                        store.set_meta(META_COMBAT, state)?;
+                    }
+                    Ok(())
+                })
+                .map_err(|e| format!("Не удалось сохранить перемещение: {e}"))?;
+            sd.tokens[ti] = moved.clone();
+        }
+        let scene_id = state.world.scenes[si].scene.id.clone();
+        // Правила — у системы. Шаг уже сохранён, поэтому её ошибка его не
+        // отменяет, а уходит мастеру.
+        let system = state.system.clone();
+        if let Err(reason) = system.token_moved(self, &mut state.world, &scene_id, &moved.id, path)
+        {
+            self.send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::Denied { reason },
+            ));
+        }
+        // Система остановила токен на маршруте — путь до этой клетки.
+        let full = path.len();
+        if let Some(now) = state.world.find_token(&moved.id).map(|(s, t)| {
+            let t = &state.world.scenes[s].tokens[t];
+            [t.col, t.row]
+        }) && let Some(k) = path.iter().position(|&c| c == now)
+        {
+            path.truncate(k + 1);
+            [moved.col, moved.row] = now;
+        }
+        let cut = full - path.len();
+        if cut == 0 && !traps.is_empty() {
+            self.spring_traps(state, si, moved, traps, path.len().saturating_sub(1));
+        }
+        Ok(cut)
+    }
+
+    /// Ловушки сработали на `moved`: разрядить, показать и отдать системе
+    /// (спасбросок, урон). Итог приходит, когда токен дошёл на экране.
+    fn spring_traps(
+        &self,
+        state: &mut Inner,
+        si: usize,
+        moved: &Token,
+        traps: &[usize],
+        steps: usize,
+    ) {
         let inner = &mut state.world;
         let sd = &mut inner.scenes[si];
+        let scene_id = sd.scene.id.clone();
         let notes: Vec<_> = traps
             .iter()
             .map(|&i| {
@@ -42,60 +110,146 @@ impl Table {
                 (i, note)
             })
             .collect();
-        inner
-            .store
-            .transaction(|store| {
-                store.save_token(&sd.scene.id, moved)?;
-                if let Some(state) = combat {
-                    store.set_meta(META_COMBAT, state)?;
-                }
-                for (_, note) in &notes {
-                    store.save_note(&sd.scene.id, note)?;
-                }
-                Ok(())
-            })
-            .map_err(|e| format!("Не удалось сохранить перемещение: {e}"))?;
-        sd.tokens[ti] = moved.clone();
-        if !notes.is_empty() {
-            let message = ServerMsg::TrapTriggered {
-                token: moved.name.clone(),
-            };
-            self.send(Outbound::to(Visibility::Master, message.clone()));
-            if let Some(owner) = &moved.owner
-                && !moved.hidden
-                && sd.scene.id == inner.active
-                && owner != MASTER_ID
-            {
-                self.send(Outbound::to(Visibility::Only(vec![owner.clone()]), message));
+        if let Err(e) = inner.store.transaction(|store| {
+            for (_, note) in &notes {
+                store.save_note(&scene_id, note)?;
             }
+            Ok(())
+        }) {
+            self.send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::Denied {
+                    reason: format!("Не удалось разрядить ловушку: {e}"),
+                },
+            ));
+            return;
         }
-        let scene_id = sd.scene.id.clone();
         let mut sprung = Vec::new();
         for (i, note) in notes {
             sd.notes[i] = note.clone();
             sprung.push(note.id.clone());
-            self.send(Outbound::to(
-                Visibility::Master,
-                ServerMsg::NoteUpsert {
-                    scene_id: scene_id.clone(),
-                    note,
-                },
-            ));
         }
-        // Правила ловушки — у системы (спасбросок, урон). Шаг уже сохранён,
-        // поэтому ошибка системы его не отменяет, а уходит мастеру.
-        let system = state.system.clone();
-        let mut results: Vec<_> = sprung
+        let owner = moved
+            .owner
+            .clone()
+            .filter(|o| !moved.hidden && sd.scene.id == inner.active && o != MASTER_ID);
+        let job = SprungTraps {
+            scene_id,
+            token: moved.id.clone(),
+            name: moved.name.clone(),
+            owner,
+            notes: sprung,
+        };
+        let delay =
+            std::time::Duration::from_millis(super::mechanisms::WALK_STEP_MS * steps as u64);
+        match tokio::runtime::Handle::try_current() {
+            Ok(rt) if steps > 0 => {
+                let me = self.me.clone();
+                rt.spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    if let Some(table) = me.upgrade() {
+                        let mut inner = table.lock();
+                        table.announce_traps(&mut inner, job);
+                        table.sync_players_locked(&mut inner, None);
+                    }
+                });
+            }
+            _ => self.announce_traps(state, job),
+        }
+    }
+
+    fn announce_traps(&self, state: &mut Inner, job: SprungTraps) {
+        let message = ServerMsg::TrapTriggered { token: job.name };
+        self.send(Outbound::to(Visibility::Master, message.clone()));
+        if let Some(owner) = job.owner {
+            self.send(Outbound::to(Visibility::Only(vec![owner]), message));
+        }
+        let Some(si) = state
+            .world
+            .scenes
             .iter()
-            .map(|note| system.trap_sprung(self, &mut state.world, &scene_id, note, &moved.id))
-            .collect();
-        results.push(system.token_moved(self, &mut state.world, &scene_id, &moved.id, path));
-        for reason in results.into_iter().filter_map(Result::err) {
-            self.send(Outbound::to(
-                Visibility::Master,
-                ServerMsg::Denied { reason },
-            ));
+            .position(|s| s.scene.id == job.scene_id)
+        else {
+            return;
+        };
+        for id in &job.notes {
+            if let Some(note) = state.world.scenes[si].notes.iter().find(|n| &n.id == id) {
+                self.send(Outbound::to(
+                    Visibility::Master,
+                    ServerMsg::NoteUpsert {
+                        scene_id: job.scene_id.clone(),
+                        note: note.clone(),
+                    },
+                ));
+            }
         }
+        let system = state.system.clone();
+        for note in &job.notes {
+            if let Err(reason) =
+                system.trap_sprung(self, &mut state.world, &job.scene_id, note, &job.token)
+            {
+                self.send(Outbound::to(
+                    Visibility::Master,
+                    ServerMsg::Denied { reason },
+                ));
+            }
+        }
+    }
+
+    /// Маршрут для предпросмотра при перетаскивании — тот же, по которому
+    /// пойдёт `MoveToken` (ловушки не учитываются: о них игрок не знает).
+    pub(super) fn preview_path(
+        &self,
+        actor: &str,
+        id: &str,
+        col: i32,
+        row: i32,
+    ) -> Result<(), String> {
+        let inner = self.lock();
+        let Some((si, ti)) = inner.find_token(id) else {
+            return Ok(());
+        };
+        let sd = &inner.scenes[si];
+        let t = &sd.tokens[ti];
+        let is_master = actor == MASTER_ID;
+        if sd.scene.map_kind == rustforge_protocol::travel::MapKind::World
+            || (!is_master
+                && (sd.scene.id != inner.active || t.hidden || !inner.controls_token(actor, t)))
+        {
+            return Ok(());
+        }
+        let (c, r) = rustforge_system_api::tokens::clamp_cell(&sd.scene.grid, t.size, col, row);
+        let dest = [c, r];
+        let in_combat = inner
+            .combat
+            .as_ref()
+            .is_some_and(|combat| combat.scene_id == sd.scene.id);
+        let path = if !in_combat {
+            inner.free_path(sd, t, dest)
+        } else if inner
+            .turn_token(actor)
+            .is_some_and(|(_, current)| current.id == t.id)
+        {
+            let remaining = inner
+                .combat
+                .as_ref()
+                .and_then(|combat| combat.movement(&t.id))
+                .map(|m| m.left);
+            MovementPlan::new(&inner, sd, t, remaining, actor, Some(dest)).path_to(dest)
+        } else {
+            None
+        };
+        let msg = ServerMsg::PathPreview {
+            token: t.id.clone(),
+            to: dest,
+            feet: path.as_ref().map_or(0, |p| {
+                p.len().saturating_sub(1) as u32 * u32::from(FEET_PER_STEP)
+            }),
+            reachable: path.is_some(),
+            path: path.unwrap_or_default(),
+        };
+        drop(inner);
+        self.send(Outbound::to(Visibility::Only(vec![actor.to_owned()]), msg));
         Ok(())
     }
 
@@ -149,16 +303,35 @@ impl Table {
             Vec::new()
         };
 
+        let mut public_path = public_path;
         let state = serde_json::to_string(&combat).map_err(|e| e.to_string())?;
-        self.save_walk(
+        let cut = self.save_walk(
             inner,
             (scene_index, token_index),
-            &moved,
-            &path,
+            &mut moved,
+            &mut path,
             &traps,
             Some(&state),
         )?;
+        if cut > 0 {
+            // Остановился раньше — несделанные шаги остаются в запасе хода.
+            if let Some(m) = combat
+                .budgets
+                .get_mut(&moved.id)
+                .and_then(|list| list.iter_mut().find(|r| r.movement))
+            {
+                m.left = m.left.saturating_add(cut as u16 * FEET_PER_STEP);
+            }
+            let state = serde_json::to_string(&combat).map_err(|e| e.to_string())?;
+            inner
+                .world
+                .store
+                .set_meta(META_COMBAT, &state)
+                .map_err(|e| format!("Не удалось сохранить ход: {e}"))?;
+            public_path.truncate(path.len());
+        }
         inner.combat = Some(combat);
+        self.hold_plates(inner, &moved.id, path.len().saturating_sub(1));
         self.send(Outbound::to(
             Visibility::Master,
             ServerMsg::TokenWalk {

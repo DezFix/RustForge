@@ -11,9 +11,11 @@ pub mod economy;
 pub mod hero;
 pub mod inventory;
 mod msg;
+pub mod npc;
 pub mod rules;
 pub mod sheet;
 pub mod srd;
+pub mod summons;
 pub mod traps;
 
 pub use articles::{SRD_SOURCE, item_data, item_of};
@@ -138,6 +140,19 @@ impl GameSystem for Dnd5e {
         let msg: Dnd5eMsg =
             serde_json::from_value(msg).map_err(|_| "Неизвестное намерение.".to_owned())?;
         let ctx = Ctx { host };
+        // На паузе игрок может смотреть и править лист, но не действовать.
+        let acts = matches!(
+            msg,
+            Dnd5eMsg::UseAction { .. }
+                | Dnd5eMsg::Dismiss { .. }
+                | Dnd5eMsg::Battle { .. }
+                | Dnd5eMsg::ChangeForm { .. }
+                | Dnd5eMsg::Economy { .. }
+                | Dnd5eMsg::Progress { .. }
+        );
+        if acts && actor != MASTER_ID && ctx.lock().paused {
+            return Err("Игра на паузе.".into());
+        }
         match msg {
             Dnd5eMsg::Inventory { hero, action } => ctx.inventory_act(actor, &hero, action),
             Dnd5eMsg::TokenDefense { token } => ctx.token_defense(actor, &token),
@@ -146,10 +161,16 @@ impl GameSystem for Dnd5e {
                 action,
                 target,
                 placement,
-            } => ctx.use_action(actor, &hero, &action, target, placement),
+                cell,
+                choice,
+            } => ctx.use_action(actor, &hero, &action, target, placement, cell, choice),
+            Dnd5eMsg::Dismiss { token } => ctx.dismiss(actor, &token),
             Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
             Dnd5eMsg::Battle { action } => ctx.battle_act(actor, *action),
             Dnd5eMsg::SetTrap { note, rule } => ctx.set_trap(actor, &note, rule),
+            Dnd5eMsg::ChangeForm { hero, form } => ctx.change_form(actor, &hero, form),
+            Dnd5eMsg::SetForms { hero, forms } => ctx.set_forms(actor, &hero, forms),
+            Dnd5eMsg::AddBeastForm { hero, beast } => ctx.add_beast_form(actor, &hero, &beast),
             Dnd5eMsg::Progress { action } => ctx.progress_act(actor, action),
             Dnd5eMsg::RequestRoll {
                 roll,

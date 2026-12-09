@@ -78,6 +78,13 @@ pub enum ClientMsg {
         col: i32,
         row: i32,
     },
+    /// Предпросмотр маршрута, пока токен тянут: сервер отвечает `PathPreview`
+    /// только спросившему. Права — как у `MoveToken`.
+    PreviewPath {
+        id: String,
+        col: i32,
+        row: i32,
+    },
     /// Сообщение в летопись.
     Say {
         text: String,
@@ -194,6 +201,10 @@ pub enum ClientMsg {
         scene_id: String,
         lighting: vision::Lighting,
     },
+    /// Пауза игры (мастер): игроки не двигают токены и не действуют.
+    SetPaused {
+        paused: bool,
+    },
     ToggleDoor {
         id: String,
     },
@@ -245,6 +256,10 @@ pub enum ClientMsg {
     FogAll {
         scene_id: String,
         reveal: bool,
+    },
+    /// Забыть память тумана сцены: игроки снова видят только то, что видят сейчас.
+    ResetExplored {
+        scene_id: String,
     },
 
     // --- только мастер: сцены и кампании ---
@@ -502,6 +517,15 @@ pub enum ServerMsg {
         scene_id: String,
         token: Token,
     },
+    /// Маршрут, по которому токен пойдёт в клетку `to` (с исходной клеткой).
+    /// `reachable: false` — туда не пройти (стены, нет движения, не его ход).
+    PathPreview {
+        token: String,
+        to: [i32; 2],
+        path: Vec<[i32; 2]>,
+        feet: u32,
+        reachable: bool,
+    },
     /// Маршрут с исходной клеткой и назначением. Пустой путь скрывает точки за туманом.
     TokenWalk {
         scene_id: String,
@@ -662,6 +686,10 @@ pub enum ServerMsg {
         scene_id: String,
         vision: vision::VisionView,
     },
+    /// Мастер поставил игру на паузу или снял её.
+    Paused {
+        paused: bool,
+    },
     /// Намерение отклонено (нет прав, ошибка в формуле…).
     Denied {
         reason: String,
@@ -778,6 +806,9 @@ pub struct RoomInfo {
 #[ts(export)]
 pub struct TableView {
     pub me: Me,
+    /// Игра на паузе: игроки не двигают токены и не действуют.
+    #[serde(default)]
+    pub paused: bool,
     /// Сцена, которую показывает клиент (у игрока — всегда активная).
     pub content: SceneContent,
     /// Заметки мастера на этой сцене (игрокам — всегда пусто).
@@ -1085,6 +1116,11 @@ pub struct Token {
     /// Монстр бестиария (id) — для карточки с атаками.
     #[serde(default)]
     pub stat: Option<String>,
+    /// Заготовка (НПЦ мастера), из которой поставлен токен: по ней система
+    /// берёт КЗ и атаки. Сама заготовка игрокам не уходит.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub template: Option<String>,
     /// Хиты словом для игроков, которым точные хиты не положены («ранен»).
     #[serde(default)]
     pub health: Option<String>,
@@ -1155,6 +1191,9 @@ pub struct TokenDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub vision: Option<vision::TokenVision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub template: Option<String>,
 }
 
 /// Картинка-объект на сцене (мебель, декор); координаты — пиксели сцены.
@@ -1268,7 +1307,8 @@ pub type TokenTemplate = Actor<TemplateData>;
 /// Тип записи персонажа для заготовок токенов.
 pub const NPC_KIND: &str = "npc";
 
-/// Как выглядит токен заготовки.
+/// Как выглядит токен заготовки. НПЦ — та же заготовка с неполным листом:
+/// хиты, заметки, существо бестиария и данные системы (у D&D — КЗ и атаки).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1277,9 +1317,44 @@ pub struct TemplateData {
     pub color: String,
     /// Подпись в списке: «ПО ¼ · маленький», «NPC мира».
     pub note: String,
+    #[serde(default, skip_serializing_if = "TemplateNpc::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub npc: TemplateNpc,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Неполный лист НПЦ в заготовке; токену при постановке переходят хиты и бестиарий.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TemplateNpc {
+    /// Существо бестиария, из которого сделан НПЦ (иллюстрация, скорость, спасброски).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stat: Option<String>,
+    /// Ресурсы токена (у D&D — `hp`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub resources: std::collections::BTreeMap<String, combat::ResourceValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub bars: Vec<String>,
+    /// Заметки мастера: кто это, что знает, чего хочет.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub notes: String,
+    /// Данные системы (у D&D — `{ ac, attacks }`); ядро их не разбирает.
+    #[serde(default, skip_serializing_if = "SystemData::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub data: SystemData,
+}
+
+impl TemplateNpc {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TemplateDraft {
@@ -1287,6 +1362,13 @@ pub struct TemplateDraft {
     pub size: u8,
     pub color: String,
     pub note: String,
+    /// Портрет НПЦ (загруженная картинка мира) — им же рисуется токен.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub img: Option<String>,
+    #[serde(default, skip_serializing_if = "TemplateNpc::is_empty")]
+    #[ts(optional, as = "Option<_>")]
+    pub npc: TemplateNpc,
 }
 
 // ---------------------------------------------------------------------------

@@ -87,6 +87,10 @@ pub struct Sheet {
     pub details: Details,
     /// Шаг конструктора, на котором остановились (1–9).
     pub step: u8,
+    /// Формы, которые назначил мастер; меняет их только мастер.
+    pub forms: Vec<HeroForm>,
+    /// id текущей формы; пусто — свой облик.
+    pub form: String,
 }
 
 impl Default for Sheet {
@@ -123,8 +127,35 @@ impl Default for Sheet {
             resources_spent: Default::default(),
             details: Details::default(),
             step: 1,
+            forms: Vec::new(),
+            form: String::new(),
         }
     }
+}
+
+/// Форма героя (облик зверя, превращение): её назначает мастер, выбирает владелец.
+/// Личность, инвентарь, опыт, хиты и место в инициативе остаются героя.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export, export_to = "dnd5e/")]
+pub struct HeroForm {
+    pub id: String,
+    pub name: String,
+    /// Существо бестиария, из которого взяты значения (`wolf`), или пусто.
+    pub beast: String,
+    /// Облик токена: иллюстрация существа или загруженная картинка.
+    pub image: Option<Portrait>,
+    /// Характеристики формы: Сил, Лвк, Тел, Инт, Мдр, Хар (0 — своя).
+    pub scores: [u8; 6],
+    pub ac: Option<u8>,
+    pub speed: Option<u8>,
+    pub darkvision: Option<u16>,
+    /// Временные хиты при принятии формы.
+    pub temp_hp: u16,
+    /// Атаки формы.
+    pub attacks: Vec<Attack>,
+    /// Оставить и оружейные атаки героя.
+    pub keep_weapons: bool,
 }
 
 /// Выбранная черта и что в ней выбрано.

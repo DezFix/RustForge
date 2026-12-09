@@ -174,6 +174,10 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
         new.color = prev.color.clone();
     }
     new.step = new.step.clamp(1, 9);
+    new.forms = super::forms::clean(std::mem::take(&mut new.forms));
+    if !new.forms.iter().any(|f| f.id == new.form) {
+        new.form.clear();
+    }
 
     // Вид, класс, предыстория.
     let species = rules::species(&new.species);

@@ -793,6 +793,7 @@ impl GameSystem for WasmSystem {
                 owner: hero.owner.clone(),
                 draft: false,
                 folder: None,
+                look: None,
             },
             darkvision: card.darkvision,
             resources: card

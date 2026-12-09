@@ -1,6 +1,7 @@
 // Текстуры доски: картинки мира, портреты галереи, иллюстрации вики.
 import { Texture } from 'pixi.js'
 import type { Portrait } from '../../protocol/Portrait'
+import { wikiArtUrl } from '../../wiki/art'
 
 export class Textures {
   #cache = new Map<string, Promise<Texture>>()
@@ -14,6 +15,10 @@ export class Textures {
   /** Портрет героя из галереи или загруженная картинка. */
   portrait(p: Portrait): Promise<Texture> {
     if (p.kind === 'upload') return this.asset(p.asset)
+    if (p.kind === 'art') {
+      const url = wikiArtUrl(p.article)
+      return url ? this.image(`wiki:${url}`, () => url) : Promise.reject(new Error('нет иллюстрации'))
+    }
     return this.image(`gallery:${p.id}`, () => `/portraits/${p.id}.webp`)
   }
 

@@ -626,9 +626,9 @@ fn monster_article(m: &Monster) -> Article {
         })
         .collect();
     let mut body = format!(
-        "*{} {}, {}*\n\n{}\n\n| Сил | Лвк | Тел | Инт | Мдр | Хар |\n|---|---|---|---|---|---|\n| {} |\n",
-        m.size,
-        m.kind,
+        "*{}, размер {}, {}*\n\n{}\n\n| Сил | Лвк | Тел | Инт | Мдр | Хар |\n|---|---|---|---|---|---|\n| {} |\n",
+        capitalized(&m.kind),
+        m.size.to_lowercase(),
         m.alignment,
         m.summary,
         mods.join(" | ")
@@ -726,7 +726,7 @@ pub fn filters(a: &Article) -> rustforge_wiki::Filters {
 
 /// Атака из текста действия: «… +7 к попаданию … Попадание: 11 (2d6+4) …»
 /// или «спасбросок Ловкости Сл 12, 17 (5d6) урона».
-fn attack_of(n: &content::Named) -> Option<MonsterAttack> {
+pub(crate) fn attack_of(n: &content::Named) -> Option<MonsterAttack> {
     let t = &n.text;
     // «Рукопашная атака: +7», «Дальнобойная атака:* +4».
     let bonus = t.find("атака").and_then(|i| {
@@ -784,3 +784,11 @@ fn attack_of(n: &content::Named) -> Option<MonsterAttack> {
 #[cfg(test)]
 #[path = "articles_tests.rs"]
 mod tests;
+
+/// Первая буква заглавной: «аберрация» → «Аберрация».
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}

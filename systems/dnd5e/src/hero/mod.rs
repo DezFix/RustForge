@@ -5,6 +5,7 @@
 //! «откуда цифры». [`sanitize`] проверяет присланный лист и отбрасывает
 //! недопустимое; [`random`] собирает готового героя; [`level_up`] повышает уровень.
 
+pub mod forms;
 mod progress;
 mod random;
 mod roll;
@@ -291,7 +292,9 @@ pub fn carried_weight(sheet: &Sheet) -> f32 {
 pub fn derive(sheet: &Sheet) -> Derived {
     let ctx = Ctx::new(sheet);
     let level = ctx.level;
-    let scores = ctx.scores();
+    let own_scores = ctx.scores();
+    let form = forms::active(sheet);
+    let scores = forms::scores(form, own_scores);
     let mods: [i8; 6] = scores.map(modifier);
     let m = |a: Ability| i32::from(mods[a.index()]);
     let prof = prof_bonus(level);
@@ -418,7 +421,8 @@ pub fn derive(sheet: &Sheet) -> Derived {
 
     // --- хиты ---
     let hit_die = ctx.class.map_or(8, |c| c.hit_die);
-    let con = m(Ability::Con);
+    // Хиты в форме остаются свои: считаются по своему Телосложению.
+    let con = i32::from(modifier(own_scores[Ability::Con.index()]));
     let mut hp = (i32::from(hit_die) + con).max(1);
     for gain in sheet.hp_rolls.iter().take(usize::from(level - 1)) {
         hp += (i32::from(*gain) + con).max(1);
@@ -593,6 +597,7 @@ pub fn derive(sheet: &Sheet) -> Derived {
         issues: Vec::new(),
     };
     d.issues = issues(&ctx, &d);
+    forms::apply(form, &mut d);
     d.actions = crate::casting::hero_actions(sheet, &d);
     d
 }

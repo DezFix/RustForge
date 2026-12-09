@@ -139,7 +139,7 @@
       {/if}
       <span class="sp"></span>
       <div class="pop-wrap">
-        <button class="b sm ghost sq opener" onclick={() => (menu = menu === c.id ? null : c.id)} title="Кампания: переименовать, в архив, поделиться по сети, удалить" aria-label="Меню кампании">⋯</button>
+        <button class="b sm ghost sq opener" onclick={() => (menu = menu === c.id ? null : c.id)} title="Кампания: переименовать, в архив, поделиться по сети, удалить" aria-label="Меню кампании"><Icon name="more" size={15} /></button>
         {#if menu === c.id}
           <div class="pop right" role="menu">
             <button role="menuitem" onclick={() => { menu = null; renaming = { kind: 'campaign', id: c.id, name: c.name } }}>Переименовать</button>

@@ -36,11 +36,11 @@
   }
 </script>
 
-<div class="ph">Бестиарий</div>
+<div class="ph">Заготовки</div>
 <div class="body">
   <div class="search">
     <Icon name="search" size={15} />
-    <input bind:value={query} placeholder="монстры, NPC…" aria-label="Поиск по библиотеке" />
+    <input bind:value={query} placeholder="поиск заготовки…" aria-label="Поиск по библиотеке" />
     <button class="add" onclick={() => (adding = !adding)} title="Новая заготовка"><Icon name={adding ? 'close' : 'plus'} size={15} /></button>
   </div>
 

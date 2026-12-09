@@ -85,7 +85,7 @@
 </script>
 
 <section class="atmo glass" aria-label="Пульт атмосферы">
-  <header><h3>Атмосфера</h3><button class="b ghost sq" aria-label="Закрыть пульт" onclick={onClose}><Icon name="close" size={16} /></button></header>
+  <header><h3>Атмосфера</h3><button class="b ghost sq" title="Закрыть" aria-label="Закрыть пульт" onclick={onClose}><Icon name="close" size={16} /></button></header>
   <div class="switch">
     <button class="b" class:on={tab === 'weather'} onclick={() => (tab = 'weather')}>Погода</button>
     <button class="b" class:on={tab === 'light'} onclick={() => (tab = 'light')}>Свет и двери</button>

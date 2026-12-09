@@ -103,9 +103,9 @@
   <label class="b file" class:busy>
     <Icon name="image" size={16} />
     {busy ? 'Загружаем…' : scene.map ? 'Заменить карту…' : 'Загрузить карту…'}
-    <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange={pick} disabled={busy} />
+    <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,.dd2vtt,.uvtt,.df2vtt" onchange={pick} disabled={busy} />
   </label>
-  {#if scene.map}<div class="dim small sub">{scene.map.width}×{scene.map.height} px</div>{/if}
+  <div class="dim small sub">{scene.map ? `${scene.map.width}×${scene.map.height} px · ` : ""}Можно и файл Universal VTT (.dd2vtt, .uvtt): придут сетка, стены, двери и свет.</div>
 
   {#if scene.mapKind !== 'world'}
   <form onsubmit={apply}>
@@ -153,6 +153,11 @@
   <p class="sub dim small">{darkness >= 50 ? 'Темно: без света и тёмного зрения ничего не видно.' : darkness > 0 ? 'Сумерки: видно, но тускло.' : 'Светло.'}</p>
   <label class="chk"><input type="checkbox" checked={lighting.fog} onchange={(e) => actions.setLighting({ fog: (e.currentTarget as HTMLInputElement).checked })} />Туман войны</label>
   <label class="chk"><input type="checkbox" checked={lighting.vision} onchange={(e) => actions.setLighting({ vision: (e.currentTarget as HTMLInputElement).checked })} />Динамическое зрение токенов</label>
+  {#if lighting.vision}
+    <p class="sub dim small">Память тумана: игроки видят карту там, где уже побывали, но не тех, кто там сейчас.</p>
+    <button class="b" title="Игроки снова видят только то, что видят их токены сейчас"
+      onclick={() => link.send({ type: 'resetExplored', sceneId: scene.id })}>Сбросить память тумана</button>
+  {/if}
   {#if lighting.fog}
     <div class="row fogrow">
       <button class="b grow" onclick={() => actions.fogAll(true)}>Открыть всё</button>

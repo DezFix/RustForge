@@ -1,0 +1,124 @@
+//! Призыв существ по заклинаниям SRD 5.2: какое заклинание кого призывает,
+//! на какое расстояние и на какой срок. Призванный — токен существа бестиария,
+//! связанный с героем (данные `summon` в токене): его видит мастер, водит
+//! владелец героя.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::casting::ActionChoice;
+use crate::content;
+
+/// Правило заклинания призыва.
+#[derive(Debug, Clone, Copy)]
+pub struct SummonRule {
+    pub spell: &'static str,
+    /// id существ бестиария на выбор.
+    pub creatures: &'static [&'static str],
+    /// Дальность от героя, фт.
+    pub range: u16,
+    /// Срок в минутах игрового времени; `None` — пока не отпустят.
+    pub minutes: Option<u32>,
+    /// Вне боя можно ритуалом, без ячейки.
+    pub ritual: bool,
+}
+
+/// Заклинания, которые ставят существо на карту. Остальные призывы SRD 5.2
+/// («Призыв животных» и т. п.) создают области духов, а не существ.
+const RULES: &[SummonRule] = &[
+    SummonRule {
+        spell: "find-familiar",
+        creatures: &[
+            "owl", "cat", "bat", "raven", "hawk", "frog", "lizard", "octopus", "rat", "spider",
+            "weasel",
+        ],
+        range: 10,
+        minutes: None,
+        ritual: true,
+    },
+    SummonRule {
+        spell: "find-steed",
+        // Большое ездовое животное; блока «Потусторонний скакун» в бестиарии
+        // нет, поэтому берутся характеристики выбранного животного.
+        creatures: &["warhorse", "riding-horse", "camel", "dire-wolf", "elk"],
+        range: 30,
+        minutes: None,
+        ritual: false,
+    },
+    SummonRule {
+        spell: "phantom-steed",
+        creatures: &["riding-horse"],
+        range: 30,
+        minutes: Some(60),
+        ritual: true,
+    },
+];
+
+pub fn rule(spell: &str) -> Option<&'static SummonRule> {
+    RULES.iter().find(|r| r.spell == spell)
+}
+
+/// Существа на выбор с русскими именами из бестиария.
+pub fn choices(rule: &SummonRule) -> Vec<ActionChoice> {
+    rule.creatures
+        .iter()
+        .filter_map(|id| creature(id))
+        .map(|m| ActionChoice {
+            id: m.id.clone(),
+            name: m.name.clone(),
+        })
+        .collect()
+}
+
+pub fn creature(id: &str) -> Option<&'static content::Monster> {
+    content::monsters().iter().find(|m| m.id == id)
+}
+
+/// Ключ данных призыва в токене.
+pub const SUMMON: &str = "summon";
+
+/// Кто и чем призвал существо (данные системы в токене).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct Summon {
+    /// id героя-призывателя.
+    pub hero: String,
+    pub hero_name: String,
+    /// id заклинания.
+    pub spell: String,
+    pub spell_name: String,
+    /// Минута календаря кампании, когда существо исчезнет; `None` — пока не отпустят.
+    #[serde(default)]
+    pub until: Option<u32>,
+    /// «до отмены», «до 09:30, день 2».
+    pub term: String,
+}
+
+/// Срок словами по минуте календаря кампании.
+pub fn term(until: Option<u32>) -> String {
+    match until {
+        None => "пока не отпустят".into(),
+        Some(m) => format!(
+            "до {:02}:{:02}, день {}",
+            (m / 60) % 24,
+            m % 60,
+            m / (24 * 60) + 1
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_summon_creature_is_in_the_bestiary() {
+        for r in RULES {
+            assert!(crate::rules::spell(r.spell).is_some(), "{}", r.spell);
+            assert_eq!(choices(r).len(), r.creatures.len(), "{}", r.spell);
+        }
+        assert_eq!(term(Some(9 * 60 + 30)), "до 09:30, день 1");
+        assert_eq!(term(Some(24 * 60 + 5)), "до 00:05, день 2");
+    }
+}

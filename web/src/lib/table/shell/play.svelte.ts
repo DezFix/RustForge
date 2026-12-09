@@ -119,9 +119,16 @@ export class Play {
       return
     }
     // Цель и область подставляются позже: оставить их местами в шаблоне.
-    const run = fill(template, { record, lang, vars: { actor, action: a.id, target: '$target', placement: '$placement' } })
+    const run = fill(template, { record, lang, vars: { actor, action: a.id, target: '$target', placement: '$placement', cell: '$cell', choice: '$choice' } })
     const source = this.tokenOf(actor)
     if (!source) return this.table.flash(NO_TOKEN)
+    if (a.aim === 'cell') {
+      if (!a.choices.length) return this.table.flash('Призывать некого.')
+      this.table.attackPick = null
+      this.table.areaTemplate = null
+      this.table.summonPick = { hero: actor, label: a.name, choices: a.choices, choice: a.choices[0].id, run }
+      return
+    }
     if (a.aim === 'area' && a.area) {
       this.table.attackPick = null
       this.table.placedArea = null

@@ -73,7 +73,7 @@
 </script>
 
 <div class="search">
-  {#if pack}<button class="b sm ghost" onclick={() => { pack = null; query = '' }} aria-label="Ко всем пакетам"><Icon name="back" size={14} /></button>{/if}
+  {#if pack}<button class="b sm ghost" onclick={() => { pack = null; query = '' }} aria-label="Ко всем пакетам" title="Ко всем пакетам"><Icon name="back" size={14} /></button>{/if}
   <input class="f" placeholder={pack ? `Поиск: ${pack.label}` : 'Поиск по всем пакетам'} bind:value={query} aria-label="Поиск в компендиуме" />
   <button class="b sm" onclick={onWiki} title="Полная вики: фильтры по кругу, школе, классу, опасности (K)">Вики</button>
 </div>

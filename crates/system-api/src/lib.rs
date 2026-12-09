@@ -216,6 +216,10 @@ pub struct SceneData {
     pub mechanisms: Vec<rustforge_protocol::mechanism::Mechanism>,
     /// Открытые клетки тумана.
     pub revealed: HashSet<[i32; 2]>,
+    /// Память тумана: клетки, которые уже видели токены игроков.
+    pub explored: HashSet<[i32; 2]>,
+    /// Отпечаток вида, по которому память тумана уже обновлена.
+    pub explored_key: Option<u64>,
     /// Отпечаток последнего вида сцены, отправленного мастеру.
     pub vision_key: Option<u64>,
     /// Последняя картинка карты под туманом: (имя, JPEG).
@@ -234,6 +238,8 @@ impl SceneData {
             lights: Vec::new(),
             mechanisms: Vec::new(),
             revealed: HashSet::new(),
+            explored: HashSet::new(),
+            explored_key: None,
             vision_key: None,
             fog_cache: Arc::default(),
         }
@@ -418,6 +424,8 @@ pub struct World {
     pub players: Vec<Player>,
     pub chat: VecDeque<ChatEntry>,
     pub next_chat: u32,
+    /// Игра на паузе (мастер): система не даёт игрокам действовать.
+    pub paused: bool,
     pub rng: fastrand::Rng,
     /// Игровая система мира: правила, листы, бой по правилам.
     pub system: Arc<dyn GameSystem>,

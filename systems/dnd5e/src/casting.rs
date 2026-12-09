@@ -122,6 +122,17 @@ pub enum ActionAim {
     Token,
     /// Шаблон области на карте.
     Area,
+    /// Клетка на карте и выбор из `choices` (призыв существа).
+    Cell,
+}
+
+/// Вариант выбора для действия (существо призыва).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct ActionChoice {
+    pub id: String,
+    pub name: String,
 }
 
 /// Действие героя из общего списка системы.
@@ -150,6 +161,9 @@ pub struct HeroAction {
     /// Ресурс хода, который тратит действие в бою: `action`, `bonus`, `reaction`.
     #[serde(default)]
     pub cost: String,
+    /// Из чего выбирать для `aim: cell` (существа призыва).
+    #[serde(default)]
+    pub choices: Vec<ActionChoice>,
 }
 
 /// Ресурсы хода D&D 5e.
@@ -203,6 +217,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             level: 0,
             unavailable: None,
             cost: ACTION.into(),
+            choices: Vec::new(),
         });
     }
     out.push(HeroAction {
@@ -216,6 +231,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         level: 0,
         unavailable: None,
         cost: ACTION.into(),
+        choices: Vec::new(),
     });
     let mut spells: Vec<_> = known_spells(s)
         .iter()
@@ -224,6 +240,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
     spells.sort_by(|a, b| a.level.cmp(&b.level).then_with(|| a.name.cmp(&b.name)));
     for sp in spells {
         let area = area_rule(&sp.id);
+        let summon = crate::summons::rule(&sp.id);
         let mut detail = vec![if sp.level == 0 {
             "заговор".to_owned()
         } else {
@@ -241,7 +258,9 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             group: ActionGroup::Spell,
             name: sp.name.clone(),
             detail: detail.join(" · "),
-            aim: if area.is_some() {
+            aim: if summon.is_some() {
+                ActionAim::Cell
+            } else if area.is_some() {
                 ActionAim::Area
             } else if sp.attack && sp.damage.is_some() {
                 ActionAim::Token
@@ -254,8 +273,13 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             }),
             ranged: sp.range != "Касание",
             level: sp.level,
-            unavailable: slot_for(s, d, sp.level).err(),
+            unavailable: if summon.is_some_and(|r| r.ritual) {
+                None
+            } else {
+                slot_for(s, d, sp.level).err()
+            },
             cost: cost.into(),
+            choices: summon.map(crate::summons::choices).unwrap_or_default(),
         });
     }
     for it in &s.inventory {
@@ -300,6 +324,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             level: 0,
             unavailable,
             cost: cost.into(),
+            choices: Vec::new(),
         });
     }
     out

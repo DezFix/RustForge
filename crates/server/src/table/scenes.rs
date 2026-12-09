@@ -122,7 +122,8 @@ impl Table {
         };
         let traps = sd.stop_at_trap(t, &mut path, &|n, t| inner.system.trap_fires(n, t));
         let view = super::vision::View::new(sd, &inner);
-        let public_path = if !t.hidden && path.iter().copied().all(|cell| view.sees_cell(cell)) {
+        let mut public_path = if !t.hidden && path.iter().copied().all(|cell| view.sees_cell(cell))
+        {
             path.clone()
         } else {
             Vec::new()
@@ -130,7 +131,10 @@ impl Table {
         let scene_id = sd.scene.id.clone();
         let mut token = t.clone();
         [token.col, token.row] = *path.last().expect("маршрут содержит начало");
-        self.save_walk(&mut inner, (si, ti), &token, &path, &traps, None)?;
+        if self.save_walk(&mut inner, (si, ti), &mut token, &mut path, &traps, None)? > 0 {
+            public_path.truncate(path.len());
+        }
+        self.hold_plates(&mut inner, id, path.len().saturating_sub(1));
         self.send(Outbound::to(
             Visibility::Master,
             ServerMsg::TokenWalk {
@@ -429,7 +433,7 @@ impl Table {
         Ok(())
     }
 
-    fn set_grid(&self, scene_id: &str, mut grid: Grid) -> R {
+    pub(super) fn set_grid(&self, scene_id: &str, mut grid: Grid) -> R {
         let ok = (10..=500).contains(&grid.size)
             && (1..=100).contains(&grid.feet)
             && (1..=300).contains(&grid.cols)
@@ -779,6 +783,13 @@ impl Table {
             return Err("У заготовки должно быть имя.".into());
         }
         check_size_color(d.size, &d.color)?;
+        if d.img
+            .as_ref()
+            .is_some_and(|asset| inner.store.asset_path(asset).is_none())
+        {
+            return Err("Картинка портрета не найдена.".into());
+        }
+        let npc = npc_sheet(&*inner.system, d.npc)?;
         let id = match id {
             Some(id) if inner.templates.iter().any(|t| t.id == id) => id,
             other => inner.fresh_id(other)?,
@@ -796,7 +807,9 @@ impl Table {
                 size: d.size,
                 color: d.color,
                 note: d.note.trim().chars().take(60).collect(),
+                npc,
             },
+            img: d.img,
             // Правка заготовки не выкладывает её из папки.
             folder,
             ..Default::default()
@@ -992,4 +1005,36 @@ pub(super) fn fit_cells(grid: &mut Grid, map: Option<&MapImage>) {
     let h = (f64::from(map.height) - f64::from(grid.offset_y)).max(1.0);
     grid.cols = ((w / dx).ceil() as u32).clamp(1, 300);
     grid.rows = ((h / dy).ceil() as u32).clamp(1, 300);
+}
+
+/// Наибольший неполный лист НПЦ (данные системы) в байтах JSON.
+const MAX_NPC_SHEET: usize = 16 * 1024;
+
+/// Неполный лист НПЦ: ресурсы — только известные системе, числа в пределах,
+/// заметки и данные системы — не длиннее предела.
+fn npc_sheet(
+    system: &dyn rustforge_system_api::GameSystem,
+    mut npc: rustforge_protocol::TemplateNpc,
+) -> Result<rustforge_protocol::TemplateNpc, String> {
+    let defs = system.resources();
+    npc.resources
+        .retain(|id, _| defs.iter().any(|r| &r.id == id));
+    for v in npc.resources.values_mut() {
+        v.max = v.max.min(9999);
+        v.current = v.current.min(v.max);
+        v.temp = v.temp.min(9999);
+    }
+    npc.bars.retain(|b| npc.resources.contains_key(b));
+    npc.bars.dedup();
+    npc.bars.truncate(rustforge_protocol::combat::MAX_BARS);
+    npc.stat = npc
+        .stat
+        .map(|s| s.trim().chars().take(64).collect::<String>())
+        .filter(|s| !s.is_empty());
+    npc.notes = npc.notes.trim().chars().take(4000).collect();
+    let size = serde_json::to_vec(&npc.data).map_or(usize::MAX, |v| v.len());
+    if size > MAX_NPC_SHEET {
+        return Err("Лист НПЦ слишком большой.".into());
+    }
+    Ok(npc)
 }

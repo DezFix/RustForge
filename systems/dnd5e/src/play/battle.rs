@@ -1110,11 +1110,17 @@ impl BattleChanges for Changes {
 
 pub(crate) trait BattleWorld {
     fn battle_source(&self, actor: &str, id: &str) -> R<(usize, Token)>;
+    /// Лист НПЦ токена (из заготовки мастера).
+    fn npc(&self, t: &Token) -> Option<crate::npc::NpcSheet>;
     fn armor(&self, t: &Token) -> i32;
     fn attack_rule(&self, caster: &Token, attack: AttackChoice) -> R<AttackRule>;
 }
 
 impl BattleWorld for World {
+    fn npc(&self, t: &Token) -> Option<crate::npc::NpcSheet> {
+        crate::npc::NpcSheet::of_token(&self.templates, t)
+    }
+
     fn battle_source(&self, actor: &str, id: &str) -> R<(usize, Token)> {
         let (si, ti) = self.find_token(id).ok_or("Выберите источник действия.")?;
         let scene = &self.scenes[si];
@@ -1147,6 +1153,7 @@ impl BattleWorld for World {
         let base = self
             .hero_on(t)
             .map(|c| i32::from(c.derived.ac))
+            .or_else(|| self.npc(t).map(|n| i32::from(n.ac)))
             .or_else(|| monster(t).map(|m| i32::from(m.ac)))
             .unwrap_or(10);
         base + cover(t) + if has(t, "shield") { 5 } else { 0 }
@@ -1205,6 +1212,23 @@ impl BattleWorld for World {
                 })
             }
             AttackChoice::Monster(name) => {
+                if let Some(a) = self
+                    .npc(caster)
+                    .and_then(|n| n.attacks.into_iter().find(|a| a.name == name))
+                {
+                    return Ok(AttackRule {
+                        name,
+                        bonus: i32::from(a.bonus),
+                        damage: a.damage,
+                        kind: damage_kind(&a.kind.to_lowercase()).into(),
+                        ranged: a.range > 5,
+                        range: Some(if a.range > 5 {
+                            (a.range, a.range)
+                        } else {
+                            (5, 5)
+                        }),
+                    });
+                }
                 let id = caster.stat.as_deref().ok_or("Нет такого монстра.")?;
                 let article = self
                     .wiki
@@ -1297,7 +1321,7 @@ pub(crate) fn spend_cast_slot(world: &World, edits: &mut Changes, slot: Option<(
     edits.heroes.insert(index, hero_record(&hero));
 }
 
-fn known_spell(hero: &Character, id: &str) -> bool {
+pub(crate) fn known_spell(hero: &Character, id: &str) -> bool {
     crate::casting::known_spells(&hero.sheet)
         .iter()
         .any(|spell| spell == id)
@@ -1644,11 +1668,12 @@ pub(crate) fn walking_speed(world: &World, token: &Token) -> u16 {
 }
 
 /// Нет токена героя на активной сцене.
-const NO_TOKEN: &str = "Поставьте героя на активную сцену: действие идёт от его токена.";
+pub(crate) const NO_TOKEN: &str = "Поставьте героя на активную сцену: действие идёт от его токена.";
 
 impl Ctx<'_> {
     /// Действие героя из общего списка: атака, заклинание или предмет.
     /// Цель и шаблон области присылает клиент, всё остальное решает сервер.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn use_action(
         &self,
         actor: &str,
@@ -1656,6 +1681,8 @@ impl Ctx<'_> {
         action: &str,
         target: Option<String>,
         placement: Option<PlacedArea>,
+        cell: Option<[i32; 2]>,
+        choice: Option<String>,
     ) -> R {
         let (found, token) = {
             let inner = self.lock();
@@ -1700,6 +1727,19 @@ impl Ctx<'_> {
                     attack: AttackChoice::Weapon(id.parse().map_err(|_| "Нет такой атаки.")?),
                 },
             ),
+            ("spell", crate::casting::ActionAim::Cell) => {
+                let cell = cell.ok_or("Выберите клетку на карте.")?;
+                let choice = choice.ok_or("Выберите, кого призвать.")?;
+                let token = token.ok_or(NO_TOKEN)?;
+                let rule = crate::summons::rule(id).ok_or("Это заклинание никого не призывает.")?;
+                // Ритуал вне боя не стоит ни ячейки, ни ресурса хода.
+                let ritual = rule.ritual && self.lock().combat.is_none();
+                let cost =
+                    rules::spell(id).map_or(crate::casting::ACTION, crate::casting::spell_cost);
+                self.with_cost(actor, Some(&token), cost, || {
+                    self.summon(actor, hero, rule, &choice, cell, &token, ritual)
+                })
+            }
             ("spell", crate::casting::ActionAim::Area) => self.battle_act(
                 actor,
                 BattleAction::Area {
@@ -1807,6 +1847,8 @@ impl Ctx<'_> {
         let base = inner.armor(&t) - cover(&t) - if has(&t, "shield") { 5 } else { 0 };
         let mut parts = vec![if inner.hero_on(&t).is_some() {
             format!("{base} лист героя")
+        } else if inner.npc(&t).is_some() {
+            format!("{base} лист НПЦ")
         } else if monster(&t).is_some() {
             format!("{base} бестиарий")
         } else {

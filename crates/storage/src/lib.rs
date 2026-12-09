@@ -359,6 +359,9 @@ impl Store {
             store.conn.execute("DELETE FROM fog WHERE id = ?1", [id])?;
             store
                 .conn
+                .execute("DELETE FROM fog WHERE id = ?1", [explored_key(id)])?;
+            store
+                .conn
                 .execute("DELETE FROM scenes WHERE id = ?1", [id])?;
             update(store)
         })
@@ -593,6 +596,13 @@ impl Store {
     pub fn save_fog(&self, scene_id: &str, cells: &[[i32; 2]]) -> Result<()> {
         self.put(Kind::Fog, scene_id, None, &cells)
     }
+    /// Память тумана сцены: клетки, которые уже видели токены игроков.
+    pub fn explored(&self, scene_id: &str) -> Result<Vec<[i32; 2]>> {
+        self.fog(&explored_key(scene_id))
+    }
+    pub fn save_explored(&self, scene_id: &str, cells: &[[i32; 2]]) -> Result<()> {
+        self.save_fog(&explored_key(scene_id), cells)
+    }
 
     // --- летопись ---
 
@@ -783,6 +793,11 @@ pub fn is_sound_asset(name: &str) -> bool {
             })
 }
 
+/// Ключ памяти тумана сцены в таблице тумана.
+fn explored_key(scene_id: &str) -> String {
+    format!("{scene_id}#explored")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -804,6 +819,7 @@ mod tests {
             legacy_hp: None,
             conditions: Vec::new(),
             stat: None,
+            template: None,
             health: None,
             system: Default::default(),
             effects: Vec::new(),

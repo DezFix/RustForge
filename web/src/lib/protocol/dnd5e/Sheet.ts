@@ -4,6 +4,7 @@ import type { AbilityMethod } from "./AbilityMethod";
 import type { Coins } from "./Coins";
 import type { Details } from "./Details";
 import type { FeatPick } from "./FeatPick";
+import type { HeroForm } from "./HeroForm";
 import type { HitPoints } from "./HitPoints";
 import type { InventoryItem } from "./InventoryItem";
 import type { Skill } from "./Skill";
@@ -51,4 +52,12 @@ slotsUsed: [number, number, number, number, number, number, number, number, numb
 /**
  * Шаг конструктора, на котором остановились (1–9).
  */
-step: number, };
+step: number, 
+/**
+ * Формы, которые назначил мастер; меняет их только мастер.
+ */
+forms: Array<HeroForm>, 
+/**
+ * id текущей формы; пусто — свой облик.
+ */
+form: string, };

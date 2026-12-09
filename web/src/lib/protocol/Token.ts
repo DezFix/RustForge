@@ -43,6 +43,11 @@ conditions: Array<string>,
  */
 stat: string | null, 
 /**
+ * Заготовка (НПЦ мастера), из которой поставлен токен: по ней система
+ * берёт КЗ и атаки. Сама заготовка игрокам не уходит.
+ */
+template?: string, 
+/**
  * Хиты словом для игроков, которым точные хиты не положены («ранен»).
  */
 health: string | null, effects: Array<TimedEffect>, concentration?: Concentration, 

@@ -88,6 +88,8 @@ pub struct WorldData {
     pub players: Vec<PlayerSnap>,
     pub chat: Vec<ChatEntry>,
     pub next_chat: u32,
+    /// Игра на паузе.
+    pub paused: bool,
     /// Состояние генератора случайных чисел мира.
     pub rng: u64,
     /// Текущее время, мс.
@@ -131,6 +133,10 @@ pub enum StoreOp {
     SaveToken {
         scene: String,
         token: Box<Token>,
+    },
+    /// Убрать токен (призванное существо отпустили).
+    DeleteToken {
+        id: String,
     },
     SaveObject {
         scene: String,
@@ -497,6 +503,7 @@ mod host {
                     .collect(),
                 chat: world.chat.iter().cloned().collect(),
                 next_chat: world.next_chat,
+                paused: world.paused,
                 rng: world.rng.get_seed(),
                 now: crate::now_ms(),
                 ids: fastrand::u64(..),
@@ -556,6 +563,7 @@ mod host {
                 Self::SaveRecipe { id, value } => store.save_recipe(id, value),
                 Self::DeleteRecipe { id } => store.delete_recipe(id),
                 Self::SaveToken { scene, token } => store.save_token(scene, token),
+                Self::DeleteToken { id } => store.delete_token(id),
                 Self::SaveObject { scene, object } => store.save_object(scene, object),
                 Self::SaveNote { scene, note } => store.save_note(scene, note),
                 Self::SaveWall { scene, wall } => store.save_wall(scene, wall),

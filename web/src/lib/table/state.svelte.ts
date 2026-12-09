@@ -95,7 +95,7 @@ export class TableState {
   /** Рисунки сцены (видят все на сцене). */
   drawings = $state<Drawing[]>([])
   /** Туман и зрение: что видят игроки (у мастера — для предпросмотра). */
-  vision = $state<VisionView>({ revealed: [], eyes: [], lights: [], doors: [] })
+  vision = $state<VisionView>({ revealed: [], eyes: [], lights: [], doors: [], explored: [] })
   library = $state<Library | null>(null)
   templates = $state<TokenTemplate[]>([])
   /** Таблицы случайных результатов (только у мастера). */
@@ -108,6 +108,8 @@ export class TableState {
   chat = $state<ChatEntry[]>([])
   /** Линейки других участников (своя рисуется локально). */
   rulers = $state<Record<string, Ruler>>({})
+  /** Ответ сервера на предпросмотр маршрута перетаскиваемого токена. */
+  pathPreview = $state<{ token: string; to: [number, number]; path: [number, number][]; feet: number; reachable: boolean } | null>(null)
   pings = $state<MapPing[]>([])
   notice = $state<string | null>(null)
   /** Вики: оглавление (null — ещё не запрошено), результаты поиска, открытая статья. */
@@ -127,6 +129,8 @@ export class TableState {
   combat = $state<CombatView | null>(null)
   combatReward = $state<CombatReward | null>(null)
   movement = $state<MovementView | null>(null)
+  /** Мастер поставил игру на паузу. */
+  paused = $state(false)
   /** Шаблоны областей других участников. */
   areas = $state<Record<string, { color: string; area: PlacedArea }>>({})
   /** Статьи вики, уже приходившие (монстры для карточек токенов). */
@@ -138,6 +142,8 @@ export class TableState {
   areaPreviewRequest = $state(0)
   areaPreview = $state<{ request: number; area: PlacedArea; targets: string[] } | null>(null)
   /** Ждём щелчка по цели: действие героя (`hero` + `action`) или атака монстра. */
+  /** Призыв: существо выбрано, ждём щелчок по клетке. `run` — намерение с `$cell`. */
+  summonPick = $state<{ hero: string; label: string; choices: { id: string; name: string }[]; choice: string; run: unknown } | null>(null)
   attackPick = $state<{ source: string; attack?: AttackChoice; hero?: string; run?: unknown } | null>(null)
   /** КЗ и скорость токенов, как их посчитал сервер. */
   defense = $state<Record<string, TokenDefense>>({})
@@ -162,6 +168,7 @@ export class TableState {
       this.placedArea = null
       this.areaPreview = null
       this.attackPick = null
+      this.summonPick = null
       this.battleVisuals = []
     }
     this.scene = c.scene
@@ -194,6 +201,7 @@ export class TableState {
     switch (msg.type) {
       case 'snapshot':
         this.me = msg.table.me
+        this.paused = msg.table.paused ?? false
         this.#show(msg.table.content)
         this.notes = msg.table.notes
         this.library = msg.table.library
@@ -233,6 +241,9 @@ export class TableState {
         break
       case 'tokenUpsert':
         if (this.#here(msg.sceneId)) upsert(this.tokens, msg.token)
+        break
+      case 'pathPreview':
+        this.pathPreview = { token: msg.token, to: msg.to, path: msg.path, feet: msg.feet, reachable: msg.reachable }
         break
       case 'tokenWalk':
         if (this.#here(msg.sceneId)) {
@@ -372,6 +383,10 @@ export class TableState {
       case 'combat':
         this.combat = msg.combat
         break
+      case 'paused':
+        this.paused = msg.paused
+        if (!this.me?.isMaster) this.flash(msg.paused ? 'Мастер поставил игру на паузу.' : 'Игра продолжается.')
+        break
       case 'movement':
         this.movement = msg.movement
         break
@@ -458,6 +473,7 @@ export class TableState {
 
   /** Доступно ли перемещение по карте в текущем ходу. */
   canWalk(t: Token): boolean {
+    if (this.paused && !this.me?.isMaster) return false
     return !shopOf(t) && this.canMove(t) && (!this.inCombat || this.turnMovement?.token === t.id)
   }
 

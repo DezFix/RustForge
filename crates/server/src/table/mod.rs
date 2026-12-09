@@ -22,6 +22,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 mod travel;
+mod uvtt;
 mod vision;
 #[cfg(test)]
 mod vision_tests;
@@ -79,6 +80,8 @@ pub struct Table {
     plugins: RwLock<Arc<rustforge_systems::Plugins>>,
     /// Открытые записи летописи для хуков плагинов.
     pending_chat: Mutex<Vec<ChatEntry>>,
+    /// Сам стол — для отложенных дел (плита под идущим токеном).
+    me: std::sync::Weak<Table>,
 }
 
 struct Inner {
@@ -90,6 +93,9 @@ struct Inner {
     /// Бой в том виде, в каком его уже получили игроки.
     shown_combat: Option<rustforge_protocol::combat::CombatView>,
     shown_movement: movement::ShownMovement,
+    /// Токены, которые ещё идут по маршруту на экране, и когда дойдут:
+    /// нажимные плиты их пока не чувствуют.
+    walking: HashMap<String, std::time::Instant>,
     next_conn: ConnId,
     /// Включённые плагины и параметры мира.
     plugins: plugins::PluginState,
@@ -151,6 +157,7 @@ impl Table {
                 drawings: store.drawings(&scene.id)?,
                 mechanisms: store.mechanisms(&scene.id)?,
                 revealed: store.fog(&scene.id)?.into_iter().collect(),
+                explored: store.explored(&scene.id)?.into_iter().collect(),
                 ..SceneData::new(scene)
             });
         }
@@ -213,6 +220,7 @@ impl Table {
             combat,
             chat,
             next_chat,
+            paused: false,
             rng: fastrand::Rng::new(),
             players,
             system: system.clone(),
@@ -264,6 +272,7 @@ impl Table {
             shown_sound: HashMap::new(),
             shown_combat: None,
             shown_movement: Default::default(),
+            walking: Default::default(),
             next_conn: 0,
         };
         // Бой из сохранения до ресурсов хода: участникам без них — полный ход.
@@ -280,7 +289,7 @@ impl Table {
         }
         inner.shown = inner.content_for(inner.active_scene(), false);
         inner.shown_combat = inner.combat_view(false);
-        Ok(Arc::new(Self {
+        Ok(Arc::new_cyclic(|me| Self {
             read_only,
             inner: Mutex::new(inner),
             system,
@@ -288,6 +297,7 @@ impl Table {
             online_tx: watch::Sender::new(Vec::new()),
             plugins: RwLock::new(Arc::new(rustforge_systems::Plugins::new())),
             pending_chat: Mutex::new(Vec::new()),
+            me: me.clone(),
         }))
     }
 
@@ -520,6 +530,7 @@ impl Table {
             .collect();
         let skip = chat.len().saturating_sub(CHAT_ON_JOIN);
         TableView {
+            paused: inner.paused,
             me,
             content: inner.content_for(sd, is_master),
             notes: if is_master {
@@ -574,10 +585,15 @@ impl Table {
             return;
         }
         let is_master = actor == MASTER_ID;
+        if !is_master && paused_blocks(&msg) && self.lock().paused {
+            self.deny(actor, Err("Игра на паузе.".into()));
+            return;
+        }
         let move_token = matches!(&msg, ClientMsg::MoveToken { .. });
         let result = match msg {
             ClientMsg::Join { .. } | ClientMsg::Resume { .. } | ClientMsg::Pong { .. } => Ok(()),
             ClientMsg::MoveToken { id, col, row } => self.move_token(actor, &id, col, row),
+            ClientMsg::PreviewPath { id, col, row } => self.preview_path(actor, &id, col, row),
             ClientMsg::Say { text, audience } => self.say(actor, text, audience),
             ClientMsg::Roll {
                 formula,
@@ -664,6 +680,11 @@ impl Table {
             | ClientMsg::AreaTemplate { .. }) => self.combat_act(actor, msg),
             ClientMsg::System(msg) => self.system.act(self, actor, msg),
             _ if !is_master => Err("Это может только мастер.".to_owned()),
+            ClientMsg::SetPaused { paused } => {
+                self.lock().paused = paused;
+                self.send(Outbound::to(Visibility::All, ServerMsg::Paused { paused }));
+                Ok(())
+            }
             ClientMsg::SetAtmosphere {
                 scene_id,
                 atmosphere,
@@ -679,7 +700,8 @@ impl Table {
             | ClientMsg::DeleteLight { .. }
             | ClientMsg::SetLighting { .. }
             | ClientMsg::Fog { .. }
-            | ClientMsg::FogAll { .. }) => self.vision_act(msg),
+            | ClientMsg::FogAll { .. }
+            | ClientMsg::ResetExplored { .. }) => self.vision_act(msg),
             msg @ (ClientMsg::CreateMechanism { .. }
             | ClientMsg::UpdateMechanism { .. }
             | ClientMsg::DeleteMechanism { .. }
@@ -696,6 +718,11 @@ impl Table {
         self.deny(actor, result);
         // Хуки плагинов — после ответа участнику и без замка стола.
         self.drain_chat_hooks();
+    }
+
+    /// Игра на паузе.
+    pub fn paused(&self) -> bool {
+        self.lock().paused
     }
 
     /// Мир открыт только для чтения.
@@ -1001,4 +1028,21 @@ pub(super) fn with_folder(
         .find(|i| i.id == article.meta.id)
         .and_then(|i| i.folder.clone());
     article
+}
+
+/// Что игроку нельзя, пока игра на паузе: двигать токены и действовать.
+/// Чат, кубики, линейка, пинг и рисунки остаются. Свои намерения система
+/// проверяет сама по `World::paused`.
+fn paused_blocks(msg: &ClientMsg) -> bool {
+    matches!(
+        msg,
+        ClientMsg::MoveToken { .. }
+            | ClientMsg::PreviewPath { .. }
+            | ClientMsg::ToggleDoor { .. }
+            | ClientMsg::UseMechanism { .. }
+            | ClientMsg::ChatButton { .. }
+            | ClientMsg::AreaTemplate { .. }
+            | ClientMsg::JoinCombat { .. }
+            | ClientMsg::Travel { .. }
+    )
 }

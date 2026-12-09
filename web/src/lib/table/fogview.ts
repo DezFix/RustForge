@@ -63,6 +63,20 @@ export class FogView {
     ctx.fillStyle = `rgba(5, 4, 10, ${alpha})`
     ctx.fillRect(0, 0, this.dark.width, this.dark.height)
     ctx.globalCompositeOperation = 'destination-out'
+    const explored = o.vision.explored ?? []
+    if (vision && !o.master && explored.length > 0) {
+      // Память тумана: где уже были, карта видна сквозь полумрак, но без токенов.
+      ctx.setTransform(k, 0, 0, k, 0, 0)
+      ctx.filter = `blur(${Math.max(1, o.grid.size * k * 0.12)}px)`
+      ctx.globalAlpha = 0.45
+      ctx.fillStyle = '#fff'
+      ctx.beginPath()
+      for (const [col, row] of explored) cellPath(ctx, o.grid, col, row)
+      ctx.fill()
+      ctx.globalAlpha = 1
+      ctx.filter = 'none'
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+    }
     if (vision) {
       const isDark = darkness >= 0.5
       for (const eye of o.vision.eyes) {

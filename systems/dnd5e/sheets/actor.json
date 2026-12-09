@@ -49,7 +49,9 @@
    "hero": "$actor",
    "action": "$action",
    "target": "$target",
-   "placement": "$placement"
+   "placement": "$placement",
+   "cell": "$cell",
+   "choice": "$choice"
   },
   "groups": [
    {

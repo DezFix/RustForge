@@ -7,6 +7,7 @@
   import type { Intent } from '../intent'
   import type { HeroActions } from './heroes'
   import { findBackground, findClass, findSpecies } from './srd'
+  import Icon from '../ui/Icon.svelte'
   import SheetFields from '../sheet/SheetFields.svelte'
   import { fill, get, render, set, tr, type Scope, type SheetCtx } from '../sheet/layout'
   import StepAbilities from './steps/StepAbilities.svelte'
@@ -91,7 +92,7 @@
     {#each steps as st, i (st.id)}
       {@const n = i + 1}
       <button class="stp" class:on={n === step} class:done={done(n)} onclick={() => go(n)}>
-        <span class="n">{done(n) ? '✓' : n}</span>
+        <span class="n">{#if done(n)}<Icon name="check" size={12} />{:else}{n}{/if}</span>
         <span class="t">{t(st.label)}{#if value(n)}<span class="v">{value(n)}</span>{/if}</span>
       </button>
     {/each}
@@ -126,10 +127,10 @@
     {/if}
 
     <div class="nav">
-      {#if step > 1}<button class="b" onclick={() => go(step - 1)}>← {t(steps[step - 2].label)}</button>{/if}
+      {#if step > 1}<button class="b" onclick={() => go(step - 1)}><Icon name="back" size={14} />{t(steps[step - 2].label)}</button>{/if}
       <span class="sp"></span>
-      {#if step < last}<button class="b primary next" onclick={() => go(step + 1)}>{t(steps[step].label)} →</button>
-      {:else if !cur.component}<button class="b primary next" onclick={onSheet}>К листу →</button>{/if}
+      {#if step < last}<button class="b primary next" onclick={() => go(step + 1)}>{t(steps[step].label)}<Icon name="chevr" size={14} /></button>
+      {:else if !cur.component}<button class="b primary next" onclick={onSheet}>К листу<Icon name="chevr" size={14} /></button>{/if}
     </div>
   </main>
 </div>

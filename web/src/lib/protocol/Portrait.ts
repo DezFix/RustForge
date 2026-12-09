@@ -3,4 +3,4 @@
 /**
  * Портрет героя.
  */
-export type Portrait = { "kind": "gallery", id: string, } | { "kind": "upload", asset: string, };
+export type Portrait = { "kind": "gallery", id: string, } | { "kind": "upload", asset: string, } | { "kind": "art", article: string, };
