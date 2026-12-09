@@ -120,6 +120,8 @@
   let muted = $state(false)
   let preview = $state<AudioTrack>()
   let pendingSound = $state<AudioTrack>()
+  /** Радиус звука, который ставится на карту, футы. */
+  let pendingRadius = 30
   let selectedSource = $state('')
   let wikiOpen = $state(false)
   let helpOpen = $state(false)
@@ -346,6 +348,11 @@
   }
 
   function openAtmosphere(tab: 'weather' | 'sound' | 'light') {
+    // Звук живёт во вкладке «Звук» боковой панели, погода и свет — в окне «Атмосфера».
+    if (tab === 'sound') {
+      ui.tab = 'sound'
+      return
+    }
     ui.windows.open('atmo', 'atmo', 'Атмосфера', { tab }, { w: 380, h: 600 })
   }
 
@@ -449,7 +456,7 @@
   function placeSound(at: Pt) {
     const track = pendingSound
     if (!track) return
-    sound?.audioAction({ kind: 'saveSource', source: { track, x: at.x, y: at.y, radius: 40, enabled: true, hidden: true } })
+    sound?.audioAction({ kind: 'saveSource', source: { track, x: at.x, y: at.y, radius: pendingRadius, enabled: true, hidden: false } })
     selectedSource = track.id
     pendingSound = undefined
   }
@@ -888,7 +895,7 @@
         ready: soundReady, muted, previewId: preview?.id,
         toggle: () => sound?.toggle(),
         audio: (a) => sound?.audioAction(a),
-        place: (t) => (pendingSound = t),
+        place: (t, r) => { pendingRadius = r; pendingSound = t },
         preview: (t) => { if (t) void sound?.enable(); preview = t },
       }}
       onSheet={openSheet} onArticle={openArticle} onHeroes={() => (desk = { screen: 'list' })} onParty={isMaster ? openParty : undefined} onEncounter={isMaster ? openEncounter : undefined} onWiki={() => (wikiOpen = true)}
@@ -972,11 +979,11 @@
           <LayersPanel {table} {link} onChange={() => master.history.touch()} />
         </div>
       {:else if win.kind === 'atmo' && master && isMaster && table.scene}
-        <AtmospherePanel weatherOn={table.pluginOn('weather')} scene={table.scene} lights={table.lights} walls={table.walls} {link} tab={(win.data?.tab as 'weather' | 'sound' | 'light') ?? 'weather'} bind:selectedSource
+        <AtmospherePanel weatherOn={table.pluginOn('weather')} only="scene" scene={table.scene} lights={table.lights} walls={table.walls} {link} tab={(win.data?.tab as 'weather' | 'sound' | 'light') ?? 'weather'} bind:selectedSource
           roster={table.roster} reports={table.playbackReports}
           onClose={() => { preview = undefined; ui.windows.close(win.id) }} onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
           onLight={(light, patch) => master.actions.updateLight(light, patch)} onWall={(wall, patch) => master.actions.updateWall(wall, patch)}
-          onAudio={(a) => sound?.audioAction(a)} onPlace={(track) => (pendingSound = track)}
+          onAudio={(a) => sound?.audioAction(a)} onPlace={(track, r) => { pendingRadius = r; pendingSound = track }}
           onPreview={(track) => { if (track) void sound?.enable(); preview = track }} previewId={preview?.id} />
       {:else if win.kind === 'props' && master && isMaster}
         <div class="pad">

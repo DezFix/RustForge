@@ -65,7 +65,7 @@
       previewId?: string
       toggle: () => void
       audio: (a: AudioAction) => void
-      place: (t: AudioTrack) => void
+      place: (t: AudioTrack, radius: number) => void
       preview: (t?: AudioTrack) => void
     }
     onSheet: (hero: string) => void
@@ -122,6 +122,8 @@
   })
 
   let query = $state('')
+  /** Статья журнала, которую мастер собирается удалить (второй щелчок подтверждает). */
+  let dropArticle = $state('')
   $effect(() => {
     void current.id
     query = ''
@@ -271,10 +273,19 @@
             {#if list.length}
               <div class="folder"><Icon name={s.icon} size={14} />{s.name}</div>
               {#each list as a (a.id)}
-                <button class="item lnk" onclick={() => onArticle(a.id)}>
-                  <span class="nm">{a.title}<small>{a.subtitle || a.summary}</small></span>
-                  {#if isMaster && !a.visible}<span class="badge">скрыта</span>{/if}
-                </button>
+                <div class="jrow">
+                  <button class="item lnk" onclick={() => onArticle(a.id)}>
+                    <span class="nm">{a.title}<small>{a.subtitle || a.summary}</small></span>
+                    {#if isMaster && !a.visible}<span class="badge">скрыта</span>{/if}
+                  </button>
+                  {#if isMaster}
+                    {#if dropArticle === a.id}
+                      <button class="b sm ember" onclick={() => { link.send({ type: 'wikiDelete', id: a.id }); dropArticle = '' }} title="Удалить статью навсегда">Удалить?</button>
+                    {:else}
+                      <button class="b sq ghost" onclick={() => (dropArticle = a.id)} title="Удалить статью" aria-label="Удалить «{a.title}»"><Icon name="trash" size={13} /></button>
+                    {/if}
+                  {/if}
+                </div>
               {/each}
             {/if}
           {/each}
@@ -292,7 +303,7 @@
             </button>
           </div>
           {#if isMaster && master && table.scene}
-            <AtmospherePanel scene={table.scene} lights={table.lights} walls={table.walls} {link} tab="sound" bind:selectedSource
+            <AtmospherePanel only="sound" scene={table.scene} lights={table.lights} walls={table.walls} {link} tab="sound" bind:selectedSource
               roster={table.roster} reports={table.playbackReports}
               onClose={() => (ui.tab = 'chat')} onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
               onLight={(light, patch) => master.actions.updateLight(light, patch)} onWall={(wall, patch) => master.actions.updateWall(wall, patch)}
@@ -370,6 +381,8 @@
   .lib { max-height: 45%; display: flex; flex-direction: column; border-top: 1px solid var(--seam); overflow: auto; }
   .b.on { border-color: var(--brass); }
   .row { display: flex; gap: 4px; margin-bottom: 6px; }
+  .jrow { display: flex; align-items: center; gap: 4px; }
+  .jrow .item { flex: 1; min-width: 0; }
   .col { display: flex; flex-direction: column; gap: 6px; padding: 6px 2px; }
   .sect { margin: 10px 2px 0; font: 600 11px var(--sans); letter-spacing: .8px; text-transform: uppercase; color: var(--brass); border-bottom: 1px solid var(--line); padding-bottom: 3px; }
   .col.exit { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }

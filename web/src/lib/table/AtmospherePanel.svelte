@@ -15,17 +15,19 @@
   import { daylight } from './daylight'
   import { AMBIENT_PREFIX, ambientTracks } from './ambient'
 
-  let { scene, lights, walls, link, tab = $bindable('weather'), selectedSource = $bindable(''), weatherOn = false,
+  let { scene, lights, walls, link, tab = $bindable('weather'), selectedSource = $bindable(''), weatherOn = false, only,
     onClose, onLight, onWall, onChange, onAudio, onPlace, onPreview, previewId, roster, reports }: {
     scene: Scene; lights: Light[]; walls: Wall[]; link: TableLink
     tab?: 'weather' | 'sound' | 'light'; selectedSource?: string
     /** Включён плагин «Погода» — тогда можно выбрать осадки. */
     weatherOn?: boolean
+    /** `sound` — только звук (вкладка «Звук»), `scene` — погода, свет и двери (окно «Атмосфера»). */
+    only?: 'sound' | 'scene'
     onClose: () => void; onLight: (light: Light, patch: Partial<Light>) => void
     onWall: (wall: Wall, patch: Partial<Wall>) => void
     onChange: (change: Partial<Atmosphere>, darkness?: number) => void
     onAudio: (action: AudioAction) => void
-    onPlace: (track: AudioTrack) => void; onPreview: (track?: AudioTrack) => void
+    onPlace: (track: AudioTrack, radius: number) => void; onPreview: (track?: AudioTrack) => void
     previewId?: string
     roster: PlayerPublic[]
     reports: Record<string, Extract<ServerMsg, { type: 'playbackReport' }>>
@@ -42,6 +44,10 @@
   let busy = $state(false)
   let error = $state('')
   let address = $state('')
+  /** Где играть новый звук: на всю сцену (плейлист) или точкой на карте. */
+  let where = $state<'scene' | 'map'>('scene')
+  let radius = $state(30)
+  $effect(() => { if (only === 'scene' && tab === 'sound') tab = 'weather'; if (only === 'sound') tab = 'sound' })
   const labels: Record<PlaybackStatus, string> = {
     muted: 'Звук выключен', loading: 'Загрузка', playing: 'Воспроизводится',
     failed: 'Ошибка воспроизведения', ended: 'Завершено',
@@ -95,12 +101,14 @@
 </script>
 
 <section class="atmo glass" aria-label="Пульт атмосферы">
-  <header><h3>Атмосфера</h3><button class="b ghost sq" title="Закрыть" aria-label="Закрыть пульт" onclick={onClose}><Icon name="close" size={16} /></button></header>
+  <header><h3>{only === 'sound' ? 'Звук' : 'Атмосфера'}</h3><button class="b ghost sq" title="Закрыть" aria-label="Закрыть пульт" onclick={onClose}><Icon name="close" size={16} /></button></header>
+  {#if only !== 'sound'}
   <div class="switch">
     <button class="b" class:on={tab === 'weather'} onclick={() => (tab = 'weather')}>Погода</button>
     <button class="b" class:on={tab === 'light'} onclick={() => (tab = 'light')}>Свет и двери</button>
-    <button class="b" class:on={tab === 'sound'} onclick={() => (tab = 'sound')}>Звук</button>
+    {#if !only}<button class="b" class:on={tab === 'sound'} onclick={() => (tab = 'sound')}>Звук</button>{/if}
   </div>
+  {/if}
   {#if tab === 'weather'}
     <div class="row presets">
       {#each daylight as preset (preset.name)}
@@ -143,36 +151,50 @@
       </div>
     {:else}<p class="dim">На сцене нет дверей.</p>{/each}
   {:else}
+    <h4>Добавить звук</h4>
     <form class="draft" onsubmit={(e) => { e.preventDefault(); addAmbient() }}>
-      <label class="upload">Встроенный фон (зациклен)
-        <select class="f" bind:value={ambientId}>
+      <div class="row">
+        <select class="f grow" aria-label="Встроенный фон" bind:value={ambientId}>
           {#each ambientTracks as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
         </select>
-      </label>
-      <button class="b">Выбрать фон</button>
+        <button class="b">Выбрать</button>
+      </div>
     </form>
-    <label class="upload">{busy ? 'Загрузка…' : 'Загрузить звук WAV, MP3 или Ogg'}
-      <input type="file" aria-label="Загрузить звук" accept=".mp3,.ogg,.wav,audio/mpeg,audio/ogg,audio/wav" disabled={busy} onchange={upload} />
-    </label>
-    <form class="draft" onsubmit={(e) => { e.preventDefault(); addLink() }}>
-      <label class="upload">Прямая HTTPS-ссылка на файл .mp3/.ogg (не YouTube)
-        <input class="f" type="text" inputmode="url" placeholder="https://…" bind:value={address} />
+    <details class="more">
+      <summary>Свой файл или ссылка</summary>
+      <label class="upload">{busy ? 'Загрузка…' : 'Загрузить WAV, MP3 или Ogg'}
+        <input type="file" aria-label="Загрузить звук" accept=".mp3,.ogg,.wav,audio/mpeg,audio/ogg,audio/wav" disabled={busy} onchange={upload} />
       </label>
-      <button class="b" disabled={busy || !address.trim()}>Добавить по ссылке</button>
-    </form>
+      <form class="draft" onsubmit={(e) => { e.preventDefault(); addLink() }}>
+        <input class="f" type="text" inputmode="url" aria-label="Ссылка на аудиофайл" placeholder="https://…/файл.mp3 (не YouTube)" bind:value={address} />
+        <button class="b" disabled={busy || !address.trim()}>Добавить по ссылке</button>
+      </form>
+    </details>
     {#if error}<p role="status">{error}</p>{/if}
     {#if pending}
       {@const track = pending}
-      <div class="draft">
+      {@const isUrl = track.asset.startsWith('https://')}
+      <div class="draft card">
         <input class="f" aria-label="Название звука" maxlength="80" bind:value={pending.name} />
+        <div class="where">
+          <label><input type="radio" bind:group={where} value="scene" /> На всю сцену — слышат все</label>
+          <label class:off={isUrl}><input type="radio" bind:group={where} value="map" disabled={isUrl} /> Точкой на карте — слышно рядом</label>
+          {#if where === 'map' && !isUrl}
+            <label class="field">Радиус, фт <input class="f num" type="number" min="5" max="1000" step="5" bind:value={radius} /></label>
+          {/if}
+        </div>
+        <label><input type="checkbox" bind:checked={pending.looping} /> По кругу</label>
         <div class="row">
-          <button class="b" onclick={() => onPreview(previewId === track.id ? undefined : track)}>{previewId === track.id ? 'Остановить прослушивание' : 'Прослушать'}</button>
-          <button class="b" disabled={!track.name.trim()} onclick={() => { onPreview(); onAudio({ kind: 'saveTrack', track: { ...track } }); pending = undefined }}>В плейлист</button>
-          {#if !track.asset.startsWith('https://')}<button class="b" disabled={!track.name.trim()} onclick={() => { onPreview(); onPlace({ ...track, looping: true }); pending = undefined }}>На карту</button>{/if}
+          <button class="b" onclick={() => onPreview(previewId === track.id ? undefined : track)}>{previewId === track.id ? 'Стоп' : 'Прослушать'}</button>
+          {#if where === 'map' && !isUrl}
+            <button class="b primary" disabled={!track.name.trim()} onclick={() => { onPreview(); onPlace({ ...track }, Math.max(5, radius || 30)); pending = undefined }}>Поставить на карту</button>
+          {:else}
+            <button class="b primary" disabled={!track.name.trim()} onclick={() => { onPreview(); onAudio({ kind: 'saveTrack', track: { ...track } }); onAudio({ kind: 'play', id: track.id }); pending = undefined }}>Включить на сцене</button>
+          {/if}
         </div>
       </div>
     {/if}
-    <h4>Плейлист <button class="b ghost" disabled={!audio?.playback} onclick={() => onAudio({ kind: 'stop' })}>Стоп</button></h4>
+    <h4>На всю сцену <button class="b ghost" disabled={!audio?.playback} onclick={() => onAudio({ kind: 'stop' })}>Стоп</button></h4>
     {#each audio?.playlist ?? [] as track (track.id)}
       <div class="track">
         <div class="line">
@@ -186,7 +208,7 @@
           <label>Громкость <input type="range" min="0" max="100" value={track.volume}
             onchange={(e) => onAudio({ kind: 'saveTrack', track: { ...track, volume: num(e) } })} /></label>
           <label><input type="checkbox" checked={track.looping} onchange={(e) => onAudio({ kind: 'saveTrack', track: { ...track, looping: e.currentTarget.checked } })} /> Повтор</label>
-          {#if !track.asset.startsWith('https://')}<button class="b ghost" onclick={() => onPlace({ ...track, id: newId(), looping: true })}>На карту</button>{/if}
+          {#if !track.asset.startsWith('https://')}<button class="b ghost" onclick={() => onPlace({ ...track, id: newId(), looping: true }, 30)}>На карту</button>{/if}
         </div>
         {#if track.asset.startsWith('https://') && audio?.playback?.track === track.id && track.volume > 0}
           <h4>Воспроизведение у игроков</h4>
@@ -197,7 +219,7 @@
         {/if}
       </div>
     {:else}<p class="dim">Плейлист пуст.</p>{/each}
-    <h4>Звук на карте</h4>
+    <h4>Звуки на карте</h4>
     {#if audio?.sources.length}
       <select class="f" aria-label="Источник звука" bind:value={selectedSource}>
         <option value="">Выбрать источник</option>
@@ -237,5 +259,11 @@
   input[type=color] { background: none; border: 1px solid var(--seam2); cursor: pointer; }
   .num { width: 104px; }
   .upload { display: grid; gap: 7px; font: 14px var(--serif); color: var(--brass-hi); }
+  .more summary { cursor: pointer; color: var(--dim); font-size: 13px; }
+  .more[open] { display: grid; gap: 6px; }
+  .card { border: 1px solid var(--line); border-radius: 5px; padding: 8px; background: #0003; }
+  .where { display: grid; gap: 4px; }
+  .where .off { opacity: .5; }
+  .grow { flex: 1; min-width: 0; }
   .draft, .track { display: grid; gap: 5px; border-bottom: 1px solid var(--seam); padding-bottom: 7px; }
 </style>
