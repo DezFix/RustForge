@@ -1097,7 +1097,7 @@
   .over { position: absolute; inset: 0; z-index: 100; pointer-events: none; }
   .over > :global(*) { pointer-events: auto; }
   .tl { position: absolute; left: 8px; top: 8px; z-index: 20; pointer-events: none; }
-  .nav-slot { position: absolute; left: 100px; top: 58px; right: calc(var(--side) + 10px); z-index: 20; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; pointer-events: none; }
+  .nav-slot { position: absolute; left: 100px; top: 8px; right: calc(var(--side) + 10px); z-index: 20; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; pointer-events: none; }
   .nav-slot > :global(*) { pointer-events: auto; }
   .nav-slot.world { left: 8px; }
   .saved { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px 2px 8px; }
@@ -1118,7 +1118,7 @@
   .opt input { width: 34px; background: none; border: 0; color: var(--text); font: inherit; text-align: right; }
   .tl :global(.col .opt) { width: 40px; height: 32px; }
   .notice { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 6px 16px; background: #000d; border: 1px solid var(--brass); border-radius: 4px; color: var(--brass-hi); font-size: 14px; }
-  .hint { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 18; padding: 5px 14px; background: #000d; border: 1px solid var(--accent); border-radius: 4px; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 460px); }
+  .hint { position: absolute; left: calc(50% + 60px); top: 8px; transform: translateX(-50%); z-index: 18; padding: 5px 14px; background: #000d; border: 1px solid var(--accent); border-radius: 4px; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 520px); }
   .hint b { color: #ffb27a; font-weight: 600; }
   .hint.tpl { top: auto; bottom: 72px; left: calc((100% - var(--side)) / 2); }
   .text-in { position: fixed; z-index: 70; transform: translate(-4px, -50%); }
