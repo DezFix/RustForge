@@ -553,10 +553,12 @@ impl MovementPlan {
             .filter(|s| s.kind == rustforge_protocol::SurfaceKind::Slow)
             .map(|s| [s.col, s.row])
             .collect();
-        let mut best = HashMap::from([(origin, 0u32)]);
-        let mut queue = BinaryHeap::from([Reverse((0u32, origin))]);
-        while let Some(Reverse((distance, from))) = queue.pop() {
-            if best.get(&from).copied() != Some(distance) {
+        // При равной длине выбираем маршрут с меньшим числом диагоналей:
+        // иначе герой «рисует» зигзаг из равнозначных путей.
+        let mut best = HashMap::from([(origin, (0u32, 0u32))]);
+        let mut queue = BinaryHeap::from([Reverse((0u32, 0u32, origin))]);
+        while let Some(Reverse((distance, diagonals, from))) = queue.pop() {
+            if best.get(&from).copied() != Some((distance, diagonals)) {
                 continue;
             }
             if destination == Some(from) {
@@ -584,15 +586,20 @@ impl MovementPlan {
                     1
                 };
                 let next = distance + cost;
-                if steps.is_some_and(|s| next > s) || best.get(&to).is_some_and(|&d| d <= next) {
+                let next_diag = diagonals + u32::from(offset[0] != 0 && offset[1] != 0);
+                if steps.is_some_and(|s| next > s)
+                    || best
+                        .get(&to)
+                        .is_some_and(|&(d, diag)| d < next || (d == next && diag <= next_diag))
+                {
                     continue;
                 }
-                best.insert(to, next);
+                best.insert(to, (next, next_diag));
                 plan.parents.insert(to, from);
                 if !plan.cells.contains(&to) {
                     plan.cells.push(to);
                 }
-                queue.push(Reverse((next, to)));
+                queue.push(Reverse((next, next_diag, to)));
             }
         }
         plan
