@@ -44,6 +44,10 @@ pub enum Dnd5eMsg {
     FinishCharacter {
         id: String,
     },
+    /// Мастер подтверждает героя игрока для игры.
+    ApproveCharacter {
+        id: String,
+    },
     DeleteCharacter {
         id: String,
     },
@@ -73,6 +77,24 @@ pub enum Dnd5eMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         subclass: Option<String>,
+        /// Новые заговоры и заклинания, выбранные в окне прокачки.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        cantrips: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        spells: Option<Vec<String>>,
+        /// Новое распределение характеристик (повышение или черта).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        base: Option<[u8; 6]>,
+        /// Выбранные черты уровня.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        feats: Option<Vec<crate::sheet::FeatPick>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        expertise: Option<Vec<crate::srd::Skill>>,
     },
     /// Бросок с листа героя: формулу считает сервер.
     SheetRoll {
@@ -241,6 +263,11 @@ mod tests {
                 id: "hero".into(),
                 roll_hp: false,
                 subclass: None,
+                cantrips: None,
+                spells: None,
+                base: None,
+                feats: None,
+                expertise: None,
             }
         );
         assert_eq!(ClientMsg::from(msg), core);

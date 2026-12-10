@@ -90,6 +90,9 @@ export function openMasterTable(): MasterTable {
       viewing = sceneId
       void resync()
     },
+    resync() {
+      void resync()
+    },
     async upload(file, sceneId) {
       const ext = file.name.split('.').pop()?.toLowerCase() ?? 'png'
       const bytes = new Uint8Array(await file.arrayBuffer())

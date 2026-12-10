@@ -17,6 +17,8 @@
     upload(file: File, sceneId?: string): Promise<MapImage | null>
     /** Показать у себя другую сцену. */
     view(sceneId: string): void
+    /** Перечитать состояние стола (например, после вселения в героя). */
+    resync(): void
   }
 </script>
 
@@ -110,6 +112,21 @@
   const ui = new TableUi()
   const play = $derived(new Play(table, link, ui))
   const isMaster = $derived(!!master && (table.me?.isMaster ?? false))
+  /** Герой, в которого вселился мастер: сцену показываем его глазами. */
+  let possessed = $state<string | null>(null)
+  let possessedSeen = false
+  $effect(() => {
+    const id = table.characters.find((c) => c.masterControlled)?.id ?? null
+    if (!possessedSeen) {
+      possessedSeen = true
+      possessed = id
+      return
+    }
+    if (id !== possessed) {
+      possessed = id
+      master?.resync()
+    }
+  })
   /** Слой правки сцены: доска в режиме чертежа (только мастер). */
   const editing = $derived(isMaster && !!ui.layerDef.edit)
   const tool = $derived<Tool>(ui.tool)
@@ -344,9 +361,10 @@
     ui.windows.open('request', 'request', 'Запросить бросок', { heroes: hero ? [hero] : [] }, { w: 360, h: 440 })
   }
 
-  function openArticle(id: string, kind: 'article' | 'item' = 'article') {
+  function openArticle(id: string, _kind: 'article' | 'item' = 'article') {
     const title = table.wikiCatalog?.find((a) => a.id === id)?.title ?? 'Статья'
-    ui.windows.open(`${kind}:${id}`, kind, title, { id }, { w: 560, h: 620 })
+    // Ссылки внутри статьи листают то же окно, а не плодят новые.
+    ui.windows.open('article', 'article', title, { id }, { w: 560, h: 620 })
   }
 
   function openAtmosphere(tab: 'weather' | 'sound' | 'light') {
@@ -363,6 +381,7 @@
     ui.windows.open('modules', 'modules', 'Управление модулями', undefined, { w: 540, h: 460 })
   }
   function openSettings() {
+    if (!isMaster) return
     ui.windows.open('settings', 'settings', 'Параметры', undefined, { w: 400, h: 380 })
   }
 
@@ -751,6 +770,8 @@
         onMoveLight={(l, x, y) => master?.actions.updateLight(l, { x, y })}
         onUseMechanism={useMechanism}
         onFog={(cells, reveal) => master?.actions.fog(cells, reveal)}
+        surfaceKind={ui.layer !== 'surface' ? null : ui.toolId === 'surfaceIce' ? 'ice' : ui.toolId === 'surfaceErase' ? null : 'slow'}
+        onSurface={(cells, kind) => table.scene && link.send({ type: 'setSurface', sceneId: table.scene.id, cells, kind })}
         onDelete={deleteSelection}
         onDraw={(drawing) => table.scene && link.send({ type: 'draw', sceneId: table.scene.id, id: null, drawing })}
         onEraseDrawing={(id) => link.send({ type: 'eraseDrawing', id })}
@@ -1076,7 +1097,7 @@
   .over { position: absolute; inset: 0; z-index: 100; pointer-events: none; }
   .over > :global(*) { pointer-events: auto; }
   .tl { position: absolute; left: 8px; top: 8px; z-index: 20; pointer-events: none; }
-  .nav-slot { position: absolute; left: 100px; top: 8px; right: calc(var(--side) + 10px); z-index: 20; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; pointer-events: none; }
+  .nav-slot { position: absolute; left: 100px; top: 58px; right: calc(var(--side) + 10px); z-index: 20; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; pointer-events: none; }
   .nav-slot > :global(*) { pointer-events: auto; }
   .nav-slot.world { left: 8px; }
   .saved { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px 2px 8px; }
@@ -1097,7 +1118,7 @@
   .opt input { width: 34px; background: none; border: 0; color: var(--text); font: inherit; text-align: right; }
   .tl :global(.col .opt) { width: 40px; height: 32px; }
   .notice { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 6px 16px; background: #000d; border: 1px solid var(--brass); border-radius: 4px; color: var(--brass-hi); font-size: 14px; }
-  .hint { position: absolute; left: 50%; top: 48px; transform: translateX(-50%); z-index: 25; padding: 5px 14px; background: #000d; border: 1px solid var(--accent); border-radius: 4px; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 460px); }
+  .hint { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 18; padding: 5px 14px; background: #000d; border: 1px solid var(--accent); border-radius: 4px; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 460px); }
   .hint b { color: #ffb27a; font-weight: 600; }
   .hint.tpl { top: auto; bottom: 72px; left: calc((100% - var(--side)) / 2); }
   .text-in { position: fixed; z-index: 70; transform: translate(-4px, -50%); }

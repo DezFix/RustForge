@@ -19,7 +19,7 @@ use crate::msg::Dnd5eMsg;
 type R = Result<(), String>;
 
 /// Сколько героев может завести один игрок.
-const MAX_HEROES_PER_PLAYER: usize = 10;
+const MAX_HEROES_PER_PLAYER: usize = 1;
 
 impl Ctx<'_> {
     pub(crate) fn place_library_hero(
@@ -50,6 +50,7 @@ impl Ctx<'_> {
             master_controlled: false,
             system: HeroData {
                 draft: false,
+                approved: true,
                 sheet,
                 derived,
             },
@@ -103,6 +104,12 @@ impl Ctx<'_> {
             Dnd5eMsg::RerollCharacter { id } => self.reroll_character(actor, &id),
             Dnd5eMsg::RollAbilities { id } => self.roll_character_abilities(actor, &id),
             Dnd5eMsg::FinishCharacter { id } => self.finish_character(actor, &id),
+            Dnd5eMsg::ApproveCharacter { id } => {
+                if actor != MASTER_ID {
+                    return Err("Подтвердить героя может только мастер.".into());
+                }
+                self.approve_character(&id)
+            }
             Dnd5eMsg::DeleteCharacter { id } => self.delete_character(actor, &id),
             Dnd5eMsg::ClaimCharacter { id } => self.set_owner(actor, &id, Some(actor.to_owned())),
             Dnd5eMsg::ReleaseCharacter { id } => self.set_owner(actor, &id, None),
@@ -120,7 +127,14 @@ impl Ctx<'_> {
                 id,
                 roll_hp,
                 subclass,
-            } => self.level_up_character(actor, &id, roll_hp, subclass),
+                cantrips,
+                spells,
+                base,
+                feats,
+                expertise,
+            } => self.level_up_character(
+                actor, &id, roll_hp, subclass, cantrips, spells, base, feats, expertise,
+            ),
             Dnd5eMsg::SheetRoll { id, roll, audience } => {
                 self.sheet_roll(actor, &id, roll, audience)
             }
@@ -133,12 +147,6 @@ impl Ctx<'_> {
         let id = inner.fresh_id(id)?;
         let is_master = actor == MASTER_ID;
         if !is_master
-            && inner.dnd().economy_active
-            && matches!(&start, CharacterStart::Import { .. })
-        {
-            return Err("В мире с экономикой героев из файла импортирует мастер.".into());
-        }
-        if !is_master
             && inner
                 .all_heroes()
                 .iter()
@@ -146,9 +154,10 @@ impl Ctx<'_> {
                 .count()
                 >= MAX_HEROES_PER_PLAYER
         {
-            return Err(format!(
-                "Не больше {MAX_HEROES_PER_PLAYER} героев на игрока."
-            ));
+            return Err(
+                "У игрока может быть только один герой. Удалите прежнего, чтобы создать нового."
+                    .into(),
+            );
         }
         let (sheet, draft) = match start {
             CharacterStart::Blank => {
@@ -163,7 +172,8 @@ impl Ctx<'_> {
             }
             CharacterStart::Random => {
                 let taken = inner.taken_gallery(None);
-                (random_sheet(&mut inner.rng, &taken), true)
+                // Случайный герой уже собран по правилам — конструктор не нужен.
+                (random_sheet(&mut inner.rng, &taken), false)
             }
             CharacterStart::Import { sheet } => {
                 let base = import_base(&sheet);
@@ -179,13 +189,16 @@ impl Ctx<'_> {
                 (s, draft)
             }
         };
+        let derived = derive(&sheet);
+        let draft = draft || !derived.issues.is_empty();
         let mut c = Character {
             id,
             owner: (!is_master).then(|| actor.to_owned()),
             master_controlled: false,
             system: HeroData {
                 draft,
-                derived: derive(&sheet),
+                approved: is_master && !draft,
+                derived,
                 sheet,
             },
             ..Default::default()
@@ -229,6 +242,8 @@ impl Ctx<'_> {
         if actor != MASTER_ID {
             new.xp = old.xp;
             new.inspiration = old.inspiration;
+        } else {
+            new.level_ready = hero::next_level_xp(new.level).is_some_and(|xp| new.xp >= xp);
         }
         if inner.dnd().economy_active
             && actor != MASTER_ID
@@ -332,7 +347,27 @@ impl Ctx<'_> {
         if let Some(issue) = inner.hero(i).derived.issues.first() {
             return Err(format!("Герой ещё не готов: {}", issue.text));
         }
-        let c = inner.edit_hero(i, |c| c.draft = false);
+        let master = actor == MASTER_ID;
+        let c = inner.edit_hero(i, |c| {
+            c.draft = false;
+            c.approved = c.approved || master;
+        });
+        inner.persist(|s| s.save_character(&c.id, &c));
+        drop(inner);
+        self.character_changed(&c);
+        Ok(())
+    }
+
+    fn approve_character(&self, id: &str) -> R {
+        let mut inner = self.lock();
+        let i = inner.hero_index(id).ok_or("Такого героя нет.")?;
+        if inner.hero(i).draft {
+            return Err("Герой ещё не доделан.".into());
+        }
+        if inner.hero(i).approved {
+            return Ok(());
+        }
+        let c = inner.edit_hero(i, |c| c.approved = true);
         inner.persist(|s| s.save_character(&c.id, &c));
         drop(inner);
         self.character_changed(&c);
@@ -408,8 +443,10 @@ impl Ctx<'_> {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
         let mut c = inner.hero(i);
-        if c.owner.is_none() || c.draft {
-            return Err("Передать управление можно только готовому герою игрока.".into());
+        if c.owner.is_none() || c.draft || !c.approved {
+            return Err(
+                "Передать управление можно только готовому подтверждённому герою игрока.".into(),
+            );
         }
         if c.master_controlled == master_controlled {
             return Ok(());
@@ -430,12 +467,18 @@ impl Ctx<'_> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn level_up_character(
         &self,
         actor: &str,
         id: &str,
         roll_hp: bool,
         subclass: Option<String>,
+        cantrips: Option<Vec<String>>,
+        spells: Option<Vec<String>>,
+        base: Option<[u8; 6]>,
+        feats: Option<Vec<crate::sheet::FeatPick>>,
+        expertise: Option<Vec<crate::srd::Skill>>,
     ) -> R {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
@@ -444,8 +487,18 @@ impl Ctx<'_> {
             return Err("Сначала завершите создание героя.".into());
         }
         let sheet = &current.sheet;
-        if actor != MASTER_ID && hero::next_level_xp(sheet.level).is_none_or(|xp| sheet.xp < xp) {
-            return Err("У героя пока недостаточно опыта для повышения уровня.".into());
+        if actor != MASTER_ID {
+            if !sheet.level_ready || hero::next_level_xp(sheet.level).is_none_or(|xp| sheet.xp < xp)
+            {
+                return Err("У героя пока недостаточно опыта для повышения уровня.".into());
+            }
+            if !inner
+                .campaigns
+                .iter()
+                .any(|campaign| campaign.long_rests.contains_key(id))
+            {
+                return Err("Повышать уровень можно только после долгого отдыха.".into());
+            }
         }
         let die = current.derived.hit_die;
         let roll = roll_hp.then(|| {
@@ -456,7 +509,9 @@ impl Ctx<'_> {
             .as_ref()
             .map_or(average_hp(die), |r| r.total.clamp(1, i32::from(die)) as u8);
         let mut c = current;
+        let old_base = c.sheet.base;
         level_up(&mut c.sheet, gain)?;
+        let levelled = c.sheet.clone();
         if let Some(sub) = subclass.filter(|s| !s.is_empty()) {
             let class = rules::class(&c.sheet.class).ok_or("Неизвестный класс.")?;
             if c.sheet.level < 3 {
@@ -470,6 +525,33 @@ impl Ctx<'_> {
             }
             c.sheet.subclass = sub;
         }
+        if let Some(cantrips) = cantrips {
+            c.sheet.cantrips = cantrips;
+        }
+        if let Some(spells) = spells {
+            c.sheet.spells = spells;
+        }
+        if let Some(base) = base {
+            let gained: i32 = base.iter().map(|v| i32::from(*v)).sum::<i32>()
+                - old_base.iter().map(|v| i32::from(*v)).sum::<i32>();
+            if gained < 0 || gained > 2 || base.iter().zip(old_base).any(|(new, old)| *new < old) {
+                return Err("Повышение характеристик — не больше +2.".into());
+            }
+            // Прибавка уровня выходит за пределы стартового набора, поэтому
+            // лист переходит в ручной режим (значения всё равно 3–20).
+            c.sheet.method = AbilityMethod::Manual;
+            c.sheet.base = base;
+        }
+        if let Some(feats) = feats {
+            c.sheet.feats = feats;
+        }
+        if let Some(expertise) = expertise {
+            c.sheet.expertise = expertise;
+        }
+        // Выбор проверяется уже по новому уровню, но уровень и хиты остаются
+        // теми, что выдал сервер.
+        c.sheet = sanitize(c.sheet.clone(), &levelled);
+        c.sheet.level_ready = false;
         c.derived = derive(&c.sheet);
         inner.set_hero(i, c.clone());
         inner.persist(|s| s.save_character(&c.id, &c));
@@ -500,6 +582,9 @@ impl Ctx<'_> {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
         let c = inner.hero(i);
+        if !c.approved {
+            return Err("Мастер ещё не подтвердил героя.".into());
+        }
         if roll == SheetRoll::DeathSave {
             return self.death_save(&mut inner, actor, i, audience);
         }

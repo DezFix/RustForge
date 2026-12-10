@@ -2,7 +2,7 @@
 
 use rustforge_protocol::{
     Campaign, Catalog, ClientMsg, Grid, GridKind, MASTER_ID, MapImage, Note, NoteDraft,
-    ObjectDraft, SceneObject, ServerMsg, TemplateDraft, Token, TokenDraft, TokenTemplate,
+    ObjectDraft, SceneObject, ServerMsg, Surface, TemplateDraft, Token, TokenDraft, TokenTemplate,
 };
 
 use super::movement::TrapScene;
@@ -15,6 +15,7 @@ use rustforge_system_api::tokens::{MAX_TOKEN_NAME, check_size_color, clamp_cell,
 const MAX_TITLE: usize = 60;
 const MAX_NOTE: usize = 4000;
 const MAX_FOLDER: usize = 40;
+const MAX_SURFACE_CELLS: usize = 20_000;
 
 type R = Result<(), String>;
 
@@ -47,6 +48,40 @@ impl Table {
                 let name = title(&name)?;
                 self.edit_scene(&scene_id, |s| {
                     s.name = name;
+                    Ok(())
+                })
+            }
+            ClientMsg::SetSurface {
+                scene_id,
+                cells,
+                kind,
+            } => {
+                if cells.len() > MAX_SURFACE_CELLS {
+                    return Err("Слишком много клеток поверхности.".into());
+                }
+                self.edit_scene(&scene_id, |s| {
+                    let cells: std::collections::HashSet<_> = cells
+                        .into_iter()
+                        .filter(|[col, row]| *col >= 0 && *row >= 0)
+                        .collect();
+                    s.surfaces.retain(|x| !cells.contains(&[x.col, x.row]));
+                    if let Some(kind) = kind {
+                        s.surfaces
+                            .extend(
+                                cells
+                                    .into_iter()
+                                    .map(|[col, row]| Surface { col, row, kind }),
+                            );
+                    }
+                    Ok(())
+                })
+            }
+            ClientMsg::SetSceneFolder { scene_id, folder } => {
+                let folder = folder
+                    .map(|f| f.trim().chars().take(MAX_FOLDER).collect::<String>())
+                    .filter(|f| !f.is_empty());
+                self.edit_scene(&scene_id, |s| {
+                    s.folder = folder;
                     Ok(())
                 })
             }
@@ -122,7 +157,7 @@ impl Table {
         };
         let traps = sd.stop_at_trap(t, &mut path, &|n, t| inner.system.trap_fires(n, t));
         let view = super::vision::View::new(sd, &inner);
-        let mut public_path = if !t.hidden && path.iter().copied().all(|cell| view.sees_cell(cell))
+        let mut public_path = if !t.hidden && path.iter().copied().all(|cell| view.knows_cell(cell))
         {
             path.clone()
         } else {

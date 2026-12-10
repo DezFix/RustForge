@@ -9,4 +9,8 @@ export type HeroData = {
 /**
  * Конструктор ещё не завершён.
  */
-draft: boolean, sheet: Sheet, derived: Derived, };
+draft: boolean, 
+/**
+ * Мастер подтвердил героя для игры.
+ */
+approved: boolean, sheet: Sheet, derived: Derived, };

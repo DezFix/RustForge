@@ -150,6 +150,13 @@ export class TokenMotion {
   readonly walks = new Map<string, Walk>()
   constructor(private readonly views: Map<string, View>) {}
 
+  /** Где токен сейчас на экране, если он идёт. */
+  point(id: string): Pt | null {
+    if (!this.walks.has(id)) return null
+    const v = this.views.get(id)
+    return v ? { x: v.root.position.x, y: v.root.position.y } : null
+  }
+
   tick(now: number) {
     for (const v of this.views.values()) {
       if (v.fallStarted === undefined) continue

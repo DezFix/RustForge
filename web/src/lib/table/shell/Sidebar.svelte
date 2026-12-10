@@ -304,6 +304,10 @@
               <Icon name="sound" size={14} />{!sound.ready ? 'Включить звук' : sound.muted ? 'Звук выключен' : 'Звук включён'}
             </button>
           </div>
+          <label class="vol">Громкость · {Math.round(sound.volume * 100)}%
+            <input type="range" min="0" max="100" step="5" value={Math.round(sound.volume * 100)}
+              oninput={(e) => sound.setVolume((e.currentTarget as HTMLInputElement).valueAsNumber / 100)} aria-label="Громкость" />
+          </label>
           {#if isMaster && master && table.scene}
             <AtmospherePanel only="sound" scene={table.scene} lights={table.lights} walls={table.walls} {link} tab="sound" bind:selectedSource
               roster={table.roster} reports={table.playbackReports}
@@ -339,11 +343,13 @@
             <button class="b sm" onclick={() => { ui.windows.forget(); table.flash('Положения окон сброшены.') }}><Icon name="window" size={14} />Сбросить положения окон</button>
             <button class="b sm" onclick={onHelp}>Горячие клавиши (?)</button>
           </div>
-          <div class="sect">{isMaster ? 'Мир' : 'Параметры'}</div>
-          <div class="col">
-            <button class="b sm" onclick={onSettings}><Icon name="gear" size={14} />Настроить параметры</button>
-            {#if isMaster}<button class="b sm" onclick={onModules}><Icon name="box" size={14} />Управление модулями</button>{/if}
-          </div>
+          {#if isMaster}
+            <div class="sect">Мир</div>
+            <div class="col">
+              <button class="b sm" onclick={onSettings}><Icon name="gear" size={14} />Настроить параметры</button>
+              <button class="b sm" onclick={onModules}><Icon name="box" size={14} />Управление модулями</button>
+            </div>
+          {/if}
           {#if footer}<div class="col exit">{@render footer()}</div>{/if}
         </div>
       {/if}

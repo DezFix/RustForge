@@ -334,21 +334,65 @@ impl Ctx<'_> {
             }
             doors.push((wi, wall));
         }
-        if found.is_empty() && doors.is_empty() {
-            return Ok(());
-        }
         // Заметил ловушку — ход прерывается там, где заметил.
         let halted = (stop + 1 < path.len()).then(|| {
             let mut halted = t.clone();
             [halted.col, halted.row] = path[stop];
             halted
         });
+        // Лёд: спасбросок Ловкости СЛ 10, при провале герой падает.
+        let on_ice = path.len() > 1
+            && path.get(stop).is_some_and(|[col, row]| {
+                inner.scenes[si].scene.surfaces.iter().any(|s| {
+                    s.kind == rustforge_protocol::SurfaceKind::Ice && s.col == *col && s.row == *row
+                })
+            });
+        let slipped = if on_ice {
+            let base = halted.clone().unwrap_or_else(|| t.clone());
+            if base.conditions.iter().any(|c| c == "prone") {
+                None
+            } else {
+                let bonus = sheet.as_ref().map_or(0, |c| {
+                    c.derived
+                        .saves
+                        .iter()
+                        .find(|s| s.ability == crate::srd::Ability::Dex)
+                        .map_or(0, |s| i32::from(s.bonus))
+                });
+                let roll = Formula::parse(&format!("1d20{bonus:+}"))?
+                    .roll(&mut inner.rng)
+                    .total;
+                (roll < 10).then(|| {
+                    records.push(entry(
+                        inner,
+                        MASTER_ID,
+                        Audience::Public,
+                        ChatBody::Text {
+                            text: format!(
+                                "{} поскользнулся на льду: спасбросок Ловкости {roll} против СЛ 10 — падение.",
+                                t.name
+                            ),
+                        },
+                        records.len() as u32,
+                    ));
+                    let mut slipped = base;
+                    slipped.conditions.push("prone".into());
+                    slipped
+                })
+            }
+        } else {
+            None
+        };
+        if found.is_empty() && doors.is_empty() && slipped.is_none() {
+            return Ok(());
+        }
         let scene_id = inner.scenes[si].scene.id.clone();
+        let saved_token = slipped.clone().or_else(|| halted.clone());
         inner
             .store
             .transaction(|store| {
-                if let Some(halted) = &halted {
-                    store.save_token(&scene_id, halted)?;
+                if let Some(token) = &saved_token {
+                    store.save_token(&scene_id, token)?;
                 }
                 for (_, note) in &found {
                     store.save_note(&scene_id, note)?;
@@ -359,8 +403,19 @@ impl Ctx<'_> {
                 Ok(())
             })
             .map_err(|e| format!("Не удалось сохранить находку: {e}"))?;
-        if let Some(halted) = halted {
-            inner.scenes[si].tokens[ti] = halted;
+        if let Some(token) = saved_token.clone() {
+            inner.scenes[si].tokens[ti] = token.clone();
+            self.send(Outbound::to(
+                if token.hidden {
+                    Visibility::Master
+                } else {
+                    Visibility::All
+                },
+                ServerMsg::TokenUpsert {
+                    scene_id: scene_id.clone(),
+                    token,
+                },
+            ));
         }
         for (ni, note) in found {
             inner.scenes[si].notes[ni] = note.clone();

@@ -41,11 +41,13 @@
   })
   let mediaReport = $state<{ id: string; startedAt: number | null; status: PlaybackStatus }>()
 
+  let lastEnable = 0
   export async function enable() {
     try {
       await engine.enable()
       ready = true
       muted = false
+      lastEnable = performance.now()
     } catch {
       table.flash('Браузер не смог включить звук.')
     }
@@ -66,8 +68,10 @@
   })
 
   export function toggle() {
-    if (ready) muted = !muted
-    else void enable()
+    if (!ready) return void enable()
+    // Тот же щелчок уже включил звук через авто-включение: не глушим его сразу.
+    if (performance.now() - lastEnable < 500) return
+    muted = !muted
   }
 
   export function audioAction(action: AudioAction) {

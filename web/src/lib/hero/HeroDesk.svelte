@@ -47,7 +47,7 @@
   let levelUp = $state(false)
   let resting = $state(false)
   const nextXp = $derived(open?.sheet ? srd.meta.xp[open.sheet.level] : undefined)
-  const levelReady = $derived(!!open?.sheet && nextXp !== undefined && open.sheet.xp >= nextXp)
+  const levelReady = $derived(!!open?.sheet && (open.sheet.levelReady || (nextXp !== undefined && open.sheet.xp >= nextXp)))
   $effect(() => {
     if (readOnly && open) {
       levelUp = false
@@ -80,9 +80,11 @@
   })
 
   function create(kind: 'blank' | 'random') {
+    if (!isMaster && me && table.heroes.some((h) => h.owner === me.id)) {
+      return table.flash('У вас уже есть герой. Удалите его, чтобы создать нового.')
+    }
     const id = actions.create(kind)
-    view = { screen: 'builder', id }
-    if (!isMaster) onChoose?.(id)
+    view = { screen: kind === 'random' ? 'sheet' : 'builder', id }
   }
 
   async function importFile(e: Event) {
@@ -90,11 +92,13 @@
     const file = input.files?.[0]
     input.value = ''
     if (!file) return
+    if (!isMaster && me && table.heroes.some((h) => h.owner === me.id)) {
+      return table.flash('У вас уже есть герой. Удалите его, чтобы загрузить другого.')
+    }
     const sheet = await actions.readFile(file)
     if (!sheet) return table.flash('Это не похоже на файл героя.')
     const id = actions.import(sheet)
     view = { screen: 'sheet', id }
-    if (!isMaster) onChoose?.(id)
   }
 
   function remove(id: string) {
@@ -104,9 +108,10 @@
   }
 
   const ownerName = (owner: string | null) => (owner ? table.playerName(owner) : 'свободен')
-  function status(h: { id: string; owner: string | null; draft: boolean; line: string }) {
+  function status(h: { id: string; owner: string | null; draft: boolean; approved: boolean; line: string }) {
     const who = h.owner ? (h.owner === me?.id ? 'ваш герой' : `играет ${ownerName(h.owner)}`) : 'свободен (у мастера)'
-    return `${h.draft ? 'черновик' : h.line.split(' · ').slice(1, 2).join('') || h.line || '—'} · ${who}`
+    const state = h.draft ? 'черновик' : h.approved ? h.line.split(' · ').slice(1, 2).join('') || h.line || '—' : 'ждёт подтверждения мастера'
+    return `${state} · ${who}`
   }
 </script>
 
@@ -194,6 +199,12 @@
             <button class="b sm" onclick={() => (resting = true)} disabled={open.derived.hp === 0}>Отдых</button>
           {/if}
           {#if open.sheet}<button class="b sm" onclick={() => actions.export(open)}><Icon name="download" size={14} />Экспорт</button>{/if}
+          {#if !open.approved && !open.draft && isMaster}
+            <button class="b sm gold" onclick={() => link.send({ type: 'approveCharacter', id: open.id })}>Подтвердить героя</button>
+          {/if}
+          {#if !open.approved && !open.draft && !isMaster}
+            <span class="tag">Ждёт подтверждения мастера</span>
+          {/if}
           {#if isMaster}
             <label class="lbl">Игрок
               <select class="f" value={open.owner ?? ''} onchange={(e) => link.send({ type: 'assignCharacter', id: open.id, owner: (e.currentTarget as HTMLSelectElement).value || null })}>
@@ -202,7 +213,7 @@
               </select>
             </label>
           {:else}
-            {#if mine && open.id !== current && onChoose}
+            {#if mine && open.id !== current && onChoose && open.approved}
               <button class="b sm primary" onclick={() => onChoose(open.id)}>Играть им</button>
             {/if}
             {#if !open.owner}

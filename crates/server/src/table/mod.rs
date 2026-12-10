@@ -287,7 +287,7 @@ impl Table {
             }
             inner.combat = Some(c);
         }
-        inner.shown = inner.content_for(inner.active_scene(), false);
+        inner.shown = inner.content_for(inner.active_scene(), false, None);
         inner.shown_combat = inner.combat_view(false);
         Ok(Arc::new_cyclic(|me| Self {
             read_only,
@@ -529,10 +529,12 @@ impl Table {
             .filter_map(|e| view_entry(e, viewer))
             .collect();
         let skip = chat.len().saturating_sub(CHAT_ON_JOIN);
+        // Мастер может «вселиться» в героя: тогда сцену он видит его глазами.
+        let eye = is_master.then(|| inner.possessed_token(sd)).flatten();
         TableView {
             paused: inner.paused,
             me,
-            content: inner.content_for(sd, is_master),
+            content: inner.content_for(sd, is_master && eye.is_none(), eye.as_deref()),
             notes: if is_master {
                 sd.notes.clone()
             } else {
@@ -981,6 +983,7 @@ impl Inner {
                     map: s.scene.map.clone(),
                     grid: s.scene.grid.clone(),
                     tokens: s.tokens.len() as u32,
+                    folder: s.scene.folder.clone(),
                 })
                 .collect(),
             active_scene_id: self.active.clone(),
@@ -1001,6 +1004,8 @@ fn new_scene(campaign_id: &str, id: Option<String>, name: &str) -> Scene {
         audio: None,
         map_kind: Default::default(),
         world_map: None,
+        folder: None,
+        surfaces: Vec::new(),
     }
 }
 

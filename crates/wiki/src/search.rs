@@ -292,6 +292,9 @@ impl Index {
                 let doc: TantivyDocument = searcher.doc(addr).ok()?;
                 let id = doc.get_first(f.id)?.as_str()?.to_owned();
                 let a = articles.get(&id)?;
+                if player && !a.meta.player_visible() {
+                    return None;
+                }
                 Some(WikiHit {
                     meta: a.meta.clone(),
                     title: highlight(&a.meta.title, &prefixes),

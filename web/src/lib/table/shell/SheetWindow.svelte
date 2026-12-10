@@ -35,7 +35,7 @@
   const isMaster = $derived(table.me?.isMaster ?? false)
   const readOnly = $derived(!isMaster && c.masterControlled)
   const nextXp = $derived(srd.meta.xp[c.sheet.level])
-  const levelReady = $derived(nextXp !== undefined && c.sheet.xp >= nextXp)
+  const levelReady = $derived(c.sheet.levelReady || (nextXp !== undefined && c.sheet.xp >= nextXp))
   let levelUp = $state(false)
   let resting = $state(false)
   $effect(() => {

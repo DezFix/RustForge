@@ -792,6 +792,7 @@ impl GameSystem for WasmSystem {
                 level: card.level,
                 owner: hero.owner.clone(),
                 draft: false,
+                approved: true,
                 folder: None,
                 look: None,
             },

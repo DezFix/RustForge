@@ -115,6 +115,198 @@ fn ready_hero(t: &Table, player: &str) -> rustforge_dnd5e::sheet::Character {
 }
 
 #[test]
+fn random_hero_is_ready_but_waits_for_master_and_player_has_only_one() {
+    let (t, _dir) = table();
+    let player = t.join("Игрок", "", "one").unwrap().player.id;
+    t.act(
+        &player,
+        Dnd5eMsg::CreateCharacter {
+            id: Some("hero".into()),
+            start: CharacterStart::Random,
+        },
+    );
+    let view = t.snapshot(MASTER_ID, None);
+    assert_eq!(view.heroes.len(), 1);
+    assert!(!view.heroes[0].draft);
+    assert!(!view.heroes[0].approved);
+
+    let mut rx = t.subscribe();
+    t.act(
+        &player,
+        Dnd5eMsg::CreateCharacter {
+            id: Some("second".into()),
+            start: CharacterStart::Random,
+        },
+    );
+    assert!(denied(&seen(&mut rx, &player)));
+
+    t.act(
+        &player,
+        Dnd5eMsg::SheetRoll {
+            id: "hero".into(),
+            roll: SheetRoll::Ability {
+                ability: rustforge_dnd5e::srd::Ability::Str,
+            },
+            audience: Audience::Public,
+        },
+    );
+    assert!(denied(&seen(&mut rx, &player)));
+
+    t.act(MASTER_ID, Dnd5eMsg::ApproveCharacter { id: "hero".into() });
+    assert!(t.snapshot(MASTER_ID, None).heroes[0].approved);
+}
+
+#[test]
+fn master_sees_scene_through_controlled_hero_eyes() {
+    use rustforge_protocol::vision::{WallBlocks, WallDraft};
+
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let player = t.join("Игрок", "", "eyes").unwrap().player.id;
+    let hero = ready_hero(&t, &player);
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::ApproveCharacter {
+            id: hero.id.clone(),
+        },
+    );
+    let mut token = draft("Герой", Some(&player), false);
+    token.character = Some(hero.id.clone());
+    create(&t, &scene, token);
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateWall {
+            scene_id: scene,
+            id: Some("wall".into()),
+            wall: WallDraft {
+                x1: 140.0,
+                y1: 70.0,
+                x2: 140.0,
+                y2: 140.0,
+                blocks: WallBlocks::default(),
+                door: None,
+            },
+        },
+    );
+    assert!(!t.snapshot(MASTER_ID, None).content.walls.is_empty());
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::SetCharacterControl {
+            id: hero.id.clone(),
+            master_controlled: true,
+        },
+    );
+    assert!(t.snapshot(MASTER_ID, None).content.walls.is_empty());
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::SetCharacterControl {
+            id: hero.id,
+            master_controlled: false,
+        },
+    );
+    assert!(!t.snapshot(MASTER_ID, None).content.walls.is_empty());
+}
+
+#[test]
+fn level_up_needs_long_rest() {
+    use rustforge_dnd5e::actions::ProgressAction;
+    use rustforge_protocol::progress::{RestKind, RestTarget};
+
+    let (t, _dir) = table();
+    let player = t.join("Игрок", "", "rest").unwrap().player.id;
+    let hero = ready_hero(&t, &player);
+    let mut sheet = hero.sheet.clone();
+    sheet.xp = 300;
+    sheet.level_ready = true;
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::UpdateCharacter {
+            id: hero.id.clone(),
+            sheet: Box::new(sheet),
+        },
+    );
+    let level_up = || Dnd5eMsg::LevelUp {
+        id: hero.id.clone(),
+        roll_hp: false,
+        subclass: None,
+        cantrips: None,
+        spells: None,
+        base: None,
+        feats: None,
+        expertise: None,
+    };
+    let mut rx = t.subscribe();
+    t.act(&player, level_up());
+    assert!(denied(&seen(&mut rx, &player)));
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::Progress {
+            action: ProgressAction::Rest {
+                kind_of_rest: RestKind::Long,
+                heroes: vec![RestTarget {
+                    hero: hero.id.clone(),
+                    dice: 0,
+                }],
+            },
+        },
+    );
+    t.act(&player, level_up());
+    assert!(!denied(&seen(&mut rx, &player)));
+    assert_eq!(
+        t.snapshot(MASTER_ID, None).characters.hero(0).sheet.level,
+        2
+    );
+}
+
+#[test]
+fn scene_folders_and_surfaces_are_master_only() {
+    use rustforge_protocol::SurfaceKind;
+
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let player = t.join("Игрок", "", "terrain").unwrap().player.id;
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetSceneFolder {
+            scene_id: scene.clone(),
+            folder: Some("Подготовка".into()),
+        },
+    );
+    assert_eq!(
+        t.snapshot(MASTER_ID, None).library.unwrap().scenes[0]
+            .folder
+            .as_deref(),
+        Some("Подготовка")
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetSurface {
+            scene_id: scene.clone(),
+            cells: vec![[1, 1], [2, 1]],
+            kind: Some(SurfaceKind::Slow),
+        },
+    );
+    assert_eq!(t.snapshot(MASTER_ID, None).content.scene.surfaces.len(), 2);
+    let mut rx = t.subscribe();
+    t.act(
+        &player,
+        ClientMsg::SetSceneFolder {
+            scene_id: scene.clone(),
+            folder: None,
+        },
+    );
+    t.act(
+        &player,
+        ClientMsg::SetSurface {
+            scene_id: scene,
+            cells: vec![[3, 3]],
+            kind: Some(SurfaceKind::Ice),
+        },
+    );
+    assert!(denied(&seen(&mut rx, &player)));
+}
+
+#[test]
 fn player_cannot_change_inspiration() {
     let (t, _dir) = table();
     let player = t.join("Игрок", "", "insp").unwrap().player.id;
@@ -638,6 +830,7 @@ fn travel_interrupted_short_rest_changes_time_without_healing_and_completed_rest
 fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
     use rustforge_dnd5e::actions::{ProgressAction, XpAward};
     use rustforge_protocol::combat::{HpChange, TokenHp};
+    use rustforge_protocol::progress::{RestKind, RestTarget};
 
     let (t, dir) = table();
     let player = t.join("Игрок", "", "x").unwrap().player.id;
@@ -684,6 +877,11 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
         id: "hero".into(),
         roll_hp: false,
         subclass: None,
+        cantrips: None,
+        spells: None,
+        base: None,
+        feats: None,
+        expertise: None,
     };
     let mut owner_events = t.subscribe();
     t.act(&player, level_up());
@@ -733,12 +931,29 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
     let view = t.snapshot(&player, None);
     assert_eq!(view.characters.hero(0).sheet.xp, 300);
     assert!(view.combat.is_none());
-    assert!(view.chat.iter().any(
-        |e| matches!(&e.body, ChatBody::Text { text } if text.contains("Вы получили новый уровень"))
-    ));
-    assert!(!t.snapshot(&observer, None).chat.iter().any(
-        |e| matches!(&e.body, ChatBody::Text { text } if text.contains("Вы получили новый уровень"))
-    ));
+    assert!(
+        view.chat
+            .iter()
+            .any(|e| matches!(&e.body, ChatBody::Text { text } if text.contains("Опыта хватает")))
+    );
+    assert!(
+        !t.snapshot(&observer, None)
+            .chat
+            .iter()
+            .any(|e| matches!(&e.body, ChatBody::Text { text } if text.contains("Опыта хватает")))
+    );
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::Progress {
+            action: ProgressAction::Rest {
+                kind_of_rest: RestKind::Long,
+                heroes: vec![RestTarget {
+                    hero: "hero".into(),
+                    dice: 0,
+                }],
+            },
+        },
+    );
     t.act(&player, level_up());
     assert_eq!(t.snapshot(&player, None).characters.hero(0).sheet.level, 2);
 }
@@ -753,9 +968,12 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
     let owner = t.join("Игрок", "", "x").unwrap().player.id;
     let stranger = t.join("Чужой", "", "x").unwrap().player.id;
     for (id, class) in [("fighter", "fighter"), ("warlock", "warlock")] {
+        // Второго героя создаёт мастер и отдаёт игроку: лимит «один герой»
+        // проверяет создание игроком, а этому тесту нужны двое.
+        let creator = if id == "fighter" { &owner } else { MASTER_ID };
         new_hero(
             &t,
-            &owner,
+            creator,
             id,
             CharacterStart::Import {
                 sheet: Box::new(Sheet {
@@ -767,6 +985,15 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
                 }),
             },
         );
+        if id != "fighter" {
+            t.act(
+                MASTER_ID,
+                Dnd5eMsg::AssignCharacter {
+                    id: id.into(),
+                    owner: Some(owner.clone()),
+                },
+            );
+        }
         {
             let mut inner = t.lock();
             let i = inner.characters.iter().position(|c| c.id == id).unwrap();
@@ -1659,6 +1886,15 @@ fn new_hero(t: &Table, actor: &str, id: &str, start: CharacterStart) {
             start,
         },
     );
+    // Для старых тестов герой сразу допущен мастером: подтверждение проверяют
+    // отдельные тесты.
+    if t.snapshot(MASTER_ID, None)
+        .heroes
+        .iter()
+        .any(|h| h.id == id && !h.draft && !h.approved)
+    {
+        t.act(MASTER_ID, Dnd5eMsg::ApproveCharacter { id: id.into() });
+    }
 }
 
 #[test]
@@ -2228,6 +2464,9 @@ fn gallery_portrait_is_locked_to_one_hero() {
 
 #[test]
 fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
+    use rustforge_dnd5e::actions::ProgressAction;
+    use rustforge_protocol::progress::{RestKind, RestTarget};
+
     let (t, d) = table();
     let anya = t.join("Аня", "", "x").unwrap().player.id;
     new_hero(&t, MASTER_ID, "h", CharacterStart::Random);
@@ -2297,11 +2536,28 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
         },
     );
     t.act(
+        MASTER_ID,
+        Dnd5eMsg::Progress {
+            action: ProgressAction::Rest {
+                kind_of_rest: RestKind::Long,
+                heroes: vec![RestTarget {
+                    hero: "h".into(),
+                    dice: 0,
+                }],
+            },
+        },
+    );
+    t.act(
         &anya,
         Dnd5eMsg::LevelUp {
             id: "h".into(),
             roll_hp: true,
             subclass: None,
+            cantrips: None,
+            spells: None,
+            base: None,
+            feats: None,
+            expertise: None,
         },
     );
     let before = t.snapshot(MASTER_ID, None).characters.hero(0).clone();
@@ -2453,6 +2709,7 @@ fn master_control_survives_resume_and_preserves_the_current_turn() {
 fn export_import_round_trip() {
     let (t, _d) = table();
     let anya = t.join("Аня", "", "x").unwrap().player.id;
+    let copy_owner = t.join("Копия", "", "x").unwrap().player.id;
     new_hero(&t, &anya, "src", CharacterStart::Random);
     let src = t.snapshot(&anya, None).characters.hero(0).clone();
     // Файл экспорта — это лист; импорт создаёт нового героя с тем же листом.
@@ -2460,7 +2717,7 @@ fn export_import_round_trip() {
     let mut sheet: rustforge_dnd5e::sheet::Sheet = serde_json::from_str(&json).unwrap();
     // Портрет галереи уже занят оригиналом — у копии его не будет.
     t.act(
-        &anya,
+        &copy_owner,
         Dnd5eMsg::CreateCharacter {
             id: Some("copy".into()),
             start: CharacterStart::Import {
@@ -2469,13 +2726,13 @@ fn export_import_round_trip() {
         },
     );
     let copy = t
-        .snapshot(&anya, None)
+        .snapshot(&copy_owner, None)
         .characters
         .heroes()
         .into_iter()
         .find(|c| c.id == "copy")
         .unwrap();
-    assert_eq!(copy.owner.as_deref(), Some(anya.as_str()));
+    assert_eq!(copy.owner.as_deref(), Some(copy_owner.as_str()));
     assert_eq!(copy.sheet.portrait, None);
     sheet.portrait = None;
     assert_eq!(copy.sheet, sheet);
@@ -2535,7 +2792,16 @@ fn hidden_world_articles_never_reach_players() {
             .any(|m| matches!(m, ServerMsg::WikiResults { req: 7, hits, .. } if hits.is_empty()))
     );
     assert!(denied(&msgs), "прямой запрос скрытой статьи отклонён");
-    assert!(msgs.iter().any(|m| matches!(m, ServerMsg::WikiCatalog { articles, .. } if articles.iter().all(|a| a.id != "world/mill") && articles.len() > 500)));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, ServerMsg::WikiCatalog { articles, .. }
+        if articles.iter().all(|a| a.id != "world/mill")
+            && articles.iter().all(|a| matches!(
+                a.section,
+                rustforge_protocol::wiki::WikiSection::Rules
+                    | rustforge_protocol::wiki::WikiSection::Conditions
+            ) || a.section.is_world())))
+    );
     // Игрок не может писать статьи.
     let mut rx = t.subscribe();
     t.act(

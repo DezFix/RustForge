@@ -97,11 +97,14 @@ impl Ctx<'_> {
             }
             let ready = hero::next_level_xp(character.sheet.level)
                 .is_some_and(|xp| before < xp && character.sheet.xp >= xp);
+            if ready {
+                character.sheet.level_ready = true;
+            }
             let text = format!(
                 "{} получает {gained} опыта.{}",
                 hero_name(&character),
                 if ready {
-                    " Вы получили новый уровень. Откройте лист, чтобы прокачать героя."
+                    " Опыта хватает на новый уровень. Повышайте его после долгого отдыха."
                 } else {
                     ""
                 }

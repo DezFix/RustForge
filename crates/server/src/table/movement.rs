@@ -1,6 +1,7 @@
 //! Серверный бюджет перемещения и кратчайшие маршруты боевого хода.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use rustforge_core::vision::{Seg, blocked};
 use rustforge_protocol::{GridKind, MASTER_ID, ServerMsg, Token, combat::MovementView};
@@ -296,7 +297,7 @@ impl Table {
         let view = View::new(sd, inner);
         let public_path = if sd.scene.id == inner.active
             && !token.hidden
-            && path.iter().copied().all(|cell| view.sees_cell(cell))
+            && path.iter().copied().all(|cell| view.knows_cell(cell))
         {
             path.clone()
         } else {
@@ -515,7 +516,7 @@ impl MovementPlan {
                 && row + width <= grid.rows as i32
                 && footprint([col, row], width).all(|cell| {
                     !occupied.contains(&cell)
-                        && view.as_ref().is_none_or(|view| view.sees_cell(cell))
+                        && view.as_ref().is_none_or(|view| view.knows_cell(cell))
                 })
         };
         let clear_step = |from: Cell, to: Cell| {
@@ -527,14 +528,28 @@ impl MovementPlan {
                     !blocked_step(a, b, &walls)
                 })
         };
-        let mut queue = VecDeque::from([(origin, 0)]);
-        while let Some((from, distance)) = queue.pop_front() {
+        let slow: HashSet<Cell> = sd
+            .scene
+            .surfaces
+            .iter()
+            .filter(|s| s.kind == rustforge_protocol::SurfaceKind::Slow)
+            .map(|s| [s.col, s.row])
+            .collect();
+        let mut best = HashMap::from([(origin, 0u32)]);
+        let mut queue = BinaryHeap::from([Reverse((0u32, origin))]);
+        while let Some(Reverse((distance, from))) = queue.pop() {
+            if best.get(&from).copied() != Some(distance) {
+                continue;
+            }
+            if destination == Some(from) {
+                return plan;
+            }
             if Some(distance) == steps {
                 continue;
             }
             for &offset in neighbors(grid.kind, from) {
                 let to = [from[0] + offset[0], from[1] + offset[1]];
-                if to == origin || plan.parents.contains_key(&to) || !clear_step(from, to) {
+                if to == origin || !clear_step(from, to) {
                     continue;
                 }
                 if matches!(grid.kind, GridKind::Square | GridKind::None)
@@ -545,12 +560,21 @@ impl MovementPlan {
                 {
                     continue;
                 }
-                plan.parents.insert(to, from);
-                plan.cells.push(to);
-                if destination == Some(to) {
-                    return plan;
+                let cost = if footprint(to, width).any(|cell| slow.contains(&cell)) {
+                    2
+                } else {
+                    1
+                };
+                let next = distance + cost;
+                if steps.is_some_and(|s| next > s) || best.get(&to).is_some_and(|&d| d <= next) {
+                    continue;
                 }
-                queue.push_back((to, distance + 1));
+                best.insert(to, next);
+                plan.parents.insert(to, from);
+                if !plan.cells.contains(&to) {
+                    plan.cells.push(to);
+                }
+                queue.push(Reverse((next, to)));
             }
         }
         plan

@@ -7,4 +7,8 @@ export type LitArea = { x: number, y: number, bright: number, dim: number, color
 /**
  * Мерцает ли свет (живой огонь).
  */
-flame: boolean, poly: Array<number>, };
+flame: boolean, poly: Array<number>, 
+/**
+ * Свет несёт токен: клиент двигает его вместе с шагающим героем.
+ */
+token?: string, };

@@ -10,6 +10,10 @@ export type HeroSummary = { id: string, name: string, color: string, portrait: P
  */
 line: string, level: number, owner: string | null, draft: boolean, 
 /**
+ * Мастер подтвердил героя для игры.
+ */
+approved: boolean, 
+/**
  * Папка в каталоге «Персонажи» (её задаёт ядро, не система).
  */
 folder?: string, 

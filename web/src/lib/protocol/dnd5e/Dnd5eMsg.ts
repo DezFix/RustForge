@@ -5,21 +5,35 @@ import type { TokenDraft } from "../TokenDraft";
 import type { BattleAction } from "./BattleAction";
 import type { CharacterStart } from "./CharacterStart";
 import type { EconomyAction } from "./EconomyAction";
+import type { FeatPick } from "./FeatPick";
 import type { HeroForm } from "./HeroForm";
 import type { InventoryAction } from "./InventoryAction";
 import type { ProgressAction } from "./ProgressAction";
 import type { Sheet } from "./Sheet";
 import type { SheetRoll } from "./SheetRoll";
+import type { Skill } from "./Skill";
 import type { TrapRule } from "./TrapRule";
 
 /**
  * Намерение игровой системы D&D 5e. Права проверяет сервер.
  */
-export type Dnd5eMsg = { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "levelUp", id: string, rollHp: boolean, 
+export type Dnd5eMsg = { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "approveCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "levelUp", id: string, rollHp: boolean, 
 /**
  * Подкласс, если герой выбирает его на этом уровне (с 3-го).
  */
-subclass?: string, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, 
+subclass?: string, 
+/**
+ * Новые заговоры и заклинания, выбранные в окне прокачки.
+ */
+cantrips?: Array<string>, spells?: Array<string>, 
+/**
+ * Новое распределение характеристик (повышение или черта).
+ */
+base?: [number, number, number, number, number, number], 
+/**
+ * Выбранные черты уровня.
+ */
+feats?: Array<FeatPick>, expertise?: Array<Skill>, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, 
 /**
  * Клетка для призыва: `[столбец, строка]`.
  */

@@ -230,4 +230,8 @@ pub struct LitArea {
     /// Мерцает ли свет (живой огонь).
     pub flame: bool,
     pub poly: Vec<f32>,
+    /// Свет несёт токен: клиент двигает его вместе с шагающим героем.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub token: Option<String>,
 }

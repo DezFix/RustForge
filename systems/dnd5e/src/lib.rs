@@ -108,6 +108,9 @@ impl GameSystem for Dnd5e {
         for i in 0..world.all_heroes().len() {
             world.edit_hero(i, |c| {
                 hero::assign_item_ids(&mut c.sheet.inventory);
+                if hero::next_level_xp(c.sheet.level).is_some_and(|xp| c.sheet.xp >= xp) {
+                    c.sheet.level_ready = true;
+                }
                 c.derived = hero::derive(&c.sheet);
             });
         }

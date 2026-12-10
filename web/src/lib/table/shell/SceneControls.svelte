@@ -48,12 +48,13 @@
         {#if t.key}<span class="k">{t.key}</span>{/if}
       </button>
     {/each}
-    {@render extra?.()}
   </div>
 </div>
+{#if extra}<div class="extras">{@render extra()}</div>{/if}
 
 <style>
   .controls { display: flex; gap: 4px; align-items: flex-start; pointer-events: auto; }
+  .extras { display: flex; flex-wrap: wrap; gap: 4px; max-width: 84px; margin-top: 4px; pointer-events: auto; }
   .col { display: flex; flex-direction: column; gap: 4px; position: relative; }
   .ctl {
     width: 40px; height: 40px; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line);

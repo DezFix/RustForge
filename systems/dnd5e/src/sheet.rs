@@ -22,8 +22,16 @@ pub const HERO_KIND: &str = "hero";
 pub struct HeroData {
     /// Конструктор ещё не завершён.
     pub draft: bool,
+    /// Мастер подтвердил героя для игры.
+    #[serde(default = "approved_default")]
+    pub approved: bool,
     pub sheet: Sheet,
     pub derived: Derived,
+}
+
+/// Старые миры не хранили подтверждение: их герои уже играли.
+fn approved_default() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -83,6 +91,9 @@ pub struct Sheet {
     pub slots_used: [u8; 9],
     pub inspiration: bool,
     pub xp: u32,
+    /// Опыта хватает, но уровень повышается только после долгого отдыха.
+    #[serde(default)]
+    pub level_ready: bool,
     pub resources_spent: std::collections::BTreeMap<String, u8>,
     pub details: Details,
     /// Шаг конструктора, на котором остановились (1–9).
@@ -124,6 +135,7 @@ impl Default for Sheet {
             slots_used: [0; 9],
             inspiration: false,
             xp: 0,
+            level_ready: false,
             resources_spent: Default::default(),
             details: Details::default(),
             step: 1,
@@ -505,6 +517,7 @@ mod tests {
             master_controlled: true,
             system: HeroData {
                 draft: false,
+                approved: true,
                 sheet: Default::default(),
                 derived: Default::default(),
             },

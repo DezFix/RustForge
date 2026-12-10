@@ -110,10 +110,16 @@ export class Windows {
     }
   }
 
-  /** Забыть все положения. */
+  /** Сбросить положения: открытые окна возвращаются к обычной лесенке. */
   forget() {
     this.#saved = {}
     if (this.#key) localStorage.removeItem(this.#key)
+    this.list.forEach((w, i) => {
+      const r = this.#fit({ x: 120 + i * 28, y: 60 + i * 28, w: w.w, h: w.h })
+      w.x = r.x
+      w.y = r.y
+      w.min = false
+    })
   }
 
   /** После поворота экрана или смены размера окна — вернуть окна в видимую область. */

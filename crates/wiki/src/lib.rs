@@ -287,7 +287,7 @@ impl Wiki {
         let mut out: Vec<ArticleMeta> = self
             .articles
             .values()
-            .filter(|a| !player || a.meta.visible)
+            .filter(|a| !player || a.meta.player_visible())
             .map(|a| a.meta.clone())
             .collect();
         out.sort_by(|a, b| a.title.cmp(&b.title));

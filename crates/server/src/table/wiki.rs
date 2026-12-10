@@ -28,7 +28,11 @@ impl Table {
                 let inner = self.lock();
                 let msg = ServerMsg::WikiCatalog {
                     articles: inner.wiki.catalog(!is_master),
-                    packs: inner.wiki.packs(),
+                    packs: if is_master {
+                        inner.wiki.packs()
+                    } else {
+                        Vec::new()
+                    },
                 };
                 drop(inner);
                 self.send(Outbound::to(to_me(), msg));
@@ -94,7 +98,7 @@ impl Table {
             .lock()
             .wiki
             .get(id)
-            .filter(|a| is_master || a.meta.visible)
+            .filter(|a| is_master || a.meta.player_visible())
             .cloned()
             .ok_or_else(|| "Такой статьи нет.".to_owned())?;
         Ok(if is_master {

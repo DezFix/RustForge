@@ -4,7 +4,7 @@ import { CanvasSource, Graphics, Sprite, Texture } from 'pixi.js'
 import type { Scene } from '../../protocol/Scene'
 import type { VisionView } from '../../protocol/VisionView'
 import { FogView } from '../fogview'
-import { gridExtent } from '../grid'
+import { gridExtent, type Pt } from '../grid'
 
 type Tone = [number, number, number, number, number]
 
@@ -74,27 +74,50 @@ export class Atmosphere {
     this.#paintTint(scene, editing, now)
   }
 
-  renderFog(scene: Scene, vision: VisionView, isMaster: boolean, editing: boolean) {
+  renderFog(scene: Scene, vision: VisionView, isMaster: boolean, editing: boolean, walking?: (token: string) => Pt | null) {
     const { w, h } = sceneSize(scene)
     // В редакторе мастер видит туман, но не тьму: чертить в темноте неудобно.
     const lighting = editing ? { ...scene.lighting, vision: false, darkness: 0 } : scene.lighting
+    const shown = walking ? followTokens(vision, walking) : vision
     const now = performance.now()
-    const on = this.#view.render({ w, h, grid: scene.grid, lighting, vision, master: isMaster, flicker: now / 1000, visualDarkness: editing ? 0 : this.#tone(now)[4] })
+    const on = this.#view.render({ w, h, grid: scene.grid, lighting, vision: shown, master: isMaster, flicker: now / 1000, visualDarkness: editing ? 0 : this.#tone(now)[4] })
     this.#darkTex = paint(this.dark, this.#view.dark, this.#darkTex, on.dark, w, h)
     this.#fogTex = paint(this.fog, this.#view.fog, this.#fogTex, on.fog, w, h)
   }
 
   /** Мерцание огня: перерисовываем тьму, пока на сцене есть живой огонь. */
-  tickFog(scene: Scene, vision: VisionView, isMaster: boolean, editing: boolean, now: number) {
+  tickFog(scene: Scene, vision: VisionView, isMaster: boolean, editing: boolean, now: number, walking?: (token: string) => Pt | null) {
     if (now - this.#lastFog < this.#fogGap || editing) return
     const fading = now - this.#changed < 1550
-    if (!fading && (!vision.lights.some((l) => l.flame) || (!scene.lighting.vision && scene.lighting.darkness <= 0.01))) return
+    const moving = walking && vision.lights.some((l) => l.token && walking(l.token))
+    if (!fading && !moving && (!vision.lights.some((l) => l.flame) || (!scene.lighting.vision && scene.lighting.darkness <= 0.01))) return
     this.#lastFog = now
-    this.renderFog(scene, vision, isMaster, editing)
+    this.renderFog(scene, vision, isMaster, editing, walking)
     // Не тратим на мерцание больше ~15% времени кадра.
     const cost = performance.now() - now
     this.#fogGap = Math.max(70, Math.min(400, cost * 7))
   }
+}
+
+/** Свет, который несёт шагающий токен, двигается вместе с ним. */
+function followTokens(vision: VisionView, at: (token: string) => Pt | null): VisionView {
+  let changed = false
+  const lights = vision.lights.map((l) => {
+    if (!l.token) return l
+    const p = at(l.token)
+    if (!p) return l
+    const dx = p.x - l.x
+    const dy = p.y - l.y
+    if (!dx && !dy) return l
+    changed = true
+    const poly = l.poly.slice()
+    for (let i = 0; i + 1 < poly.length; i += 2) {
+      poly[i] += dx
+      poly[i + 1] += dy
+    }
+    return { ...l, x: p.x, y: p.y, poly }
+  })
+  return changed ? { ...vision, lights } : vision
 }
 
 /** Показать холст спрайтом на всю сцену (текстуру пересоздаём при смене размера). */

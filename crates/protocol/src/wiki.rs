@@ -109,6 +109,14 @@ pub struct ArticleMeta {
     pub pack: Option<String>,
 }
 
+impl ArticleMeta {
+    /// Что игрок видит в вики: правила и открытые мастером статьи мира.
+    pub fn player_visible(&self) -> bool {
+        matches!(self.section, WikiSection::Rules | WikiSection::Conditions)
+            || (self.section.is_world() && self.visible)
+    }
+}
+
 /// Откуда пакет компендиума.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

@@ -18,6 +18,9 @@ pub struct HeroSummary {
     pub level: u8,
     pub owner: Option<String>,
     pub draft: bool,
+    /// Мастер подтвердил героя для игры.
+    #[serde(default = "approved_default")]
+    pub approved: bool,
     /// Папка в каталоге «Персонажи» (её задаёт ядро, не система).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -27,6 +30,11 @@ pub struct HeroSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub look: Option<Portrait>,
+}
+
+/// Старые миры не хранили подтверждение: их герои уже играли.
+fn approved_default() -> bool {
+    true
 }
 
 /// Портрет героя.

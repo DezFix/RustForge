@@ -208,6 +208,7 @@ pub(crate) fn hero_card(c: &Character) -> HeroCard {
             level: c.sheet.level,
             owner: c.owner.clone(),
             draft: c.draft,
+            approved: c.approved,
             folder: None,
             look: crate::hero::forms::active(&c.sheet).and_then(crate::hero::forms::look),
         },

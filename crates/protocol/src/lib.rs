@@ -275,6 +275,17 @@ pub enum ClientMsg {
         scene_id: String,
         name: String,
     },
+    /// Папка сцены в списке мастера (`None` — без папки).
+    SetSceneFolder {
+        scene_id: String,
+        folder: Option<String>,
+    },
+    /// Покрасить клетки поверхности (`None` — стереть).
+    SetSurface {
+        scene_id: String,
+        cells: Vec<[i32; 2]>,
+        kind: Option<SurfaceKind>,
+    },
     CreateScene {
         campaign_id: String,
         id: Option<String>,
@@ -945,6 +956,10 @@ pub struct SceneSummary {
     pub tokens: u32,
     #[serde(default)]
     pub map_kind: travel::MapKind,
+    /// Папка сцены в списке мастера.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -970,6 +985,33 @@ pub struct Scene {
     pub map_kind: travel::MapKind,
     #[serde(default)]
     pub world_map: Option<Box<travel::WorldMap>>,
+    /// Папка сцены в списке мастера.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folder: Option<String>,
+    /// Поверхности клеток: трудная местность и лёд.
+    #[serde(default)]
+    pub surfaces: Vec<Surface>,
+}
+
+/// Поверхность клетки.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SurfaceKind {
+    /// Трудная местность: шаг стоит вдвое.
+    Slow,
+    /// Лёд: спасбросок Ловкости, при провале герой падает.
+    Ice,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Surface {
+    pub col: i32,
+    pub row: i32,
+    pub kind: SurfaceKind,
 }
 
 /// Картинка: имя файла ассета (`/media/<asset>`) и размер в пикселях.

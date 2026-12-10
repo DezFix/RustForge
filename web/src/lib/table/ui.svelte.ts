@@ -7,7 +7,7 @@ import type { WallBlocks } from '../protocol/WallBlocks'
 import type { AreaShape } from '../protocol/AreaShape'
 
 /** Слои инструментов слева (как в Foundry). */
-export type LayerId = 'token' | 'measure' | 'tiles' | 'draw' | 'walls' | 'lights' | 'sounds' | 'notes' | 'fog'
+export type LayerId = 'token' | 'measure' | 'tiles' | 'draw' | 'walls' | 'lights' | 'surface' | 'sounds' | 'notes' | 'fog'
 
 /** Инструмент слоя: что делает доска и что ещё включается. */
 export interface ToolDef {
@@ -94,6 +94,13 @@ export const LAYERS: LayerDef[] = [
       { id: 'erase', icon: 'trash', title: 'Ластик', key: 'E', board: 'erase' },
       { id: 'daylight', icon: 'sparkle', title: 'Время суток и тьма', action: 'atmo:light' },
       { id: 'weather', icon: 'fog', title: 'Погода', action: 'atmo:weather' },
+    ],
+  },
+  {
+    id: 'surface', icon: 'grid', title: 'Поверхности', edit: true, tools: [
+      { id: 'surfaceSlow', icon: 'wall', title: 'Трудная местность: шаг вдвое дороже', board: 'surface' },
+      { id: 'surfaceIce', icon: 'fog', title: 'Лёд: спасбросок Ловкости или падение', board: 'surface' },
+      { id: 'surfaceErase', icon: 'trash', title: 'Стереть поверхность', board: 'surface' },
     ],
   },
   {

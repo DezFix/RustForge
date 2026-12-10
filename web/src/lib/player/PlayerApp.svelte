@@ -17,12 +17,17 @@
   let chosen = $state<string | null>(localStorage.getItem(HERO_KEY))
   let picked = $state(localStorage.getItem(PICKED_KEY) === '1')
   let desk = $state<HeroView | null>(null)
+  /** Новый герой создан, но мастер ещё не подтвердил. */
+  let pending = $state<string | null>(null)
   // Запомненный герой мог остаться от другого мира — тогда берём героя, которого
   // мастер отдал этому игроку.
   const heroId = $derived(
-    conn.table.character(chosen) ? chosen : (conn.table.heroes.find((h) => h.owner === conn.table.me?.id && !h.draft)?.id ?? chosen),
+    conn.table.character(chosen) && conn.table.hero(chosen)?.approved
+      ? chosen
+      : (conn.table.heroes.find((h) => h.owner === conn.table.me?.id && !h.draft && h.approved)?.id ?? chosen),
   )
   const hero = $derived(conn.table.character(heroId))
+  const pendingHero = $derived(pending ? conn.table.hero(pending) : undefined)
   const heroActions = new HeroActions(conn.table, conn.link)
 
   function choose(id: string | null) {
@@ -34,12 +39,37 @@
   }
 
   function pick(choice: string | null) {
-    if (choice === 'new' || choice === 'random') {
-      const id = heroActions.create(choice === 'new' ? 'blank' : 'random')
+    if (choice === 'new') {
+      const id = heroActions.create('blank')
       choose(id)
       desk = { screen: 'builder', id }
-    } else choose(choice)
+      return
+    }
+    if (choice === 'random') {
+      const id = heroActions.create('random')
+      chosen = id
+      pending = id
+      return
+    }
+    if (choice && !conn.table.hero(choice)) {
+      // Импорт: сервер ещё не прислал героя.
+      chosen = choice
+      pending = choice
+      return
+    }
+    choose(choice)
   }
+
+  // Как только мастер подтвердил героя, входим за стол без лишних нажатий.
+  $effect(() => {
+    const id = pending
+    if (!id) return
+    const hero = conn.table.heroes.find((h) => h.id === id)
+    if (hero && !hero.draft && hero.approved) {
+      pending = null
+      choose(id)
+    }
+  })
 
   function submit(e: SubmitEvent) {
     e.preventDefault()
@@ -66,6 +96,25 @@
       {/if}
     {/snippet}
   </TableScreen>
+{:else if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me && pending}
+  <div class="screen">
+    <div class="topbar">
+      <span class="logo">{APP_NAME}</span>
+      <span class="crumbs">{conn.room?.title ?? 'Стол'} › <b>Новый герой</b></span>
+      <span class="sp"></span>
+      <button class="b sm" onclick={() => conn.leave()}>Выйти</button>
+    </div>
+    <div class="waiting">
+      <h1>{pendingHero ? pendingHero.name : 'Герой создаётся…'}</h1>
+      {#if pendingHero}
+        <p>{pendingHero.line}</p>
+        <p class="dim">Мастер должен подтвердить героя. Как только это случится, вы войдёте за стол автоматически.</p>
+        <button class="b sm" onclick={() => (pending = null)}>Выбрать другого</button>
+      {:else}
+        <p class="dim">Ждём ответа сервера…</p>
+      {/if}
+    </div>
+  </div>
 {:else if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me}
   <div class="screen">
     <div class="topbar">
@@ -108,6 +157,10 @@
     position: absolute; top: 0; left: 0; right: 0; z-index: 7; padding: 6px; text-align: center;
     background: #4a1c10; border-bottom: 1px solid var(--bad); color: #ffe0d6; font-size: 13px;
   }
+  .waiting { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 30px; text-align: center; }
+  .waiting h1 { margin: 0; font: 700 34px var(--serif); color: var(--text); }
+  .waiting p { margin: 0; color: #cfc6bb; max-width: 520px; }
+  .waiting .dim { color: var(--dim); }
   .join { height: 100%; display: flex; background: radial-gradient(circle at 30% 40%, #2c3a33, #0b0a09 70%); overflow: auto; }
   .about { flex: 1; padding: 60px 50px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 8px; }
   .about h1 { font: 700 44px var(--serif); margin: 0; letter-spacing: 1px; color: var(--text); }

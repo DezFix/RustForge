@@ -608,6 +608,7 @@ impl World {
             || match self.hero_at(token) {
                 Some(hero) => {
                     !hero.master_controlled
+                        && self.system.hero_card(hero).summary.approved
                         && (token.owner.as_deref() == Some(actor)
                             || hero.owner.as_deref() == Some(actor))
                 }

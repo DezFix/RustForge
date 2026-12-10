@@ -842,6 +842,8 @@ mod tests {
             audio: None,
             map_kind: Default::default(),
             world_map: None,
+            folder: None,
+            surfaces: Vec::new(),
         }
     }
 

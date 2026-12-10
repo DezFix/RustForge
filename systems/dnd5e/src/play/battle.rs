@@ -448,12 +448,11 @@ impl Ctx<'_> {
             .find(|e| e.id == id)
             .cloned()
             .ok_or("Бросок уже далеко в летописи.")?;
-        if actor != MASTER_ID && entry.author.id != actor {
-            return Err("Применить может автор броска или мастер.".into());
-        }
         let ChatBody::Strike { outcome } = &mut entry.body else {
             return Err("Это не автоматическая атака.".into());
         };
+        // Применяет автор броска или тот, кто сейчас управляет источником:
+        // мастер мог провести атаку за героя и вернуть управление владельцу.
         if actor != MASTER_ID
             && inner
                 .token(&outcome.source)
@@ -1665,7 +1664,7 @@ pub(crate) fn card_buttons(body: &ChatBody) -> Vec<rustforge_protocol::CardButto
                 "applyHit",
                 "Применить урон",
                 false,
-                ButtonWho::Author,
+                ButtonWho::Everyone,
             )]
         }
         _ => Vec::new(),

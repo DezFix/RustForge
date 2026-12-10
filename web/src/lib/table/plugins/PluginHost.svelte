@@ -37,7 +37,7 @@
       if (frames[key]) continue
       link.pluginFile(p.id, p.client!).then(
         (code) => { if (!frames[key]) frames[key] = { plugin: p, doc: srcdoc(PRELUDE, code), errors: 0, loaded: false } },
-        (e) => table.me?.isMaster && table.flash(`Модуль «${p.title}» не загрузился: ${e}`),
+        (e) => table.flash(`Модуль «${p.title}» не загрузился: ${e}`),
       )
     }
   })

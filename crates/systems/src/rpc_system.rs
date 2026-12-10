@@ -866,6 +866,7 @@ fn fallback_card(hero: &ActorRecord) -> HeroCard {
             level: 0,
             owner: hero.owner.clone(),
             draft: false,
+            approved: true,
             folder: None,
             look: None,
         },

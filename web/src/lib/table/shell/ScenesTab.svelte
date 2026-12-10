@@ -7,6 +7,7 @@
   import { confirmDanger, exportWorld, shareStart } from '../../master/worlds'
   import { isDevMaster } from '../../env'
   import type { Library } from '../../protocol/Library'
+  import type { SceneSummary } from '../../protocol/SceneSummary'
   import { newId, type TableLink, type TableState } from '../state.svelte'
   import ToolForm from '../plugins/ToolForm.svelte'
   import type { PluginInfo } from '../../protocol/PluginInfo'
@@ -20,6 +21,39 @@
   let menu = $state<string | null>(null)
   let adding = $state(false)
   let renaming = $state<{ kind: 'campaign' | 'scene'; id: string; name: string } | null>(null)
+  /** Свёрнутые папки сцен и пустые папки, ещё не привязанные к сцене. */
+  let collapsed = $state<Record<string, boolean>>({})
+  let emptyFolders = $state<Record<string, string[]>>({})
+  let folderEdit = $state<{ campaign: string; old?: string; name: string } | null>(null)
+  const folderKey = (campaign: string, folder: string) => `${campaign}:${folder}`
+  const foldersOf = (campaign: string) => [...new Set([
+    ...lib.scenes.filter((s) => s.campaignId === campaign && s.folder).map((s) => s.folder!),
+    ...(emptyFolders[campaign] ?? []),
+  ])]
+  function saveFolder(e: SubmitEvent) {
+    e.preventDefault()
+    const f = folderEdit
+    folderEdit = null
+    const name = f?.name.trim()
+    if (!f || !name) return
+    if (f.old === undefined) {
+      emptyFolders = { ...emptyFolders, [f.campaign]: [...(emptyFolders[f.campaign] ?? []), name] }
+      return
+    }
+    if (name === f.old) return
+    for (const s of lib.scenes) {
+      if (s.campaignId === f.campaign && s.folder === f.old) link.send({ type: 'setSceneFolder', sceneId: s.id, folder: name })
+    }
+    emptyFolders = { ...emptyFolders, [f.campaign]: (emptyFolders[f.campaign] ?? []).map((x) => (x === f.old ? name : x)) }
+  }
+  function moveToFolder(sceneId: string, folder: string | null) {
+    link.send({ type: 'setSceneFolder', sceneId, folder })
+  }
+  function dropScene(e: DragEvent, campaign: string, folder: string | null) {
+    e.preventDefault()
+    const id = e.dataTransfer?.getData('text/x-scene')
+    if (id) moveToFolder(id, folder)
+  }
   /** Открытая форма кнопки плагина. */
   let tool = $state<{ plugin: PluginInfo; tool: ToolDef } | null>(null)
   /** Кнопки включённых плагинов в шапке вкладки. */
@@ -124,9 +158,35 @@
   <button class="b sm sq" onclick={onScene} title="Настройки этой сцены" aria-label="Настройки этой сцены"><Icon name="gear" size={14} /></button>
 </header>
 
+{#snippet sceneRow(s: SceneSummary)}
+  <div class="item" class:cur={s.id === table.scene?.id} draggable="true" role="listitem"
+    ondragstart={(e) => e.dataTransfer?.setData('text/x-scene', s.id)}>
+    {#if renaming?.kind === 'scene' && renaming.id === s.id}
+      <form class="ren" onsubmit={saveRename}>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="f" bind:value={renaming.name} maxlength="60" autofocus onblur={() => (renaming = null)} onkeydown={(e) => e.key === 'Escape' && (renaming = null)} />
+      </form>
+    {:else}
+      <button class="lnk" onclick={() => master.view(s.id)} title="Показать у себя">
+        <span class="av"><SceneThumb scene={s} {link} /></span>
+        <span class="nm">{s.name}<small>{s.mapKind === 'world' ? 'карта мира · путешествия' : 'тактическая'}{s.id === lib.activeSceneId ? ' · игроки здесь' : ''}</small></span>
+      </button>
+      <span class="acts">
+        {#if s.id !== lib.activeSceneId}
+          <button class="b sm ghost sq" onclick={() => link.send({ type: 'setActiveScene', sceneId: s.id })} title="Перевести игроков сюда" aria-label="Перевести игроков сюда"><Icon name="broadcast" size={13} /></button>
+        {/if}
+        <button class="b sm ghost sq" onclick={() => (renaming = { kind: 'scene', id: s.id, name: s.name })} title="Переименовать" aria-label="Переименовать"><Icon name="edit" size={13} /></button>
+        <button class="b sm ghost sq" onclick={() => deleteScene(s.id, s.name)} disabled={lib.scenes.length < 2} title="Удалить сцену" aria-label="Удалить сцену"><Icon name="trash" size={13} /></button>
+      </span>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="scroll">
   {#each lib.campaigns as c (c.id)}
     {@const scenes = lib.scenes.filter((s) => s.campaignId === c.id)}
+    {@const loose = scenes.filter((s) => !s.folder)}
+    {@const folders = foldersOf(c.id)}
     <div class="folder">
       {#if renaming?.kind === 'campaign' && renaming.id === c.id}
         <form class="ren" onsubmit={saveRename}>
@@ -138,6 +198,7 @@
         {#if scenes.some((s) => s.id === lib.activeSceneId)}<span class="tag">у игроков</span>{/if}
       {/if}
       <span class="sp"></span>
+      <button class="b sm ghost sq" onclick={() => (folderEdit = { campaign: c.id, name: '' })} title="Новая папка сцен" aria-label="Новая папка сцен"><Icon name="plus" size={13} /></button>
       <div class="pop-wrap">
         <button class="b sm ghost sq opener" onclick={() => (menu = menu === c.id ? null : c.id)} title="Кампания: переименовать, в архив, поделиться по сети, удалить" aria-label="Меню кампании"><Icon name="more" size={15} /></button>
         {#if menu === c.id}
@@ -152,30 +213,46 @@
         {/if}
       </div>
     </div>
-    {#each scenes as s (s.id)}
-      <div class="item" class:cur={s.id === table.scene?.id}>
-        {#if renaming?.kind === 'scene' && renaming.id === s.id}
-          <form class="ren" onsubmit={saveRename}>
+
+    {#if folderEdit?.campaign === c.id && folderEdit.old === undefined}
+      <form class="ren folder-new" onsubmit={saveFolder}>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="f" bind:value={folderEdit.name} maxlength="40" placeholder="Название папки" autofocus onblur={() => (folderEdit = null)} onkeydown={(e) => e.key === 'Escape' && (folderEdit = null)} />
+      </form>
+    {/if}
+
+    {#if loose.length}
+      <div class="drop" role="group" ondrop={(e) => dropScene(e, c.id, null)} ondragover={(e) => e.preventDefault()} title="Перетащите сюда, чтобы убрать из папки">
+        <span class="dim">Без папки</span>
+      </div>
+      {#each loose as s (s.id)}{@render sceneRow(s)}{/each}
+    {/if}
+
+    {#each folders as f (f)}
+      {@const inFolder = scenes.filter((s) => s.folder === f)}
+      <div class="folder sub" role="group" ondrop={(e) => dropScene(e, c.id, f)} ondragover={(e) => e.preventDefault()}>
+        {#if folderEdit?.campaign === c.id && folderEdit.old === f}
+          <form class="ren" onsubmit={saveFolder}>
             <!-- svelte-ignore a11y_autofocus -->
-            <input class="f" bind:value={renaming.name} maxlength="60" autofocus onblur={() => (renaming = null)} onkeydown={(e) => e.key === 'Escape' && (renaming = null)} />
+            <input class="f" bind:value={folderEdit.name} maxlength="40" autofocus onblur={() => (folderEdit = null)} onkeydown={(e) => e.key === 'Escape' && (folderEdit = null)} />
           </form>
         {:else}
-          <button class="lnk" onclick={() => master.view(s.id)} title="Показать у себя">
-            <span class="av"><SceneThumb scene={s} {link} /></span>
-            <span class="nm">{s.name}<small>{s.mapKind === 'world' ? 'карта мира · путешествия' : 'тактическая'}{s.id === lib.activeSceneId ? ' · игроки здесь' : ''}</small></span>
+          <button class="fold" onclick={() => (collapsed = { ...collapsed, [folderKey(c.id, f)]: !collapsed[folderKey(c.id, f)] })}>
+            <Icon name={collapsed[folderKey(c.id, f)] ? 'chevr' : 'chev'} size={13} />{f}
           </button>
-          <span class="acts">
-            {#if s.id !== lib.activeSceneId}
-              <button class="b sm ghost sq" onclick={() => link.send({ type: 'setActiveScene', sceneId: s.id })} title="Перевести игроков сюда" aria-label="Перевести игроков сюда"><Icon name="broadcast" size={13} /></button>
-            {/if}
-            <button class="b sm ghost sq" onclick={() => (renaming = { kind: 'scene', id: s.id, name: s.name })} title="Переименовать" aria-label="Переименовать"><Icon name="edit" size={13} /></button>
-            <button class="b sm ghost sq" onclick={() => deleteScene(s.id, s.name)} disabled={lib.scenes.length < 2} title="Удалить сцену" aria-label="Удалить сцену"><Icon name="trash" size={13} /></button>
-          </span>
         {/if}
+        <span class="sp"></span>
+        {#if !inFolder.length}
+          <button class="b sm ghost sq" onclick={() => (emptyFolders = { ...emptyFolders, [c.id]: (emptyFolders[c.id] ?? []).filter((x) => x !== f) })} title="Удалить пустую папку" aria-label="Удалить пустую папку"><Icon name="trash" size={12} /></button>
+        {/if}
+        <button class="b sm ghost sq" onclick={() => (folderEdit = { campaign: c.id, old: f, name: f })} title="Переименовать папку" aria-label="Переименовать папку"><Icon name="edit" size={12} /></button>
       </div>
-    {:else}
-      <p class="none">Сцен нет.</p>
+      {#if !collapsed[folderKey(c.id, f)]}
+        {#each inFolder as s (s.id)}{@render sceneRow(s)}{/each}
+      {/if}
     {/each}
+
+    {#if !scenes.length}<p class="none">Сцен нет.</p>{/if}
   {/each}
 </div>
 
@@ -189,7 +266,14 @@
   .sp { flex: 1; }
   .scroll { flex: 1; overflow: auto; padding: 6px 8px; }
   .folder { margin: 8px 0 2px; padding: 3px 4px 3px 6px; background: #ffffff0d; border-left: 3px solid var(--brass); font-weight: 600; display: flex; gap: 6px; align-items: center; min-height: 28px; }
+  .folder.sub { margin-left: 10px; background: #ffffff08; border-left-color: var(--line-hi); font-weight: 500; }
   .fname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fold { display: flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; min-width: 0; padding: 0; }
+  .fold:hover { color: var(--brass-hi); }
+  .drop { margin: 2px 0 2px 10px; padding: 2px 6px; border: 1px dashed var(--line); border-radius: 4px; font-size: 11.5px; }
+  .drop:hover { border-color: var(--brass); }
+  .folder-new { margin: 2px 0 2px 10px; }
+  .folder-new .f { height: 26px; }
   .item { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 4px; }
   .item:hover { background: #ffffff10; }
   .item.cur { background: #ff640014; }

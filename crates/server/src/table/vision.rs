@@ -271,7 +271,7 @@ impl Table {
         }
 
         // Игрокам: активная сцена и бой на ней.
-        let now = inner.content_for(inner.active_scene(), false);
+        let now = inner.content_for(inner.active_scene(), false, None);
         let before = std::mem::replace(&mut inner.shown, now.clone());
         let combat = inner.combat_view(false);
         if combat != inner.shown_combat {
@@ -436,8 +436,27 @@ fn diff<T: PartialEq + Clone>(
 }
 
 impl Inner {
+    /// Токен героя, в которого вселился мастер (если он взял управление).
+    pub(super) fn possessed_token(&self, sd: &SceneData) -> Option<String> {
+        self.characters
+            .iter()
+            .find(|c| c.master_controlled && c.owner.is_some())
+            .and_then(|c| {
+                sd.tokens
+                    .iter()
+                    .find(|t| t.character.as_deref() == Some(c.id.as_str()))
+                    .map(|t| t.id.clone())
+            })
+    }
+
     /// Содержимое сцены глазами мастера (всё) или игроков (что видно).
-    pub(super) fn content_for(&self, sd: &SceneData, is_master: bool) -> SceneContent {
+    /// `eye` — мастер смотрит глазами одного токена (вселился в героя).
+    pub(super) fn content_for(
+        &self,
+        sd: &SceneData,
+        is_master: bool,
+        eye: Option<&str>,
+    ) -> SceneContent {
         let calendar = self
             .campaigns
             .iter()
@@ -476,7 +495,7 @@ impl Inner {
             };
         }
         scene.world_map = None;
-        let view = View::new(sd, self);
+        let view = View::new_eyes(sd, self, eye);
         if let (Some(map), Some(name)) = (scene.map.as_mut(), fog_asset(sd)) {
             map.asset = name;
         }
@@ -685,15 +704,22 @@ pub(super) struct View<'a> {
     bounds: Bounds,
     /// Глаза: точка и тёмное зрение в пикселях.
     eyes: Vec<(Pt, f32, f32)>,
+    /// Чьими глазами смотрим (мастер «вселился» в героя).
+    eye: Option<String>,
     /// Свет: точка, яркий и внешний радиус в пикселях, цвет.
     lights: Vec<SceneLight>,
     open: HashSet<[i32; 2]>,
 }
 
-type SceneLight = (Pt, f32, f32, String, bool, bool);
+type SceneLight = (Pt, f32, f32, String, bool, bool, Option<String>);
 
 impl<'a> View<'a> {
     pub(super) fn new(sd: &'a SceneData, inner: &'a World) -> Self {
+        Self::new_eyes(sd, inner, None)
+    }
+
+    /// `eye` — смотреть только глазами этого токена, не всей группы игроков.
+    pub(super) fn new_eyes(sd: &'a SceneData, inner: &'a World, eye: Option<&str>) -> Self {
         let g = &sd.scene.grid;
         let px = g.size as f32 / g.feet.max(1) as f32;
         let (w, h) = extent(g);
@@ -704,7 +730,7 @@ impl<'a> View<'a> {
         let eyes = sd
             .tokens
             .iter()
-            .filter(|t| !t.hidden && t.owner.is_some())
+            .filter(|t| !t.hidden && t.owner.is_some() && eye.is_none_or(|id| t.id == id))
             .map(|t| {
                 (
                     cell_center(g, t.col, t.row, t.size),
@@ -725,10 +751,15 @@ impl<'a> View<'a> {
                     l.color.clone(),
                     l.flame,
                     l.hidden,
+                    None,
                 )
             })
             .collect();
-        for t in sd.tokens.iter().filter(|t| !t.hidden) {
+        for t in sd
+            .tokens
+            .iter()
+            .filter(|t| !t.hidden && eye.is_none_or(|id| t.id == id))
+        {
             if let Some(v) = t.vision.filter(|v| v.bright.max(v.dim) > 0) {
                 lights.push((
                     cell_center(g, t.col, t.row, t.size),
@@ -737,6 +768,7 @@ impl<'a> View<'a> {
                     "#ffcf7a".into(),
                     v.flame,
                     false,
+                    Some(t.id.clone()),
                 ));
             }
         }
@@ -753,6 +785,7 @@ impl<'a> View<'a> {
                 y1: h,
             },
             eyes,
+            eye: eye.map(str::to_owned),
             lights,
             open: if sd.scene.lighting.fog {
                 sd.effective_fog()
@@ -769,6 +802,12 @@ impl<'a> View<'a> {
     pub(super) fn sees_cell(&self, [col, row]: [i32; 2]) -> bool {
         (!self.lighting.fog || self.revealed(col, row))
             && self.seen(cell_center(&self.sd.scene.grid, col, row, 1))
+    }
+
+    /// Клетка уже разведана: по ней можно вести своего героя, даже если
+    /// сейчас там темно и герой её не видит.
+    pub(super) fn knows_cell(&self, [col, row]: [i32; 2]) -> bool {
+        !self.lighting.fog || self.revealed(col, row)
     }
 
     pub(super) fn fog_allows(&self, point: Pt) -> bool {
@@ -797,7 +836,7 @@ impl<'a> View<'a> {
     }
 
     fn lit(&self, q: Pt) -> bool {
-        self.lights.iter().any(|(p, _, r, _, _, hidden)| {
+        self.lights.iter().any(|(p, _, r, _, _, hidden, _)| {
             !hidden
                 && self.fog_allows(*p)
                 && geo::dist(*p, q) <= *r
@@ -843,8 +882,9 @@ impl<'a> View<'a> {
         if t.hidden {
             return false;
         }
-        // Свои токены группа видит всегда.
-        if t.owner.is_some() {
+        // Свои токены группа видит всегда; мастер «из глаз героя» — только
+        // того героя, в которого вселился.
+        if t.owner.is_some() && self.eye.as_deref().is_none_or(|id| t.id.as_str() == id) {
             return true;
         }
         if !self.fog_ok(t) {
@@ -874,8 +914,8 @@ impl<'a> View<'a> {
         let lights = self
             .lights
             .iter()
-            .filter(|(p, _, _, _, _, hidden)| is_master || (!hidden && self.fog_allows(*p)))
-            .map(|(p, bright, outer, color, flame, _)| LitArea {
+            .filter(|(p, _, _, _, _, hidden, _)| is_master || (!hidden && self.fog_allows(*p)))
+            .map(|(p, bright, outer, color, flame, _, token)| LitArea {
                 x: p.0,
                 y: p.1,
                 bright: *bright,
@@ -883,6 +923,7 @@ impl<'a> View<'a> {
                 color: color.clone(),
                 flame: *flame,
                 poly: geo::visibility_polygon(*p, &self.light_walls, self.bounds, Some(*outer)),
+                token: token.clone(),
             })
             .collect();
         let eyes = if self.lighting.vision {

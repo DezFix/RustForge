@@ -6,6 +6,15 @@ import type { Lighting } from "./Lighting";
 import type { MapImage } from "./MapImage";
 import type { MapKind } from "./MapKind";
 import type { SceneAudio } from "./SceneAudio";
+import type { Surface } from "./Surface";
 import type { WorldMap } from "./WorldMap";
 
-export type Scene = { id: string, campaignId: string, name: string, map: MapImage | null, grid: Grid, layers: Layers, lighting: Lighting, atmosphere: Atmosphere, audio?: SceneAudio, mapKind: MapKind, worldMap: WorldMap | null, };
+export type Scene = { id: string, campaignId: string, name: string, map: MapImage | null, grid: Grid, layers: Layers, lighting: Lighting, atmosphere: Atmosphere, audio?: SceneAudio, mapKind: MapKind, worldMap: WorldMap | null, 
+/**
+ * Папка сцены в списке мастера.
+ */
+folder?: string, 
+/**
+ * Поверхности клеток: трудная местность и лёд.
+ */
+surfaces: Array<Surface>, };

@@ -6,4 +6,8 @@ import type { MapKind } from "./MapKind";
 /**
  * Сцена в списке (для галереи и миниатюр).
  */
-export type SceneSummary = { id: string, campaignId: string, name: string, map: MapImage | null, grid: Grid, tokens: number, mapKind: MapKind, };
+export type SceneSummary = { id: string, campaignId: string, name: string, map: MapImage | null, grid: Grid, tokens: number, mapKind: MapKind, 
+/**
+ * Папка сцены в списке мастера.
+ */
+folder?: string, };

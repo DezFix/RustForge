@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** Инструменты доски. В игре: select/target/ruler/ping/рисунки; в слоях правки мастера — остальные. */
-  export type Tool = 'select' | 'target' | 'ruler' | 'ping' | 'token' | 'object' | 'chest' | 'note' | 'calibrate' | 'wall' | 'door' | 'light' | 'mechanism' | 'sound' | 'fog' | 'erase'
+  export type Tool = 'select' | 'target' | 'ruler' | 'ping' | 'token' | 'object' | 'chest' | 'note' | 'calibrate' | 'wall' | 'door' | 'light' | 'mechanism' | 'sound' | 'fog' | 'surface' | 'erase'
     | 'drawFree' | 'drawRect' | 'drawEllipse' | 'drawText' | 'drawErase'
   export type Selection = { kind: 'token' | 'object' | 'note' | 'wall' | 'light' | 'mechanism'; id: string } | null
   /** Кисть тумана: открыть или закрыть, поперечник в клетках. */
@@ -29,6 +29,7 @@
   import type { Wall } from '../protocol/Wall'
   import type { WallBlocks } from '../protocol/WallBlocks'
   import type { WallDraft } from '../protocol/WallDraft'
+  import type { SurfaceKind } from '../protocol/SurfaceKind'
   import type { DrawingDraft } from '../protocol/DrawingDraft'
   import type { Token } from '../protocol/Token'
   import type { Scene } from '../protocol/Scene'
@@ -72,6 +73,8 @@
     onMoveLight,
     onUseMechanism,
     onFog,
+    surfaceKind = null,
+    onSurface,
     onDelete,
     onDraw,
     onEraseDrawing,
@@ -114,6 +117,9 @@
     onUseMechanism?: (m: Mechanism) => void
     /** Мазок кистью тумана. */
     onFog?: (cells: [number, number][], reveal: boolean) => void
+    /** Что рисует кисть поверхности (`null` — стереть). */
+    surfaceKind?: SurfaceKind | null
+    onSurface?: (cells: [number, number][], kind: SurfaceKind | null) => void
     /** Ластик: удалить объект под курсором. */
     onDelete?: (sel: NonNullable<Selection>) => void
     /** Готов рисунок (линия или фигура). */
@@ -250,7 +256,7 @@
       loop.add('pings', (now) => table.scene && drawPings(ctx, pingG, grid(), table.pings, now))
       loop.add('battle', (now) => table.scene && effects.tick(grid(), table.battleVisuals, now))
       loop.add('walks', (now) => motion.tick(now))
-      loop.add('fog', (now) => table.scene && atmo.tickFog(table.scene, table.vision, isMaster, editing, now))
+      loop.add('fog', (now) => table.scene && atmo.tickFog(table.scene, table.vision, isMaster, editing, now, (id) => motion.point(id)))
       loop.add('tint', (now) => table.scene && atmo.tickTint(table.scene, editing, now))
       loop.add('hud', () => reportHud())
       loop.attach(a.ticker)
@@ -358,7 +364,7 @@
     const master = isMaster
     const ed = editing
     if (!app || !s) return
-    atmo.renderFog(s, v, master, ed)
+    atmo.renderFog(s, v, master, ed, (id) => motion.point(id))
   })
 
   // ---------- стены и двери ----------
@@ -584,6 +590,7 @@
   let wallDoor = $state(false)
   let lastClick = { at: 0, x: 0, y: 0 }
   let fogCells = $state<[number, number][]>([])
+  let surfaceCells = $state<[number, number][]>([])
 
   /** Привязка к углам клеток (Shift — без привязки). */
   function snap(p: Pt, free: boolean): Pt {
@@ -660,15 +667,39 @@
     if (add.length) fogCells = [...fogCells, ...add]
   }
 
+  function addSurface(p: Pt) {
+    const [col, row] = [cellAt(grid(), p).col, cellAt(grid(), p).row]
+    if (!surfaceCells.some(([c, r]) => c === col && r === row)) surfaceCells = [...surfaceCells, [col, row]]
+  }
+
   $effect(() => {
     const pts = wallPts
     const cur = wallCursor
     const door = wallDoor
     const cells = fogCells
     const reveal = fogBrush.reveal
+    const surfaces = table.scene?.surfaces ?? []
+    const painting = surfaceCells
+    const paintKind = surfaceKind
     if (!app || !table.scene) return
     drawG.clear()
     const k = world.scale.x || 1
+    const sg = grid()
+    for (const kind of ['slow', 'ice'] as const) {
+      let any = false
+      for (const s of surfaces) {
+        if (s.kind !== kind) continue
+        any = true
+        if (sg.kind === 'hexRows' || sg.kind === 'hexCols') drawG.poly(hexCorners(sg, cellCenter(sg, s.col, s.row)), true)
+        else drawG.rect(sg.offsetX + s.col * sg.size, sg.offsetY + s.row * sg.size, sg.size, sg.size)
+      }
+      if (any) drawG.fill({ color: kind === 'slow' ? 0x9a7a4a : 0x88c8e8, alpha: 0.22 })
+    }
+    for (const [col, row] of painting) {
+      if (sg.kind === 'hexRows' || sg.kind === 'hexCols') drawG.poly(hexCorners(sg, cellCenter(sg, col, row)), true)
+      else drawG.rect(sg.offsetX + col * sg.size, sg.offsetY + row * sg.size, sg.size, sg.size)
+    }
+    if (painting.length) drawG.fill({ color: paintKind === 'ice' ? 0x88c8e8 : 0x9a7a4a, alpha: 0.45 })
     if (pts.length) {
       const color = door ? DOOR : WALL
       drawG.moveTo(pts[0].x, pts[0].y)
@@ -997,6 +1028,7 @@
     | { kind: 'ruler'; start: Cell }
     | { kind: 'calib' }
     | { kind: 'fog' }
+    | { kind: 'surface' }
     | { kind: 'sketch' }
   type DragKind = 'object' | 'note' | 'light'
   let mode: Mode = { kind: 'none' }
@@ -1180,6 +1212,12 @@
       addFog(local)
       return
     }
+    if (tool === 'surface' && isMaster) {
+      mode = { kind: 'surface' }
+      surfaceCells = []
+      addSurface(local)
+      return
+    }
     if (tool === 'erase') {
       selected = null
       return
@@ -1259,6 +1297,8 @@
       calib = { a: calib.a, b: world.toLocal(e.global) }
     } else if (mode.kind === 'fog') {
       addFog(world.toLocal(e.global))
+    } else if (mode.kind === 'surface') {
+      addSurface(world.toLocal(e.global))
     } else if (mode.kind === 'sketch' && sketch) {
       const p = world.toLocal(e.global)
       const pt: [number, number] = [Math.round(p.x), Math.round(p.y)]
@@ -1312,6 +1352,10 @@
       const cells = fogCells
       fogCells = []
       if (cells.length) onFog?.(cells, fogBrush.reveal)
+    } else if (mode.kind === 'surface') {
+      const cells = surfaceCells
+      surfaceCells = []
+      if (cells.length) onSurface?.(cells, surfaceKind)
     } else if (mode.kind === 'sketch') {
       const pts = sketch
       sketch = null
