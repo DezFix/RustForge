@@ -66,7 +66,7 @@
   .ctl.act { border-style: dashed; }
   .k { position: absolute; right: 2px; bottom: 0; font-size: 8.5px; color: var(--dim); }
   .ctl[data-tip]:hover::after {
-    content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap;
+    content: attr(data-tip); position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); white-space: nowrap;
     background: #000e; border: 1px solid var(--line); padding: 3px 8px; border-radius: 4px; color: var(--text); font-size: 12px; pointer-events: none; z-index: 5;
   }
   @media (pointer: coarse) { .ctl { width: 46px; height: 46px; } }
