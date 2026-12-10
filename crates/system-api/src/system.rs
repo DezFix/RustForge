@@ -50,6 +50,11 @@ pub trait Host: Sync {
     fn send_library(&self);
     /// Собрать токен по черновику с проверками ядра.
     fn make_token(&self, world: &World, id: String, draft: TokenDraft, grid: &Grid) -> R<Token>;
+    /// Начать бой на сцене, если он ещё не идёт. Зовётся системой после
+    /// атаки героя по НПЦ; мир уже не должен быть под замком.
+    fn ensure_combat(&self, _scene_id: &str) -> R {
+        Ok(())
+    }
 }
 
 /// Игровая система: всё, что относится к правилам конкретной игры.

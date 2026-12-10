@@ -85,7 +85,7 @@ impl Table {
         }
     }
 
-    fn start_combat(&self, scene_id: &str) -> R {
+    pub(super) fn start_combat(&self, scene_id: &str) -> R {
         let mut inner = self.lock();
         let sd = inner.scene(scene_id).ok_or("Такой сцены нет.")?;
         if sd.scene.map_kind == rustforge_protocol::travel::MapKind::World {

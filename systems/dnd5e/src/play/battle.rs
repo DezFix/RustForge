@@ -132,6 +132,44 @@ impl Ctx<'_> {
     }
 
     pub(crate) fn battle_act(&self, actor: &str, action: BattleAction) -> R {
+        let pair = match &action {
+            BattleAction::Attack { source, target, .. } => {
+                Some((source.clone(), Some(target.clone())))
+            }
+            BattleAction::Area { source, .. } => Some((source.clone(), None)),
+            _ => None,
+        };
+        let result = self.battle_action(actor, action);
+        if result.is_ok()
+            && let Some((source, target)) = pair
+        {
+            self.start_combat_for_attack(&source, target.as_deref());
+        }
+        result
+    }
+
+    /// Герой ударил НПЦ — бой начинается даже при промахе; иначе жителей
+    /// деревни можно бить без конца вне инициативы.
+    fn start_combat_for_attack(&self, source: &str, target: Option<&str>) {
+        let inner = self.lock();
+        let Some((si, _)) = inner.find_token(source) else {
+            return;
+        };
+        let scene = inner.scenes[si].scene.id.clone();
+        let hero = inner.scenes[si]
+            .tokens
+            .iter()
+            .find(|t| t.id == source)
+            .is_some_and(|t| t.character.is_some());
+        let npc = target.is_some_and(|id| inner.token(id).is_some_and(|t| t.character.is_none()));
+        let active = inner.combat.is_none();
+        drop(inner);
+        if hero && npc && active {
+            let _ = self.host.ensure_combat(&scene);
+        }
+    }
+
+    fn battle_action(&self, actor: &str, action: BattleAction) -> R {
         match action {
             BattleAction::Attack {
                 source,

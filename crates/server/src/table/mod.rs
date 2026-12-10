@@ -933,6 +933,13 @@ impl Host for Table {
     ) -> Result<rustforge_protocol::Token, String> {
         rustforge_system_api::tokens::make_token(world, &*self.system, id, draft, grid)
     }
+
+    fn ensure_combat(&self, scene_id: &str) -> Result<(), String> {
+        if self.lock().combat.is_some() {
+            return Ok(());
+        }
+        self.start_combat(scene_id)
+    }
 }
 
 impl Inner {

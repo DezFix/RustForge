@@ -265,6 +265,7 @@ struct GuestHost<'a> {
     outbound: Mutex<Vec<Outbound>>,
     combat: AtomicBool,
     library: AtomicBool,
+    start_combat: Mutex<Option<String>>,
 }
 
 impl GuestHost<'_> {
@@ -315,6 +316,11 @@ impl Host for GuestHost<'_> {
 
     fn make_token(&self, world: &World, id: String, draft: TokenDraft, grid: &Grid) -> R<Token> {
         crate::tokens::make_token(world, self.system, id, draft, grid)
+    }
+
+    fn ensure_combat(&self, scene_id: &str) -> R {
+        *self.start_combat.lock().unwrap_or_else(|e| e.into_inner()) = Some(scene_id.to_owned());
+        Ok(())
     }
 }
 
@@ -566,6 +572,7 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
                 outbound: Mutex::default(),
                 combat: AtomicBool::new(false),
                 library: AtomicBool::new(false),
+                start_combat: Mutex::default(),
             };
             let result = match call {
                 RpcCall::Act { actor, msg } => sys.act(&host, &actor, msg),
@@ -602,6 +609,10 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
                 .unwrap_or_else(|e| e.into_inner());
             reply.send_combat = host.combat.load(Ordering::Relaxed);
             reply.send_library = host.library.load(Ordering::Relaxed);
+            reply.start_combat = host
+                .start_combat
+                .into_inner()
+                .unwrap_or_else(|e| e.into_inner());
             world = Some(cell.into_inner().unwrap_or_else(|e| e.into_inner()));
             result.map(|()| Value::Null)
         }

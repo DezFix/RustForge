@@ -256,6 +256,7 @@ impl Inner {
             outbound,
             send_combat,
             send_library,
+            start_combat,
         } = reply;
         if let Some(after) = after {
             after.apply(world);
@@ -274,6 +275,7 @@ impl Inner {
             outbound,
             send_combat,
             send_library,
+            start_combat,
         };
         let result = match err {
             Some(e) => Err(e),
@@ -365,6 +367,7 @@ struct Effects {
     outbound: Vec<rustforge_system_api::Outbound>,
     send_combat: bool,
     send_library: bool,
+    start_combat: Option<String>,
 }
 
 impl Effects {
@@ -379,6 +382,11 @@ impl Effects {
             }
             if self.send_library {
                 host.send_library();
+            }
+            if let Some(scene) = self.start_combat
+                && let Err(e) = host.ensure_combat(&scene)
+            {
+                tracing::warn!("не удалось начать бой: {e}");
             }
         }
     }

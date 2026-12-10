@@ -390,6 +390,8 @@ pub struct RpcReply {
     pub outbound: Vec<Outbound>,
     pub send_combat: bool,
     pub send_library: bool,
+    /// Сцену, где нужно начать бой после вызова (атака героя по НПЦ).
+    pub start_combat: Option<String>,
 }
 
 /// id, название и версия системы.

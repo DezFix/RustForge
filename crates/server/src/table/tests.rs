@@ -307,6 +307,53 @@ fn scene_folders_and_surfaces_are_master_only() {
 }
 
 #[test]
+fn hero_attack_on_npc_starts_combat_even_on_miss() {
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let player = t.join("Игрок", "", "combat-start").unwrap().player.id;
+    new_hero(&t, &player, "hero", CharacterStart::Random);
+    let mut hero = draft("Герой", Some(&player), false);
+    hero.character = Some("hero".into());
+    let mut npc = draft("Житель", None, false);
+    npc.col = 2;
+    npc.resources.insert(
+        "hp".into(),
+        rustforge_protocol::combat::TokenHp {
+            current: 9,
+            max: 9,
+            temp: 0,
+        },
+    );
+    for (id, token) in [("hero-token", hero), ("npc", npc)] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token,
+            },
+        );
+    }
+    let mut rx = t.subscribe();
+    t.act(
+        &player,
+        Dnd5eMsg::UseAction {
+            hero: "hero".into(),
+            action: "weapon:0".into(),
+            target: Some("npc".into()),
+            placement: None,
+            cell: None,
+            choice: None,
+        },
+    );
+    let msgs = seen(&mut rx, &player);
+    assert!(!denied(&msgs), "{msgs:?}");
+    let combat = t.snapshot(MASTER_ID, None).combat.expect("бой начался");
+    assert!(combat.order.iter().any(|c| c.token == "npc"));
+    assert!(combat.order.iter().any(|c| c.token == "hero-token"));
+}
+
+#[test]
 fn player_cannot_change_inspiration() {
     let (t, _dir) = table();
     let player = t.join("Игрок", "", "insp").unwrap().player.id;
