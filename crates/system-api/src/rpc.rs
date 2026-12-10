@@ -423,7 +423,7 @@ mod host {
     impl WorldData {
         /// Снимок мира для модуля. `full` — со всем, что нужно намерениям
         /// (хранилище, видимость); без него — только данные для чтения правил.
-        pub fn capture(world: &mut World, full: bool) -> anyhow::Result<Self> {
+        pub fn capture(world: &World, full: bool) -> anyhow::Result<Self> {
             let state = world
                 .system_state
                 .downcast_ref::<Value>()

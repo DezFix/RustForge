@@ -24,6 +24,36 @@ fn wiki() -> Wiki {
 }
 
 #[test]
+fn wiki_draft_item_from_client_json() {
+    let draft: WikiDraft = serde_json::from_value(serde_json::json!({
+        "section": "homebrew",
+        "title": "Чудесный предмет",
+        "summary": "",
+        "body": "",
+        "visible": false,
+        "pages": [],
+        "item": {
+            "kind": "Чудесный предмет",
+            "rarity": "необычный",
+            "attunement": false,
+            "maxCharges": 0,
+            "initialCharges": null,
+            "consumable": false,
+            "formula": null,
+            "effect": null,
+            "image": "pic.webp",
+            "weightTenths": 0,
+            "cost": "",
+            "damage": null,
+            "armor": null
+        }
+    }))
+    .expect("draft");
+    let item = draft_item(&draft).expect("item from client");
+    assert_eq!(item.image.as_deref(), Some("pic.webp"));
+}
+
+#[test]
 fn bundled_artwork_matches_srd_articles() {
     let wiki = wiki();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("content/images");

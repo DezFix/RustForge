@@ -97,9 +97,14 @@ impl Table {
             .filter(|t| inner.system.is_down(t))
             .map(|t| t.id.clone())
             .collect();
-        let ids: Vec<String> = sd.tokens.iter().map(|t| t.id.clone()).collect();
+        let ids: Vec<String> = sd
+            .tokens
+            .iter()
+            .filter(|t| inner.system.can_act(t))
+            .map(|t| t.id.clone())
+            .collect();
         if ids.is_empty() {
-            return Err("На сцене нет токенов для боя.".into());
+            return Err("На сцене нет токенов, способных действовать.".into());
         }
         let system = inner.system.clone();
         system.end_combat(self, &mut inner.world)?;
@@ -147,6 +152,11 @@ impl Table {
         let Some(mut c) = inner.combat.take() else {
             return Err("Боя нет.".into());
         };
+        c.order.retain(|x| {
+            inner
+                .token(&x.token)
+                .is_some_and(|t| inner.system.can_act(t))
+        });
         for x in &mut c.order {
             x.initiative = inner.roll_initiative(&x.token);
         }

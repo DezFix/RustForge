@@ -74,7 +74,7 @@
   {:else if w.kind === 'toggle'}
     <label class="r">
       <span class="n">{t(w.label || w.path)}</span>
-      <input type="checkbox" checked={!!get(data, w.path)} disabled={locked} onchange={(e) => edit?.(w.path, e.currentTarget.checked)} />
+      <input type="checkbox" checked={!!get(data, w.path)} disabled={locked || (w.master && !ctx.isMaster)} onchange={(e) => edit?.(w.path, e.currentTarget.checked)} />
     </label>
   {:else if w.kind === 'counter'}
     {@const max = Number(get(scope.record, w.max) ?? 0) || 0}

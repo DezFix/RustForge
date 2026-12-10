@@ -70,9 +70,9 @@ impl Ctx<'_> {
         let bag = &mut hero.system.sheet.inventory;
         match action {
             InventoryAction::Add { article, quantity } => {
-                if inner.dnd().economy_active && actor != MASTER_ID {
+                if actor != MASTER_ID {
                     return Err(
-                        "В этом мире предметы выдают мастер, магазины, сундуки и крафт.".into(),
+                        "Предметы из каталога выдаёт мастер, магазины, сундуки и крафт.".into(),
                     );
                 }
                 inner.grant_article(actor, &article, quantity, bag)?;
@@ -84,6 +84,9 @@ impl Ctx<'_> {
                 damage,
                 armor,
             } => {
+                if actor != MASTER_ID {
+                    return Err("Свои предметы создаёт мастер.".into());
+                }
                 let name = clean(&name, 60);
                 if name.is_empty() || !weight.is_finite() || !(0.0..=1000.0).contains(&weight) {
                     return Err("Укажите название и допустимый вес предмета.".into());

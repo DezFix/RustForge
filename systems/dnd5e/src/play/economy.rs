@@ -397,6 +397,9 @@ impl Ctx<'_> {
         {
             return Err("Выберите готового героя за столом.".into());
         }
+        if actor != MASTER_ID && !hero_token_near(&inner, si, &object, actor, None) {
+            return Err("Подойдите к сундуку или мешку.".into());
+        }
         let mut chest = chest_of(&object).expect("checked chest");
         if chest.locked {
             return Err("Сундук заперт. Попросите мастера открыть замок.".into());
@@ -413,6 +416,9 @@ impl Ctx<'_> {
         let mut inner = self.lock();
         let (si, oi, mut object) = inner.chest_at(actor, id)?;
         let (hi, mut hero) = inner.economy_hero(actor, hero)?;
+        if actor != MASTER_ID && !hero_token_near(&inner, si, &object, actor, Some(&hero.id)) {
+            return Err("Подойдите к сундуку или мешку.".into());
+        }
         let mut chest = chest_of(&object).expect("checked chest");
         if chest.locked || !chest.opened {
             return Err("Сначала откройте сундук.".into());
@@ -750,6 +756,35 @@ impl EconomyWorld for World {
             })
             .ok_or_else(|| "Сундук недоступен.".into())
     }
+}
+
+/// Есть ли рядом с объектом токен героя игрока (свой или конкретный).
+fn hero_token_near(
+    world: &World,
+    scene: usize,
+    object: &SceneObject,
+    actor: &str,
+    hero: Option<&str>,
+) -> bool {
+    let Some(sd) = world.scenes.get(scene) else {
+        return false;
+    };
+    let (cx, cy) = rustforge_system_api::grid::cell_at(
+        &sd.scene.grid,
+        (object.x + object.w / 2.0, object.y + object.h / 2.0),
+    );
+    let target = rustforge_system_api::grid::cell_center(&sd.scene.grid, cx, cy, 1);
+    let reach = sd.scene.grid.size as f32 * 1.5;
+    sd.tokens.iter().any(|t| {
+        !t.hidden
+            && t.owner.as_deref() == Some(actor)
+            && hero.is_none_or(|id| t.character.as_deref() == Some(id))
+            && {
+                let at =
+                    rustforge_system_api::grid::cell_center(&sd.scene.grid, t.col, t.row, t.size);
+                (at.0 - target.0).hypot(at.1 - target.1) <= reach
+            }
+    })
 }
 
 /// Имя мешка, который появляется, когда герой кладёт предмет на землю.

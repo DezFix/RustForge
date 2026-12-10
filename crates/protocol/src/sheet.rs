@@ -198,6 +198,9 @@ pub enum SheetWidget {
         path: String,
         #[serde(default)]
         label: String,
+        /// Править может только мастер.
+        #[serde(default)]
+        master: bool,
     },
     /// Правимый текст.
     Text {

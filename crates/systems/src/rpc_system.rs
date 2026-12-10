@@ -291,6 +291,17 @@ impl Inner {
         })?;
         decode(reply)
     }
+
+    /// Чтение, которому нужны предметы мира и медиатека (статьи, картинки).
+    fn read_full<T: DeserializeOwned>(&self, world: &World, call: RpcCall) -> R<T> {
+        let data = WorldData::capture(world, true)
+            .map_err(|e| format!("Не удалось прочитать мир: {e:#}"))?;
+        let reply = self.reply(&RpcRequest {
+            call,
+            world: Some(Box::new(data)),
+        })?;
+        decode(reply)
+    }
 }
 
 /// Снимок для чтения без хранилища и видимости.
@@ -725,7 +736,7 @@ impl GameSystem for RpcSystem {
 
     fn article_in_economy(&self, world: &World, id: &str) -> bool {
         self.inner
-            .read(world, RpcCall::ArticleInEconomy { id: id.into() })
+            .read_full(world, RpcCall::ArticleInEconomy { id: id.into() })
             .unwrap_or(true)
     }
 
@@ -778,7 +789,7 @@ impl GameSystem for RpcSystem {
         id: &str,
         draft: &mut WikiDraft,
     ) -> R<Option<ItemRecord>> {
-        let (item, cleaned): (Option<ItemRecord>, WikiDraft) = self.inner.read(
+        let (item, cleaned): (Option<ItemRecord>, WikiDraft) = self.inner.read_full(
             world,
             RpcCall::CleanArticle {
                 id: id.into(),

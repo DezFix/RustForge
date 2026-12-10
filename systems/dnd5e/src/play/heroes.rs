@@ -228,6 +228,7 @@ impl Ctx<'_> {
         new.form = old.form;
         if actor != MASTER_ID {
             new.xp = old.xp;
+            new.inspiration = old.inspiration;
         }
         if inner.dnd().economy_active
             && actor != MASTER_ID

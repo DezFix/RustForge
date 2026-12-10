@@ -10,7 +10,11 @@ export type SheetWidget = { "kind": "number", path: string, label: string,
 /**
  * Править может только мастер.
  */
-master: boolean, } | { "kind": "toggle", path: string, label: string, } | { "kind": "text", path: string, label: string, } | { "kind": "counter", path: string, label: string, max: string, } | { "kind": "heading", label: string, hint: string, when: string, } | { "kind": "value" } & SheetCell | { "kind": "grid", cells: Array<SheetCell>, } | { "kind": "pips", label: string, 
+master: boolean, } | { "kind": "toggle", path: string, label: string, 
+/**
+ * Править может только мастер.
+ */
+master: boolean, } | { "kind": "text", path: string, label: string, } | { "kind": "counter", path: string, label: string, max: string, } | { "kind": "heading", label: string, hint: string, when: string, } | { "kind": "value" } & SheetCell | { "kind": "grid", cells: Array<SheetCell>, } | { "kind": "pips", label: string, 
 /**
  * Путь к числу потраченных (от `data`: щелчок тратит и возвращает).
  */

@@ -252,7 +252,7 @@
       {:else if current.id === 'items'}
         <Catalog entries={items} label="Поиск предмета" filing={isMaster} empty={table.wikiCatalog ? 'Предметов пока нет.' : 'Загружаем…'}
           onFile={(id, folder) => link.send({ type: 'setFolder', catalog: 'items', id, folder })}
-          onOpen={(e) => onArticle(e.id, 'item')} onDrag={(ev, e) => dragItem(ev, e.id)}>
+          onOpen={(e) => onArticle(e.id, 'item')} onDrag={isMaster ? (ev, e) => dragItem(ev, e.id) : undefined}>
           {#snippet tools()}
             {#if isMaster}<button class="b sm" onclick={onWiki} title="Новый предмет — статьёй в вики">+ Создать</button>{/if}
             {#if onRecipes}<button class="b sm" onclick={onRecipes} title="Книга рецептов">Рецепты</button>{/if}

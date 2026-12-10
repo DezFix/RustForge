@@ -7,7 +7,9 @@ use rustforge_protocol::{
 use rustforge_storage::Store;
 use tokio::sync::broadcast;
 
-use rustforge_dnd5e::actions::{BattleAction as Battle5e, CharacterStart, SheetRoll};
+use rustforge_dnd5e::actions::{
+    BattleAction as Battle5e, CharacterStart, EconomyAction, SheetRoll,
+};
 use rustforge_dnd5e::{Dnd5eEvent, Dnd5eMsg};
 
 use super::movement::TrapScene;
@@ -95,6 +97,185 @@ fn seen(rx: &mut broadcast::Receiver<Arc<Outbound>>, viewer: &str) -> Vec<Server
 
 fn denied(msgs: &[ServerMsg]) -> bool {
     msgs.iter().any(|m| matches!(m, ServerMsg::Denied { .. }))
+}
+
+fn ready_hero(t: &Table, player: &str) -> rustforge_dnd5e::sheet::Character {
+    let mut rng = fastrand::Rng::with_seed(3);
+    let sheet = rustforge_dnd5e::hero::random_sheet(&mut rng, &[]);
+    t.act(
+        player,
+        Dnd5eMsg::CreateCharacter {
+            id: None,
+            start: CharacterStart::Import {
+                sheet: Box::new(sheet),
+            },
+        },
+    );
+    t.snapshot(MASTER_ID, None).characters[0].parse().unwrap()
+}
+
+#[test]
+fn player_cannot_change_inspiration() {
+    let (t, _dir) = table();
+    let player = t.join("Игрок", "", "insp").unwrap().player.id;
+    let hero = ready_hero(&t, &player);
+    let mut sheet = hero.sheet.clone();
+    sheet.inspiration = true;
+    t.act(
+        &player,
+        Dnd5eMsg::UpdateCharacter {
+            id: hero.id.clone(),
+            sheet: Box::new(sheet),
+        },
+    );
+    let after: rustforge_dnd5e::sheet::Character =
+        t.snapshot(MASTER_ID, None).characters[0].parse().unwrap();
+    assert!(!after.sheet.inspiration);
+}
+
+#[test]
+fn player_cannot_grant_catalog_items() {
+    let (t, _dir) = table();
+    let player = t.join("Игрок", "", "catalog").unwrap().player.id;
+    let hero = ready_hero(&t, &player);
+    let mut rx = t.subscribe();
+    t.act(
+        &player,
+        Dnd5eMsg::Inventory {
+            hero: hero.id.clone(),
+            action: rustforge_dnd5e::actions::InventoryAction::Add {
+                article: "item/halberd".into(),
+                quantity: 1,
+            },
+        },
+    );
+    assert!(denied(&seen(&mut rx, &player)));
+}
+
+#[test]
+fn chest_cannot_be_opened_from_afar() {
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let player = t.join("Игрок", "", "chest").unwrap().player.id;
+    ready_hero(&t, &player);
+    create(&t, &scene, draft("Герой", Some(&player), false));
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::Economy {
+            action: Box::new(EconomyAction::CreateChest {
+                id: Some("far".into()),
+                scene: scene.clone(),
+                x: 900.0,
+                y: 900.0,
+            }),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        Dnd5eMsg::Economy {
+            action: Box::new(EconomyAction::SetLoot {
+                chest: "far".into(),
+                article: "item/halberd".into(),
+                quantity: 1,
+            }),
+        },
+    );
+    let mut rx = t.subscribe();
+    t.act(
+        &player,
+        Dnd5eMsg::Economy {
+            action: Box::new(EconomyAction::OpenChest {
+                chest: "far".into(),
+            }),
+        },
+    );
+    assert!(denied(&seen(&mut rx, &player)));
+}
+
+#[test]
+fn dead_heroes_do_not_roll_initiative() {
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let mut dead = draft("Мёртвый", None, false);
+    dead.resources.insert(
+        "hp".into(),
+        rustforge_protocol::combat::TokenHp {
+            current: 1,
+            max: 10,
+            temp: 0,
+        },
+    );
+    create(&t, &scene, dead);
+    create(&t, &scene, draft("Живой", None, false));
+    let dead_id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
+    t.resolve_hp(&dead_id, rustforge_protocol::combat::HpChange::Damage(5))
+        .unwrap();
+    let live = t
+        .snapshot(MASTER_ID, None)
+        .content
+        .tokens
+        .into_iter()
+        .find(|t| t.name == "Живой")
+        .unwrap()
+        .id;
+    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    let order = t.snapshot(MASTER_ID, None).combat.expect("combat").order;
+    assert_eq!(order.len(), 1);
+    assert_eq!(order[0].token, live);
+}
+
+#[test]
+fn master_creates_wondrous_item_article() {
+    let (t, _dir) = table();
+    let mut rx = t.subscribe();
+    let msg: ClientMsg = serde_json::from_value(serde_json::json!({
+        "type": "wikiSave",
+        "id": "world/chudesny",
+        "draft": {
+            "section": "homebrew",
+            "title": "Чудесный предмет",
+            "summary": "",
+            "body": "",
+            "visible": false,
+            "pages": [],
+            "item": {
+                "kind": "Чудесный предмет",
+                "rarity": "необычный",
+                "attunement": false,
+                "maxCharges": 0,
+                "initialCharges": null,
+                "consumable": false,
+                "formula": null,
+                "effect": null,
+                "image": null,
+                "weightTenths": 0,
+                "cost": "",
+                "damage": null,
+                "armor": null
+            }
+        }
+    }))
+    .unwrap();
+    t.act(MASTER_ID, msg);
+    let msgs = seen(&mut rx, MASTER_ID);
+    assert!(!denied(&msgs), "{msgs:?}");
+    let article = msgs
+        .iter()
+        .find_map(|m| match m {
+            ServerMsg::WikiArticle { article } if article.meta.id == "world/chudesny" => {
+                Some(article)
+            }
+            _ => None,
+        })
+        .expect("article");
+    assert!(
+        article
+            .usage
+            .system
+            .get::<serde_json::Value>("item")
+            .is_some(),
+        "item lost: {article:?}"
+    );
 }
 
 #[test]
@@ -1712,6 +1893,9 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
             quantity: 1,
         }),
     );
+    let mut buyer = draft("Покупатель", Some(&owner), false);
+    buyer.character = Some("buyer".into());
+    create(&t, &scene, buyer);
     assert!(t.snapshot(&owner, None).content.objects.is_empty());
     let reveal = |locked| {
         intent(SetChest {
@@ -2726,7 +2910,7 @@ fn magical_templates_require_authority_and_keep_instance_charges() {
 
     let wand = "magic/wand-of-fireballs";
     t.act(
-        &owner,
+        MASTER_ID,
         intent(Add {
             article: wand.into(),
             quantity: 2,

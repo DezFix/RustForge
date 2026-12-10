@@ -507,6 +507,66 @@ fn world_with_incompatible_system_version_opens_read_only() {
 }
 
 #[test]
+fn wasm_dnd_article_keeps_uploaded_item_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = registry(&dir.path().join("nothing"));
+    let store = Store::open(&dir.path().join("world")).unwrap();
+    let table = open_world(store, &r).unwrap();
+    let asset = table.put_asset(b"not really an image", "webp").unwrap();
+    let mut events = table.subscribe();
+    let draft: rustforge_protocol::wiki::WikiDraft = serde_json::from_value(json!({
+        "section": "homebrew",
+        "title": "Чудесный предмет",
+        "summary": "",
+        "body": "",
+        "visible": false,
+        "pages": [],
+        "item": {
+            "kind": "Чудесный предмет",
+            "rarity": "необычный",
+            "attunement": false,
+            "maxCharges": 0,
+            "initialCharges": null,
+            "consumable": false,
+            "formula": null,
+            "effect": null,
+            "image": asset,
+            "weightTenths": 0,
+            "cost": "",
+            "damage": null,
+            "armor": null
+        }
+    }))
+    .unwrap();
+    table.act(
+        MASTER_ID,
+        ClientMsg::WikiSave {
+            id: Some("world/charm".into()),
+            draft,
+        },
+    );
+    let mut article = None;
+    while let Ok(ev) = events.try_recv() {
+        if let Some(msg) = ev.for_master() {
+            match msg {
+                ServerMsg::Denied { reason } => panic!("{reason}"),
+                ServerMsg::WikiArticle { article: a } if a.meta.id == "world/charm" => {
+                    article = Some(a)
+                }
+                _ => {}
+            }
+        }
+    }
+    let article = article.expect("article saved");
+    let item = article
+        .usage
+        .system
+        .get::<rustforge_dnd5e::inventory::ItemTemplate>("item")
+        .expect("item");
+    assert_eq!(item.image.as_deref(), Some(asset.as_str()));
+}
+
+#[test]
 fn old_world_without_system_opens_as_dnd5e() {
     let dir = tempfile::tempdir().unwrap();
     let r = registry(&dir.path().join("nothing"));

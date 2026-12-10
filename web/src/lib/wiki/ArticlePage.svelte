@@ -135,7 +135,7 @@
 
 <article class="page parch" bind:this={page} onmouseover={over} onmouseleave={() => (note = null)} onfocusin={over} onfocusout={() => (note = null)} onclick={click} onkeydown={() => {}} role="presentation">
   <div class="pagebar">
-    {#if (u.spell || (article.meta.inventoryItem && (isMaster || !table.economyActive))) && heroes.length}
+    {#if (u.spell || (article.meta.inventoryItem && isMaster)) && heroes.length}
       <span class="hp">
         <button class="pb2" onclick={() => (heroPick = !heroPick)}><Icon name="token" size={15} />Герою</button>
         {#if heroPick}

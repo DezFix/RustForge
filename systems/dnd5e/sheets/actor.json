@@ -91,7 +91,8 @@
   {
    "kind": "toggle",
    "path": "inspiration",
-   "label": "Вдохновение"
+   "label": "Вдохновение",
+   "master": true
   },
   {
    "kind": "number",
@@ -597,6 +598,7 @@
      "buttons": [
       {
        "label": "Свой предмет",
+       "master": true,
        "input": {
         "kind": "text",
         "label": "Название"
