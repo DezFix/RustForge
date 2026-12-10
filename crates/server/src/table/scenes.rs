@@ -163,6 +163,12 @@ impl Table {
         } else {
             Vec::new()
         };
+        let owner = t.owner.clone().or_else(|| {
+            t.character
+                .as_deref()
+                .and_then(|hid| inner.characters.iter().find(|c| c.id == hid))
+                .and_then(|hero| hero.owner.clone())
+        });
         let scene_id = sd.scene.id.clone();
         let mut token = t.clone();
         [token.col, token.row] = *path.last().expect("маршрут содержит начало");
@@ -170,15 +176,26 @@ impl Table {
             public_path.truncate(path.len());
         }
         self.hold_plates(&mut inner, id, path.len().saturating_sub(1));
+        let owner_path = (public_path != path && !token.hidden).then(|| path.clone());
         self.send(Outbound::to(
             Visibility::Master,
             ServerMsg::TokenWalk {
-                scene_id,
-                token,
+                scene_id: scene_id.clone(),
+                token: token.clone(),
                 path,
             },
         ));
         self.sync_players_locked(&mut inner, Some((id, &public_path)));
+        if let (Some(owner), Some(path)) = (owner, owner_path) {
+            self.send(Outbound::to(
+                Visibility::Only(vec![owner]),
+                ServerMsg::TokenWalk {
+                    scene_id,
+                    token,
+                    path,
+                },
+            ));
+        }
         Ok(())
     }
 

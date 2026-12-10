@@ -236,7 +236,7 @@ impl Table {
                 .as_ref()
                 .and_then(|combat| combat.movement(&t.id))
                 .map(|m| m.left);
-            MovementPlan::new(&inner, sd, t, remaining, actor, Some(dest)).path_to(dest)
+            MovementPlan::new(&inner, sd, t, remaining, MASTER_ID, Some(dest)).path_to(dest)
         } else {
             None
         };
@@ -276,7 +276,7 @@ impl Table {
         let mut combat = inner.combat.clone().expect("есть текущий ход");
         // Без ресурса движения система ход по карте не ограничивает.
         let remaining = combat.movement(&token.id).map(|m| m.left);
-        let plan = MovementPlan::new(inner, sd, token, remaining, actor, Some(dest));
+        let plan = MovementPlan::new(inner, sd, token, remaining, MASTER_ID, Some(dest));
         let mut path = plan
             .path_to(dest)
             .ok_or("Эта клетка вне доступного маршрута.")?;
@@ -303,6 +303,13 @@ impl Table {
         } else {
             Vec::new()
         };
+        let owner = token.owner.clone().or_else(|| {
+            token
+                .character
+                .as_deref()
+                .and_then(|id| inner.characters.iter().find(|c| c.id == id))
+                .and_then(|hero| hero.owner.clone())
+        });
 
         let mut public_path = public_path;
         let state = serde_json::to_string(&combat).map_err(|e| e.to_string())?;
@@ -333,15 +340,26 @@ impl Table {
         }
         inner.combat = Some(combat);
         self.hold_plates(inner, &moved.id, path.len().saturating_sub(1));
+        let owner_path = (public_path != path && !moved.hidden).then(|| path.clone());
         self.send(Outbound::to(
             Visibility::Master,
             ServerMsg::TokenWalk {
-                scene_id,
+                scene_id: scene_id.clone(),
                 token: moved.clone(),
                 path,
             },
         ));
         self.sync_players_locked(inner, Some((&moved.id, &public_path)));
+        if let (Some(owner), Some(path)) = (owner, owner_path) {
+            self.send(Outbound::to(
+                Visibility::Only(vec![owner]),
+                ServerMsg::TokenWalk {
+                    scene_id,
+                    token: moved.clone(),
+                    path,
+                },
+            ));
+        }
         Ok(())
     }
 }

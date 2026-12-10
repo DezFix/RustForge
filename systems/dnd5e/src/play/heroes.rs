@@ -534,8 +534,7 @@ impl Ctx<'_> {
         if let Some(base) = base {
             let gained: i32 = base.iter().map(|v| i32::from(*v)).sum::<i32>()
                 - old_base.iter().map(|v| i32::from(*v)).sum::<i32>();
-            if !(0..=2).contains(&gained)
-                || base.iter().zip(old_base).any(|(new, old)| *new < old)
+            if !(0..=2).contains(&gained) || base.iter().zip(old_base).any(|(new, old)| *new < old)
             {
                 return Err("Повышение характеристик — не больше +2.".into());
             }
