@@ -24,7 +24,7 @@
   const heroId = $derived(
     conn.table.character(chosen) && conn.table.hero(chosen)?.approved
       ? chosen
-      : (conn.table.heroes.find((h) => h.owner === conn.table.me?.id && !h.draft && h.approved)?.id ?? chosen),
+      : (conn.table.heroes.find((h) => h.owner === conn.table.me?.id && !h.draft && h.approved)?.id ?? null),
   )
   const hero = $derived(conn.table.character(heroId))
   const pendingHero = $derived(pending ? conn.table.hero(pending) : undefined)
@@ -71,6 +71,13 @@
     }
   })
 
+  // Выбранный герой ждёт мастера или удалён — снова показываем выбор.
+  $effect(() => {
+    if (!picked || pending || !chosen) return
+    const hero = conn.table.heroes.find((h) => h.id === chosen)
+    if (!hero || !hero.approved) picked = false
+  })
+
   function submit(e: SubmitEvent) {
     e.preventDefault()
     conn.join(name, password)
@@ -84,6 +91,7 @@
 {#if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me && picked}
   <TableScreen table={conn.table} link={conn.link} bind:desk heroId={heroId} onChoose={(id) => choose(id)}>
     {#snippet settings()}
+      <button class="b sm" onclick={() => { pending = null; picked = false; desk = null }}><Icon name="users" size={14} />Выбрать героя</button>
       <button class="b sm" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={14} />Герои</button>
       {#if hero}
         <button class="b sm" onclick={() => (desk = { screen: hero.draft ? 'builder' : 'sheet', id: hero.id })}><Icon name="scroll" size={14} />Мой герой: {hero.sheet?.name || hero.name || 'без имени'}</button>

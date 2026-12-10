@@ -307,6 +307,19 @@ fn scene_folders_and_surfaces_are_master_only() {
 }
 
 #[test]
+fn free_path_is_straight_on_open_grid() {
+    let (t, _dir) = table();
+    let scene = active(&t);
+    create(&t, &scene, draft("Ходок", None, false));
+    let inner = t.lock();
+    let sd = inner.active_scene();
+    let token = &sd.tokens[0];
+    let path = inner.free_path(sd, token, [6, 1]).expect("путь");
+    let expected: Vec<[i32; 2]> = (1..=6).map(|col| [col, 1]).collect();
+    assert_eq!(path, expected);
+}
+
+#[test]
 fn hero_attack_on_npc_starts_combat_even_on_miss() {
     let (t, _dir) = table();
     let scene = active(&t);

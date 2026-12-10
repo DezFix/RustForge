@@ -27,6 +27,7 @@
     if (choice === null) choice = table.heroes.find((h) => h.owner === me && !h.draft && h.approved)?.id ?? null
   })
   const chosen = $derived(choice ? table.hero(choice) : undefined)
+  const ownPending = $derived(table.heroes.find((h) => h.owner === me && !h.draft && !h.approved))
   const label = $derived(
     choice === 'new' ? 'Создать героя' : choice === 'random' ? 'Бросить кубы' : choice === '' ? 'Войти без героя' : chosen ? `Войти в игру: ${chosen.name}` : 'Войти в игру',
   )
@@ -60,9 +61,13 @@
 
 <input class="hidden" type="file" accept="application/json,.json" bind:this={importer} onchange={importFile} />
 
+{#if ownPending}
+  <p class="waiting">Герой «{ownPending.name}» ждёт подтверждения мастера. После подтверждения вы войдёте за стол.</p>
+{/if}
+
 <div class="picks">
   {#each table.heroes as h (h.id)}
-    {@const taken = (!!h.owner && h.owner !== me) || (h.owner === me && !h.draft && !h.approved)}
+    {@const taken = !!h.owner && h.owner !== me}
     <button class="pick" class:on={choice === h.id} class:busy={taken} disabled={taken} onclick={() => (choice = h.id)} ondblclick={enter}>
       <Medallion portrait={h.portrait} color={h.color} name={h.name} {link} size={76} />
       <b>{h.name}</b>
@@ -90,6 +95,7 @@
 
 <style>
   .hidden { display: none; }
+  .waiting { max-width: 720px; margin: 0 auto 12px; padding: 8px 14px; border: 1px solid var(--brass); border-radius: 6px; color: var(--brass-hi); text-align: center; }
   .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; max-width: 980px; margin: 0 auto; width: 100%; }
   .pick {
     border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 14px; display: flex; flex-direction: column;
