@@ -305,6 +305,10 @@ pub enum ClientMsg {
     },
     /// Убрать из списка игроков всех, кто не в сети.
     ClearPlayers,
+    /// Показать всем картинку из медиатеки мира (`None` — скрыть).
+    ShowImage {
+        asset: Option<String>,
+    },
     CreateCampaign {
         name: String,
     },
@@ -515,6 +519,10 @@ pub enum ServerMsg {
     },
 
     // --- стол ---
+    /// Картинка, показанная всем участникам (`None` — скрыть).
+    ImageShown {
+        asset: Option<String>,
+    },
     /// Полное состояние стола глазами получателя (после входа).
     Snapshot {
         table: Box<TableView>,
@@ -856,6 +864,10 @@ pub struct TableView {
     pub chat: Vec<ChatEntry>,
     /// Игровая система мира.
     pub game_system: GameSystemInfo,
+    /// Картинка, показанная всем участникам.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shown_image: Option<String>,
     /// Плагины (мастеру — все установленные, игроку — включённые).
     #[serde(default)]
     pub plugins: Vec<plugin::PluginInfo>,

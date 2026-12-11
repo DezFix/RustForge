@@ -125,6 +125,8 @@ export class TableState {
   economyActive = $state(false)
   /** Статья, которую мастер показал игрокам. */
   wikiShown = $state<Article | null>(null)
+  /** Картинка, показанная всем поверх стола. */
+  shownImage = $state<string | null>(null)
   /** Бой на столе. */
   combat = $state<CombatView | null>(null)
   combatReward = $state<CombatReward | null>(null)
@@ -216,6 +218,7 @@ export class TableState {
         this.monsterArt = msg.table.monsterArt ?? {}
         this.soundMix = msg.table.soundMix ?? []
         this.gameSystem = msg.table.gameSystem
+        this.shownImage = msg.table.shownImage ?? null
         this.plugins = msg.table.plugins ?? []
         this.settings = msg.table.settings ?? { values: {} }
         ;({ recipes: this.recipes, economyActive: this.economyActive } = economyOf(msg.table))
@@ -420,6 +423,9 @@ export class TableState {
       case 'wikiShown':
         this.wikiShown = msg.article
         break
+      case 'imageShown':
+        this.shownImage = msg.asset
+        break
       case 'plugins':
         this.plugins = msg.plugins
         this.settings = msg.settings
@@ -443,6 +449,7 @@ export class TableState {
     this.wikiCatalog = null
     this.wikiHits = null
     this.wikiShown = null
+    this.shownImage = null
     this.wikiTarget = null
     this.wikiCache = {}
     this.monsterArt = {}

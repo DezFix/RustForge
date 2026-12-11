@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "app/src-tauri", "systems/dnd5e", "systems/simple-d6", "modules/dungeon-generator", "modules/gallery"]
-default-members = ["crates/*", "systems/dnd5e", "modules/dungeon-generator", "modules/gallery"]
+members = ["crates/*", "app/src-tauri", "systems/dnd5e", "systems/simple-d6", "modules/dungeon-generator"]
+default-members = ["crates/*", "systems/dnd5e", "modules/dungeon-generator"]
 
 [workspace.package]
 version = "0.1.1"

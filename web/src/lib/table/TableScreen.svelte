@@ -143,6 +143,23 @@
   let pendingRadius = 30
   let selectedSource = $state('')
   let wikiOpen = $state(false)
+  let shownImageUrl = $state<string | null>(null)
+  let shownImageAsset = $state<string | null>(null)
+  let shownImageClosed = $state(false)
+  $effect(() => {
+    const asset = table.shownImage
+    if (asset !== shownImageAsset) {
+      shownImageAsset = asset
+      shownImageClosed = false
+      shownImageUrl = null
+    }
+    if (!asset) return
+    let live = true
+    link.mediaUrl(asset).then((url) => {
+      if (live && shownImageAsset === asset) shownImageUrl = url
+    }).catch(() => { if (live) shownImageUrl = null })
+    return () => { live = false }
+  })
   let helpOpen = $state(false)
   let assetsOpen = $state(false)
   let groupRest = $state(false)
@@ -1063,6 +1080,15 @@
   {#if helpOpen}
     <HotkeyHelp tools={helpTools} {isMaster} {editing} onClose={() => (helpOpen = false)} />
   {/if}
+  {#if table.shownImage && shownImageUrl && !shownImageClosed}
+    <div class="image-show" role="dialog" aria-modal="true" aria-label="Показанная картинка">
+      <img src={shownImageUrl} alt="Картинка от мастера" />
+      <div class="image-acts">
+        <button class="b sm" onclick={() => (shownImageClosed = true)}>Закрыть</button>
+        {#if isMaster}<button class="b sm" onclick={() => link.send({ type: 'showImage', asset: null })}>Скрыть у всех</button>{/if}
+      </div>
+    </div>
+  {/if}
   {#if table.wikiShown && !isMaster}
     <div class="shown" role="dialog" aria-modal="true">
       <div class="shown-box">
@@ -1126,6 +1152,9 @@
   .pad { padding: 10px 12px; }
   .sep { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
   .gone { color: var(--dim); text-align: center; margin: 24px 10px; }
+  .image-show { position: absolute; inset: 0; z-index: 70; background: rgba(0, 0, 0, .88); display: grid; place-items: center; padding: 30px; }
+  .image-show img { max-width: 94%; max-height: 88%; object-fit: contain; border: 1px solid var(--brass); box-shadow: 0 14px 60px #000; }
+  .image-acts { position: absolute; right: 18px; top: 18px; display: flex; gap: 6px; }
   .shown { position: absolute; inset: 0; z-index: 80; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 30px; }
   .shown-box { position: relative; width: min(860px, 100%); max-height: 100%; overflow-y: auto; border-radius: 4px; }
   .shown-box .close { position: absolute; right: 8px; top: 8px; z-index: 3; color: #4a2e16; }

@@ -10,20 +10,11 @@
 
 export const PRELUDE = String.raw`(() => {
   const listeners = {}
-  const pickers = {}
-  let pickId = 0
   const report = (err) => parent.postMessage({ rf: 'error', message: String((err && err.message) || err) }, '*')
   const rf = {
     settings: {}, isMaster: false, permissions: [], id: '',
     on(type, cb) { (listeners[type] = listeners[type] || []).push(cb) },
     send(command, args) { parent.postMessage({ rf: 'command', command, args: args === undefined ? null : args }, '*') },
-    pickImage() {
-      return new Promise((resolve) => {
-        const id = ++pickId
-        pickers[id] = resolve
-        parent.postMessage({ rf: 'pickImage', id }, '*')
-      })
-    },
     tone(opts) { parent.postMessage(Object.assign({}, opts, { rf: 'tone' }), '*') },
     canvas() {
       const c = document.createElement('canvas')
@@ -46,11 +37,6 @@ export const PRELUDE = String.raw`(() => {
     if (!m || typeof m.rf !== 'string') return
     if (m.rf === 'init') Object.assign(rf, m.data)
     if (m.rf === 'settings') rf.settings = m.data
-    if (m.rf === 'picked') {
-      const resolve = pickers[m.id]
-      delete pickers[m.id]
-      resolve?.(m.file || null)
-    }
     for (const cb of listeners[m.rf] || []) {
       try { cb(m.data) } catch (err) { report(err) }
     }

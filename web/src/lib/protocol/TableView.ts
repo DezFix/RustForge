@@ -70,6 +70,10 @@ chat: Array<ChatEntry>,
  */
 gameSystem: GameSystemInfo, 
 /**
+ * Картинка, показанная всем участникам.
+ */
+shownImage?: string, 
+/**
  * Плагины (мастеру — все установленные, игроку — включённые).
  */
 plugins: Array<PluginInfo>, 

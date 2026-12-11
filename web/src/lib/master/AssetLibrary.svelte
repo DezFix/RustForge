@@ -118,6 +118,14 @@
     await reload()
     message = 'Карточка сохранена.'
   }
+  async function show(entry: Entry) {
+    const data = await payload(entry.id)
+    if (!(data instanceof File)) throw new Error('Это не картинка.')
+    const img = await master.upload(data)
+    if (!img) throw new Error('Не удалось загрузить картинку в мир.')
+    link.send({ type: 'showImage', asset: img.asset })
+  }
+
   async function place(entry: Entry, map = false) {
     const scene = table.scene
     if (!scene) return
@@ -155,6 +163,7 @@
         {/each}
       </nav>
       <span class="sp"></span>
+      {#if table.shownImage}<button class="b sm" onclick={() => link.send({ type: 'showImage', asset: null })}>Скрыть показ</button>{/if}
       <button class="b sm" onclick={() => (newFolder = !newFolder)}><Icon name="plus" size={13} />Папка</button>
       <label class="file b sm">Загрузить<input type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.mp3,.wav,.ogg,.m4a,.mp4,.webm,.ogv" onchange={chooseFiles} /></label>
     </div>
@@ -197,6 +206,7 @@
           {#if e.details}<small>{e.details}</small>{/if}
           <input class="f tags" value={e.tags} aria-label={'Теги ' + e.name} placeholder="Теги" onchange={(ev) => { const tags = ev.currentTarget.value.trim(); void run(async () => { await setTags(e, tags); await reload() }) }} />
           <span class="acts">
+            {#if e.kind === 'Изображение'}<button class="mini" onclick={() => run(() => show(e))}>Показать всем</button>{/if}
             {#if !inline && e.kind !== 'Аудио' && e.kind !== 'Видео'}
               <button class="mini" disabled={table.scene?.mapKind === 'world'} onclick={() => run(() => place(e))}>{e.kind === 'Изображение' ? 'На сцену' : 'Копию'}</button>
               {#if e.kind === 'Изображение'}<button class="mini" onclick={() => run(() => place(e, true))}>Фон</button>{/if}

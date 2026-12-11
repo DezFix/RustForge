@@ -146,29 +146,15 @@ pub fn dungeon_plugin_dir(dest: &Path) -> PathBuf {
     dest.to_path_buf()
 }
 
-/// `plugin.wasm` «Галереи» (собирается один раз).
-pub fn gallery_plugin_wasm() -> &'static [u8] {
-    static WASM: OnceLock<Vec<u8>> = OnceLock::new();
-    WASM.get_or_init(|| build_wasm("rustforge-gallery"))
-}
-
 /// Плагины из `modules/` для отладки и тестов: папки без сборки как есть,
-/// «Генератор подземелий» и «Галерея» — со свежим `plugin.wasm` в `build`.
+/// «Генератор подземелий» — со свежим `plugin.wasm` в `build`.
 pub fn plugins(build: &Path) -> crate::Plugins {
     let mut plugins = crate::Plugins::new();
     plugins.scan(&workspace().join("modules"));
     plugins
         .broken
-        .retain(|(path, _)| !path.ends_with("dungeon-generator") && !path.ends_with("gallery"));
+        .retain(|(path, _)| !path.ends_with("dungeon-generator"));
     if let Err(e) = plugins.install(&dungeon_plugin_dir(&build.join("dungeon-generator"))) {
-        plugins.broken.push((build.to_path_buf(), format!("{e:#}")));
-    }
-    let gallery = package_copy(
-        &workspace().join("modules/gallery"),
-        gallery_plugin_wasm(),
-        &build.join("gallery"),
-    );
-    if let Err(e) = plugins.install(&gallery) {
         plugins.broken.push((build.to_path_buf(), format!("{e:#}")));
     }
     plugins

@@ -160,17 +160,6 @@
     osc.stop(now + dur)
   }
 
-  function pickImage(f: Frame, id: number) {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = 'image/png,image/jpeg,image/webp,image/gif'
-    input.onchange = () => {
-      const file = input.files?.[0] ?? null
-      f.el?.contentWindow?.postMessage({ rf: 'picked', id, file }, '*')
-    }
-    input.click()
-  }
-
   function onMessage(e: MessageEvent) {
     const f = Object.values(frames).find((x) => x.el && e.source === x.el.contentWindow)
     const m = e.data as { rf?: string; [k: string]: unknown }
@@ -185,9 +174,7 @@
           link.send({ type: 'plugin', action: { kind: 'command', plugin: p.id, command: m.command, args: m.args ?? null } })
         }
         break
-      case 'pickImage':
-        if (table.me?.isMaster) void pickImage(f, Number(m.id))
-        break
+
       case 'error':
         f.errors += 1
         if (table.me?.isMaster) table.flash(`Ошибка модуля «${p.title}»: ${String(m.message).slice(0, 200)}`)

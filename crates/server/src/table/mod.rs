@@ -96,6 +96,8 @@ struct Inner {
     /// Токены, которые ещё идут по маршруту на экране, и когда дойдут:
     /// нажимные плиты их пока не чувствуют.
     walking: HashMap<String, std::time::Instant>,
+    /// Картинка, показанная всем поверх стола.
+    shown_image: Option<String>,
     next_conn: ConnId,
     /// Включённые плагины и параметры мира.
     plugins: plugins::PluginState,
@@ -273,6 +275,7 @@ impl Table {
             shown_combat: None,
             shown_movement: Default::default(),
             walking: Default::default(),
+            shown_image: None,
             next_conn: 0,
         };
         // Бой из сохранения до ресурсов хода: участникам без них — полный ход.
@@ -557,6 +560,7 @@ impl Table {
             combat: inner.combat_view(is_master),
             movement: inner.movement_for(viewer),
             monster_art: inner.wiki.monster_art(),
+            shown_image: inner.shown_image.clone(),
             sound_mix: if is_master {
                 Vec::new()
             } else {
@@ -683,6 +687,20 @@ impl Table {
             ClientMsg::System(msg) => self.system.act(self, actor, msg),
             _ if !is_master => Err("Это может только мастер.".to_owned()),
             ClientMsg::ClearPlayers => self.clear_players(),
+            ClientMsg::ShowImage { asset } => {
+                if let Some(name) = &asset
+                    && self.lock().store.asset_path(name).is_none()
+                {
+                    Err("Такой картинки нет в медиатеке мира.".into())
+                } else {
+                    self.lock().shown_image = asset.clone();
+                    self.send(Outbound::to(
+                        Visibility::All,
+                        ServerMsg::ImageShown { asset },
+                    ));
+                    Ok(())
+                }
+            }
             ClientMsg::SetPaused { paused } => {
                 self.lock().paused = paused;
                 self.send(Outbound::to(Visibility::All, ServerMsg::Paused { paused }));

@@ -380,6 +380,33 @@ fn master_clears_offline_players() {
 }
 
 #[test]
+fn master_shows_image_to_everyone() {
+    let (t, _dir) = table();
+    let player = t.join("Игрок", "", "image").unwrap().player.id;
+    let asset = t.put_asset(b"not really an image", "png").unwrap();
+    t.act(
+        MASTER_ID,
+        ClientMsg::ShowImage {
+            asset: Some(asset.clone()),
+        },
+    );
+    assert_eq!(
+        t.snapshot(&player, None).shown_image.as_deref(),
+        Some(asset.as_str())
+    );
+    let mut rx = t.subscribe();
+    t.act(
+        &player,
+        ClientMsg::ShowImage {
+            asset: Some(asset.clone()),
+        },
+    );
+    assert!(denied(&seen(&mut rx, &player)));
+    t.act(MASTER_ID, ClientMsg::ShowImage { asset: None });
+    assert!(t.snapshot(&player, None).shown_image.is_none());
+}
+
+#[test]
 fn player_cannot_change_inspiration() {
     let (t, _dir) = table();
     let player = t.join("Игрок", "", "insp").unwrap().player.id;
