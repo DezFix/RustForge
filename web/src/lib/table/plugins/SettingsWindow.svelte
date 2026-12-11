@@ -37,6 +37,19 @@
 {/snippet}
 
 <div class="pad">
+  {#if isMaster}
+    <h4>Игроки</h4>
+    {#each table.roster as p (p.id)}
+      <div class="row"><span class="dot" style:background={p.color}></span>{p.name}<span class="dim">{p.online ? 'в сети' : 'не в сети'}</span></div>
+    {/each}
+    {#if !table.roster.length}<p class="dim">Никто ещё не подключался.</p>{/if}
+    <button class="b sm" disabled={!table.roster.some((p) => !p.online)}
+      onclick={() => { if (confirm('Убрать из списка всех игроков не в сети? Их герои станут свободными.')) link.send({ type: 'clearPlayers' }) }}>
+      Очистить список
+    </button>
+    <p class="dim">История подключений. Герои удалённых игроков остаются в мире свободными.</p>
+  {/if}
+
   <h4>Ядро</h4>
   {#each CORE as s (s.key)}{@render field('core', s)}{/each}
 
@@ -67,5 +80,6 @@
   .row { display: flex; align-items: center; gap: 6px; }
   .num { width: 80px; margin-left: auto; }
   .dim { color: var(--dim); font-size: 12px; margin: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #000; flex: none; }
   .warn { color: #ffb09c; margin: 0; }
 </style>

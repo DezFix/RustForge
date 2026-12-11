@@ -367,6 +367,19 @@ fn hero_attack_on_npc_starts_combat_even_on_miss() {
 }
 
 #[test]
+fn master_clears_offline_players() {
+    let (t, _dir) = table();
+    let first = t.join("Старый", "", "one").unwrap();
+    let second = t.join("Новый", "", "two").unwrap();
+    t.leave(&first.player.id, first.conn);
+    t.act(MASTER_ID, ClientMsg::ClearPlayers);
+    let roster = t.snapshot(MASTER_ID, None).roster;
+    assert_eq!(roster.len(), 1);
+    assert_eq!(roster[0].id, second.player.id);
+    assert!(roster[0].online);
+}
+
+#[test]
 fn player_cannot_change_inspiration() {
     let (t, _dir) = table();
     let player = t.join("Игрок", "", "insp").unwrap().player.id;

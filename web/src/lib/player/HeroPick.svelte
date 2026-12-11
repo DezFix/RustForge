@@ -28,9 +28,22 @@
   })
   const chosen = $derived(choice ? table.hero(choice) : undefined)
   const ownPending = $derived(table.heroes.find((h) => h.owner === me && !h.draft && !h.approved))
+  const ownHero = $derived(table.heroes.find((h) => h.owner === me))
+  /** Перед новым героем или чужой заменой отпускаем прежнего. */
+  function releaseOwn(except?: string) {
+    if (!ownHero || ownHero.id === except) return true
+    if (!confirm(`Отпустить героя «${ownHero.name}» и выбрать другого?`)) return false
+    link.send({ type: 'releaseCharacter', id: ownHero.id })
+    return true
+  }
   const label = $derived(
     choice === 'new' ? 'Создать героя' : choice === 'random' ? 'Бросить кубы' : choice === '' ? 'Войти без героя' : chosen ? `Войти в игру: ${chosen.name}` : 'Войти в игру',
   )
+
+  function enterRandom() {
+    if (!releaseOwn()) return
+    onPick('random')
+  }
 
   function status(h: { owner?: string | null; draft: boolean; approved: boolean; line: string }) {
     if (h.owner && h.owner !== me) return `играет ${table.playerName(h.owner)}`
@@ -41,9 +54,16 @@
   function enter() {
     if (choice === null) return
     if (choice === '') return onPick(null)
+    if (choice === 'new' || choice === 'random') {
+      if (!releaseOwn()) return
+      return onPick(choice)
+    }
     const h = table.hero(choice)
     if (h && !h.approved) return table.flash('Мастер ещё не подтвердил героя.')
-    if (h && !h.owner) link.send({ type: 'claimCharacter', id: h.id })
+    if (h && (!h.owner || h.owner === me)) {
+      if (!releaseOwn(h.id)) return
+      if (!h.owner) link.send({ type: 'claimCharacter', id: h.id })
+    }
     onPick(choice)
   }
 
@@ -52,9 +72,9 @@
     const file = input.files?.[0]
     input.value = ''
     if (!file) return
-    if (table.heroes.some((h) => h.owner === me)) return table.flash('У вас уже есть герой.')
     const sheet = await actions.readFile(file)
     if (!sheet) return table.flash('Это не похоже на файл героя.')
+    if (!releaseOwn()) return
     onPick(actions.import(sheet))
   }
 </script>
@@ -74,17 +94,15 @@
       <small>{status(h)}</small>
     </button>
   {/each}
-  {#if !table.heroes.some((h) => h.owner === me)}
-    <button class="pick" class:on={choice === 'new'} onclick={() => (choice = 'new')}>
-      <span class="ghost">+</span><b>Новый</b><small>конструктор</small>
-    </button>
-    <button class="pick" class:on={choice === 'random'} onclick={() => onPick('random')}>
-      <span class="ghost"><Icon name="dice" size={30} /></span><b>Случайный</b><small>кубы решат</small>
-    </button>
-    <button class="pick" onclick={() => importer.click()}>
-      <span class="ghost"><Icon name="upload" size={26} /></span><b>Загрузить</b><small>файл героя</small>
-    </button>
-  {/if}
+  <button class="pick" class:on={choice === 'new'} onclick={() => (choice = 'new')}>
+    <span class="ghost">+</span><b>Новый</b><small>{ownHero ? 'сменить героя' : 'конструктор'}</small>
+  </button>
+  <button class="pick" class:on={choice === 'random'} onclick={() => enterRandom()}>
+    <span class="ghost"><Icon name="dice" size={30} /></span><b>Случайный</b><small>кубы решат</small>
+  </button>
+  <button class="pick" onclick={() => importer.click()}>
+    <span class="ghost"><Icon name="upload" size={26} /></span><b>Загрузить</b><small>файл героя</small>
+  </button>
   <button class="pick" class:on={choice === ''} onclick={() => (choice = '')}>
     <span class="ghost">·</span><b>Пока без героя</b><small>посмотреть стол</small>
   </button>

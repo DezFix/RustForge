@@ -303,6 +303,8 @@ pub enum ClientMsg {
     SetActiveScene {
         scene_id: String,
     },
+    /// Убрать из списка игроков всех, кто не в сети.
+    ClearPlayers,
     CreateCampaign {
         name: String,
     },

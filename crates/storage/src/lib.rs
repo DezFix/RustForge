@@ -305,6 +305,12 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn delete_player(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM players WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn add_player(&self, p: &StoredPlayer, created_ms: i64) -> Result<()> {
         self.conn.execute(
             "INSERT INTO players (id, name, token, color, created) VALUES (?1, ?2, ?3, ?4, ?5)",

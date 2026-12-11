@@ -409,6 +409,18 @@ impl Ctx<'_> {
                 return Err("Это не ваш герой.".into());
             }
         }
+        if actor != MASTER_ID
+            && owner.is_some()
+            && current.as_deref() != Some(actor)
+            && inner
+                .all_heroes()
+                .iter()
+                .any(|c| c.id != id && c.owner.as_deref() == Some(actor))
+        {
+            return Err(
+                "У игрока может быть только один герой. Сначала отпустите прежнего.".into(),
+            );
+        }
         if let Some(o) = &owner
             && !inner.players.iter().any(|p| &p.stored.id == o)
         {

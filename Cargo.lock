@@ -3898,6 +3898,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustforge-gallery"
+version = "1.0.0"
+dependencies = [
+ "rustforge-plugin-sdk",
+]
+
+[[package]]
 name = "rustforge-plugin-sdk"
 version = "0.1.0"
 dependencies = [

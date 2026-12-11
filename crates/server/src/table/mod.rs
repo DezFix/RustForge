@@ -682,6 +682,7 @@ impl Table {
             | ClientMsg::AreaTemplate { .. }) => self.combat_act(actor, msg),
             ClientMsg::System(msg) => self.system.act(self, actor, msg),
             _ if !is_master => Err("Это может только мастер.".to_owned()),
+            ClientMsg::ClearPlayers => self.clear_players(),
             ClientMsg::SetPaused { paused } => {
                 self.lock().paused = paused;
                 self.send(Outbound::to(Visibility::All, ServerMsg::Paused { paused }));
@@ -834,6 +835,82 @@ impl Table {
     }
 
     // ------------------------------------------------------------------
+
+    /// Убрать из списка игроков всех, кто не в сети. Их герои становятся
+    /// свободными, а токены — без владельца.
+    fn clear_players(&self) -> Result<(), String> {
+        let mut inner = self.lock();
+        let gone: Vec<String> = inner
+            .players
+            .iter()
+            .filter(|p| p.conn.is_none())
+            .map(|p| p.stored.id.clone())
+            .collect();
+        if gone.is_empty() {
+            return Err("Все игроки сейчас в сети.".into());
+        }
+        for id in &gone {
+            inner.store.delete_player(id).map_err(|e| e.to_string())?;
+        }
+        inner.players.retain(|p| p.conn.is_some());
+        let mut heroes = Vec::new();
+        for c in &mut inner.characters {
+            if c.owner
+                .as_deref()
+                .is_some_and(|owner| gone.iter().any(|id| id == owner))
+            {
+                c.owner = None;
+                c.master_controlled = false;
+                heroes.push(c.clone());
+            }
+        }
+        for c in &heroes {
+            inner
+                .store
+                .save_character(&c.id, c)
+                .map_err(|e| e.to_string())?;
+        }
+        let mut tokens = Vec::new();
+        for sd in &mut inner.scenes {
+            for t in &mut sd.tokens {
+                if t.owner
+                    .as_deref()
+                    .is_some_and(|owner| gone.iter().any(|id| id == owner))
+                {
+                    t.owner = None;
+                    tokens.push((sd.scene.id.clone(), t.clone()));
+                }
+            }
+        }
+        for (scene_id, token) in &tokens {
+            inner
+                .store
+                .save_token(scene_id, token)
+                .map_err(|e| e.to_string())?;
+        }
+        let summary = inner.heroes();
+        drop(inner);
+        for c in heroes {
+            self.send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::CharacterUpsert {
+                    character: Box::new(c),
+                },
+            ));
+        }
+        for (scene_id, token) in tokens {
+            self.send(Outbound::to(
+                Visibility::All,
+                ServerMsg::TokenUpsert { scene_id, token },
+            ));
+        }
+        self.send(Outbound::to(
+            Visibility::All,
+            ServerMsg::Heroes { heroes: summary },
+        ));
+        self.roster_changed();
+        Ok(())
+    }
 
     fn roster_changed(&self) {
         let inner = self.lock();
