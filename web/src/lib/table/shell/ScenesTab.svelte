@@ -175,6 +175,9 @@
         {#if s.id !== lib.activeSceneId}
           <button class="b sm ghost sq" onclick={() => link.send({ type: 'setActiveScene', sceneId: s.id })} title="Перевести игроков сюда" aria-label="Перевести игроков сюда"><Icon name="broadcast" size={13} /></button>
         {/if}
+        {#if s.folder}
+          <button class="b sm ghost sq" onclick={() => moveToFolder(s.id, null)} title="Убрать из папки" aria-label="Убрать из папки"><Icon name="back" size={13} /></button>
+        {/if}
         <button class="b sm ghost sq" onclick={() => (renaming = { kind: 'scene', id: s.id, name: s.name })} title="Переименовать" aria-label="Переименовать"><Icon name="edit" size={13} /></button>
         <button class="b sm ghost sq" onclick={() => deleteScene(s.id, s.name)} disabled={lib.scenes.length < 2} title="Удалить сцену" aria-label="Удалить сцену"><Icon name="trash" size={13} /></button>
       </span>
@@ -221,7 +224,7 @@
       </form>
     {/if}
 
-    {#if loose.length}
+    {#if loose.length || folders.length}
       <div class="drop" role="group" ondrop={(e) => dropScene(e, c.id, null)} ondragover={(e) => e.preventDefault()} title="Перетащите сюда, чтобы убрать из папки">
         <span class="dim">Без папки</span>
       </div>

@@ -28,11 +28,7 @@ impl Table {
                 let inner = self.lock();
                 let msg = ServerMsg::WikiCatalog {
                     articles: inner.wiki.catalog(!is_master),
-                    packs: if is_master {
-                        inner.wiki.packs()
-                    } else {
-                        Vec::new()
-                    },
+                    packs: inner.wiki.packs(),
                 };
                 drop(inner);
                 self.send(Outbound::to(to_me(), msg));
