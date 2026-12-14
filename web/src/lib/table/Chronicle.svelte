@@ -1,10 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { findSpell } from '../hero/srd'
   import Icon from '../ui/Icon.svelte'
   import Die from './Die.svelte'
   import type { ChatEntry } from '../protocol/ChatEntry'
   import type { RollResult } from '../protocol/RollResult'
   import type { CardButton } from '../protocol/CardButton'
+  import type { PlacedArea } from '../protocol/PlacedArea'
   import type { Token } from '../protocol/Token'
   import type { TableLink, TableState } from './state.svelte'
   import { parseRollCommand, toAudience, type AudienceChoice } from './audience'
@@ -18,14 +20,35 @@
 
   /** Кнопку карточки объявила система; сервер ещё раз проверит, можно ли её нажать. */
   function canPress(e: ChatEntry, b: CardButton) {
+    if (b.id.startsWith('discerned:')) return false
+    if (b.id.startsWith('move:image:') || b.id.startsWith('study:') || b.id.startsWith('dispel:')) {
+      const key = b.id.slice(b.id.indexOf('image:'))
+      if (!table.tokens.some(t => t.effects?.some(e => e.condition === key))) return false
+    }
+    if (b.id.startsWith('react-')) return table.shieldPrompt?.id === e.id
     return meIsMaster || b.who === 'everyone' || (b.who === 'author' && e.author.id === table.me?.id)
   }
 
   function press(e: ChatEntry, b: CardButton) {
+    if (b.id.startsWith('move:image:')) {
+      const key = b.id.slice(5)
+      const caster = table.tokens.find(t => t.effects.some(effect => effect.condition === key))
+      const image = (caster as { images?: Record<string, PlacedArea> } | undefined)?.images?.[key]
+      if (!caster || !image) return table.flash('Образ уже исчез.')
+      table.attackPick = null
+      table.summonPick = null
+      table.placedArea = null
+      table.areaTemplate = {
+        area: { shape: image.shape, feet: image.feet }, label: image.label,
+        moveImage: { source: caster.id, key },
+      }
+      return
+    }
     if (b.targets && !target) return table.flash('Выберите цель на карте — щёлкните по токену.')
     link.send({ type: 'chatButton', entry: e.id, button: b.id, tokens: b.targets && target ? [target.id] : [] })
   }
 
+  let openedRules = $state<number | null>(null)
   let text = $state('')
   let list: HTMLDivElement
 
@@ -82,6 +105,8 @@
   <div class="log" bind:this={list}>
     {#each table.chat as e (e.id)}
       {@const tag = audienceTag(e)}
+      {@const spell = findSpell(e.buttons?.find(b => b.id.startsWith('spell-rules:'))?.id.slice(12) ?? '')}
+      {@const pending = spell && e.buttons?.some(b => b.id === 'spell-close')}
       {@const buttons = (e.buttons ?? []).filter((b) => canPress(e, b))}
       <div class="ev">
         <div class="who">
@@ -148,9 +173,29 @@
             <span class="tot">{r.total}</span>
           </div>
         {/if}
+        {#if spell}
+          <div class="muted">{spell.range} · {spell.duration}</div>
+          {#if openedRules === e.id}
+            <div class="txt">{spell.time} · {spell.components}</div>
+            <div class="txt" style="white-space:pre-line">{(spell.text || spell.summary).replace(/\*\*|_/g, '')}</div>
+          {:else if pending}
+            <div class="txt">{spell.summary}</div>
+          {/if}
+        {/if}
         {#if buttons.length}
           <div class="acts">
-            {#each buttons as b (b.id)}<button onclick={() => press(e, b)}>{b.label}</button>{/each}
+            {#each buttons as b (b.id)}
+              {#if b.id.startsWith('spell-rules:')}
+                <button onclick={() => openedRules = openedRules === e.id ? null : e.id}>{openedRules === e.id ? 'Свернуть' : 'Правила'}</button>
+              {:else}
+                <button onclick={() => press(e, b)}>{b.label}</button>
+              {/if}
+            {/each}
+            {#if pending && e.author.id !== table.me?.id && (meIsMaster || e.author.id !== 'master')}
+              <button onclick={() => { audience = meIsMaster ? { mode: 'whisper', to: e.author.id } : { mode: 'master', to: '' }; list.parentElement?.querySelector<HTMLTextAreaElement | HTMLInputElement>('.say textarea, .say input')?.focus() }}>{meIsMaster ? 'Ответить шёпотом' : 'Уточнить у мастера'}</button>
+            {:else if pending && !meIsMaster}
+              <button onclick={() => { audience = { mode: 'master', to: '' } }}>Спросить мастера</button>
+            {/if}
             {#if buttons.some((b) => b.targets)}<span class="tgt">{target ? `→ ${target.name}` : 'выберите цель на карте'}</span>{/if}
           </div>
         {/if}
@@ -162,6 +207,12 @@
 
   <form class="say" onsubmit={submit}>
     <div class="aud">
+      <button type="button" class="b sq" aria-label="Звук шёпота" aria-pressed={table.whisperSound}
+        title={table.whisperSound ? 'Отключить звук шёпота' : 'Включить звук шёпота'}
+        onclick={() => {
+          table.whisperSound = !table.whisperSound
+          localStorage.setItem('rustforge.whisperSound', table.whisperSound ? 'on' : 'off')
+        }}><Icon name="sound" size={15} /></button>
       <select class="f" bind:value={audience.mode} title="Кому">
         <option value="public">Всем</option>
         <option value="master">{meIsMaster ? 'Тайно' : 'Мастеру'}</option>
@@ -181,6 +232,7 @@
 </div>
 
 <style>
+  .aud button[aria-pressed="false"] { opacity: .45; }
   .chronicle { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .log { flex: 1; overflow-y: auto; padding: 4px 14px 10px; min-height: 0; }
   .ev { margin-bottom: 12px; }

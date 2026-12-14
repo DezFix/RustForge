@@ -62,8 +62,21 @@ impl Table {
                 self.edit_scene(&scene_id, |s| {
                     let cells: std::collections::HashSet<_> = cells
                         .into_iter()
-                        .filter(|[col, row]| *col >= 0 && *row >= 0)
+                        .filter(|[col, row]| {
+                            (0..s.grid.cols as i32).contains(col)
+                                && (0..s.grid.rows as i32).contains(row)
+                        })
                         .collect();
+                    if kind.is_some()
+                        && s.surfaces
+                            .iter()
+                            .filter(|x| !cells.contains(&[x.col, x.row]))
+                            .count()
+                            + cells.len()
+                            > MAX_SURFACE_CELLS
+                    {
+                        return Err("Достигнут предел клеток поверхности на сцене.".into());
+                    }
                     s.surfaces.retain(|x| !cells.contains(&[x.col, x.row]));
                     if let Some(kind) = kind {
                         s.surfaces
@@ -76,6 +89,11 @@ impl Table {
                     Ok(())
                 })
             }
+            ClientMsg::EditSceneFolder {
+                campaign_id,
+                previous,
+                name,
+            } => self.edit_scene_folder(&campaign_id, previous, name),
             ClientMsg::SetSceneFolder { scene_id, folder } => {
                 let folder = folder
                     .map(|f| f.trim().chars().take(MAX_FOLDER).collect::<String>())
@@ -559,6 +577,73 @@ impl Table {
         Ok(())
     }
 
+    fn edit_scene_folder(&self, id: &str, previous: Option<String>, name: Option<String>) -> R {
+        let mut inner = self.lock();
+        let i = inner
+            .campaigns
+            .iter()
+            .position(|c| c.id == id)
+            .ok_or("Такой кампании нет.")?;
+        let mut campaign = inner.campaigns[i].clone();
+        // У старых миров папка записана только на принадлежащих ей сценах.
+        let mut folders: std::collections::BTreeSet<_> =
+            campaign.scene_folders.into_iter().collect();
+        folders.extend(
+            inner
+                .scenes
+                .iter()
+                .filter(|s| s.scene.campaign_id == id)
+                .filter_map(|s| s.scene.folder.clone()),
+        );
+        if let Some(old) = &previous
+            && !folders.remove(old)
+        {
+            return Err("Такой папки нет.".into());
+        }
+        if let Some(new) = &name
+            && (new.trim().is_empty()
+                || new.chars().count() > MAX_FOLDER
+                || !folders.insert(new.clone()))
+        {
+            return Err("Введите уникальное название папки до 40 символов.".into());
+        }
+        let changes: Vec<_> = inner
+            .scenes
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                previous.is_some() && s.scene.campaign_id == id && s.scene.folder == previous
+            })
+            .map(|(i, s)| {
+                let mut scene = s.scene.clone();
+                scene.folder = name.clone();
+                (i, scene)
+            })
+            .collect();
+        if name.is_none() && !changes.is_empty() {
+            return Err("Переместите сцены из папки перед удалением.".into());
+        }
+        campaign.scene_folders = folders.into_iter().collect();
+        inner
+            .store
+            .transaction(|store| {
+                store.save_campaign(&campaign)?;
+                for (_, scene) in &changes {
+                    store.save_scene(scene)?;
+                }
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?;
+        inner.campaigns[i] = campaign;
+        for (i, scene) in changes {
+            inner.scenes[i].scene = scene.clone();
+            self.send(Outbound::to(Visibility::Master, ServerMsg::Scene { scene }));
+        }
+        drop(inner);
+        self.send_library();
+        Ok(())
+    }
+
     fn create_scene(&self, campaign_id: &str, id: Option<String>, name: &str) -> R {
         let name = title(name)?;
         let mut inner = self.lock();
@@ -724,6 +809,7 @@ impl Table {
             name,
             calendar: Default::default(),
             detour: None,
+            scene_folders: Vec::new(),
             long_rests: Default::default(),
         };
         inner.persist(|s| s.save_campaign(&campaign));

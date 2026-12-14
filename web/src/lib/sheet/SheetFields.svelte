@@ -23,6 +23,7 @@
   } = $props()
 
   let opened = $state<number | null>(null)
+  const denominations = [['gp', 'зм', 'Золото'], ['sp', 'см', 'Серебро'], ['cp', 'мм', 'Медь']] as const
   /** Сколько отнять или прибавить полосе («−/+»). */
   let delta = $state<Record<number, string>>({})
 
@@ -96,7 +97,31 @@
     {#if when(w.when, scope)}
       {@const click = cellClick(w)}
       {@const text = r(w.value)}
-      {#if text.length > 60 && !click}
+      {#if w.value.includes('{sheet.coins.gp}')}
+        <div class="r wallet">
+          <strong>Кошелёк</strong>
+          {#each denominations as [key, unit, name]}
+            {@const path = 'coins.' + key}
+            <span title={name}>
+              {#if ctx.isMaster && !locked}
+                <input type="number" aria-label={name} min="0" max="9999999" required value={num(path)}
+                  onkeydown={(e) => {
+                    if (e.key === 'Escape') e.currentTarget.value = String(num(path))
+                    if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+                  }}
+                  onchange={(e) => {
+                    const input = e.currentTarget
+                    if (!input.validity.valid) input.value = String(num(path))
+                    else if (input.valueAsNumber !== num(path)) edit?.(path, input.valueAsNumber)
+                  }} />
+              {:else}
+                <b class="v">{num(path)}</b>
+              {/if}
+              {unit}
+            </span>
+          {/each}
+        </div>
+      {:else if text.length > 60 && !click}
         <div class="long"><small>{t(w.label)}</small>{text}</div>
       {:else}
         <div class="r">
@@ -133,7 +158,7 @@
         <span class="n">{t(w.label)}</span>
         <span class="pips">
           {#each Array.from({ length: max }, (_, i) => i) as i (i)}
-            <button class="pip" class:f={i < free} disabled={locked} aria-label={i < free ? 'свободна' : 'потрачена'} onclick={() => pip(w.used, max, i)}></button>
+            <button class="pip" class:f={i < free} disabled={locked || (!ctx.isMaster && w.used.startsWith('slotsUsed.'))} aria-label={i < free ? 'свободна' : 'потрачена'} onclick={() => pip(w.used, max, i)}></button>
           {/each}
         </span>
       </div>
@@ -156,7 +181,8 @@
           {#each rows as row, ri (ri)}
             {@const at = { ...scope, row }}
             {@const marked = !!w.mark && when(w.mark, at)}
-            <button class="sk" class:mark={marked} disabled={w.click === undefined || ctx.readOnly} onclick={() => send(w.click, at)}>
+            <button class="sk" class:mark={marked} title={w.items === 'derived.skills' ? scope.lang['skillDescription.' + String(get(row, 'skill'))] : undefined}
+              disabled={w.click === undefined || ctx.readOnly} onclick={() => send(w.click, at)}>
               <span class="dot">{marked ? '●' : '○'}</span><span class="n">{r(w.title, row)}</span>
               {#if w.detail}<small>{r(w.detail, row)}</small>{/if}<b>{r(w.value, row)}</b>
             </button>
@@ -250,6 +276,10 @@
   .open-row { background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
   .open-row:hover { color: var(--brass-hi); }
   .r input[type='number'] { width: 70px; }
+  .wallet { color: var(--brass-hi); padding-block: 8px; }
+  .wallet strong { margin-right: auto; }
+  .wallet span { white-space: nowrap; }
+  .r.wallet input[type='number'] { width: 96px; }
   .r small { color: var(--muted); }
   input[type='number'], .shift input { background: #0008; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
   h5 { margin: 12px 0 4px; font: 600 12px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; display: flex; justify-content: space-between; gap: 8px; }

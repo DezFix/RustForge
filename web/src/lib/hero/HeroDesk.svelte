@@ -23,6 +23,7 @@
     view = $bindable(),
     current = null,
     onChoose,
+    onPickHero,
     play,
   }: {
     table: TableState
@@ -31,6 +32,7 @@
     /** Герой, которым сейчас играет игрок (для отметки в списке). */
     current?: string | null
     /** Игрок выбрал, кем играть. */
+    onPickHero?: () => void
     onChoose?: (id: string) => void
     /** Действия героя от системы (лист показывает их кнопками). */
     play?: Play
@@ -44,10 +46,14 @@
   const npcName = $derived(npcId ? table.templates.find((t) => t.id === npcId)?.name || 'Новый НПЦ' : '')
   const npcs = $derived(isMaster ? [...table.templates].sort((a, b) => a.name.localeCompare(b.name, 'ru')) : [])
   const readOnly = $derived(!isMaster && !!open?.masterControlled)
+  const gearStep = $derived((table.gameSystem?.sheets?.builder?.steps.findIndex((s) => s.component === 'dnd5e.gear') ?? -1) + 1)
+  const canBuild = $derived(!readOnly && (isMaster || open?.draft || !gearStep))
   let levelUp = $state(false)
   let resting = $state(false)
   const nextXp = $derived(open?.sheet ? srd.meta.xp[open.sheet.level] : undefined)
-  const levelReady = $derived(!!open?.sheet && (open.sheet.levelReady || (nextXp !== undefined && open.sheet.xp >= nextXp)))
+  // По SRD хватает опыта; домашнее правило мира требует ещё и долгого отдыха.
+  const levelReady = $derived(!!open?.sheet && (open.sheet.levelReady
+    || (!table.levelAfterRest && nextXp !== undefined && open.sheet.xp >= nextXp)))
   $effect(() => {
     if (readOnly && open) {
       levelUp = false
@@ -126,9 +132,13 @@
       {#if npcId}<span class="sepc">›</span><b>НПЦ: {npcName}</b>{/if}
     </span>
     <span class="sp"></span>
+    {#if onPickHero}
+      <button class="b sm" onclick={onPickHero}>Выбрать героя</button>
+    {:else}
     <button class="b sm" onclick={() => importer.click()}><Icon name="upload" size={14} />Импорт</button>
     <button class="b sm" onclick={() => create('random')}><Icon name="dice" size={14} />Случайный герой</button>
     <button class="b sm primary" onclick={() => create('blank')}><Icon name="plus" size={14} />Новый герой</button>
+    {/if}
     {#if isMaster}<button class="b sm" onclick={() => (view = { screen: 'npc', id: newId() })} title="Персонаж мастера без класса и уровней: из бестиария, сюжетный или неполный лист"><Icon name="user" size={14} />Новый НПЦ</button>{/if}
   </div>
 
@@ -160,12 +170,12 @@
     <div class="stage">
       {#if npcId}
         {#key npcId}<NpcEditor {table} {link} id={npcId} onDeleted={() => (view = { screen: 'list' })} />{/key}
-      {:else if open && view?.screen === 'builder' && !readOnly}
+      {:else if open && view?.screen === 'builder' && canBuild}
         <Builder c={open} {table} {link} {actions} onSheet={() => (view = { screen: 'sheet', id: open.id })} />
-      {:else if open && (view?.screen === 'sheet' || readOnly)}
+      {:else if open && (view?.screen === 'sheet' || !canBuild)}
         {#if table.gameSystem?.sheets?.actor}
           <div class="sheet-wrap">
-            {#if open.derived?.issues?.length && !readOnly}
+            {#if open.derived?.issues?.length && canBuild}
               <button class="b sm todo" onclick={() => (actions.edit(open, { step: open.derived.issues[0].step }), (view = { screen: 'builder', id: open.id }))}>Не всё выбрано: {open.derived.issues[0].text} — открыть конструктор</button>
             {/if}
             <SystemSheet record={open as unknown as { id: string; name: string } & Record<string, unknown>} sheets={table.gameSystem.sheets} {link}
@@ -187,13 +197,13 @@
         <HeroCard c={open} line={summary?.line} {link} onPortrait={open.sheet && !readOnly ? () => (portrait = true) : undefined} />
         <h4 class="sec">Действия с героем</h4>
         <div class="acts">
-          {#if view?.screen === 'builder'}
+          {#if view?.screen === 'builder' && canBuild}
             {#if !open.draft}<button class="b sm" onclick={() => (view = { screen: 'sheet', id: open.id })}><Icon name="scroll" size={14} />Открыть лист</button>{/if}
-          {:else if !readOnly}
+          {:else if canBuild}
             <button class="b sm" onclick={() => (view = { screen: 'builder', id: open.id })}><Icon name="quill" size={14} />Конструктор</button>
           {/if}
           {#if !open.draft && !readOnly && open.sheet}
-            <button class="b sm" class:primary={levelReady} onclick={() => (levelUp = true)} disabled={open.sheet.level >= 20 || (!isMaster && !levelReady)}>
+            <button class="b sm" class:primary={levelReady} onclick={() => (levelUp = true)} title={!isMaster && !levelReady && nextXp !== undefined && open.sheet.xp >= nextXp ? 'Доступно после долгого отдыха' : 'Повышение уровня'} disabled={open.sheet.level >= 20 || (!isMaster && !levelReady)}>
               <Icon name="star" size={14} />{levelReady ? 'Прокачать героя' : 'Повысить уровень'}
             </button>
             <button class="b sm" onclick={() => (resting = true)} disabled={open.derived.hp === 0}>Отдых</button>
@@ -242,7 +252,7 @@
 </div>
 
 {#if levelUp && open && !readOnly}
-  <LevelUp c={open} {link} onClose={() => (levelUp = false)} />
+  <LevelUp c={open} {link} afterRest={table.levelAfterRest} onClose={() => (levelUp = false)} />
 {/if}
 {#if resting && open && !readOnly}
   <RestDialog heroes={[open]} {link} onClose={() => (resting = false)} />

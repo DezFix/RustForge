@@ -45,7 +45,6 @@ pub const PACK_PREFIX: &str = "pack/";
 pub fn pack_key(source: PackSource, id: &str) -> String {
     let source = match source {
         PackSource::System => "system",
-        PackSource::Plugin => "plugin",
         PackSource::World => "world",
     };
     format!("{source}-{id}")
@@ -215,18 +214,17 @@ impl Wiki {
         }
     }
 
-    /// Пакеты компендиумов: сначала системы, потом плагинов, потом мира.
+    /// Пакеты компендиумов: сначала системы, потом мира.
     pub fn packs(&self) -> Vec<CompendiumPack> {
         let mut out = self.packs.clone();
         out.sort_by_key(|p| match p.source {
             PackSource::System => 0,
-            PackSource::Plugin => 1,
-            PackSource::World => 2,
+            PackSource::World => 1,
         });
         out
     }
 
-    /// Добавить или заменить пакет (плагина или мира).
+    /// Добавить или заменить пакет мира.
     pub fn put_pack(&mut self, source: PackSource, pack: &PackFile) -> CompendiumPack {
         let (info, list) = pack_articles(source, pack);
         self.remove_pack(&info.id);

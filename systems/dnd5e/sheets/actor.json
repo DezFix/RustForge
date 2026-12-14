@@ -381,6 +381,11 @@
    "label": "Инвентарь",
    "fields": [
     {
+     "kind": "value",
+     "label": "Кошелёк",
+     "value": "{sheet.coins.gp} зм · {sheet.coins.sp} см · {sheet.coins.cp} мм"
+    },
+    {
      "kind": "items",
      "items": "derived.bag",
      "cells": 18,
@@ -587,11 +592,6 @@
      "value": "derived.carried",
      "max": "derived.capacity",
      "tone": "load"
-    },
-    {
-     "kind": "value",
-     "label": "Монеты",
-     "value": "{sheet.coins.gp} зм · {sheet.coins.sp} см · {sheet.coins.cp} мм"
     },
     {
      "kind": "buttons",

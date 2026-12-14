@@ -14,7 +14,14 @@ use rustforge_protocol::wiki::WikiDraft;
 use rustforge_protocol::{Item, ItemRecord, SystemData};
 
 /// Указание источника на статьях SRD (CC‑BY‑4.0).
-pub const SRD_SOURCE: &str = "System Reference Document 5.2.1 © Wizards of the Coast LLC, лицензия CC‑BY‑4.0 (creativecommons.org/licenses/by/4.0). Русский перевод — OmnisGM (rules.omnisgm.com), CC‑BY‑4.0.";
+pub const SRD_SOURCE: &str = concat!(
+    "В справочнике использованы материалы Системного справочного документа 5.2.1 ",
+    "(SRD 5.2.1) компании Wizards of the Coast LLC (https://www.dndbeyond.com/srd). ",
+    "Материалы распространяются по международной лицензии Creative Commons ",
+    "«С указанием авторства» 4.0 (https://creativecommons.org/licenses/by/4.0/legalcode).\n",
+    "Русский перевод OmnisGM Rules © 2026 Petr Radilov (https://rules.omnisgm.com), CC BY 4.0. ",
+    "RustForge адаптировал и сократил материал для игрового справочника."
+);
 
 /// Ключ шаблона предмета в данных системы статьи.
 const ITEM: &str = "item";

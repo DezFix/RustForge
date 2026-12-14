@@ -5,10 +5,16 @@
   import Icon from '../ui/Icon.svelte'
   import { wikiArtUrl } from './art'
   import { SECTIONS, WORLD_SECTIONS } from './sections'
+  import places from './images/places.webp'
+  import people from './images/people.webp'
+  import plot from './images/plot.webp'
+  import homebrew from './images/homebrew.webp'
+
+  const worldArt: Partial<Record<ArticleMeta['section'], string>> = { places, people, plot, homebrew }
 
   let { meta, link, size }: { meta: ArticleMeta; link: TableLink; size: number } = $props()
   const icon = $derived([...SECTIONS, ...WORLD_SECTIONS].find((s) => s.id === meta.section)?.icon ?? 'book')
-  const fallback = $derived(wikiArtUrl(meta.id))
+  const fallback = $derived(wikiArtUrl(meta.id) ?? (meta.inventoryItem ? undefined : worldArt[meta.section]))
   let uploaded = $state<string>()
   let broken = $state<string[]>([])
   const src = $derived([uploaded, fallback].find((url) => url && !broken.includes(url)))

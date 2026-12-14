@@ -11,6 +11,13 @@ Document 5.2.1** © Wizards of the Coast LLC, лицензия
 Импорт и приведение к формату RustForge — `tools/import_srd_ru.py`.
 Официальный текст: https://www.dndbeyond.com/srd
 
+Состав встроенного справочника сверен с [английским SRD 5.2.1](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf).
+Виды и предыстории взяты из Character Origins, классы и подклассы из Classes,
+черты из Feats. Обычные предметы описаны в Equipment, книга заклинаний — в
+описании волшебника. Заклинания, волшебные предметы и существа сверены с
+разделами Spells, Magic Items, Monsters A–Z и Animals. При повторном импорте
+перевода скрипт сверяет идентификаторы с текущим каталогом до записи файлов.
+
 Иллюстрации Wizards of the Coast в SRD не входят и здесь не используются.
 Картинки RustForge — собственные, сгенерированные для проекта или с лицензией CC0.
 

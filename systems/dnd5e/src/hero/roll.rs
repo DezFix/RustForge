@@ -100,7 +100,8 @@ pub fn sheet_formula(
             let sp = rules::spell(spell)
                 .filter(|_| known)
                 .ok_or("Герой не знает этого заклинания.")?;
-            let dmg = sp.damage.clone().ok_or("У заклинания нет броска урона.")?;
+            let dmg = crate::casting::spell_formula(sp, sheet.level, None)
+                .ok_or("У заклинания нет броска урона.")?;
             (dmg, sp.name.clone())
         }
         SheetRoll::DeathSave => ("1d20".into(), "спасбросок от смерти".into()),

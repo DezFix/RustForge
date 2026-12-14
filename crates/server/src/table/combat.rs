@@ -128,6 +128,7 @@ impl Table {
             starting_defeated,
             death_saves: Default::default(),
             archived_foes: Default::default(),
+            waiting: None,
         };
         sort(&mut c, &inner);
         c.turn = c
@@ -248,6 +249,12 @@ impl Table {
         let Some(c) = &inner.combat else {
             return Err("Боя нет.".into());
         };
+        // Карточка, которой ждёт бой, могла исчезнуть из чата — тогда не ждём.
+        if let Some(wait) = &c.waiting
+            && inner.chat.iter().any(|e| e.id == wait.entry)
+        {
+            return Err(wait.reason.clone());
+        }
         if actor != MASTER_ID {
             let current = c.order.get(c.turn).and_then(|x| inner.token(&x.token));
             if current.is_none_or(|t| !inner.controls_token(actor, t)) {

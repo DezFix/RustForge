@@ -263,8 +263,21 @@ pub struct CombatState {
     pub starting_defeated: Vec<String>,
     #[serde(default)]
     pub death_saves: HashSet<String>,
+    /// Бой ждёт решения по карточке в чате (например, реакции цели):
+    /// пока она не решена, ход не передаётся.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<CombatWait>,
     #[serde(default)]
     pub archived_foes: BTreeMap<String, rustforge_protocol::progress::DefeatedFoe>,
+}
+
+/// Ожидание решения по карточке чата.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CombatWait {
+    /// Карточка, по которой ждут решения.
+    pub entry: u32,
+    /// Что сказать тому, кто пытается передать ход.
+    pub reason: String,
 }
 
 impl CombatState {
@@ -358,6 +371,7 @@ mod combat_tests {
             budgets: BTreeMap::new(),
             starting_defeated: Vec::new(),
             death_saves: HashSet::new(),
+            waiting: None,
             archived_foes: BTreeMap::new(),
         };
         for t in ["a", "b"] {
@@ -442,7 +456,12 @@ impl World {
         let hero = self
             .hero_at(t)
             .map_or(0, |c| self.system.hero_card(c).darkvision);
-        own.max(hero)
+        let magic = if t.effects.iter().any(|e| e.condition == "darkvision") {
+            150
+        } else {
+            0
+        };
+        own.max(hero).max(magic)
     }
 
     pub fn player_sees(&self, id: &str) -> bool {
@@ -652,6 +671,12 @@ impl World {
     ) -> R {
         self.store
             .transaction(|store| {
+                for (&(si, _), wall) in &edits.walls {
+                    store.save_wall(&self.scenes[si].scene.id, wall)?;
+                }
+                for (si, object) in &edits.objects {
+                    store.save_object(&self.scenes[*si].scene.id, object)?;
+                }
                 for (&(si, _), token) in &edits.tokens {
                     store.save_token(&self.scenes[si].scene.id, token)?;
                 }
@@ -711,6 +736,32 @@ impl World {
             send(Outbound::to(
                 Visibility::Master,
                 ServerMsg::TravelSwitch { scene_id: active },
+            ));
+        }
+        for ((si, wi), wall) in edits.walls {
+            let scene = &mut self.scenes[si];
+            scene.walls[wi] = wall.clone();
+            send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::WallUpsert {
+                    scene_id: scene.scene.id.clone(),
+                    wall,
+                },
+            ));
+        }
+        for (si, object) in edits.objects {
+            let scene = &mut self.scenes[si];
+            if let Some(old) = scene.objects.iter_mut().find(|o| o.id == object.id) {
+                *old = object.clone();
+            } else {
+                scene.objects.push(object.clone());
+            }
+            send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::ObjectUpsert {
+                    scene_id: scene.scene.id.clone(),
+                    object,
+                },
             ));
         }
         for ((si, ti), token) in edits.tokens {
@@ -807,6 +858,8 @@ impl Player {
 /// Набор изменений, который ядро сохраняет одной транзакцией и рассылает.
 #[derive(Default, Clone)]
 pub struct Changes {
+    pub walls: HashMap<(usize, usize), Wall>,
+    pub objects: Vec<(usize, SceneObject)>,
     pub tokens: HashMap<(usize, usize), Token>,
     pub heroes: HashMap<usize, ActorRecord>,
     pub scene: Option<(usize, Scene)>,
@@ -816,6 +869,48 @@ pub struct Changes {
 }
 
 impl Changes {
+    /// Вне боя шкала сроков начинается с первого раунда следующего боя.
+    /// Меняем только копии токенов, чтобы время и эффекты сохранялись атомарно.
+    pub fn elapse_rounds(&mut self, w: &World, scene: usize, rounds: u32) {
+        if rounds == 0 {
+            return;
+        }
+        for (ti, original) in w.scenes[scene].tokens.iter().enumerate() {
+            let pos = (scene, ti);
+            let current = self.tokens.get(&pos).unwrap_or(original);
+            if current.effects.is_empty() && current.concentration.is_none() {
+                continue;
+            }
+            let t = self.token(w, pos);
+            if let Some(c) = &mut t.concentration {
+                c.until_round = c.until_round.saturating_sub(rounds);
+                if c.until_round <= 1 {
+                    t.concentration = None;
+                }
+            }
+            let mut drop_temp = false;
+            t.effects.retain_mut(|e| {
+                if e.until_round != u32::MAX {
+                    e.until_round = e.until_round.saturating_sub(rounds);
+                }
+                let keep = e.until_round > 1;
+                drop_temp |= !keep && e.drops_temp_hp;
+                keep
+            });
+            if drop_temp && let Some(hp) = t.resources.get_mut("hp") {
+                hp.temp = 0;
+            }
+        }
+    }
+
+    pub fn elapse_minutes(&mut self, w: &World, campaign: &str, minutes: u32) {
+        for (si, sd) in w.scenes.iter().enumerate() {
+            if sd.scene.campaign_id == campaign {
+                self.elapse_rounds(w, si, minutes.saturating_mul(10));
+            }
+        }
+    }
+
     /// Изменяемая копия токена (берётся из мира при первом обращении).
     pub fn token<'a>(&'a mut self, w: &World, pos: (usize, usize)) -> &'a mut Token {
         self.tokens

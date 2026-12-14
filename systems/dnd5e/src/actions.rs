@@ -93,6 +93,12 @@ pub enum BattleAction {
         spell: String,
         placement: PlacedArea,
     },
+    MoveImage {
+        source: String,
+        key: String,
+        x: f32,
+        y: f32,
+    },
     PreviewArea {
         source: String,
         spell: String,

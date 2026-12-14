@@ -23,7 +23,7 @@
   import type { PlacedArea } from '../protocol/PlacedArea'
   import { automatedAreas, lifeStatus, tokenConditions } from './battle'
   import { wikiArtUrl } from '../wiki/art'
-  import { Application, Container, FederatedPointerEvent, Graphics, Sprite, Texture } from 'pixi.js'
+  import { Application, Circle, Container, FederatedPointerEvent, Graphics, Sprite, Texture } from 'pixi.js'
   import type { Light } from '../protocol/Light'
   import type { Mechanism } from '../protocol/Mechanism'
   import type { Wall } from '../protocol/Wall'
@@ -40,7 +40,7 @@
   import { BoardLoop } from './board/loop'
   import { Textures } from './board/textures'
   import { CYAN, clear, ensure, prune, type BoardCtx, type View } from './board/views'
-  import { TokenMotion, drawToken, stepCells } from './board/tokens'
+  import { TokenMotion, drawPiece, drawToken, stepCells } from './board/tokens'
   import { DOOR, WALL, drawDoor, drawLight, drawMechanism, drawNote, drawTrapMark, drawObject, drawSound, drawWalls, wallAt } from './board/props'
   import { Atmosphere, sceneSize } from './board/atmosphere'
   import { BattleEffects, drawArea, drawPath, drawPings, drawRuler } from './board/marks'
@@ -57,6 +57,7 @@
     onHudRect,
     onTarget,
     onMoveToken,
+    onGuideHand,
     onMoveObject,
     onMoveNote,
     onPlace,
@@ -93,6 +94,7 @@
     onHudRect?: (rect: ScreenRect | null) => void
     onTarget?: (id: string) => void
     onMoveToken: (t: Token, to: Cell) => void
+    onGuideHand: (caster: Token, to: Cell, moved: boolean) => void
     onMoveObject?: (o: SceneObject, x: number, y: number) => void
     onMoveNote?: (n: Note, x: number, y: number) => void
     /** Щелчок инструментом token/object/note/…: клетка и точка. */
@@ -139,6 +141,7 @@
   let chestLayer: Container
   let battleLayer: Container
   let soundLayer: Container
+  let handLayer: Container
   let tokenLayer: Container
   let noteLayer: Container
   let overlay: Container
@@ -179,6 +182,7 @@
   /** Рисунок, который ведут сейчас. */
   let sketch = $state<[number, number][] | null>(null)
 
+  const handViews = new Map<string, View>()
   const tokenViews = new Map<string, View>()
   const objectViews = new Map<string, View>()
   const noteViews = new Map<string, View>()
@@ -223,9 +227,11 @@
       effects = new BattleEffects(ctx, battleLayer, battleG)
       soundLayer = new Container()
       tokenLayer = new Container()
+      handLayer = new Container()
       noteLayer = new Container()
       overlay = new Container()
-      tplLayer = new Container()
+      // Области и подписи рисуются поверх карты, но не участвуют в выборе фигур.
+      tplLayer = new Container({ eventMode: 'none' })
       drawingLayer = new Container()
       drawingLayer.eventMode = 'none'
       pingG = new Graphics()
@@ -239,7 +245,7 @@
       wallG.eventMode = 'none'
       drawG.eventMode = 'none'
       movementG.eventMode = 'none'
-      world.addChild(mapSprite, objectLayer, gridG, atmo.tint, atmo.dark, drawingLayer, atmo.fog, movementG, mechanismLayer, wallG, linkG, doorLayer, lightLayer, chestLayer, soundLayer, tokenLayer, noteLayer, overlay, tplLayer, battleLayer, drawG, pingG)
+      world.addChild(mapSprite, objectLayer, gridG, atmo.tint, atmo.dark, drawingLayer, atmo.fog, movementG, mechanismLayer, wallG, linkG, doorLayer, lightLayer, chestLayer, soundLayer, tplLayer, tokenLayer, handLayer, noteLayer, overlay, battleLayer, drawG, pingG)
       a.stage.addChild(world)
       a.stage.eventMode = 'static'
       a.stage.hitArea = a.screen
@@ -323,7 +329,7 @@
     mapSprite.visible = !isMaster || l.background.visible
     objectLayer.visible = !isMaster || l.objects.visible
     chestLayer.visible = objectLayer.visible
-    tokenLayer.visible = !isMaster || l.tokens.visible
+    handLayer.visible = tokenLayer.visible = !isMaster || l.tokens.visible
     noteLayer.visible = isMaster && l.notes.visible
   })
 
@@ -395,7 +401,18 @@
     prune(doorViews, seen)
   })
 
+  function knock(e: FederatedPointerEvent, target: string) {
+    const pick = table.summonPick
+    if (!pick?.knock || e.button !== 0 || e.altKey) return false
+    e.stopPropagation()
+    link.send({ type: 'useAction', hero: pick.hero, action: 'spell:knock', target, choice: pick.choice })
+    table.summonPick = null
+    return true
+  }
+
   function onDoorDown(e: FederatedPointerEvent, id: string) {
+    if (knock(e, 'door:' + id)) return
+    if (table.summonPick?.hand) return
     if (table.areaTemplate || tool !== 'select' || e.button !== 0) return
     e.stopPropagation()
     const w = (isMaster ? table.walls : table.vision.doors).find((x) => x.id === id)
@@ -431,6 +448,7 @@
   })
 
   function onLightDown(e: FederatedPointerEvent, id: string) {
+    if (table.summonPick?.hand) return
     if (table.areaTemplate) return
     if (removable(e, { kind: 'light', id })) return
     if (e.button !== 0 || (tool !== 'select' && tool !== 'light')) return
@@ -508,6 +526,7 @@
   })
 
   function onMechanismDown(e: FederatedPointerEvent, id: string) {
+    if (table.summonPick?.hand) return
     if (table.areaTemplate || drawTool) return
     if (removable(e, { kind: 'mechanism', id })) return
     if (e.button !== 0 || e.altKey || tool !== 'select') return
@@ -792,7 +811,8 @@
     for (const t of list) {
       seen.add(t.id)
       const heroCard = table.hero(t.character)
-      const portrait = heroCard?.look ?? heroCard?.portrait ?? null
+      const beast = t.effects?.find(e => e.condition.startsWith('polymorph:'))?.condition.slice(10)
+      const portrait = beast ? { kind: 'art' as const, article: 'monster/' + beast } : heroCard?.look ?? heroCard?.portrait ?? null
       const pkey = portrait ? JSON.stringify(portrait) : ''
       const asset = t.image ?? (t.stat ? table.monsterArt[t.stat] : undefined)
       const artUrl = t.stat ? wikiArtUrl(`monster/${t.stat}`) : undefined
@@ -929,6 +949,67 @@
     }
   })
 
+  function handOf(t: Token) {
+    if (!t.effects?.some(e => e.condition === 'mage-hand')) return
+    return (t as { mageHand?: Cell }).mageHand
+  }
+
+  function handPiece(root: Container, selected: boolean) {
+    return drawPiece(ctx, root, { size: 1, name: 'Волшебная рука', color: '#265270', owner: null },
+      { selected, mine: false, turn: false, targeted: false },
+      textures.portrait({ kind: 'art', article: 'spell/mage-hand' }))
+  }
+
+  function onHandDown(e: FederatedPointerEvent, id: string) {
+    if (mode.kind !== 'none' || e.button !== 0 || e.altKey || tool !== 'select') return
+    if (table.areaTemplate || table.attackPick) return
+    const caster = table.tokens.find(t => t.id === id)
+    const view = handViews.get(id)
+    if (!caster || !view || !handOf(caster) || !table.canMove(caster)) return
+    e.stopPropagation()
+    table.summonPick = null
+    selected = null
+    startTokenDrag(e, caster, view, true)
+  }
+
+  // У руки своя фишка, но нет собственного хода и пути по земле.
+  $effect(() => {
+    if (!app || !table.scene) return
+    const g = grid()
+    const seen = new Set<string>()
+    const occupied = new Set<string>()
+    for (const caster of table.tokens) {
+      const hand = handOf(caster)
+      if (!hand) continue
+      seen.add(caster.id)
+      const v = ensure(handViews, handLayer, caster.id, e => onHandDown(e, caster.id))
+      const p = cellCenter(g, hand.col, hand.row)
+      const cellId = hand.col + '/' + hand.row
+      const shared = occupied.has(cellId) || table.tokens.some(t =>
+        hand.col >= t.col && hand.col < t.col + t.size && hand.row >= t.row && hand.row < t.row + t.size)
+        || table.objects.some(o => chestOf(o) && Math.abs(o.x + o.w / 2 - p.x) < g.size / 2 && Math.abs(o.y + o.h / 2 - p.y) < g.size / 2)
+      const key = [g.size, ctx.names(), shared].join('/')
+      if (v.key !== key) {
+        const { plate } = handPiece(v.root, false)
+        if (shared) plate.visible = false
+        v.root.hitArea = new Circle(0, 0, g.size * 0.46)
+        v.key = key
+      }
+      occupied.add(cellId)
+      const offset = shared ? g.size * 0.29 : 0
+      v.root.position.set(p.x + offset, p.y - offset)
+      v.root.scale.set(shared ? 0.62 : 1)
+      v.root.alpha = caster.hidden ? 0.5 : 1
+      const pick = table.summonPick
+      const guiding = pick?.hand?.guide && pick.hero === caster.character
+      const active = table.canMove(caster) && !editing && tool === 'select' && !table.areaTemplate
+        && !table.attackPick && (!pick || guiding) && !(isMaster && layers?.tokens.locked)
+      v.root.eventMode = active ? 'static' : 'none'
+      v.root.cursor = active ? 'grab' : 'default'
+    }
+    prune(handViews, seen)
+  })
+
   // ---------- шаблон области ----------
   // Сфера, куб, цилиндр — один щелчок; конус и линия — щелчок в начале, второй задаёт направление.
   let tplA = $state<Pt | null>(null)
@@ -970,7 +1051,7 @@
     const b = tplB ?? tplA
     const area: PlacedArea = { shape: t.area.shape, feet: t.area.feet, label: t.label, x: tplA.x, y: tplA.y, tx: b.x, ty: b.y }
     table.placedArea = area
-    if (!t.spell || !automatedAreas.has(t.spell)) {
+    if (!t.moveImage && (!t.spell || !automatedAreas.has(t.spell))) {
       tplShared = true
       link.send({ type: 'areaTemplate', sceneId: table.scene.id, template: area })
     }
@@ -998,6 +1079,27 @@
     clear(tplLayer)
     if (!table.scene) return
     const g0 = grid()
+    for (const source of table.tokens) {
+      const images = (source as {images?: Record<string, PlacedArea>}).images
+      if (images) for (const e of source.effects) {
+        const a = images[e.condition]
+        if (!a) continue
+        const known = table.me?.isMaster || table.chat.some(c => c.author.id === table.me?.id && c.buttons?.some(b => b.id === 'discerned:' + e.condition))
+        drawArea(ctx, tplLayer, g0, a.shape, a.feet, known ? a.label + ' · иллюзия' : a.label, { x: a.x, y: a.y }, { x: a.tx, y: a.ty }, known ? 0xb49ae6 : 0xc0aa83)
+      }
+      const area = source.concentration?.area
+      if (area) drawArea(ctx, tplLayer, g0, area.shape, area.feet, area.label,
+        { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, 0xb49ae6)
+    }
+    const handCell = table.summonPick?.hand?.cell
+    if (handCell) {
+      const at = cellCenter(g0, handCell[0], handCell[1])
+      const preview = new Container()
+      handPiece(preview, true)
+      preview.position.set(at.x, at.y)
+      preview.alpha = 0.7
+      tplLayer.addChild(preview)
+    }
     for (const o of others) {
       const c = parseInt(o.color.slice(1), 16) || 0xffb24a
       drawArea(ctx, tplLayer, g0, o.area.shape, o.area.feet, o.area.label, { x: o.area.x, y: o.area.y }, { x: o.area.tx, y: o.area.ty }, c)
@@ -1023,7 +1125,7 @@
   type Mode =
     | { kind: 'none' }
     | { kind: 'pan'; sx: number; sy: number; wx: number; wy: number }
-    | { kind: 'tokenDrag'; id: string; pointer: number; scene: string; editing: boolean; tool: Tool; dx: number; dy: number; ghost: Container }
+    | { kind: 'tokenDrag'; hand?: boolean; id: string; pointer: number; scene: string; editing: boolean; tool: Tool; dx: number; dy: number; ghost: Container }
     | { kind: 'drag'; what: DragKind; id: string; dx: number; dy: number; moved: boolean }
     | { kind: 'ruler'; start: Cell }
     | { kind: 'calib' }
@@ -1044,15 +1146,16 @@
     v.root.parent?.addChild(v.root) // наверх своего слоя
   }
 
-  function startTokenDrag(e: FederatedPointerEvent, token: Token, view: View) {
+  function startTokenDrag(e: FederatedPointerEvent, token: Token, view: View, hand = false) {
     const ghost = new Container({ eventMode: 'none', visible: false })
-    drawToken(ctx, ghost, token, { selected: true, mine: false, turn: false, targeted: false }, view.art ?? null)
+    if (hand) handPiece(ghost, true)
+    else drawToken(ctx, ghost, token, { selected: true, mine: false, turn: false, targeted: false }, view.art ?? null)
     ghost.alpha *= 0.48
     ghost.scale.copyFrom(view.root.scale)
     world.addChild(ghost)
     const p = world.toLocal(e.global)
     mode = {
-      kind: 'tokenDrag', id: token.id, pointer: e.pointerId, scene: sceneId(), editing, tool, ghost,
+      kind: 'tokenDrag', hand, id: token.id, pointer: e.pointerId, scene: sceneId(), editing, tool, ghost,
       dx: view.root.x - p.x, dy: view.root.y - p.y,
     }
   }
@@ -1090,6 +1193,7 @@
   }
 
   function onTokenDown(e: FederatedPointerEvent, id: string) {
+    if (table.summonPick?.hand) return
     // Ставится шаблон области — щелчок достаётся ему (событие уйдёт сцене).
     if (table.areaTemplate || mode.kind === 'tokenDrag' || drawTool || tool === 'drawText' || tool === 'drawErase') return
     if (e.button !== 0) {
@@ -1100,6 +1204,19 @@
     const pick = table.attackPick
     if (pick && !e.altKey) {
       e.stopPropagation()
+      if (pick.group) {
+        const group = pick.group
+        if (group.area && !group.center) {
+          const t = table.tokens.find((t) => t.id === id)
+          if (t) group.center = [t.col, t.row]
+          return
+        }
+        const i = group.ids.indexOf(id)
+        if (!group.repeat && i >= 0) group.ids.splice(i, 1)
+        else if (group.ids.length < group.max) group.ids.push(id)
+        else table.flash('Все цели выбраны. Уберите одну из списка, чтобы заменить её.')
+        return
+      }
       // Своим токеном можно выбрать только действие из списка (лечение себя).
       if (pick.source !== id || pick.run !== undefined) {
         table.attackPick = null
@@ -1123,6 +1240,8 @@
   }
 
   function onObjectDown(e: FederatedPointerEvent, id: string) {
+    if (knock(e, 'chest:' + id)) return
+    if (table.summonPick?.hand) return
     if (table.areaTemplate || drawTool) return
     if (removable(e, { kind: 'object', id })) return
     if (e.button !== 0 || e.altKey || tool !== 'select') return
@@ -1132,6 +1251,7 @@
   }
 
   function onNoteDown(e: FederatedPointerEvent, id: string) {
+    if (table.summonPick?.hand) return
     if (table.areaTemplate || drawTool) return
     if (removable(e, { kind: 'note', id })) return
     if (e.button !== 0 || e.altKey) return
@@ -1145,6 +1265,10 @@
     const local = world.toLocal(e.global)
     const c = cellAt(grid(), local)
     if (e.button === 1 || e.button === 2) {
+      if ((table.summonPick?.hand || table.summonPick?.knock) && e.button === 2) {
+        table.summonPick = null
+        return
+      }
       if (table.areaTemplate && e.button === 2) {
         table.areaTemplate = null
         table.placedArea = null
@@ -1158,8 +1282,19 @@
       return
     }
     if (e.button !== 0) return
+    const group = table.attackPick?.group
+    if (group?.area && !group.center && !e.altKey) {
+      group.center = [c.col, c.row]
+      return
+    }
     const summon = table.summonPick
     if (summon && !e.altKey) {
+      if (summon.knock) return table.flash('Нажмите на дверь или сундук.')
+      if (summon.hand) {
+        summon.hand.cell = [c.col, c.row]
+        summon.choice = ''
+        return
+      }
       table.summonPick = null
       link.send(fill(summon.run, { record: null, lang: {}, vars: { cell: [c.col, c.row], choice: summon.choice } }) as Intent)
       return
@@ -1264,6 +1399,7 @@
       const p = world.toLocal(e.global)
       mode.ghost.visible = true
       mode.ghost.position.set(p.x + mode.dx, p.y + mode.dy)
+      if (mode.hand) return
       const dragged = mode.id
       const token = table.tokens.find((t) => t.id === dragged)
       if (token) {
@@ -1315,6 +1451,16 @@
       if (e.pointerId !== drag.pointer || e.button !== 0) return
       const moved = drag.ghost.visible
       cancelTokenDrag()
+      if (drag.hand) {
+        if (outside || drag.scene !== sceneId() || drag.editing !== editing || drag.tool !== tool) return
+        const caster = table.tokens.find(t => t.id === drag.id)
+        const hand = caster && handOf(caster)
+        if (!caster || !hand || !table.canMove(caster)) return
+        const p = world.toLocal(e.global)
+        const to = moved ? cellAt(grid(), { x: p.x + drag.dx, y: p.y + drag.dy }) : hand
+        onGuideHand(caster, to, to.col !== hand.col || to.row !== hand.row)
+        return
+      }
       if (outside || !moved || drag.scene !== sceneId() || drag.editing !== editing || drag.tool !== tool) return
       const token = table.tokens.find((t) => t.id === drag.id)
       if (token && (editing ? table.canMove(token) : table.canWalk(token))) {
@@ -1427,7 +1573,7 @@
   }
 
   // ---------- для панелей ----------
-  /** Камера доски для плагинов: экран = (x, y) + точка сцены × scale. */
+  /** Камера доски для слоя эффектов: экран = (x, y) + точка сцены × scale. */
   export function view(): { x: number; y: number; scale: number } | null {
     if (!world) return null
     return { x: world.position.x, y: world.position.y, scale: world.scale.x || 1 }

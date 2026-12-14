@@ -488,6 +488,7 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
         (RpcCall::Resources, _) => to_json(sys.resources()),
         (RpcCall::IsDown { token }, _) => to_json(sys.is_down(&token)),
         (RpcCall::TrapFires { note, token }, _) => to_json(sys.trap_fires(&note, &token)),
+        (RpcCall::EmptyContainer, _) => to_json(sys.empty_container()),
         (RpcCall::CanAct { token }, _) => to_json(sys.can_act(&token)),
         (RpcCall::HeroCard { hero }, _) => to_json(sys.hero_card(&hero)),
         (RpcCall::MaskToken { mut token }, _) => {

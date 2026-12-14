@@ -1,6 +1,6 @@
 <!-- Вкладка «Сцены» мастера: кампании — папки сцен (макет foundry.html).
      «⋯» у кампании: переименовать, в архив, поделиться по сети, удалить.
-     В шапке — кнопки включённых плагинов (например, «Подземелье»). -->
+     В шапке — генератор подземелий. -->
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
   import SceneThumb from '../../master/SceneThumb.svelte'
@@ -9,9 +9,7 @@
   import type { Library } from '../../protocol/Library'
   import type { SceneSummary } from '../../protocol/SceneSummary'
   import { newId, type TableLink, type TableState } from '../state.svelte'
-  import ToolForm from '../plugins/ToolForm.svelte'
-  import type { PluginInfo } from '../../protocol/PluginInfo'
-  import type { ToolDef } from '../../protocol/ToolDef'
+  import DungeonForm from './DungeonForm.svelte'
   import type { MasterCtl } from '../TableScreen.svelte'
 
   let { table, link, master, lib, onScene }: {
@@ -23,12 +21,11 @@
   let renaming = $state<{ kind: 'campaign' | 'scene'; id: string; name: string } | null>(null)
   /** Свёрнутые папки сцен и пустые папки, ещё не привязанные к сцене. */
   let collapsed = $state<Record<string, boolean>>({})
-  let emptyFolders = $state<Record<string, string[]>>({})
   let folderEdit = $state<{ campaign: string; old?: string; name: string } | null>(null)
   const folderKey = (campaign: string, folder: string) => `${campaign}:${folder}`
   const foldersOf = (campaign: string) => [...new Set([
     ...lib.scenes.filter((s) => s.campaignId === campaign && s.folder).map((s) => s.folder!),
-    ...(emptyFolders[campaign] ?? []),
+    ...(lib.campaigns.find(c => c.id === campaign)?.sceneFolders ?? []),
   ])]
   function saveFolder(e: SubmitEvent) {
     e.preventDefault()
@@ -36,15 +33,7 @@
     folderEdit = null
     const name = f?.name.trim()
     if (!f || !name) return
-    if (f.old === undefined) {
-      emptyFolders = { ...emptyFolders, [f.campaign]: [...(emptyFolders[f.campaign] ?? []), name] }
-      return
-    }
-    if (name === f.old) return
-    for (const s of lib.scenes) {
-      if (s.campaignId === f.campaign && s.folder === f.old) link.send({ type: 'setSceneFolder', sceneId: s.id, folder: name })
-    }
-    emptyFolders = { ...emptyFolders, [f.campaign]: (emptyFolders[f.campaign] ?? []).map((x) => (x === f.old ? name : x)) }
+    if (name !== f.old) link.send({ type: 'editSceneFolder', campaignId: f.campaign, previous: f.old ?? null, name })
   }
   function moveToFolder(sceneId: string, folder: string | null) {
     link.send({ type: 'setSceneFolder', sceneId, folder })
@@ -52,14 +41,12 @@
   function dropScene(e: DragEvent, campaign: string, folder: string | null) {
     e.preventDefault()
     const id = e.dataTransfer?.getData('text/x-scene')
-    if (id) moveToFolder(id, folder)
+    if (id && lib.scenes.some(s => s.id === id && s.campaignId === campaign)) moveToFolder(id, folder)
   }
-  /** Открытая форма кнопки плагина. */
-  let tool = $state<{ plugin: PluginInfo; tool: ToolDef } | null>(null)
-  /** Кнопки включённых плагинов в шапке вкладки. */
-  const tools = $derived(table.plugins.filter((p) => p.enabled && !p.problem).flatMap((plugin) => plugin.tools.filter((t) => t.place === 'scenes').map((t) => ({ plugin, tool: t }))))
+  /** Открыта форма генератора подземелий. */
+  let dungeonOpen = $state(false)
   const currentCampaign = $derived(lib.scenes.find((s) => s.id === table.scene?.id)?.campaignId ?? lib.campaigns[0]?.id ?? '')
-  /** Сцены до команды плагина: новую (её создаёт плагин) показать у себя. */
+  /** Сцены до генератора подземелий: новую показать у себя. */
   let scenesBefore = $state<Set<string> | null>(null)
   let pending = $state<string | null>(null)
   /** Кампании до «В новую кампанию»: первую сцену новой (её создаёт сервер) показать у себя. */
@@ -151,9 +138,7 @@
       </div>
     {/if}
   </div>
-  {#each tools as t (t.plugin.id + t.tool.command)}
-    <button class="b sm" onclick={() => (tool = t)} title="Модуль «{t.plugin.title}»"><Icon name="map" size={13} />{t.tool.label}</button>
-  {/each}
+  <button class="b sm" onclick={() => (dungeonOpen = true)} title="Генератор подземелий"><Icon name="map" size={13} />Подземелье</button>
   <span class="sp"></span>
   <button class="b sm sq" onclick={onScene} title="Настройки этой сцены" aria-label="Настройки этой сцены"><Icon name="gear" size={14} /></button>
 </header>
@@ -224,12 +209,12 @@
       </form>
     {/if}
 
-    {#if loose.length || folders.length}
+    {#if folders.length}
       <div class="drop" role="group" ondrop={(e) => dropScene(e, c.id, null)} ondragover={(e) => e.preventDefault()} title="Перетащите сюда, чтобы убрать из папки">
         <span class="dim">Без папки</span>
       </div>
-      {#each loose as s (s.id)}{@render sceneRow(s)}{/each}
     {/if}
+    {#each loose as s (s.id)}{@render sceneRow(s)}{/each}
 
     {#each folders as f (f)}
       {@const inFolder = scenes.filter((s) => s.folder === f)}
@@ -246,7 +231,7 @@
         {/if}
         <span class="sp"></span>
         {#if !inFolder.length}
-          <button class="b sm ghost sq" onclick={() => (emptyFolders = { ...emptyFolders, [c.id]: (emptyFolders[c.id] ?? []).filter((x) => x !== f) })} title="Удалить пустую папку" aria-label="Удалить пустую папку"><Icon name="trash" size={12} /></button>
+          <button class="b sm ghost sq" onclick={() => link.send({type: 'editSceneFolder', campaignId: c.id, previous: f, name: null})} title="Удалить пустую папку" aria-label="Удалить пустую папку"><Icon name="trash" size={12} /></button>
         {/if}
         <button class="b sm ghost sq" onclick={() => (folderEdit = { campaign: c.id, old: f, name: f })} title="Переименовать папку" aria-label="Переименовать папку"><Icon name="edit" size={12} /></button>
       </div>
@@ -259,9 +244,9 @@
   {/each}
 </div>
 
-{#if tool}
-  <ToolForm plugin={tool.plugin} tool={tool.tool} {lib} {table} campaign={currentCampaign} {link}
-    onRun={() => (scenesBefore = new Set(lib.scenes.map((s) => s.id)))} onClose={() => (tool = null)} />
+{#if dungeonOpen}
+  <DungeonForm {lib} {table} campaign={currentCampaign} {link}
+    onRun={() => (scenesBefore = new Set(lib.scenes.map((s) => s.id)))} onClose={() => (dungeonOpen = false)} />
 {/if}
 
 <style>

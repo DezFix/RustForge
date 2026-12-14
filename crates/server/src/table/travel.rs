@@ -88,6 +88,9 @@ impl Table {
                 edits.scene = Some((index, scene));
             }
             TravelAction::SetCalendar { calendar, .. } => {
+                if inner.combat.is_some() {
+                    return Err("Во время боя время отсчитывается раундами.".into());
+                }
                 if !date_valid(&calendar.date)
                     || calendar.minute > MAX_MINUTE
                     || calendar.minute < campaign.calendar.minute
@@ -246,6 +249,12 @@ impl Table {
             }
         }
         if campaign_changed {
+            // Время в пути идёт для всех длительных эффектов кампании.
+            let elapsed = campaign
+                .calendar
+                .minute
+                .saturating_sub(inner.campaigns[campaign_index].calendar.minute);
+            edits.elapse_minutes(&inner, &campaign.id, elapsed);
             edits.campaign = Some((campaign_index, campaign));
         }
         let switching = edits.active.is_some();

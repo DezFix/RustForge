@@ -119,7 +119,7 @@ impl Ctx<'_> {
                 return Err("Предмет кладётся на землю отдельно.".into());
             }
             InventoryAction::DraftQuantity { item, quantity } => {
-                if inner.dnd().economy_active && actor != MASTER_ID {
+                if actor != MASTER_ID {
                     return Err("Игрок может выбрать готовый стартовый набор.".into());
                 }
                 check_quantity(quantity)?;
@@ -136,11 +136,8 @@ impl Ctx<'_> {
                     return Err("Выберите другого героя.".into());
                 }
                 let mut other = inner.hero_by_id(&to).ok_or("Получатель не найден.")?;
-                if inner.dnd().economy_active
-                    && actor != MASTER_ID
-                    && (hero.system.draft || other.draft)
-                {
-                    return Err("В мире с экономикой передавать вещи могут готовые герои.".into());
+                if actor != MASTER_ID && (hero.system.draft || other.draft) {
+                    return Err("Передавать вещи могут готовые герои.".into());
                 }
                 let mut given = take(bag, &item, quantity)?;
                 given.id = new_id();

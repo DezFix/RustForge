@@ -17,7 +17,31 @@ use crate::msg::Dnd5eEvent;
 type R = Result<(), String>;
 const MAX_XP: u32 = 999_999;
 
+/// Домашнее правило «уровень только после долгого отдыха» (по умолчанию выключено).
+pub(crate) const META_LEVEL_AFTER_REST: &str = "level_after_long_rest";
+
 impl Ctx<'_> {
+    /// Мастер включает или выключает домашнее правило повышения уровня.
+    pub(crate) fn set_level_after_rest(&self, actor: &str, enabled: bool) -> R {
+        if actor != MASTER_ID {
+            return Err("Это может только мастер.".into());
+        }
+        let mut inner = self.lock();
+        inner
+            .store
+            .set_meta(META_LEVEL_AFTER_REST, if enabled { "1" } else { "0" })
+            .map_err(|e| format!("Не удалось сохранить правило: {e}"))?;
+        inner.dnd_mut().level_after_rest = enabled;
+        self.send(Outbound::to(
+            Visibility::All,
+            Dnd5eEvent::LevelRule {
+                level_after_rest: enabled,
+            }
+            .into(),
+        ));
+        Ok(())
+    }
+
     pub(crate) fn progress_act(&self, actor: &str, action: ProgressAction) -> R {
         match action {
             ProgressAction::PreviewReward if actor == MASTER_ID => {
@@ -82,7 +106,34 @@ impl Ctx<'_> {
             reward.awards
         };
         let mut edits = Changes::default();
-        edits.expire_effects(inner, &combat.scene_id, None);
+        if let Some(si) = inner
+            .scenes
+            .iter()
+            .position(|s| s.scene.id == combat.scene_id)
+        {
+            edits.elapse_rounds(inner, si, combat.round.saturating_sub(1));
+            for (ti, token) in inner.scenes[si].tokens.iter().enumerate() {
+                if !token.effects.is_empty() {
+                    edits.token(inner, (si, ti)).effects.retain(|e| {
+                        e.source.is_some()
+                            || e.condition.starts_with("image:")
+                            || matches!(
+                                e.condition.as_str(),
+                                "longstrider"
+                                    | "barkskin"
+                                    | "protection-from-poison"
+                                    | "darkvision"
+                                    | "see-invisibility"
+                                    | "mage-hand"
+                                    | "divine-favor"
+                                    | "mirror-image-1"
+                                    | "mirror-image-2"
+                                    | "mirror-image-3"
+                            )
+                    });
+                }
+            }
+        }
         let mut records = Vec::new();
         for award in awards {
             let Ok(index) = inner.editable(MASTER_ID, &award.hero) else {
@@ -97,9 +148,6 @@ impl Ctx<'_> {
             }
             let ready = hero::next_level_xp(character.sheet.level)
                 .is_some_and(|xp| before < xp && character.sheet.xp >= xp);
-            if ready {
-                character.sheet.level_ready = true;
-            }
             let text = format!(
                 "{} получает {gained} опыта.{}",
                 hero_name(&character),
@@ -126,6 +174,7 @@ impl Ctx<'_> {
         check_rest_clock(&clock.1, kind, &targets)?;
         advance_rest_clock(&mut clock.1, kind, &targets)?;
         stage_rest(&mut inner, actor, kind, &targets, &mut edits, &mut records)?;
+        edits.elapse_minutes(&inner, &clock.1.id, rest_minutes(kind));
         edits.campaign = Some(clock);
         self.commit_changes(&mut inner, edits, &records, None, false)
     }
@@ -236,9 +285,41 @@ pub(crate) fn rest_targets(
                 hero_name(character)
             ));
         }
+        if let Some(picks) = &target.recovery {
+            validate_recovery(character, kind, picks)?;
+        }
         checked.push((index, target.dice));
     }
     Ok(checked)
+}
+
+fn validate_recovery(c: &Character, kind: RestKind, picks: &[u8]) -> R {
+    let s = &c.sheet;
+    if kind != RestKind::Short || s.resources_spent.contains_key("rest-recovery") {
+        return Err("Восстановление уже использовано или недоступно.".into());
+    }
+    match s.class.as_str() {
+        "wizard" if picks.len() == 5 => {
+            let mut total = 0u16;
+            for (index, &count) in picks.iter().enumerate() {
+                if count > s.slots_used[index] {
+                    return Err("Выберите только потраченные ячейки.".into());
+                }
+                total += u16::from(count) * (index as u16 + 1);
+            }
+            if total == 0 || total > u16::from(s.level.div_ceil(2)) {
+                return Err("Проверьте сумму кругов для Магического восстановления.".into());
+            }
+        }
+        "sorcerer" if s.level >= 5 && picks.len() == 1 => {
+            let spent = s.resources_spent.get("sorcery").copied().unwrap_or(0);
+            if picks[0] == 0 || picks[0] > spent.min(s.level / 2) {
+                return Err("Проверьте число единиц чародейства.".into());
+            }
+        }
+        _ => return Err("Герою недоступно это восстановление.".into()),
+    }
+    Ok(())
 }
 
 pub(crate) fn stage_rest(
@@ -249,9 +330,20 @@ pub(crate) fn stage_rest(
     edits: &mut Changes,
     records: &mut Vec<ChatEntry>,
 ) -> R {
-    for (index, dice) in rest_targets(inner, actor, kind, targets)? {
+    let checked = rest_targets(inner, actor, kind, targets)?;
+    for ((index, dice), target) in checked.into_iter().zip(targets) {
         let mut c = inner.hero(index);
-        let mut changes = recover(&mut c, kind, dice, &mut inner.rng)?;
+        let mut changes = recover(
+            &mut c,
+            kind,
+            dice,
+            target.recovery.as_deref(),
+            &mut inner.rng,
+        )?;
+        if kind == RestKind::Long {
+            c.sheet.level_ready =
+                hero::next_level_xp(c.sheet.level).is_some_and(|xp| c.sheet.xp >= xp);
+        }
         if kind == RestKind::Long
             && inner
                 .scenes
@@ -371,6 +463,7 @@ fn recover(
     character: &mut Character,
     kind: RestKind,
     dice: u8,
+    recovery: Option<&[u8]>,
     rng: &mut fastrand::Rng,
 ) -> Result<String, String> {
     let d = &character.system.derived;
@@ -382,7 +475,17 @@ fn recover(
     if kind == RestKind::Long {
         s.hp = Default::default();
         s.slots_used.fill(0);
+        s.resources_spent
+            .retain(|id, _| id != "rest-recovery" && !id.starts_with("initiate:"));
     } else {
+        if let Some(counts) = recovery {
+            s.resources_spent.insert("rest-recovery".into(), 1);
+            if s.class == "wizard" {
+                for (spent, count) in s.slots_used.iter_mut().zip(counts) {
+                    *spent -= count;
+                }
+            }
+        }
         if dice > 0 {
             let modifier = d.mods[Ability::Con.index()];
             let formula = Formula::parse(&format!("1d{}{modifier:+}", d.hit_die))?;
@@ -414,7 +517,12 @@ fn recover(
         let next = if kind == RestKind::Long {
             0
         } else {
-            spent.saturating_sub(pool.recover_short)
+            let regained = if pool.id == "sorcery" {
+                recovery.map_or(0, |picks| picks[0])
+            } else {
+                pool.recover_short
+            };
+            spent.saturating_sub(regained)
         };
         if spent > next {
             notes.push(format!("{} · +{}.", pool.name, spent - next));
@@ -444,4 +552,35 @@ fn recover(
         notes.push("Ресурсы не изменились.".into());
     }
     Ok(notes.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_rest_recovery_respects_class_budget_and_long_rest_reset() {
+        let mut rng = fastrand::Rng::with_seed(5);
+        let mut c = Character::default();
+        c.sheet.class = "wizard".into();
+        c.sheet.level = 5;
+        c.sheet.slots_used = [1, 1, 1, 0, 0, 0, 0, 0, 0];
+        c.derived = hero::derive(&c.sheet);
+        assert!(validate_recovery(&c, RestKind::Short, &[1, 0, 1, 0, 0]).is_err());
+        let picks = [1, 1, 0, 0, 0];
+        validate_recovery(&c, RestKind::Short, &picks).unwrap();
+        recover(&mut c, RestKind::Short, 0, Some(&picks), &mut rng).unwrap();
+        assert_eq!(c.sheet.slots_used[..3], [0, 0, 1]);
+        assert!(validate_recovery(&c, RestKind::Short, &[0, 0, 1, 0, 0]).is_err());
+        recover(&mut c, RestKind::Long, 0, None, &mut rng).unwrap();
+        assert_eq!(c.sheet.slots_used, [0; 9]);
+        assert!(!c.sheet.resources_spent.contains_key("rest-recovery"));
+        c.sheet.class = "sorcerer".into();
+        c.sheet.resources_spent.insert("sorcery".into(), 4);
+        c.derived = hero::derive(&c.sheet);
+        assert!(validate_recovery(&c, RestKind::Short, &[3]).is_err());
+        validate_recovery(&c, RestKind::Short, &[2]).unwrap();
+        recover(&mut c, RestKind::Short, 0, Some(&[2]), &mut rng).unwrap();
+        assert_eq!(c.sheet.resources_spent["sorcery"], 2);
+    }
 }

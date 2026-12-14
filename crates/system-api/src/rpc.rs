@@ -168,6 +168,8 @@ pub enum StoreOp {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChangesData {
+    pub walls: Vec<(usize, usize, rustforge_protocol::vision::Wall)>,
+    pub objects: Vec<(usize, SceneObject)>,
     pub tokens: Vec<(usize, usize, Token)>,
     pub heroes: Vec<(usize, ActorRecord)>,
     pub scene: Option<(usize, Scene)>,
@@ -188,6 +190,12 @@ impl From<Changes> for ChangesData {
         heroes.sort_by_key(|(i, _)| *i);
         Self {
             tokens,
+            walls: c
+                .walls
+                .into_iter()
+                .map(|((s, i), wall)| (s, i, wall))
+                .collect(),
+            objects: c.objects,
             heroes,
             scene: c.scene,
             campaign: c.campaign,
@@ -205,6 +213,12 @@ impl From<ChangesData> for Changes {
                 .into_iter()
                 .map(|(s, t, token)| ((s, t), token))
                 .collect(),
+            walls: c
+                .walls
+                .into_iter()
+                .map(|(s, i, wall)| ((s, i), wall))
+                .collect(),
+            objects: c.objects,
             heroes: c.heroes.into_iter().collect(),
             scene: c.scene,
             campaign: c.campaign,
@@ -238,6 +252,7 @@ pub enum RpcCall {
         note: Box<rustforge_protocol::Note>,
         token: Box<Token>,
     },
+    EmptyContainer,
     TrapSprung {
         scene: String,
         note: String,

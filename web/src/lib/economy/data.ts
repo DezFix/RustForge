@@ -24,6 +24,11 @@ export function chestOf(object: SceneObject | null | undefined): Chest | undefin
 }
 
 /** Рецепты и экономика из снимка стола. */
+/** Домашнее правило мира: уровень повышается только после долгого отдыха. */
+export function levelAfterRestOf(table: TableView): boolean {
+  return (table as TableView & { levelAfterRest?: boolean }).levelAfterRest ?? false
+}
+
 export function economyOf(table: TableView): { recipes: Recipe[]; economyActive: boolean } {
   const data = table as TableView & { recipes?: Recipe[]; economyActive?: boolean }
   return { recipes: data.recipes ?? [], economyActive: data.economyActive ?? false }

@@ -27,9 +27,6 @@ pub struct Worlds {
     systems: RwLock<Arc<rustforge_systems::Registry>>,
     /// Папка систем, установленных мастером.
     own_systems: PathBuf,
-    /// Установленные плагины (модули) и папка модулей мастера.
-    plugins: RwLock<Arc<rustforge_systems::Plugins>>,
-    own_modules: PathBuf,
     settings: PathBuf,
     current: RwLock<(String, Arc<Table>)>,
     app: AppHandle,
@@ -52,8 +49,6 @@ impl Worlds {
         let settings = data.join("settings.json");
         let own_systems = data.join("systems");
         let systems = Arc::new(load_systems(app, &own_systems));
-        let own_modules = data.join("modules");
-        let plugins = Arc::new(load_plugins(app, &own_modules));
         let last = std::fs::read_to_string(&settings)
             .ok()
             .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
@@ -63,13 +58,10 @@ impl Worlds {
             .or_else(|| list_ids(&root).into_iter().next())
             .unwrap_or_else(|| DEFAULT_WORLD.to_owned());
         let table = open_table(&root, &systems, &id)?;
-        table.attach_plugins(plugins.clone());
         let worlds = Self {
             root,
             systems: RwLock::new(systems),
             own_systems,
-            plugins: RwLock::new(plugins),
-            own_modules,
             settings,
             current: RwLock::new((id.clone(), table.clone())),
             app: app.clone(),
@@ -131,13 +123,6 @@ impl Worlds {
             .clone()
     }
 
-    fn plugin_registry(&self) -> Arc<rustforge_systems::Plugins> {
-        self.plugins
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
     fn current_id(&self) -> String {
         self.current
             .read()
@@ -149,7 +134,6 @@ impl Worlds {
     /// Открыть другой мир. Возвращает новый стол.
     fn switch(&self, id: &str) -> Result<Arc<Table>> {
         let table = open_table(&self.root, &self.registry(), id)?;
-        table.attach_plugins(self.plugin_registry());
         *self.current.write().unwrap_or_else(|e| e.into_inner()) = (id.to_owned(), table.clone());
         self.forward(&table);
         self.remember(id);
@@ -281,21 +265,6 @@ fn load_systems(app: &AppHandle, own: &Path) -> rustforge_systems::Registry {
         tracing::warn!("система {} не загружена: {reason}", path.display());
     }
     registry
-}
-
-/// Модули из поставки (`<ресурсы>/modules`) и установленные мастером
-/// (`<данные>/modules`).
-fn load_plugins(app: &AppHandle, own: &Path) -> rustforge_systems::Plugins {
-    let mut plugins = rustforge_systems::Plugins::new();
-    if let Ok(resources) = app.path().resource_dir() {
-        plugins.scan(&resources.join("modules"));
-    }
-    let _ = std::fs::create_dir_all(own);
-    plugins.scan(own);
-    for (path, reason) in &plugins.broken {
-        tracing::warn!("модуль {} не загружен: {reason}", path.display());
-    }
-    plugins
 }
 
 /// Каждый мир из `root` — архивом `<id>.zip` в `dest`. Открытый мир (`current`)
@@ -641,140 +610,6 @@ fn copy_dir(src: &Path, dest: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// Модули (плагины)
-// ---------------------------------------------------------------------------
-
-/// Установленные модули и пакеты, которые не загрузились.
-#[tauri::command]
-pub fn modules_list(worlds: State<'_, Worlds>) -> Vec<rustforge_protocol::plugin::ModuleEntry> {
-    use rustforge_protocol::plugin::ModuleEntry;
-    let plugins = worlds.plugin_registry();
-    let mut out: Vec<ModuleEntry> = plugins
-        .list()
-        .map(|p| {
-            let m = &p.manifest;
-            ModuleEntry {
-                id: m.id.clone(),
-                title: m.title.clone(),
-                version: m.version.clone(),
-                description: m.description.clone(),
-                author: m.author.clone(),
-                systems: m.systems.clone(),
-                permissions: m.permissions.clone(),
-                builtin: !p.source.starts_with(&worlds.own_modules),
-                problem: None,
-            }
-        })
-        .collect();
-    out.extend(plugins.broken.iter().map(|(path, reason)| {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        ModuleEntry {
-            id: name.clone(),
-            title: name,
-            version: String::new(),
-            description: String::new(),
-            author: String::new(),
-            systems: Vec::new(),
-            permissions: Vec::new(),
-            builtin: !path.starts_with(&worlds.own_modules),
-            problem: Some(reason.clone()),
-        }
-    }));
-    out
-}
-
-/// Перечитать модули и подключить их к открытому миру.
-fn reload_plugins(app: &AppHandle, worlds: &Worlds) {
-    let plugins = Arc::new(load_plugins(app, &worlds.own_modules));
-    *worlds.plugins.write().unwrap_or_else(|e| e.into_inner()) = plugins.clone();
-    worlds.current().attach_plugins(plugins);
-}
-
-/// Установить модуль из папки с `module.json` или из ZIP-архива: пакет
-/// копируется в папку модулей мастера. В мирах он выключен, пока мастер не
-/// включит его в «Управлении модулями».
-#[tauri::command]
-pub async fn module_install(
-    app: AppHandle,
-    worlds: State<'_, Worlds>,
-    path: String,
-) -> Result<rustforge_protocol::plugin::ModuleEntry, String> {
-    let src = PathBuf::from(path);
-    let own = worlds.own_modules.clone();
-    let current = worlds.plugin_registry();
-    let id = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
-        let package = rustforge_systems::PluginPackage::load(&src)
-            .map_err(|e| format!("Это не пакет модуля: {e:#}"))?;
-        let id = package.manifest.id.clone();
-        if !valid_id(&id) {
-            return Err(format!("Недопустимый id модуля «{id}»."));
-        }
-        if current
-            .get(&id)
-            .is_some_and(|p| !p.source.starts_with(&own))
-        {
-            return Err(format!(
-                "Модуль «{id}» пришёл с приложением, заменить его нельзя."
-            ));
-        }
-        let zip = src.is_file();
-        let dest = own.join(if zip { format!("{id}.zip") } else { id.clone() });
-        for old in [own.join(&id), own.join(format!("{id}.zip"))] {
-            if old.is_dir() {
-                std::fs::remove_dir_all(&old).map_err(err)?;
-            } else if old.is_file() {
-                std::fs::remove_file(&old).map_err(err)?;
-            }
-        }
-        if zip {
-            std::fs::copy(&src, &dest).map_err(err)?;
-        } else {
-            copy_dir(&src, &dest).map_err(err)?;
-        }
-        Ok(id)
-    })
-    .await
-    .map_err(err)??;
-    reload_plugins(&app, &worlds);
-    modules_list(worlds)
-        .into_iter()
-        .find(|m| m.id == id)
-        .ok_or_else(|| "Модуль скопирован, но не загрузился.".into())
-}
-
-/// Удалить модуль, установленный мастером. В мирах, где он был включён,
-/// он просто перестаёт работать — данные мира не теряются.
-#[tauri::command]
-pub fn module_remove(app: AppHandle, worlds: State<'_, Worlds>, id: String) -> Result<(), String> {
-    let source = worlds
-        .plugin_registry()
-        .get(&id)
-        .map(|p| p.source.clone())
-        .filter(|p| p.starts_with(&worlds.own_modules))
-        .ok_or("Этот модуль удалить нельзя: он пришёл с приложением.")?;
-    if source.is_dir() {
-        std::fs::remove_dir_all(&source).map_err(err)?;
-    } else {
-        std::fs::remove_file(&source).map_err(err)?;
-    }
-    reload_plugins(&app, &worlds);
-    Ok(())
-}
-
-/// Клиентский скрипт включённого модуля (окно мастера грузит его в iframe).
-#[tauri::command]
-pub fn plugin_file(worlds: State<'_, Worlds>, id: String, path: String) -> Result<String, String> {
-    let bytes = worlds
-        .current()
-        .plugin_file(&id, &path)
-        .ok_or("Модуль не включён или файла нет.")?;
-    String::from_utf8(bytes).map_err(|_| "Файл модуля — не текст.".into())
 }
 
 #[cfg(test)]

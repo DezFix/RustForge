@@ -32,7 +32,7 @@ impl Ctx<'_> {
         if c.derived.hp == 0 {
             return Err("Герой не может действовать при нуле хитов.".into());
         }
-        if !rule.creatures.contains(&creature) {
+        if !crate::summons::creature(creature).is_some_and(|m| crate::summons::permitted(rule, m)) {
             return Err(format!("«{}» не призывает такое существо.", spell.name));
         }
         let m = crate::summons::creature(creature).ok_or("Такого существа нет в бестиарии.")?;
@@ -41,6 +41,7 @@ impl Ctx<'_> {
         } else {
             crate::casting::slot_for(&c.sheet, &c.derived, spell.level)?
         };
+        super::battle::check_slot_turn(&inner, hero, slot)?;
         let (si, ti) = inner.find_token(source).ok_or(NO_TOKEN)?;
         let scene = &inner.scenes[si];
         if scene.scene.id != inner.active {

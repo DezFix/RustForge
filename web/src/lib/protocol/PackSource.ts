@@ -3,4 +3,4 @@
 /**
  * Откуда пакет компендиума.
  */
-export type PackSource = "system" | "plugin" | "world";
+export type PackSource = "system" | "world";

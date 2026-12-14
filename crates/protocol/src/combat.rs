@@ -184,12 +184,42 @@ pub struct TimedEffect {
     pub condition: String,
     pub until_round: u32,
     pub source: Option<String>,
+    /// Временные хиты принадлежат эффекту и пропадают вместе с ним
+    /// (например, облик, дающий свои хиты).
+    #[serde(default)]
+    pub drops_temp_hp: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Чем область длительного эффекта влияет на стол. Ядро учитывает только
+/// эти свойства и не знает, какое заклинание или умение их создало.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AreaTraits {
+    /// Труднопроходимая местность: клетка стоит вдвое больше движения.
+    #[serde(default)]
+    pub difficult: bool,
+    /// Сильно заслоняет обзор: сквозь область не видно.
+    #[serde(default)]
+    pub obscures: bool,
+    /// Истинное зрение видит сквозь заслон (магическая тьма).
+    #[serde(default)]
+    pub truesight_pierces: bool,
+    /// Внутри не слышно звуков.
+    #[serde(default)]
+    pub silences: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Concentration {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub area: Option<PlacedArea>,
+    /// Свойства области; без области не действуют.
+    #[serde(default)]
+    pub traits: AreaTraits,
     pub spell: String,
     pub until_round: u32,
 }

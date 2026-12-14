@@ -118,6 +118,12 @@ def first_paragraph(text):
     return ""
 
 
+def wiki_ru(text):
+    # В исходнике рядом с русскими названиями встречаются английские дубли.
+    text = re.sub(r" \((?:Giant Fly|Berserker|Treant|Shrieker Fungi|Bulette|Mummy(?: Lord)?|Avatar of Death|Animated Object|Otherworldly Steed|Giant Insect|Draconic Spirit)\)", "", text)
+    return text.replace("Table: ", "Таблица. ")
+
+
 def parse_spells(src):
     parsed = {slug(en): (ru, body) for ru, en, body in heading_blocks(src / "07_Spells.md", 3)}
     old = json.loads((SRD / "spells.json").read_text(encoding="utf-8"))
@@ -125,7 +131,7 @@ def parse_spells(src):
 
     # 15 заклинаний SRD 5.2, которых не было в стартовом наборе.
     classes = {
-        "aura-of-life": ["paladin"],
+        "aura-of-life": ["cleric", "paladin"],
         "charm-monster": ["bard", "druid", "sorcerer", "warlock", "wizard"],
         "chromatic-orb": ["sorcerer", "wizard"],
         "dissonant-whispers": ["bard"],
@@ -154,8 +160,8 @@ def parse_spells(src):
         lm = re.search(r"(\d+)-го (?:круга|уровня)", subtitle)
         if lm:
             lvl = int(lm.group(1))
-        school_ru = next((name for name in SCHOOL if name in subtitle), "")
-        school = SCHOOL.get(school_ru, "evocation")
+        school_ru = next((name for name in SCHOOL if name.casefold() in subtitle.casefold()), "")
+        school = base["school"] if base else SCHOOL[school_ru]
         fields = {}
         for key, label in [
             ("time", "Время накладывания"),
@@ -193,12 +199,16 @@ def parse_spells(src):
             "damage": None,
         }
         item["name"] = ru
-        item["text"] = desc
+        if sid == "spiritual-weapon":
+            desc = desc.replace("за каждые два уровня ячейки выше 2-го", "за каждый уровень ячейки выше 2-го")
+        elif sid in ("dissonant-whispers", "flaming-sphere"):
+            desc = desc.split("**_Использование ячейки более высокого уровня")[0].rstrip()
+        item["text"] = wiki_ru(desc)
         item["level"] = lvl
         item["school"] = school
         item["time"] = fields["time"]
         item["range"] = fields["range"]
-        item["components"] = fields["components"]
+        item["components"] = "В, С" if sid == "scorching-ray" else fields["components"]
         item["duration"] = fields["duration"]
         item["concentration"] = "концентрация" in (fields["duration"] + subtitle).lower()
         item["ritual"] = "ритуал" in (fields["time"] + subtitle).lower()
@@ -386,6 +396,7 @@ def parse_magic(src):
         m = re.search(r"^\*.*?\*$", body, re.M)
         if m:
             desc = body[m.end():].strip()
+        desc = wiki_ru(desc)
         roll = re.search(r"(\d+d\d+(?:\s*[+-]\s*\d+)?)", desc)
         out.append({
             "id": slug(en),
@@ -405,7 +416,7 @@ def fill_items():
     path = SRD / "items.json"
     items = json.loads(path.read_text(encoding="utf-8"))
     for it in items:
-        if it.get("summary"):
+        if it.get("summary") and not it["summary"].startswith(f"{it.get('kind')},"):
             continue
         if it.get("weapon"):
             w = it["weapon"]
@@ -415,9 +426,12 @@ def fill_items():
                 text += f", дистанция {w['range']} фт"
             text += "."
         elif it.get("armor"):
-            text = f"{it.get('kind')}, КЗ {it['armor'].get('base')}."
+            base = it['armor']['base']
+            text = f"Щит даёт +{base} к КЗ." if it['armor']['category'] == 'shield' else f"Доспех, базовый КЗ {base}."
         else:
-            text = f"{it.get('kind') or 'Снаряжение'}, вес {it.get('weight', 0)} фнт."
+            label = {'ammo': 'Боеприпасы', 'focus': 'Магическая фокусировка', 'tool': 'Инструменты'}.get(it.get('kind'), 'Снаряжение')
+            weight = str(it.get('weight', 0)).replace('.', ',')
+            text = f"{label}, вес {weight} фнт."
         it["summary"] = text
     write_list(path, items)
 
@@ -429,6 +443,21 @@ def write_list(path, data):
         f.write("\n]\n")
 
 
+def verify_catalog(path, entries):
+    """Сверить результат с уже проверенным составом этой редакции SRD."""
+    current = json.loads(path.read_text(encoding="utf-8"))
+    expected = {entry["id"] for entry in current}
+    ids = [entry["id"] for entry in entries]
+    actual = set(ids)
+    if len(ids) != len(actual):
+        raise ValueError(f"{path.name}: повторяющиеся идентификаторы")
+    if actual != expected:
+        raise ValueError(
+            f"{path.name}: проверьте изменения по оригиналу SRD 5.2.1. "
+            f"Добавлены: {sorted(actual - expected)}. Пропали: {sorted(expected - actual)}"
+        )
+
+
 def main():
     if len(sys.argv) < 2:
         print("Укажите папку src/dnd/srd-5.2/ru репозитория OmnisGM-Rules")
@@ -438,9 +467,11 @@ def main():
     monsters = parse_monsters(src)
     magic = parse_magic(src)
     print("заклинаний:", len(spells), "монстров:", len(monsters), "чудесных предметов:", len(magic))
-    write_list(SRD / "spells.json", spells)
-    write_list(SRD / "monsters.json", monsters)
-    write_list(SRD / "magic-items.json", magic)
+    catalogs = {"spells.json": spells, "monsters.json": monsters, "magic-items.json": magic}
+    for filename, entries in catalogs.items():
+        verify_catalog(SRD / filename, entries)
+    for filename, entries in catalogs.items():
+        write_list(SRD / filename, entries)
     fill_items()
     return 0
 

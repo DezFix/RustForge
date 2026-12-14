@@ -4,7 +4,6 @@ import { ask, open, save } from '@tauri-apps/plugin-dialog'
 import type { WorldInfo } from '../protocol/WorldInfo'
 import type { LanOffer } from '../protocol/LanOffer'
 import type { SystemEntry } from '../protocol/SystemEntry'
-import type { ModuleEntry } from '../protocol/ModuleEntry'
 import { isDevMaster } from '../env'
 
 export const worldsList = () => backend.invoke<WorldInfo[]>('worlds_list')
@@ -23,18 +22,6 @@ export async function installSystem(folder: boolean): Promise<SystemEntry | null
     : { title: 'Архив системы', directory: false, multiple: false, filters: [{ name: 'Пакет системы', extensions: ['zip'] }] })
   if (!path || Array.isArray(path)) return null
   return backend.invoke<SystemEntry>('system_install', { path })
-}
-
-export const modulesList = () => backend.invoke<ModuleEntry[]>('modules_list')
-export const moduleRemove = (id: string) => backend.invoke<void>('module_remove', { id })
-
-/** Установить модуль из папки (`folder`, с module.json) или ZIP. `null` — пользователь передумал. */
-export async function installModule(folder: boolean): Promise<ModuleEntry | null> {
-  const path = await open(folder
-    ? { title: 'Папка модуля (с module.json)', directory: true, multiple: false }
-    : { title: 'Архив модуля', directory: false, multiple: false, filters: [{ name: 'Пакет модуля', extensions: ['zip'] }] })
-  if (!path || Array.isArray(path)) return null
-  return backend.invoke<ModuleEntry>('module_install', { path })
 }
 
 const pictures = new Map<string, string>()

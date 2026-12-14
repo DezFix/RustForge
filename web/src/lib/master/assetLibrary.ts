@@ -124,6 +124,7 @@ export async function createFolder(name: string, parent: string) {
     throw new Error('Такая папка уже есть.')
   }
   await save({ id: newId(), kind: 'Папка', name: clean, tags: '', path: folder, folder: parent, thumb: '' }, new File([], clean))
+  return folder
 }
 
 /** Удалить папку; её содержимое поднимается на уровень выше. */
@@ -131,12 +132,16 @@ export async function deleteFolder(entry: Entry) {
   const full = entry.folder ? `${entry.folder}/${entry.name}` : entry.name
   const parent = entry.folder ?? ''
   const all = await entries()
+  const siblings = new Set(all.filter(e => e.id !== entry.id && e.kind === 'Папка' && (e.folder ?? '') === parent).map(e => e.name))
+  if (all.some(e => e.kind === 'Папка' && e.folder === full && siblings.has(e.name))) {
+    throw new Error('В родительской папке уже есть одноимённая подпапка. Сначала переместите её.')
+  }
   await write(['entries', 'files'], (tx) => {
     for (const e of all) {
       const at = e.folder ?? ''
       if (at !== full && !at.startsWith(full + '/')) continue
-      const next = parent + at.slice(full.length)
-      tx.objectStore('entries').put({ ...e, folder: next, path: e.kind === 'Папка' ? next + '/' + e.name : e.path })
+      const next = [parent, at.slice(full.length + 1)].filter(Boolean).join('/')
+      tx.objectStore('entries').put({ ...e, folder: next, path: e.kind === 'Папка' ? [next, e.name].filter(Boolean).join('/') : e.path })
     }
     tx.objectStore('entries').delete(entry.id)
     tx.objectStore('files').delete(entry.id)
@@ -158,12 +163,15 @@ export async function moveEntry(entry: Entry, folder: string) {
     const newFull = folder ? `${folder}/${entry.name}` : entry.name
     if (folder === (entry.folder ?? '') || folder === oldFull || folder.startsWith(`${oldFull}/`)) return
     const all = await entries()
+    if (all.some(e => e.kind === 'Папка' && (e.folder ?? '') === folder && e.name === entry.name)) {
+      throw new Error('В этом месте уже есть папка с таким названием.')
+    }
     await write(['entries'], (tx) => {
       for (const e of all) {
         const at = e.folder ?? ''
         if (e.id !== entry.id && at !== oldFull && !at.startsWith(`${oldFull}/`)) continue
         const next = e.id === entry.id ? folder : newFull + at.slice(oldFull.length)
-        tx.objectStore('entries').put({ ...e, folder: next, path: e.kind === 'Папка' ? `${next}/${e.name}` : e.path })
+        tx.objectStore('entries').put({ ...e, folder: next, path: e.kind === 'Папка' ? [next, e.name].filter(Boolean).join('/') : e.path })
       }
     })
     return
@@ -176,7 +184,7 @@ async function fetchBlob(url: string) {
   if (!r.ok) throw new Error('Не удалось прочитать изображение карточки.')
   return r.blob()
 }
-export async function saveCard(kind: CardKind, token: TokenDraft, sheet: Sheet | undefined, portraitUrl: string | undefined, link: TableLink, heroDetails?: string) {
+export async function saveCard(kind: CardKind, token: TokenDraft, sheet: Sheet | undefined, portraitUrl: string | undefined, link: TableLink, heroDetails?: string, folder = '') {
   const assets: Record<string, Blob> = {}
   let thumb = ''
   if (portraitUrl) {
@@ -198,7 +206,7 @@ export async function saveCard(kind: CardKind, token: TokenDraft, sheet: Sheet |
     }
   }
   const details = heroDetails ?? [token.stat, token.resources.hp && `Хиты ${token.resources.hp.current}/${token.resources.hp.max}`, `${token.size}×${token.size}`].filter(Boolean).join(' · ')
-  await save({ id: newId(), kind, name: sheet?.name || token.name, tags: '', path: '', thumb, details }, { token, sheet, assets })
+  await save({ id: newId(), kind, name: sheet?.name || token.name, tags: '', path: '', folder, thumb, details }, { token, sheet, assets })
 }
 
 export async function restoreCard(card: Card, link: TableLink) {

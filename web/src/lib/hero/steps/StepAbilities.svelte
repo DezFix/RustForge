@@ -104,7 +104,7 @@
 </script>
 
 <div class="meth">
-  {#each methods as m (m.id)}
+  {#each methods.filter((m) => m.id !== 'manual' || actions.table.me?.isMaster) as m (m.id)}
     <button class="mc" class:on={s.method === m.id} onclick={() => setMethod(m.id)}>
       <Icon name={m.icon} size={24} />
       <b>{m.name}</b><small>{m.note}</small>
@@ -133,7 +133,7 @@
 {:else if s.method === 'pointBuy'}
   <div class="pool"><span class="muted">Потрачено <b class="gold">{spent}</b> из 27 очков</span></div>
 {:else}
-  <div class="pool"><span class="muted small">Впишите значения от 3 до 20.</span></div>
+  <div class="pool"><span class="muted small">{actions.table.me?.isMaster ? 'Впишите значения от 3 до 20.' : 'Значения задал мастер.'}</span></div>
 {/if}
 
 <div class="crests">
@@ -144,7 +144,9 @@
       ondragover={(e) => e.preventDefault()} ondrop={(e) => drop(e, i)} role="group" aria-label={abilityName(a)}>
       <div class="ab">
         <span class="nm">{abilityName(a)}</span>
-        {#if s.method === 'manual'}
+        {#if s.method === 'manual' && !actions.table.me?.isMaster}
+          <span>{s.base[i]}</span>
+        {:else if s.method === 'manual'}
           <input class="val num" type="number" min="3" max="20" value={base || ''} placeholder="—"
             onchange={(e) => assign(i, Math.max(0, Math.min(20, Number((e.currentTarget as HTMLInputElement).value) || 0)))} />
         {:else if s.method === 'pointBuy'}

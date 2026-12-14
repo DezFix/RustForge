@@ -1,6 +1,7 @@
 <!-- Вкладка «Бой»: раунд, порядок инициативы, чей ход, перемещение; мастер ведёт
      очередь, игрок в свой ход жмёт «Конец хода». Хиты чужих игроки видят словом. -->
 <script lang="ts">
+  import { calendarLabel } from '../travel'
   import Icon from '../../ui/Icon.svelte'
   import Medallion from '../../hero/Medallion.svelte'
   import { barValue, lifeStatus, turnLeft } from '../battle'
@@ -72,6 +73,17 @@
     </div>
   {:else}
     <p class="empty">Боя нет.</p>
+    {#if table.gameSystem?.id === 'dnd5e' && table.calendar && table.scene?.mapKind !== 'world'}
+      {@const clock = table.calendar}
+      <div class="mv">{calendarLabel(clock)}</div>
+      {#if isMaster && !table.combat}
+        <div class="foot">
+          {#each [1, 10, 60] as minutes}
+            <button class="b sm" title="Продвинуть время всей кампании" onclick={() => table.scene && link.send({ type: 'travel', action: { kind: 'setCalendar', scene: table.scene.id, calendar: { ...clock, minute: clock.minute + minutes } } })}>+{minutes === 60 ? '1 ч' : minutes + ' мин'}</button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
     {#if isMaster && table.scene && table.scene.mapKind !== 'world'}
       <div class="foot">
         <button class="b ember" onclick={() => table.scene && link.send({ type: 'startCombat', sceneId: table.scene.id })} title="В бой войдут все токены этой сцены; инициатива бросится сама">

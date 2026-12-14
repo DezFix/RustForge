@@ -10,7 +10,6 @@ import type { Me } from "./Me";
 import type { MovementView } from "./MovementView";
 import type { Note } from "./Note";
 import type { PlayerPublic } from "./PlayerPublic";
-import type { PluginInfo } from "./PluginInfo";
 import type { RollTable } from "./RollTable";
 import type { SceneContent } from "./SceneContent";
 import type { SettingValues } from "./SettingValues";
@@ -74,10 +73,6 @@ gameSystem: GameSystemInfo,
  */
 shownImage?: string, 
 /**
- * Плагины (мастеру — все установленные, игроку — включённые).
- */
-plugins: Array<PluginInfo>, 
-/**
- * Параметры мира: ядро, система, плагины.
+ * Параметры мира.
  */
 settings: SettingValues, };

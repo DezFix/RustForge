@@ -124,8 +124,6 @@ impl ArticleMeta {
 pub enum PackSource {
     /// Поставляет игровая система (у D&D — разделы SRD).
     System,
-    /// Поставляет плагин.
-    Plugin,
     /// Загружен мастером в этот мир.
     World,
 }
@@ -142,7 +140,7 @@ pub struct CompendiumPack {
     pub count: u32,
 }
 
-/// Файл пакета компендиума (так его поставляет плагин или загружает мастер).
+/// Файл пакета компендиума (его загружает мастер).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

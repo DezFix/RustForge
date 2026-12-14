@@ -128,6 +128,8 @@ export function fill(template: unknown, scope: Scope): unknown {
 
 /** Действие персонажа, как его понимает ядро: цель, область, причина отказа. */
 export interface SheetAct {
+  cost?: string
+  slot?: string
   id: string
   name: string
   detail: string
@@ -153,13 +155,14 @@ export function toAct(raw: Record<string, unknown>): SheetAct {
     id: String(raw.id),
     name: String(raw.name ?? raw.id),
     detail: String(raw.detail ?? raw.hint ?? ''),
+    cost: String(raw.cost ?? ''),
     group,
     aim,
     area: (raw.area as Area | null | undefined) ?? undefined,
     unavailable: (raw.unavailable as string | null | undefined) ?? null,
     ranged: !!raw.ranged,
     choices: Array.isArray(raw.choices) ? (raw.choices as { id: string; name: string }[]) : [],
-    verb: aim === 'cell' ? 'Призвать' : aim === 'area' ? 'Наложить' : aim === 'token' && group !== 'spell' ? 'Атаковать' : VERBS[group] ?? 'Выполнить',
+    verb: raw.id === 'spell:misty-step' ? 'Переместиться' : aim === 'cell' ? 'Призвать' : aim === 'area' ? 'Наложить' : aim === 'token' && group !== 'spell' ? 'Атаковать' : VERBS[group] ?? 'Выполнить',
   }
 }
 

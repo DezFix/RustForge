@@ -58,11 +58,21 @@ pub fn rule(spell: &str) -> Option<&'static SummonRule> {
     RULES.iter().find(|r| r.spell == spell)
 }
 
+pub fn permitted(rule: &SummonRule, m: &content::Monster) -> bool {
+    rule.creatures.contains(&m.id.as_str())
+        || (rule.spell == "find-familiar" && m.kind.to_lowercase() == "зверь" && m.cr == "0")
+}
+
 /// Существа на выбор с русскими именами из бестиария.
 pub fn choices(rule: &SummonRule) -> Vec<ActionChoice> {
     rule.creatures
         .iter()
         .filter_map(|id| creature(id))
+        .chain(
+            content::monsters()
+                .iter()
+                .filter(|m| !rule.creatures.contains(&m.id.as_str()) && permitted(rule, m)),
+        )
         .map(|m| ActionChoice {
             id: m.id.clone(),
             name: m.name.clone(),
@@ -116,7 +126,21 @@ mod tests {
     fn every_summon_creature_is_in_the_bestiary() {
         for r in RULES {
             assert!(crate::rules::spell(r.spell).is_some(), "{}", r.spell);
-            assert_eq!(choices(r).len(), r.creatures.len(), "{}", r.spell);
+            for id in r.creatures {
+                assert!(creature(id).is_some());
+            }
+            let options = choices(r);
+            assert!(
+                options
+                    .iter()
+                    .all(|c| permitted(r, creature(&c.id).unwrap()))
+            );
+            if r.spell == "find-familiar" {
+                assert!(options.iter().any(|m| m.id == "badger"));
+                assert!(!options.iter().any(|m| m.id == "wolf"));
+            } else {
+                assert_eq!(options.len(), r.creatures.len());
+            }
         }
         assert_eq!(term(Some(9 * 60 + 30)), "до 09:30, день 1");
         assert_eq!(term(Some(24 * 60 + 5)), "до 00:05, день 2");

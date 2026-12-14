@@ -108,9 +108,6 @@ impl GameSystem for Dnd5e {
         for i in 0..world.all_heroes().len() {
             world.edit_hero(i, |c| {
                 hero::assign_item_ids(&mut c.sheet.inventory);
-                if hero::next_level_xp(c.sheet.level).is_some_and(|xp| c.sheet.xp >= xp) {
-                    c.sheet.level_ready = true;
-                }
                 c.derived = hero::derive(&c.sheet);
             });
         }
@@ -135,6 +132,8 @@ impl GameSystem for Dnd5e {
         world.system_state = Box::new(play::Dnd5eState {
             recipes: world.store.recipes()?,
             economy_active: world.store.meta(META_ECONOMY)?.as_deref() == Some("1"),
+            level_after_rest: world.store.meta(play::META_LEVEL_AFTER_REST)?.as_deref()
+                == Some("1"),
         });
         Ok(())
     }
@@ -147,6 +146,7 @@ impl GameSystem for Dnd5e {
         let acts = matches!(
             msg,
             Dnd5eMsg::UseAction { .. }
+                | Dnd5eMsg::CastTargets { .. }
                 | Dnd5eMsg::Dismiss { .. }
                 | Dnd5eMsg::Battle { .. }
                 | Dnd5eMsg::ChangeForm { .. }
@@ -166,9 +166,26 @@ impl GameSystem for Dnd5e {
                 placement,
                 cell,
                 choice,
-            } => ctx.use_action(actor, &hero, &action, target, placement, cell, choice),
+            } => ctx.use_action(actor, &hero, &action, target, placement, cell, choice, None),
+            Dnd5eMsg::CastTargets {
+                center,
+                hero,
+                spell,
+                targets,
+                circle,
+            } => ctx.use_action(
+                actor,
+                &hero,
+                &format!("spell:{spell}"),
+                None,
+                None,
+                center,
+                circle.map(|v| v.to_string()),
+                Some(targets),
+            ),
             Dnd5eMsg::Dismiss { token } => ctx.dismiss(actor, &token),
             Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
+            Dnd5eMsg::SetLevelAfterRest { enabled } => ctx.set_level_after_rest(actor, enabled),
             Dnd5eMsg::Battle { action } => ctx.battle_act(actor, *action),
             Dnd5eMsg::SetTrap { note, rule } => ctx.set_trap(actor, &note, rule),
             Dnd5eMsg::ChangeForm { hero, form } => ctx.change_form(actor, &hero, form),
@@ -201,6 +218,16 @@ impl GameSystem for Dnd5e {
 
     fn new_round(&self, host: &dyn Host, world: &mut World, scene: &str, round: u32) -> R {
         Ctx { host }.expire_battle_effects(world, scene, Some(round))
+    }
+
+    fn turn_changed(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        ended: Option<&str>,
+        started: Option<&str>,
+    ) -> R {
+        Ctx { host }.spell_turn(world, ended, started)
     }
 
     fn card_buttons(
@@ -262,12 +289,16 @@ impl GameSystem for Dnd5e {
         let mut movement = TurnResource::new(MOVEMENT, "движение", walking_speed(world, token));
         movement.unit = "фт".into();
         movement.movement = true;
-        vec![
+        let mut resources = vec![
             TurnResource::new(ACTION, "действие", 1),
             TurnResource::new(BONUS, "бонусное действие", 1),
             reaction,
             movement,
-        ]
+        ];
+        if play::battle::has(token, "haste") {
+            resources.push(TurnResource::new("haste", "ускорение", 1));
+        }
+        resources
     }
 
     fn hero_card(&self, hero: &ActorRecord) -> HeroCard {
@@ -286,6 +317,7 @@ impl GameSystem for Dnd5e {
         let mut data = SystemData::default();
         data.set("recipes", Some(&world.recipes_for_play()));
         data.set("economyActive", Some(&world.dnd().economy_active));
+        data.set("levelAfterRest", Some(&world.dnd().level_after_rest));
         data
     }
 
@@ -300,6 +332,22 @@ impl GameSystem for Dnd5e {
 
     fn trap_fires(&self, note: &rustforge_protocol::Note, token: &Token) -> bool {
         play::trap_fires(note, token)
+    }
+
+    /// Сундук D&D 5e: добычу задаёт мастер в окне сундука.
+    fn empty_container(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
+        let mut data = rustforge_protocol::SystemData::default();
+        data.set(
+            play::CHEST,
+            Some(&economy::Chest {
+                name: "Сундук".into(),
+                hidden: false,
+                locked: false,
+                opened: false,
+                loot: Vec::new(),
+            }),
+        );
+        Some(data.0)
     }
 
     fn trap_sprung(
@@ -321,7 +369,9 @@ impl GameSystem for Dnd5e {
         token: &str,
         path: &[[i32; 2]],
     ) -> R {
-        Ctx { host }.token_moved(world, scene, token, path)
+        let ctx = Ctx { host };
+        ctx.token_moved(world, scene, token, path)?;
+        ctx.cross_fields(world, token, path, false)
     }
 
     fn is_down(&self, token: &Token) -> bool {

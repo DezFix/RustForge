@@ -356,6 +356,7 @@ mod tests {
                 name: "Берег".into(),
                 calendar: Default::default(),
                 detour: None,
+                scene_folders: Vec::new(),
                 long_rests: Default::default(),
             })
             .unwrap();
@@ -365,6 +366,7 @@ mod tests {
                 name: "Горы".into(),
                 calendar: Default::default(),
                 detour: None,
+                scene_folders: Vec::new(),
                 long_rests: Default::default(),
             })
             .unwrap();

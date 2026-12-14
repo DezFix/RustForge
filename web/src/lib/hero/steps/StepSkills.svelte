@@ -44,7 +44,9 @@
     {@const can = fromBg || on || (left > 0 && (anySkill || allowed.has(k.id)))}
     <button class="sk" class:on class:fixed={fromBg} class:class={allowed.has(k.id)} disabled={!can || fromBg} onclick={() => toggle(k.id)}>
       <span class="p" class:ex={s.expertise.includes(k.id)}></span>
-      <span class="nm">{k.name} <span class="a">{abilityShort(k.ability).toLowerCase()}</span></span>
+      <span class="nm">{k.name} <span class="a">{abilityShort(k.ability).toLowerCase()}</span>
+        <small>{actions.table.gameSystem?.sheets?.lang?.['skillDescription.' + k.id]}</small>
+      </span>
       <span class="val">{signed(line(k.id)?.bonus ?? 0)}</span>
       {#if fromBg}<span class="src">предыстория</span>{/if}
     </button>
@@ -75,6 +77,7 @@
   .sk.on .p { background: currentColor; }
   .p.ex { background: var(--blood-hi) !important; border-color: var(--blood-hi); }
   .nm { flex: 1; }
+  .nm small { display: block; margin-top: 3px; color: var(--muted); font: 12px/1.35 var(--sans); }
   .a { font-size: 12px; color: var(--dim); }
   .val { font-size: 15px; }
   .src { font: italic 11px var(--serif); color: var(--dim); }

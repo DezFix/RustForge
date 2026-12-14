@@ -1,4 +1,4 @@
-<!-- Повышение уровня после долгого отдыха: хиты, подкласс, характеристики,
+<!-- Повышение уровня: хиты, подкласс, характеристики,
      заклинания, навыки и черты. Каждый раздел показывает только то, что даёт
      новый уровень. -->
 <script lang="ts">
@@ -6,11 +6,12 @@
   import Modal from '../ui/Modal.svelte'
   import type { Character } from './character'
   import type { TableLink } from '../table/state.svelte'
+  import FeatAbilities from './steps/FeatAbilities.svelte'
   import type { FeatPick } from '../protocol/dnd5e/FeatPick'
   import type { Skill } from '../protocol/dnd5e/Skill'
-  import { ABILITIES, abilityShort, classSpells, findClass, findSpell, signed, srd } from './srd'
+  import { findBackground, classSpells, findClass, findSpell, signed, srd } from './srd'
 
-  let { c, link, onClose }: { c: Character; link: TableLink; onClose: () => void } = $props()
+  let { c, link, afterRest = false, onClose }: { c: Character; link: TableLink; afterRest?: boolean; onClose: () => void } = $props()
   const cl = $derived(findClass(c.sheet.class))
   const next = $derived(c.sheet.level + 1)
   const con = $derived(c.derived.mods[2])
@@ -25,11 +26,13 @@
 
   // Характеристики: +2 в одну или +1 в две (вместо черты).
   const asi = $derived(!!cl?.featLevels.includes(next))
-  let plus = $state<'2' | '1+1' | 'feat'>('2')
-  let a1 = $state('str')
-  let a2 = $state('dex')
-  let feat = $state('')
-  const feats = $derived(srd.feats.filter((f) => f.level <= next && f.abilityPoints === 0))
+  let feat = $state('ability-score-improvement')
+  let points = $state<number[]>([0, 0, 0, 0, 0, 0])
+  const feats = $derived(srd.feats.filter(f => f.level <= next && f.category !== 'fightingStyle'
+    && (f.repeatable || (findBackground(c.sheet.background)?.feat !== f.id && !c.sheet.feats.some(p => p.feat === f.id)))))
+  let initiateList = $state('wizard')
+  let initiateSpells = $state<string[]>([])
+  const selectedFeat = $derived(feats.find(f => f.id === feat))
 
   // Заклинания класса.
   const casting = $derived(cl?.spellcasting ?? null)
@@ -39,7 +42,7 @@
   let spells = $state<string[]>([...c.sheet.spells])
   const maxCantrips = $derived(casting?.cantrips?.[next - 1] ?? cantrips.length)
   const maxSpells = $derived(casting?.prepared?.[next - 1] ?? spells.length)
-  const maxLevel = $derived(Math.min(9, c.derived.spellcasting?.maxLevel ? c.derived.spellcasting.maxLevel + (next % 2) : 1))
+  const maxLevel = $derived(casting?.kind === 'half' ? Math.ceil(next / 4) : Math.min(casting?.kind === 'pact' ? 5 : 9, Math.ceil(next / 2)))
   const spellList = $derived(cl ? classSpells(cl.id, [0]) : [])
   const levelSpells = $derived(cl ? classSpells(cl.id, Array.from({ length: maxLevel }, (_, i) => i + 1)) : [])
   function toggle(list: string[], id: string, max: number) {
@@ -54,18 +57,15 @@
     expertise = expertise.includes(sk) ? expertise.filter((x) => x !== sk) : expertise.length < expert ? [...expertise, sk] : expertise
   }
 
+  let submittedLevel = $state<number | null>(null)
+  $effect(() => {
+    if (submittedLevel !== null && c.sheet.level > submittedLevel) onClose()
+  })
+
   function finish() {
-    const base = [...c.sheet.base]
-    if (asi && plus !== 'feat') {
-      const [first, second] = [ABILITIES.indexOf(a1 as (typeof ABILITIES)[number]), ABILITIES.indexOf(a2 as (typeof ABILITIES)[number])]
-      if (plus === '2') base[first] = Math.min(20, base[first] + 2)
-      else if (first !== second) {
-        base[first] = Math.min(20, base[first] + 1)
-        base[second] = Math.min(20, base[second] + 1)
-      }
-    }
-    const picks: FeatPick[] | undefined = asi && plus === 'feat' && feat
-      ? [...c.sheet.feats, { feat, source: `level${next}`, abilities: [0, 0, 0, 0, 0, 0], spells: [], skills: [], list: '' }]
+    submittedLevel = c.sheet.level
+    const picks: FeatPick[] | undefined = asi && selectedFeat
+      ? [...c.sheet.feats, { feat, source: `level${next}`, abilities: points as FeatPick['abilities'], spells: feat === 'magic-initiate' ? initiateSpells : [], skills: [], list: feat === 'magic-initiate' ? initiateList : '' }]
       : undefined
     link.send({
       type: 'levelUp',
@@ -74,11 +74,9 @@
       subclass: chooseSub ? pickedSub : undefined,
       cantrips: casting ? cantrips : undefined,
       spells: casting ? spells : undefined,
-      base: asi && plus !== 'feat' ? (base as [number, number, number, number, number, number]) : undefined,
       feats: picks,
       expertise: expert || expertise.length !== c.sheet.expertise.length ? expertise : undefined,
     })
-    onClose()
   }
 </script>
 
@@ -89,7 +87,7 @@
     <p class="muted">Кость к{c.derived.hitDie} {signed(con)} Тел.</p>
     <div class="row">
       <button class="b sm" class:on={!rollHp} onclick={() => (rollHp = false)}>Среднее: {avg + con}</button>
-      <button class="b sm" class:on={rollHp} onclick={() => (rollHp = true)}>Бросок к{c.derived.hitDie} + {signed(con)}</button>
+      <button class="b sm" class:on={rollHp} onclick={() => (rollHp = true)}>Бросок к{c.derived.hitDie} {signed(con)}</button>
     </div>
   </section>
   {#if chooseSub && cl}
@@ -105,30 +103,38 @@
   {#if features.length || subFeatures.length}
     <section>
       <h3>Новые умения</h3>
-      <ul>{#each [...features, ...subFeatures] as f (f.name)}<li><b>{f.name}.</b> {f.text}</li>{/each}</ul>
+      <ul>{#each [...features, ...subFeatures] as f}<li><b>{f.name}.</b> {f.text}</li>{/each}</ul>
     </section>
   {/if}
   {#if asi}
     <section>
-      <h3>Черта или характеристики</h3>
-      <div class="row">
-        <button class="b sm" class:on={plus === '2'} onclick={() => (plus = '2')}>+2 к одной</button>
-        <button class="b sm" class:on={plus === '1+1'} onclick={() => (plus = '1+1')}>+1 к двум</button>
-        <button class="b sm" class:on={plus === 'feat'} onclick={() => (plus = 'feat')}>Черта</button>
-      </div>
-      {#if plus !== 'feat'}
-        <div class="row">
-          <label class="lbl">Характеристика
-            <select class="f" bind:value={a1}>{#each ABILITIES as a (a)}<option value={a}>{abilityShort(a)} · {c.derived.scores[ABILITIES.indexOf(a)]}</option>{/each}</select>
+      <label class="lbl">Черта {next} уровня
+        <select class="f" bind:value={feat} onchange={() => (points = [0, 0, 0, 0, 0, 0])}>
+          {#each feats as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
+        </select>
+      </label>
+      {#if selectedFeat}
+        <p>{selectedFeat.summary}</p>
+        {#if feat === 'magic-initiate'}
+          <label class="lbl">Список заклинаний
+            <select class="f" bind:value={initiateList} onchange={() => (initiateSpells = [])}>
+              <option value="cleric">Жрец</option><option value="druid">Друид</option><option value="wizard">Волшебник</option>
+            </select>
           </label>
-          {#if plus === '1+1'}
-            <label class="lbl">Вторая
-              <select class="f" bind:value={a2}>{#each ABILITIES as a (a)}<option value={a}>{abilityShort(a)} · {c.derived.scores[ABILITIES.indexOf(a)]}</option>{/each}</select>
-            </label>
-          {/if}
-        </div>
-      {:else}
-        <label class="lbl">Черта<select class="f" bind:value={feat}><option value="">выберите</option>{#each feats as f (f.id)}<option value={f.id}>{f.name}</option>{/each}</select></label>
+          {#each [0, 1] as circle}
+            {@const limit = circle === 0 ? 2 : 1}
+            {@const count = initiateSpells.filter(id => findSpell(id)?.level === circle).length}
+            <p>{circle === 0 ? 'Заговоры' : 'Заклинание 1 круга'} · {count} / {limit}</p>
+            <div class="spells">
+              {#each classSpells(initiateList, [circle]) as sp (sp.id)}
+                {@const on = initiateSpells.includes(sp.id)}
+                <button class="sp" class:on disabled={!on && count >= limit} title={sp.summary}
+                  onclick={() => (initiateSpells = toggle(initiateSpells, sp.id, 3))}>{sp.name}</button>
+              {/each}
+            </div>
+          {/each}
+        {/if}
+        <FeatAbilities feat={selectedFeat} value={points} onChange={(v) => (points = v)} />
       {/if}
     </section>
   {/if}
@@ -153,16 +159,16 @@
       <h3>Экспертиза</h3>
       <p class="muted">Выберите до {expert}: отмечено {expertise.length}.</p>
       <div class="spells">
-        {#each (c.sheet.skills.length ? c.sheet.skills : srd.meta.skills.map((s) => s.id)) as sk (sk)}
+        {#each (c.derived.skills.filter(s => s.prof !== 'none').map(s => s.skill)) as sk (sk)}
           <button class="sp" class:on={expertise.includes(sk)} onclick={() => toggleExpert(sk)}>{srd.meta.skills.find((s) => s.id === sk)?.name ?? sk}</button>
         {/each}
       </div>
     </section>
   {/if}
-  <p class="note">Уровень повышается только после долгого отдыха. Мастер может повысить и без него.</p>
+  {#if afterRest}<p class="note">Правило мира: уровень повышается только после долгого отдыха. Мастер может повысить и без него.</p>{/if}
   {#snippet foot()}
     <button class="b" onclick={onClose}>Отмена</button>
-    <button class="b primary" disabled={chooseSub && !pickedSub} onclick={finish}><Icon name="up" size={14} />Повысить до {next}</button>
+    <button class="b primary" disabled={(chooseSub && !pickedSub) || (asi && (!selectedFeat || points.reduce((a, b) => a + b, 0) !== selectedFeat.abilityPoints || (feat === 'magic-initiate' && initiateSpells.length !== 3)))} onclick={finish}><Icon name="up" size={14} />Повысить до {next}</button>
   {/snippet}
 </Modal>
 

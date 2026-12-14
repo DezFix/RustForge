@@ -26,7 +26,6 @@ export function openMasterTable(): MasterTable {
   const link: TableLink = {
     send: (msg) => void backend.invoke('table_send', { msg }).catch((e) => table.flash(String(e))),
     readSound: (asset) => backend.invoke<ArrayBuffer>('read_sound', { name: asset }),
-    pluginFile: (id, path) => backend.invoke<string>('plugin_file', { id, path }),
     uploadSound: async (blob) => backend.invoke<string>('upload_sound', new Uint8Array(await blob.arrayBuffer())),
     async mediaUrl(asset) {
       const cached = media.get(asset)

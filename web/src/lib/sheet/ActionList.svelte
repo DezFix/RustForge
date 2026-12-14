@@ -18,7 +18,19 @@
     titles?: boolean
   } = $props()
 
-  const sections = $derived(groups.length ? groups.map((g) => ({ ...g, list: acts.filter((a) => a.group === g.id) })) : [{ id: '', label: '', list: acts }])
+  const sections = $derived.by(() => {
+    const visible = groups.length ? acts.filter((a) => groups.some((g) => g.id === a.group)) : acts
+    if (visible.length && visible.every((a) => ['action', 'bonus', 'reaction'].includes(a.cost ?? ''))) {
+      return [
+        { id: 'action', label: 'Действие' },
+        { id: 'bonus', label: 'Бонусное действие' },
+        { id: 'reaction', label: 'Реакция' },
+      ].map((g) => ({ ...g, list: visible.filter((a) => a.cost === g.id) }))
+    }
+    return groups.length ? groups.map((g) => ({ ...g, list: acts.filter((a) => a.group === g.id) })) : [{ id: '', label: '', list: acts }]
+  })
+
+  let slots = $state<Record<string, string>>({})
 
   function icon(a: SheetAct): IconName {
     if (a.group === 'attack') return a.ranged ? 'bow' : 'sword'
@@ -37,7 +49,16 @@
         <Icon name={icon(a)} size={16} />
         <span class="n">{a.name}<small>{a.detail}{a.unavailable ? ` · ${a.unavailable}` : ''}</small></span>
         {#if onUse}
-          <button class="b sm" class:primary={a.aim !== 'none'} disabled={readOnly || !!a.unavailable} onclick={() => onUse(a)}>{a.verb}</button>
+          {@const circles = a.group === 'spell' && (a.aim !== 'cell' || a.id === 'spell:misty-step') ? a.choices : []}
+          {@const key = actor + ':' + a.id}
+          {@const slot = circles.find((v) => v.id === slots[key])?.id ?? circles[0]?.id}
+          {#if circles.length}
+            <select class="f" aria-label={'Ячейка · ' + a.name} value={slot} disabled={readOnly}
+              onchange={(e) => (slots[key] = e.currentTarget.value)}>
+              {#each circles as circle (circle.id)}<option value={circle.id}>{circle.name}</option>{/each}
+            </select>
+          {/if}
+          <button class="b sm" class:primary={a.aim !== 'none'} disabled={readOnly || !!a.unavailable} onclick={() => onUse({ ...a, slot })}>{a.verb}</button>
         {/if}
       </div>
     {/each}
@@ -45,6 +66,7 @@
 {/each}
 
 <style>
+  select.f { width: auto; max-width: 32%; font-size: 12px; }
   h5 { margin: 10px 0 2px; font: 600 12px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; }
   .r { display: flex; align-items: center; gap: 8px; padding: 4px; border-bottom: 1px solid var(--line); cursor: grab; }
   .r :global(svg) { color: var(--brass); flex: none; }

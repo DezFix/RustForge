@@ -1,5 +1,5 @@
 {
-  "source": "Содержит материалы System Reference Document 5.2 («SRD 5.2») © Wizards of the Coast LLC (https://www.dndbeyond.com/srd), лицензия Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/legalcode). Перевод и сокращения — RustForge.",
+  "source": "System Reference Document 5.2.1 — Wizards of the Coast LLC (https://www.dndbeyond.com/srd). Русский перевод OmnisGM Rules © 2026 Petr Radilov (https://rules.omnisgm.com). Оригинал и перевод доступны по CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/legalcode). Адаптация и сокращения — RustForge.",
   "abilities": [
     { "id": "str", "name": "Сила", "short": "Сил" },
     { "id": "dex", "name": "Ловкость", "short": "Лвк" },

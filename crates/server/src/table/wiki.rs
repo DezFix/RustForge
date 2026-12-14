@@ -241,21 +241,6 @@ impl Table {
         )
     }
 
-    /// Пакеты плагинов (их поставляет приложение при открытии мира).
-    pub fn add_plugin_packs(&self, packs: &[PackFile]) -> Vec<String> {
-        let mut errors = Vec::new();
-        let mut inner = self.lock();
-        for pack in packs {
-            match rustforge_wiki::check_pack(pack) {
-                Ok(()) => {
-                    inner.wiki.put_pack(PackSource::Plugin, pack);
-                }
-                Err(e) => errors.push(format!("пакет {}: {e}", pack.id)),
-            }
-        }
-        errors
-    }
-
     /// Оглавление вики заново всем: пакеты изменились.
     fn send_catalogs(&self) {
         let inner = self.lock();

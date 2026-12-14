@@ -41,11 +41,6 @@ async fn main() -> anyhow::Result<()> {
         registry.assign(&store, &id)?;
     }
     let table = open_world(store, &registry)?;
-    // Модули из `modules/`; серверная часть генератора подземелий собирается
-    // здесь же в `target/debug-plugins`.
-    table.attach_plugins(std::sync::Arc::new(rustforge_systems::dev::plugins(
-        "target/debug-plugins".as_ref(),
-    )));
     let mut events = table.subscribe();
     let server = start(ServerConfig { port, password }, table.clone()).await?;
     println!(

@@ -21,6 +21,13 @@ use ts_rs::TS;
 )]
 #[ts(export, export_to = "dnd5e/")]
 pub enum Dnd5eMsg {
+    CastTargets {
+        center: Option<[i32; 2]>,
+        hero: String,
+        spell: String,
+        targets: Vec<String>,
+        circle: Option<u8>,
+    },
     // --- герои (свой герой или мастер) ---
     /// Создать героя. Игрок становится его владельцем, у мастера герой свободен.
     CreateCharacter {
@@ -145,6 +152,11 @@ pub enum Dnd5eMsg {
     },
 
     // --- игра ---
+    /// Домашнее правило мира: повышать уровень только после долгого отдыха
+    /// (по SRD 5.2.1 такого ограничения нет). Меняет только мастер.
+    SetLevelAfterRest {
+        enabled: bool,
+    },
     /// Магазины, сундуки, рецепты.
     Economy {
         action: Box<EconomyAction>,
@@ -234,6 +246,8 @@ pub enum Dnd5eEvent {
         recipes: Vec<economy::Recipe>,
         economy_active: bool,
     },
+    /// Включено ли домашнее правило «уровень только после долгого отдыха».
+    LevelRule { level_after_rest: bool },
 }
 
 impl From<Dnd5eEvent> for ServerMsg {

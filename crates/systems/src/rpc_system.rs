@@ -481,6 +481,12 @@ impl GameSystem for RpcSystem {
             .unwrap_or(true)
     }
 
+    fn empty_container(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
+        self.inner
+            .call_plain(RpcCall::EmptyContainer)
+            .unwrap_or(None)
+    }
+
     fn trap_sprung(
         &self,
         host: &dyn Host,

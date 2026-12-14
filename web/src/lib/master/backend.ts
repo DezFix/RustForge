@@ -5,7 +5,6 @@ import { invoke as tauriInvoke, type InvokeOptions } from '@tauri-apps/api/core'
 import { listen as tauriListen } from '@tauri-apps/api/event'
 import { isDevMaster } from '../env'
 import type { SystemEntry } from '../protocol/SystemEntry'
-import type { ModuleEntry } from '../protocol/ModuleEntry'
 import type { TableView } from '../protocol/TableView'
 import type { WorldInfo } from '../protocol/WorldInfo'
 
@@ -82,12 +81,6 @@ function dev(): Backend {
           if (!r.ok) throw await r.text()
           return (await r.json()) as T
         }
-        case 'plugin_file': {
-          const path = String(a.path).split('/').map(encodeURIComponent).join('/')
-          const r = await fetch(`/plugins/${encodeURIComponent(String(a.id))}/${path}`)
-          if (!r.ok) throw `Файл модуля недоступен: ${a.path}`
-          return (await r.text()) as T
-        }
         case 'media':
           return (await (await fetch(`/media/${encodeURIComponent(String(a.name))}`)).arrayBuffer()) as T
         case 'read_sound': {
@@ -131,15 +124,6 @@ function dev(): Backend {
           const v = await this.invoke<TableView>('table_snapshot', {})
           const s = v.gameSystem
           const list: SystemEntry[] = [{ id: s.id, title: s.title, version: s.version, description: 'Система отладочного мира.', author: '', builtin: true, problem: s.readOnly ?? null }]
-          return list as T
-        }
-        // Модули — те, что подключены к открытому миру.
-        case 'modules_list': {
-          const v = await this.invoke<TableView>('table_snapshot', {})
-          const list: ModuleEntry[] = v.plugins.map((p) => ({
-            id: p.id, title: p.title, version: p.version, description: p.description, author: '',
-            systems: p.systems, permissions: p.permissions, builtin: true,
-          }))
           return list as T
         }
         default:

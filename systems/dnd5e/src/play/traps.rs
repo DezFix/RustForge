@@ -205,70 +205,125 @@ impl Ctx<'_> {
             .collect();
         near.sort_by_key(|&(_, first)| first);
         let mut stop = steps.len().saturating_sub(1);
-        for (ni, first) in near {
-            if first > stop {
-                break;
-            }
-            let n = &inner.scenes[si].notes[ni];
-            let Some(rule) = trap_of(n) else { continue };
-            let Some(dc) = rule.detect_dc else { continue };
-            let mut checked: Vec<String> = n.system.get(CHECKED).unwrap_or_default();
-            let bonus = sheet.as_ref().map_or(0, |c| {
-                c.derived
-                    .skills
-                    .iter()
-                    .find(|s| s.skill == rule.detect_skill)
-                    .map_or(0, |s| i32::from(s.bonus))
-            });
-            let roll = Formula::parse(&format!("1d20{bonus:+}"))?
-                .roll(&mut inner.rng)
-                .total;
-            let seen = roll >= i32::from(dc);
-            let mut note = n.clone();
-            checked.push(t.id.clone());
-            note.system.set(CHECKED, Some(&checked));
-            if seen {
-                note.mechanism = Some(NoteMechanism::Trap {
-                    armed: true,
-                    found: Some(true),
+        let ice: std::collections::HashSet<_> = inner.scenes[si]
+            .scene
+            .surfaces
+            .iter()
+            .filter(|s| s.kind == rustforge_protocol::SurfaceKind::Ice)
+            .map(|s| [s.col, s.row])
+            .collect();
+        let mut slipped = false;
+        let mut near = near.into_iter().peekable();
+        for (first, cell) in path.iter().enumerate() {
+            while let Some((ni, _)) = near.next_if(|(_, step)| *step == first) {
+                let n = &inner.scenes[si].notes[ni];
+                let Some(rule) = trap_of(n) else { continue };
+                let Some(dc) = rule.detect_dc else { continue };
+                let mut checked: Vec<String> = n.system.get(CHECKED).unwrap_or_default();
+                let bonus = sheet.as_ref().map_or(0, |c| {
+                    c.derived
+                        .skills
+                        .iter()
+                        .find(|s| s.skill == rule.detect_skill)
+                        .map_or(0, |s| i32::from(s.bonus))
                 });
-                stop = stop.min(first);
-            }
-            records.push(entry(
-                inner,
-                MASTER_ID,
-                Audience::Master,
-                ChatBody::Text {
-                    text: format!(
-                        "Тихая проверка: {} — {} {roll} против СЛ {dc}, {} ловушку «{}».",
-                        t.name,
-                        rules::skill_name(rule.detect_skill),
-                        if seen {
-                            "замечает"
-                        } else {
-                            "не замечает"
-                        },
-                        note.title,
-                    ),
-                },
-                records.len() as u32,
-            ));
-            if seen && let Some(owner) = t.owner.clone() {
+                let roll = Formula::parse(&format!("1d20{bonus:+}"))?
+                    .roll(&mut inner.rng)
+                    .total;
+                let seen = roll >= i32::from(dc);
+                let mut note = n.clone();
+                checked.push(t.id.clone());
+                note.system.set(CHECKED, Some(&checked));
+                if seen {
+                    note.mechanism = Some(NoteMechanism::Trap {
+                        armed: true,
+                        found: Some(true),
+                    });
+                    stop = stop.min(first);
+                }
                 records.push(entry(
                     inner,
                     MASTER_ID,
-                    Audience::Whisper { to: vec![owner] },
+                    Audience::Master,
                     ChatBody::Text {
-                        text: if first + 1 < steps.len() {
-                            format!("{} замечает ловушку и останавливается!", t.name)
-                        } else {
-                            format!("{} замечает ловушку!", t.name)
-                        },
+                        text: format!(
+                            "Тихая проверка: {} — {} {roll} против СЛ {dc}, {} ловушку «{}».",
+                            t.name,
+                            rules::skill_name(rule.detect_skill),
+                            if seen {
+                                "замечает"
+                            } else {
+                                "не замечает"
+                            },
+                            note.title,
+                        ),
                     },
                     records.len() as u32,
                 ));
+                if seen && let Some(owner) = t.owner.clone() {
+                    records.push(entry(
+                        inner,
+                        MASTER_ID,
+                        Audience::Whisper { to: vec![owner] },
+                        ChatBody::Text {
+                            text: if first + 1 < steps.len() {
+                                format!("{} замечает ловушку и останавливается!", t.name)
+                            } else {
+                                format!("{} замечает ловушку!", t.name)
+                            },
+                        },
+                        records.len() as u32,
+                    ));
+                }
+                found.push((ni, note));
             }
-            found.push((ni, note));
+            if first > 0
+                && ice.contains(cell)
+                && !ice.contains(&path[first - 1])
+                && !t.conditions.iter().any(|c| c == "prone")
+            {
+                // Скользкий лёд: проверка Ловкости (Акробатика) СЛ 10, при провале — «Сбит с ног».
+                let bonus = sheet
+                    .as_ref()
+                    .and_then(|c| {
+                        c.derived
+                            .skills
+                            .iter()
+                            .find(|s| s.skill == crate::srd::Skill::Acrobatics)
+                    })
+                    .map_or(0, |s| i32::from(s.bonus));
+                let roll = Formula::parse(&format!("1d20{bonus:+}"))?
+                    .roll(&mut inner.rng)
+                    .total;
+                slipped = roll < 10;
+                records.push(entry(
+                    inner,
+                    MASTER_ID,
+                    if t.hidden {
+                        Audience::Master
+                    } else {
+                        Audience::Public
+                    },
+                    ChatBody::Text {
+                        text: format!(
+                            "{} на льду: Ловкость (Акробатика) {roll} против СЛ 10 — {}.",
+                            t.name,
+                            if slipped {
+                                "падение"
+                            } else {
+                                "устоял"
+                            }
+                        ),
+                    },
+                    records.len() as u32,
+                ));
+                if slipped {
+                    stop = first;
+                }
+            }
+            if first == stop {
+                break;
+            }
         }
         let perception = sheet.as_ref().map_or(0, |c| {
             c.derived
@@ -334,60 +389,18 @@ impl Ctx<'_> {
             }
             doors.push((wi, wall));
         }
-        // Заметил ловушку — ход прерывается там, где заметил.
-        let halted = (stop + 1 < path.len()).then(|| {
-            let mut halted = t.clone();
-            [halted.col, halted.row] = path[stop];
-            halted
-        });
-        // Лёд: спасбросок Ловкости СЛ 10, при провале герой падает.
-        let on_ice = path.len() > 1
-            && path.get(stop).is_some_and(|[col, row]| {
-                inner.scenes[si].scene.surfaces.iter().any(|s| {
-                    s.kind == rustforge_protocol::SurfaceKind::Ice && s.col == *col && s.row == *row
-                })
-            });
-        let slipped = if on_ice {
-            let base = halted.clone().unwrap_or_else(|| t.clone());
-            if base.conditions.iter().any(|c| c == "prone") {
-                None
-            } else {
-                let bonus = sheet.as_ref().map_or(0, |c| {
-                    c.derived
-                        .saves
-                        .iter()
-                        .find(|s| s.ability == crate::srd::Ability::Dex)
-                        .map_or(0, |s| i32::from(s.bonus))
-                });
-                let roll = Formula::parse(&format!("1d20{bonus:+}"))?
-                    .roll(&mut inner.rng)
-                    .total;
-                (roll < 10).then(|| {
-                    records.push(entry(
-                        inner,
-                        MASTER_ID,
-                        Audience::Public,
-                        ChatBody::Text {
-                            text: format!(
-                                "{} поскользнулся на льду: спасбросок Ловкости {roll} против СЛ 10 — падение.",
-                                t.name
-                            ),
-                        },
-                        records.len() as u32,
-                    ));
-                    let mut slipped = base;
-                    slipped.conditions.push("prone".into());
-                    slipped
-                })
-            }
-        } else {
-            None
-        };
-        if found.is_empty() && doors.is_empty() && slipped.is_none() {
+        if found.is_empty() && doors.is_empty() && records.is_empty() {
             return Ok(());
         }
         let scene_id = inner.scenes[si].scene.id.clone();
-        let saved_token = slipped.clone().or_else(|| halted.clone());
+        let saved_token = (slipped || stop + 1 < path.len()).then(|| {
+            let mut token = t.clone();
+            [token.col, token.row] = path[stop];
+            if slipped {
+                token.conditions.push("prone".into());
+            }
+            token
+        });
         inner
             .store
             .transaction(|store| {
@@ -403,7 +416,7 @@ impl Ctx<'_> {
                 Ok(())
             })
             .map_err(|e| format!("Не удалось сохранить находку: {e}"))?;
-        if let Some(token) = saved_token.clone() {
+        if let Some(token) = saved_token {
             inner.scenes[si].tokens[ti] = token.clone();
             self.send(Outbound::to(
                 if token.hidden {

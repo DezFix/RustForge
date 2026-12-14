@@ -116,6 +116,9 @@
       <button class="hb" class:on={token.hidden} data-tip={token.hidden ? 'Показать игрокам' : 'Скрыть от игроков'} aria-label={token.hidden ? 'Показать игрокам' : 'Скрыть от игроков'}
         onclick={() => actions.updateToken(token, { hidden: !token.hidden })}><Icon name={token.hidden ? 'eyeoff' : 'eye'} /></button>
     {/if}
+    {#if token.effects?.some(e => e.condition === 'mage-hand') && table.canMove(token)}
+      <button class="hb" data-tip="Управлять рукой" aria-label="Управлять рукой" onclick={() => table.guideHand(token)}><Icon name="hand" /></button>
+    {/if}
     <button class="hb" class:on={targeted} data-tip={targeted ? 'Снять цель' : 'Выбрать целью'} aria-label={targeted ? 'Снять цель' : 'Выбрать целью'} onclick={() => ui.toggleTarget(token.id)}><Icon name="target" /></button>
     {#if hero && (isMaster || mine || hero.owner === table.me?.id)}
       <button class="hb" data-tip="Открыть лист" aria-label="Открыть лист" onclick={() => onSheet(hero.id)}><Icon name="user" /></button>

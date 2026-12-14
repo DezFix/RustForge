@@ -496,6 +496,7 @@ impl Inner {
         }
         scene.world_map = None;
         let view = View::new_eyes(sd, self, eye);
+        scene.surfaces.retain(|s| view.knows_cell([s.col, s.row]));
         if let (Some(map), Some(name)) = (scene.map.as_mut(), fog_asset(sd)) {
             map.asset = name;
         }
@@ -676,6 +677,9 @@ fn vision_key(sd: &SceneData, inner: &World) -> u64 {
                 t.hidden,
                 t.vision,
                 inner.darkvision(t),
+                &t.concentration,
+                &t.effects,
+                &t.conditions,
             )
         })
         .collect();
@@ -755,11 +759,7 @@ impl<'a> View<'a> {
                 )
             })
             .collect();
-        for t in sd
-            .tokens
-            .iter()
-            .filter(|t| !t.hidden && eye.is_none_or(|id| t.id == id))
-        {
+        for t in sd.tokens.iter().filter(|t| !t.hidden) {
             if let Some(v) = t.vision.filter(|v| v.bright.max(v.dim) > 0) {
                 lights.push((
                     cell_center(g, t.col, t.row, t.size),
@@ -858,6 +858,26 @@ impl<'a> View<'a> {
             .any(|(e, _, _)| geo::dist(*e, q) <= reach && !geo::blocked(*e, q, &self.sight_walls))
     }
 
+    // Луч зрения проходит через заслоняющую область (сферу). Истинное
+    // зрение видит сквозь области с `truesight_pierces`, но не сквозь стены.
+    fn obscured(&self, from: Pt, to: Pt, true_sight: bool) -> bool {
+        let g = &self.sd.scene.grid;
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        self.sd
+            .tokens
+            .iter()
+            .filter_map(|t| t.concentration.as_ref())
+            .filter(|c| c.traits.obscures && !(true_sight && c.traits.truesight_pierces))
+            .filter_map(|c| c.area.as_ref())
+            .any(|a| {
+                let k = (((a.x - from.0) * dx + (a.y - from.1) * dy)
+                    / (dx * dx + dy * dy).max(f32::EPSILON))
+                .clamp(0., 1.);
+                (a.x - from.0 - k * dx).hypot(a.y - from.1 - k * dy)
+                    <= f32::from(a.feet) * g.size as f32 / g.feet.max(1) as f32
+            })
+    }
+
     fn seen(&self, q: Pt) -> bool {
         if !self.lighting.vision {
             return true;
@@ -865,7 +885,11 @@ impl<'a> View<'a> {
         let dark = self.lighting.is_dark();
         let mut lit = None;
         self.eyes.iter().any(|(e, dv, tv)| {
-            if *tv > 0.0 && geo::dist(*e, q) <= *tv {
+            let true_sight = *tv > 0.0 && geo::dist(*e, q) <= *tv;
+            if self.obscured(*e, q, true_sight) {
+                return false;
+            }
+            if true_sight {
                 return true;
             }
             if geo::blocked(*e, q, &self.sight_walls) {
@@ -892,6 +916,46 @@ impl<'a> View<'a> {
         }
         let g = &self.sd.scene.grid;
         let c = cell_center(g, t.col, t.row, t.size);
+        let invisible = t.conditions.iter().any(|v| v == "invisible")
+            || t.effects.iter().any(|e| e.condition == "invisible");
+        if invisible
+            || self.sd.tokens.iter().any(|s| {
+                s.concentration
+                    .as_ref()
+                    .is_some_and(|c| c.area.is_some() && c.traits.obscures)
+            })
+        {
+            return self
+                .sd
+                .tokens
+                .iter()
+                .filter(|s| {
+                    !s.hidden
+                        && s.owner.is_some()
+                        && self.eye.as_deref().is_none_or(|id| s.id == id)
+                })
+                .any(|s| {
+                    let eye = cell_center(g, s.col, s.row, s.size);
+                    let d = geo::dist(eye, c);
+                    let truesight = s.vision.is_some_and(|v| {
+                        v.truesight > 0
+                            && d <= f32::from(v.truesight) * g.size as f32 / g.feet.max(1) as f32
+                    });
+                    if invisible
+                        && !truesight
+                        && !s.effects.iter().any(|e| e.condition == "see-invisibility")
+                    {
+                        return false;
+                    }
+                    !geo::blocked(eye, c, &self.sight_walls)
+                        && !self.obscured(eye, c, truesight)
+                        && (!self.lighting.vision
+                            || !self.lighting.is_dark()
+                            || truesight
+                            || self.lit(c)
+                            || self.eyes.iter().any(|(pos, dv, _)| *pos == eye && d <= *dv))
+                });
+        }
         let r = g.size as f32 * f32::from(t.size) * 0.35;
         [(0.0, 0.0), (-r, -r), (r, -r), (-r, r), (r, r)]
             .iter()

@@ -10,14 +10,15 @@
 mod atmosphere;
 mod combat;
 mod drawings;
+mod dungeon;
 #[cfg(test)]
 mod mechanism_tests;
 mod mechanisms;
 mod movement;
-#[cfg(test)]
-mod plugin_tests;
-mod plugins;
 mod scenes;
+mod settings;
+#[cfg(test)]
+mod settings_tests;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -28,11 +29,11 @@ mod vision;
 mod vision_tests;
 mod wiki;
 
-pub use plugins::{CORE, CORE_SETTINGS, MAX_FAILURES, SYSTEM};
+pub use settings::CORE;
 pub use vision::FOG_MAP_PREFIX;
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use rustforge_core::dice::Formula;
 use rustforge_protocol::{
@@ -76,10 +77,6 @@ pub struct Table {
     system: Arc<dyn GameSystem>,
     tx: broadcast::Sender<Arc<Outbound>>,
     online_tx: watch::Sender<Vec<PlayerInfo>>,
-    /// Установленные плагины (подключаются после открытия мира).
-    plugins: RwLock<Arc<rustforge_systems::Plugins>>,
-    /// Открытые записи летописи для хуков плагинов.
-    pending_chat: Mutex<Vec<ChatEntry>>,
     /// Сам стол — для отложенных дел (плита под идущим токеном).
     me: std::sync::Weak<Table>,
 }
@@ -99,8 +96,8 @@ struct Inner {
     /// Картинка, показанная всем поверх стола.
     shown_image: Option<String>,
     next_conn: ConnId,
-    /// Включённые плагины и параметры мира.
-    plugins: plugins::PluginState,
+    /// Параметры мира.
+    settings: rustforge_protocol::settings::SettingValues,
 }
 
 impl std::ops::Deref for Inner {
@@ -139,6 +136,7 @@ impl Table {
                 name: "Первая кампания".into(),
                 calendar: Default::default(),
                 detour: None,
+                scene_folders: Vec::new(),
                 long_rests: Default::default(),
             };
             store.save_campaign(&c)?;
@@ -266,10 +264,10 @@ impl Table {
                 world.wiki.set_art(&id, Some(asset));
             }
         }
-        let plugin_state = plugins::PluginState::load(&world.store);
+        let settings = settings::load(&world.store);
         let mut inner = Inner {
             world,
-            plugins: plugin_state,
+            settings,
             shown,
             shown_sound: HashMap::new(),
             shown_combat: None,
@@ -298,8 +296,6 @@ impl Table {
             system,
             tx: broadcast::Sender::new(1024),
             online_tx: watch::Sender::new(Vec::new()),
-            plugins: RwLock::new(Arc::new(rustforge_systems::Plugins::new())),
-            pending_chat: Mutex::new(Vec::new()),
             me: me.clone(),
         }))
     }
@@ -568,8 +564,7 @@ impl Table {
             },
             system: inner.system.view_for(&inner.world, viewer),
             chat: chat.into_iter().skip(skip).collect(),
-            plugins: self.plugins_for(&inner, is_master),
-            settings: inner.plugins.settings.clone(),
+            settings: inner.settings.clone(),
             game_system: GameSystemInfo {
                 id: inner.system.id().to_owned(),
                 title: inner.system.title().to_owned(),
@@ -712,7 +707,8 @@ impl Table {
                 darkness,
             } => self.set_atmosphere(&scene_id, atmosphere, darkness),
             ClientMsg::Audio { scene_id, action } => self.audio_act(&scene_id, *action),
-            ClientMsg::Plugin { action } => self.plugin_act(action),
+            ClientMsg::SetSetting { scope, key, value } => self.set_setting(scope, key, value),
+            ClientMsg::Dungeon { args, preview } => self.dungeon(args, preview),
             msg @ (ClientMsg::CreateWall { .. }
             | ClientMsg::UpdateWall { .. }
             | ClientMsg::DeleteWall { .. }
@@ -737,8 +733,6 @@ impl Table {
             self.sync_players();
         }
         self.deny(actor, result);
-        // Хуки плагинов — после ответа участнику и без замка стола.
-        self.drain_chat_hooks();
     }
 
     /// Игра на паузе.
@@ -940,9 +934,6 @@ impl Table {
     }
 
     fn send(&self, out: Outbound) {
-        if let Outbound::Chat(entry) = &out {
-            self.queue_chat(entry);
-        }
         // Нет подписчиков — не ошибка.
         let _ = self.tx.send(Arc::new(out));
     }

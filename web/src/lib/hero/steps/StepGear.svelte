@@ -11,7 +11,7 @@
   const s = $derived(c.sheet)
   const cl = $derived(findClass(s.class))
   const bg = $derived(findBackground(s.background))
-  const starterOnly = $derived(actions.table.economyActive && !actions.table.me?.isMaster)
+  const starterOnly = $derived(!actions.table.me?.isMaster)
   let custom = $state('')
 
   const kitText = (k: Kit) =>
@@ -76,10 +76,12 @@
     {/each}
   </tbody>
 </table>
+{#if !starterOnly}
 <div class="add">
   <input class="f" placeholder="Свой предмет: верёвка, карта сокровищ…" bind:value={custom} onkeydown={(e) => e.key === 'Enter' && addCustom()} maxlength="60" />
   <button class="b" onclick={addCustom} disabled={!custom.trim()}><Icon name="plus" size={15} />Добавить</button>
 </div>
+{/if}
 <div class="coins">
   {#each [['gp', 'зм'], ['sp', 'см'], ['cp', 'мм']] as [k, label] (k)}
     <label><span>{label}</span>

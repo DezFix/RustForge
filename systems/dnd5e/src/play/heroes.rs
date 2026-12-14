@@ -176,15 +176,26 @@ impl Ctx<'_> {
                 (random_sheet(&mut inner.rng, &taken), false)
             }
             CharacterStart::Import { sheet } => {
-                let base = import_base(&sheet);
+                let mut base = import_base(&sheet);
+                if !is_master {
+                    if sheet.method == AbilityMethod::Manual {
+                        return Err("Вручную характеристики задаёт мастер.".into());
+                    }
+                    base.rolled.clear();
+                }
                 let mut s = sanitize(*sheet, &base);
                 if !is_master {
+                    // Импорт сохраняет инвентарь, а стартовые деньги зависят от выбранных наборов.
+                    let inventory = std::mem::take(&mut s.inventory);
+                    hero::apply_kits(&mut s);
+                    s.inventory = inventory;
                     // Формы назначает мастер.
                     s.forms.clear();
                     s.form.clear();
                 }
                 s.portrait = inner.check_portrait(None, s.portrait.take()).ok().flatten();
                 inner.clean_imported_items(&mut s.inventory);
+                s.level_ready = false;
                 let draft = !derive(&s).issues.is_empty();
                 (s, draft)
             }
@@ -220,17 +231,30 @@ impl Ctx<'_> {
         let i = inner.editable(actor, id)?;
         let hero = inner.hero(i);
         let old = hero.sheet.clone();
+        if actor != MASTER_ID {
+            if !hero.draft {
+                // Правки описания и портрета не должны откатывать развитие или расход ресурсов.
+                sheet = Sheet {
+                    name: sheet.name,
+                    color: sheet.color,
+                    portrait: sheet.portrait,
+                    details: sheet.details,
+                    ..old.clone()
+                };
+            } else if sheet.method == AbilityMethod::Manual
+                && (old.method != AbilityMethod::Manual || sheet.base != old.base)
+            {
+                return Err("Вручную характеристики задаёт мастер.".into());
+            }
+            sheet.coins = old.coins;
+            sheet.slots_used = old.slots_used;
+            sheet.hp = old.hp;
+        }
         // Изменения листа не должны возвращать уже переданные или израсходованные предметы.
         sheet.inventory.clone_from(&old.inventory);
         let mut new = sanitize(sheet, &old);
         new.hp.death_successes = old.hp.death_successes;
         new.hp.death_failures = old.hp.death_failures;
-        // Хиты готового героя меняет мастер или результат действия (урон,
-        // лечение, отдых), а не правка листа игроком.
-        if actor != MASTER_ID && !hero.system.draft {
-            new.hp.current = old.hp.current;
-            new.hp.temp = old.hp.temp;
-        }
         if new.hp.current != Some(0) {
             new.hp.death_successes = 0;
             new.hp.death_failures = 0;
@@ -242,19 +266,10 @@ impl Ctx<'_> {
         if actor != MASTER_ID {
             new.xp = old.xp;
             new.inspiration = old.inspiration;
-        } else {
-            new.level_ready = hero::next_level_xp(new.level).is_some_and(|xp| new.xp >= xp);
         }
-        if inner.dnd().economy_active
-            && actor != MASTER_ID
-            && (!hero.draft
-                || (new.class_kit == old.class_kit
-                    && new.background_kit == old.background_kit
-                    && new.class == old.class
-                    && new.background == old.background))
-        {
-            new.coins = old.coins;
-        }
+        new.level_ready = old.level_ready
+            && old.level == new.level
+            && hero::next_level_xp(new.level).is_some_and(|xp| new.xp >= xp);
         if !hero.draft {
             new.inventory.clone_from(&old.inventory);
         } else if new.class_kit != old.class_kit
@@ -500,14 +515,15 @@ impl Ctx<'_> {
         }
         let sheet = &current.sheet;
         if actor != MASTER_ID {
-            if !sheet.level_ready || hero::next_level_xp(sheet.level).is_none_or(|xp| sheet.xp < xp)
-            {
+            if hero::next_level_xp(sheet.level).is_none_or(|xp| sheet.xp < xp) {
                 return Err("У героя пока недостаточно опыта для повышения уровня.".into());
             }
-            if !inner
-                .campaigns
-                .iter()
-                .any(|campaign| campaign.long_rests.contains_key(id))
+            if inner.dnd().level_after_rest
+                && (!sheet.level_ready
+                    || !inner
+                        .campaigns
+                        .iter()
+                        .any(|campaign| campaign.long_rests.contains_key(id)))
             {
                 return Err("Повышать уровень можно только после долгого отдыха.".into());
             }
@@ -543,19 +559,30 @@ impl Ctx<'_> {
         if let Some(spells) = spells {
             c.sheet.spells = spells;
         }
+        let source = format!("level{}", c.sheet.level);
         if let Some(base) = base {
-            let gained: i32 = base.iter().map(|v| i32::from(*v)).sum::<i32>()
-                - old_base.iter().map(|v| i32::from(*v)).sum::<i32>();
-            if !(0..=2).contains(&gained) || base.iter().zip(old_base).any(|(new, old)| *new < old)
+            // Старые клиенты присылают итоговую базу вместо выбора черты.
+            let abilities = std::array::from_fn(|i| base[i].saturating_sub(old_base[i]));
+            if feats.is_some()
+                || base.iter().zip(old_base).any(|(new, old)| *new < old)
+                || abilities.iter().map(|v| u32::from(*v)).sum::<u32>() > 2
             {
-                return Err("Повышение характеристик — не больше +2.".into());
+                return Err("Выберите одну черту или прибавку характеристик до +2.".into());
             }
-            // Прибавка уровня выходит за пределы стартового набора, поэтому
-            // лист переходит в ручной режим (значения всё равно 3–20).
-            c.sheet.method = AbilityMethod::Manual;
-            c.sheet.base = base;
+            c.sheet.feats.push(crate::sheet::FeatPick {
+                source: source.clone(),
+                feat: "ability-score-improvement".into(),
+                abilities,
+                ..Default::default()
+            });
         }
         if let Some(feats) = feats {
+            if feats.len() != levelled.feats.len() + 1
+                || !feats.starts_with(&levelled.feats)
+                || feats.last().is_none_or(|pick| pick.source != source)
+            {
+                return Err("Выберите одну черту нового уровня.".into());
+            }
             c.sheet.feats = feats;
         }
         if let Some(expertise) = expertise {
@@ -563,7 +590,15 @@ impl Ctx<'_> {
         }
         // Выбор проверяется уже по новому уровню, но уровень и хиты остаются
         // теми, что выдал сервер.
-        c.sheet = sanitize(c.sheet.clone(), &levelled);
+        let verified = sanitize(c.sheet.clone(), &levelled);
+        if verified.feats != c.sheet.feats
+            || verified.cantrips != c.sheet.cantrips
+            || verified.spells != c.sheet.spells
+            || verified.expertise != c.sheet.expertise
+        {
+            return Err("Проверьте выбор черты, заклинаний и экспертизы для нового уровня.".into());
+        }
+        c.sheet = verified;
         c.sheet.level_ready = false;
         c.derived = derive(&c.sheet);
         inner.set_hero(i, c.clone());
@@ -616,12 +651,7 @@ impl Ctx<'_> {
             return Err("Герой не может действовать при нуле хитов.".into());
         }
         if roll == SheetRoll::HitDie {
-            if c.sheet.hp.dice_used >= c.sheet.level {
-                return Err("Кости хитов закончились — нужен долгий отдых.".into());
-            }
-            if c.derived.hp == 0 || inner.hero_in_combat(id) {
-                return Err("Тратить кости хитов можно вне боя при наличии хитов.".into());
-            }
+            return Err("Выберите кости хитов в окне короткого отдыха.".into());
         }
         let (mut formula, mut label) = hero::sheet_formula(&c.sheet, &c.derived, &roll)?;
         let scene = inner.active_scene();
@@ -648,24 +678,7 @@ impl Ctx<'_> {
             _ => None,
         };
         let result = Formula::parse(&formula)?.roll(&mut inner.rng);
-        // Кость хитов сразу лечит.
-        let healed = if roll == SheetRoll::HitDie {
-            let c = inner.edit_hero(i, |c| {
-                c.sheet.hp.dice_used += 1;
-                let max = i32::from(c.derived.hp_max);
-                let now = i32::from(c.derived.hp);
-                c.sheet.hp.current = Some((now + result.total.max(1)).min(max) as u16);
-                c.derived = derive(&c.sheet);
-            });
-            inner.persist(|s| s.save_character(&c.id, &c));
-            Some(c)
-        } else {
-            None
-        };
         drop(inner);
-        if let Some(c) = healed {
-            self.character_changed(&c);
-        }
         self.post(
             actor,
             audience,

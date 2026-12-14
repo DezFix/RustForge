@@ -110,5 +110,197 @@
  {
   "id": "sellsword",
   "name": "Наёмник"
+ },
+ {
+  "id": "human-captain",
+  "name": "Капитан гвардии"
+ },
+ {
+  "id": "human-seer",
+  "name": "Провидец"
+ },
+ {
+  "id": "human-alchemist",
+  "name": "Алхимик"
+ },
+ {
+  "id": "human-sailor",
+  "name": "Мореплаватель"
+ },
+ {
+  "id": "human-duelist",
+  "name": "Дуэлянтка"
+ },
+ {
+  "id": "human-healer",
+  "name": "Лекарь"
+ },
+ {
+  "id": "human-witch",
+  "name": "Ведьма"
+ },
+ {
+  "id": "human-nomad",
+  "name": "Кочевник"
+ },
+ {
+  "id": "elf-sentinel",
+  "name": "Эльф-дозорный"
+ },
+ {
+  "id": "elf-moon",
+  "name": "Лунная эльфийка"
+ },
+ {
+  "id": "elf-battlemage",
+  "name": "Эльф-боевой маг"
+ },
+ {
+  "id": "elf-herbalist",
+  "name": "Эльфийка-травница"
+ },
+ {
+  "id": "drow-scout",
+  "name": "Дроу-разведчик"
+ },
+ {
+  "id": "drow-priestess",
+  "name": "Жрица дроу"
+ },
+ {
+  "id": "elf-mariner",
+  "name": "Эльф-моряк"
+ },
+ {
+  "id": "elf-dancer",
+  "name": "Эльфийка-танцовщица"
+ },
+ {
+  "id": "dwarf-smith",
+  "name": "Дварф-кузнец"
+ },
+ {
+  "id": "dwarf-queen",
+  "name": "Королева дварфов"
+ },
+ {
+  "id": "dwarf-brewer",
+  "name": "Дварф-пивовар"
+ },
+ {
+  "id": "dwarf-runekeeper",
+  "name": "Дварфийка-руновед"
+ },
+ {
+  "id": "gnome-illusionist",
+  "name": "Гном-иллюзионист"
+ },
+ {
+  "id": "gnome-apothecary",
+  "name": "Гномка-аптекарь"
+ },
+ {
+  "id": "gnome-explorer",
+  "name": "Гном-путешественник"
+ },
+ {
+  "id": "gnome-stargazer",
+  "name": "Гномка-звездочёт"
+ },
+ {
+  "id": "halfling-chef",
+  "name": "Полурослик-повар"
+ },
+ {
+  "id": "halfling-bard",
+  "name": "Полурослица-бард"
+ },
+ {
+  "id": "halfling-scout",
+  "name": "Полурослик-разведчик"
+ },
+ {
+  "id": "halfling-matriarch",
+  "name": "Старейшина полуросликов"
+ },
+ {
+  "id": "goliath-champion",
+  "name": "Голиаф-чемпион"
+ },
+ {
+  "id": "goliath-shaman",
+  "name": "Шаманка-голиаф"
+ },
+ {
+  "id": "goliath-monk",
+  "name": "Голиаф-монах"
+ },
+ {
+  "id": "goliath-guard",
+  "name": "Стражница-голиаф"
+ },
+ {
+  "id": "orc-chief",
+  "name": "Орк-вождь"
+ },
+ {
+  "id": "orc-mystic",
+  "name": "Орчиха-шаманка"
+ },
+ {
+  "id": "orc-bard",
+  "name": "Орк-бард"
+ },
+ {
+  "id": "orc-knight",
+  "name": "Орчиха-рыцарь"
+ },
+ {
+  "id": "orc-druid",
+  "name": "Орк-друид"
+ },
+ {
+  "id": "orc-sailor",
+  "name": "Орчиха-морячка"
+ },
+ {
+  "id": "tiefling-oracle",
+  "name": "Тифлинг-оракул"
+ },
+ {
+  "id": "tiefling-noble",
+  "name": "Тифлинг-вельможа"
+ },
+ {
+  "id": "tiefling-rogue",
+  "name": "Тифлинг-плутовка"
+ },
+ {
+  "id": "tiefling-monk",
+  "name": "Тифлинг-монах"
+ },
+ {
+  "id": "tiefling-sage",
+  "name": "Тифлинг-мудрец"
+ },
+ {
+  "id": "tiefling-paladin",
+  "name": "Тифлинг-защитница"
+ },
+ {
+  "id": "dragonborn-gold",
+  "name": "Золотой драконорождённый"
+ },
+ {
+  "id": "dragonborn-white",
+  "name": "Белая драконорождённая"
+ },
+ {
+  "id": "dragonborn-black",
+  "name": "Чёрный драконорождённый"
+ },
+ {
+  "id": "dragonborn-green",
+  "name": "Зелёная драконорождённая"
  }
 ]

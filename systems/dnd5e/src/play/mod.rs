@@ -17,9 +17,9 @@ pub(crate) use battle::{BattleChanges, walking_speed};
 pub(crate) use economy::{EconomyWorld, META_ECONOMY};
 pub(crate) use heroes::HeroWorld;
 pub(crate) use inventory::InventoryWorld;
+pub(crate) use progress::META_LEVEL_AFTER_REST;
 pub(crate) use progress::{
-    ProgressWorld, check_rest_clock, defeated_foe, remember_long_rest, rest_minutes, rest_targets,
-    stage_rest,
+    check_rest_clock, defeated_foe, remember_long_rest, rest_minutes, rest_targets, stage_rest,
 };
 pub(crate) use rustforge_system_api::grid::{cell_center, extent, segs};
 pub(crate) use rustforge_system_api::{
@@ -141,6 +141,8 @@ pub struct Dnd5eState {
     pub(crate) recipes: Vec<Recipe>,
     /// Экономика включена: игроки покупают и создают предметы по правилам.
     pub(crate) economy_active: bool,
+    /// Домашнее правило: уровень повышается только после долгого отдыха.
+    pub(crate) level_after_rest: bool,
 }
 
 /// Доступ к состоянию D&D и к данным системы на токенах и объектах.
@@ -166,7 +168,7 @@ impl DndWorld for World {
 /// Ключ магазина в данных системы на токене.
 const SHOP: &str = "shop";
 /// Ключ сундука в данных системы на объекте.
-const CHEST: &str = "chest";
+pub(crate) const CHEST: &str = "chest";
 
 /// Магазин на токене.
 pub(crate) fn shop_of(token: &Token) -> Option<Shop> {

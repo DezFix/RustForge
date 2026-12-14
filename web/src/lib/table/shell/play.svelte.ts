@@ -2,6 +2,7 @@
 // (`derived.actions`): что доступно, какая цель и какая область. Клиент только
 // выбирает цель или ставит шаблон, а сервер бросает, тратит ячейки и применяет.
 // Общие для листа, окна «Действия» и хотбара.
+import { findSpell } from '../../hero/srd'
 import type { Character } from '../../hero/character'
 import { HeroActions } from '../../hero/heroes'
 import type { SheetRoll } from '../../protocol/dnd5e/SheetRoll'
@@ -46,6 +47,8 @@ export function slotAction(s: HotSlot): string | null {
 const NO_TOKEN = 'Поставьте героя на активную сцену: действие идёт от его токена.'
 
 export class Play {
+  transformation = $state<{ beast: string; choose: (id: string) => void } | null>(null)
+  replacement = $state<{ old: string; next: string; resume: () => void } | null>(null)
   readonly heroes: HeroActions
 
   constructor(readonly table: TableState, readonly link: TableLink, readonly ui: TableUi) {
@@ -107,22 +110,47 @@ export class Play {
   /** Сделать действие персонажа: без цели — сразу, с целью — по выбранной
    *  или щелчком по токену, с областью — шаблоном на карте. Намерение
    *  собирается по шаблону `use` из разметки системы. */
-  act(actor: string, a: SheetAct) {
+  act(actor: string, a: SheetAct, accepted?: string) {
     const record = this.table.characters.find((c) => c.id === actor)
     const template = this.layout?.actions?.use
     if (!record || template === undefined) return this.table.flash('Система не умеет выполнять действия.')
     if (record.masterControlled && !this.table.me?.isMaster) return this.table.flash('Героем управляет мастер.')
     if (a.unavailable) return this.table.flash(a.unavailable)
+    if (a.id.startsWith('spell:') && this.table.gameSystem?.id === 'dnd5e') {
+      const current = this.tokenOf(actor)?.concentration?.spell
+      const next = findSpell(a.id.slice(6))
+      const circle = Number(a.slot ?? a.choices[0]?.id ?? next?.level)
+      const sustained = next?.concentration && !(next.id === 'bestow-curse' && circle >= 5 || next.id === 'major-image' && circle >= 4)
+      if (current && current !== accepted && sustained) {
+        this.replacement = { old: current, next: a.name, resume: () => this.act(actor, a, current) }
+        return
+      }
+    }
+    if (a.id === 'spell:polymorph' && !a.slot?.includes('|')) {
+      if (!this.table.wikiCatalog) this.link.send({type:'wikiCatalog'})
+      this.transformation = { beast: 'wolf', choose: (id) => this.act(actor, { ...a, slot: (a.slot ?? a.choices[0]?.id ?? '4') + '|' + id }, accepted) }
+      return
+    }
     const lang = this.table.gameSystem?.sheets?.lang ?? {}
     if (a.aim === 'none') {
-      this.link.send(fill(template, { record, lang, vars: { actor, action: a.id } }) as Intent)
+      this.link.send(fill(template, { record, lang, vars: { actor, action: a.id, choice: a.slot } }) as Intent)
       return
     }
     // Цель и область подставляются позже: оставить их местами в шаблоне.
-    const run = fill(template, { record, lang, vars: { actor, action: a.id, target: '$target', placement: '$placement', cell: '$cell', choice: '$choice' } })
+    const run = fill(template, { record, lang, vars: { actor, action: a.id, target: '$target', placement: '$placement', cell: '$cell', choice: a.slot ?? '$choice' } })
     const source = this.tokenOf(actor)
     if (!source) return this.table.flash(NO_TOKEN)
     if (a.aim === 'cell') {
+      if (a.id === 'spell:mage-hand') {
+        this.table.attackPick = this.table.areaTemplate = null
+        this.table.summonPick = { hero: actor, label: a.name, choices: [], choice: '', hand: { guide: false }, run }
+        return
+      }
+      if (a.id === 'spell:misty-step' || a.id === 'spell:knock') {
+        this.table.attackPick = this.table.areaTemplate = null
+        this.table.summonPick = { hero: actor, label: a.name, choices: [], choice: a.slot ?? a.choices[0]?.id, knock: a.id === 'spell:knock', run }
+        return
+      }
       if (!a.choices.length) return this.table.flash('Призывать некого.')
       this.table.attackPick = null
       this.table.areaTemplate = null
@@ -132,8 +160,34 @@ export class Play {
     if (a.aim === 'area' && a.area) {
       this.table.attackPick = null
       this.table.placedArea = null
-      this.table.areaTemplate = { area: a.area, label: a.name, spell: a.id.replace(/^spell:/, ''), hero: actor, run }
+      const area = a.id === 'spell:fog-cloud' ? { ...a.area, feet: 20 * Math.max(1, Number(a.slot ?? a.choices[0]?.id ?? 1)) } : a.area
+      this.table.areaTemplate = { area, label: a.name, spell: a.id.replace(/^spell:/, ''), hero: actor, run }
       return
+    }
+    if (a.id.startsWith('spell:') && this.table.gameSystem?.id === 'dnd5e') {
+      const spell = a.id.slice(6)
+      const selected = a.slot ?? a.choices[0]?.id
+      const circle = selected === undefined ? null : Number(selected)
+      const level = record.sheet.level
+      const n = circle || 1
+      const limits: Record<string, number> = {
+        'magic-missile': n + 2, 'scorching-ray': n + 1,
+        'eldritch-blast': 1 + [5, 11, 17].filter((v) => level >= v).length,
+        bless: n + 2, bane: n + 2, 'mass-healing-word': 6, 'chain-lightning': n - 2,
+        'hold-person': n - 1, 'hold-monster': n - 4, invisibility: n - 1,
+        heroism: n, longstrider: n,
+        'mass-cure-wounds': 6, slow: 6, sleep: 9,
+      }
+      const max = limits[spell]
+      if (max > 1) {
+        this.table.areaTemplate = this.table.placedArea = this.table.summonPick = null
+        const repeat = ['magic-missile', 'scorching-ray', 'eldritch-blast'].includes(spell)
+        this.table.attackPick = { source: source.id, hero: actor, group: {
+          hero: actor, spell, label: a.name, circle, max, repeat, ids: [], center: null,
+          area: ({ 'mass-cure-wounds': 'сфера радиусом 30 фт', sleep: 'сфера радиусом 5 фт', slow: 'куб со стороной 40 фт' } as Record<string, string>)[spell],
+        } }
+        return
+      }
     }
     const target = this.target(source)
     if (target) {

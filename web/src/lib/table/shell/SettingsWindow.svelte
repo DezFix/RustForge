@@ -1,0 +1,90 @@
+<!-- «Параметры» (макет foundry.html): разделы ядра и системы.
+     Меняет мастер; игрок видит значения. -->
+<script lang="ts">
+  import type { TableLink, TableState } from '../state.svelte'
+
+  let { table, link }: { table: TableState; link: TableLink } = $props()
+
+  const isMaster = $derived(!!table.me?.isMaster)
+  /** Параметр ядра: подпись, вид и границы (сервер проверяет их же). */
+  interface Def { key: string; label: string; type: 'bool' | 'number'; default: boolean | number; min?: number; max?: number }
+  const TABLE: Def[] = [
+    { key: 'tokenNames', label: 'Имена под токенами на карте', type: 'bool', default: true },
+    { key: 'playerDrawing', label: 'Игроки могут рисовать на карте', type: 'bool', default: true },
+  ]
+  const EFFECTS: Def[] = [
+    { key: 'weatherDensity', label: 'Плотность осадков', type: 'number', default: 1, min: 0.25, max: 2 },
+    { key: 'attackFx', label: 'Полёт удара и вспышка попадания', type: 'bool', default: true },
+    { key: 'attackSound', label: 'Звук попаданий', type: 'bool', default: true },
+    { key: 'attackSpeed', label: 'Скорость анимации удара', type: 'number', default: 1, min: 0.5, max: 3 },
+  ]
+
+  function set(key: string, value: unknown) {
+    link.send({ type: 'setSetting', scope: 'core', key, value })
+  }
+  function setNumber(s: Def, raw: string) {
+    const v = Number(raw)
+    if (raw === '' || !Number.isFinite(v)) return
+    set(s.key, Math.min(s.max ?? v, Math.max(s.min ?? v, v)))
+  }
+</script>
+
+{#snippet field(s: Def)}
+  {@const v = table.setting('core', s.key, s.default)}
+  {#if s.type === 'bool'}
+    <label class="row"><input type="checkbox" checked={!!v} disabled={!isMaster} onchange={(e) => set(s.key, e.currentTarget.checked)} />{s.label}</label>
+  {:else}
+    <label class="row">{s.label}<input class="f num" type="number" step="0.25" min={s.min} max={s.max} value={v as number} disabled={!isMaster}
+      onchange={(e) => setNumber(s, e.currentTarget.value)} /></label>
+  {/if}
+{/snippet}
+
+<div class="pad">
+  {#if isMaster}
+    <h4>Игроки</h4>
+    {#each table.roster as p (p.id)}
+      <div class="row"><span class="dot" style:background={p.color}></span>{p.name}<span class="dim">{p.online ? 'в сети' : 'не в сети'}</span></div>
+    {/each}
+    {#if !table.roster.length}<p class="dim">Никто ещё не подключался.</p>{/if}
+    <button class="b sm" disabled={!table.roster.some((p) => !p.online)}
+      onclick={() => { if (confirm('Убрать из списка всех игроков не в сети? Их герои станут свободными.')) link.send({ type: 'clearPlayers' }) }}>
+      Убрать игроков не в сети
+    </button>
+  {/if}
+
+  <h4>Правила стола</h4>
+  {#each TABLE as s (s.key)}{@render field(s)}{/each}
+
+  <h4>Эффекты на карте</h4>
+  {#each EFFECTS as s (s.key)}{@render field(s)}{/each}
+  <p class="dim">Погоду сцены выбирают в окне «Атмосфера».</p>
+
+  {#if table.gameSystem}
+    <h4>Система: {table.gameSystem.title} <span class="dim">{table.gameSystem.version}</span></h4>
+    {#if table.gameSystem.readOnly}
+      <p class="warn">{table.gameSystem.readOnly}</p>
+    {:else if table.gameSystem.id === 'dnd5e'}
+      <label class="row"><input type="checkbox" checked={table.economyActive} disabled={!isMaster}
+        onchange={(e) => link.send({ type: 'economy', action: { kind: 'setEconomy', enabled: e.currentTarget.checked } })} />Экономика мира</label>
+      <p class="dim">Цены, покупки в лавках и создание предметов по рецептам.</p>
+      <label class="row"><input type="checkbox" checked={table.levelAfterRest} disabled={!isMaster}
+        onchange={(e) => link.send({ type: 'setLevelAfterRest', enabled: e.currentTarget.checked })} />Домашнее правило: уровень только после долгого отдыха</label>
+      <p class="dim">По правилам SRD уровень повышается, как только хватает опыта.</p>
+    {:else}
+      <p class="dim">У системы нет параметров.</p>
+    {/if}
+  {/if}
+
+  {#if !isMaster}<p class="dim">Параметры меняет мастер.</p>{/if}
+</div>
+
+<style>
+  .pad { padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  h4 { margin: 8px 0 0; font-size: 13px; }
+  h4:first-child { margin-top: 0; }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .num { width: 80px; margin-left: auto; }
+  .dim { color: var(--dim); font-size: 12px; margin: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #000; flex: none; }
+  .warn { color: #ffb09c; margin: 0; }
+</style>

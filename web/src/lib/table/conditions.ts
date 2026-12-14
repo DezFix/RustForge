@@ -26,6 +26,30 @@ export const CONDITIONS: ConditionInfo[] = [
   { id: 'unconscious', name: 'Без сознания', path: 'M6 6h6l-6 6h6M13 13h5l-5 5h5', color: 0x8aa0c9 },
 ]
 
-export const conditionInfo = (id: string) => CONDITIONS.find((c) => c.id === id)
+const spellEffects: ConditionInfo[] = [
+  ['bless', 'Благословение', 'M12 2v20M2 12h20M5 5l14 14M5 19L19 5'],
+  ['bane', 'Порча', 'M3 5l9 7 9-7M3 12l9 7 9-7'],
+  ['shield-of-faith', 'Щит веры', 'M12 2l9 4v7l-9 9-9-9V6zM12 7v9M8 11h8'],
+  ['haste', 'Ускорение', 'M4 4l8 8-8 8M12 4l8 8-8 8'],
+  ['haste-fatigue', 'Усталость после ускорения', 'M3 5l9 7 9-7M3 12l9 7 9-7'],
+  ['slow', 'Замедление', 'M4 3h16M4 21h16M6 3v5l12 8v5M18 3v5L6 16v5'],
+  ['longstrider', 'Скороход', 'M2 12h18M13 5l7 7-7 7'],
+  ['mage-hand', 'Волшебная рука', 'M5 11V6a1 1 0 0 1 2 0v5M7 6V3a1 1 0 0 1 3 0v8M10 5a1 1 0 0 1 3 0v6M13 7a1 1 0 0 1 3 0v7l3-3 2 2-6 8H8L3 11z'],
+  ['divine-favor', 'Божественное благоволение', 'M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z'],
+  ['heroism', 'Героизм', 'M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z'],
+  ['blur', 'Размытость', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['darkvision', 'Тёмное зрение', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['see-invisibility', 'Видение невидимого', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['mirror-image-3', 'Иллюзорные копии ×3', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['mirror-image-2', 'Иллюзорные копии ×2', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['mirror-image-1', 'Иллюзорная копия', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['stoneskin', 'Каменная кожа', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['hunters-mark', 'Метка охотника', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['hex', 'Сглаз', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['protection-from-poison', 'Защита от яда', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['barkskin', 'Дубовая кора', 'M12 22V4M3 12l9-9 9 9M3 19l9-9 9 9'],
+  ['power-word-stop', 'Скорость 0', 'M4 4l16 16M20 4L4 20'],
+].map(([id, name, path]) => ({ id, name, path, color: ['bane','power-word-stop','slow','haste-fatigue'].includes(id) ? 0xe78c98 : 0xf1c16e }))
+export const conditionInfo = (id: string) => CONDITIONS.find((c) => c.id === id) ?? spellEffects.find((c) => c.id === id)
 
 export const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`

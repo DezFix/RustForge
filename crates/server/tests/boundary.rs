@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 /// Обращения, которых не должно быть в коде сервера.
-const FORBIDDEN: [&str; 7] = [
+const FORBIDDEN: &[&str] = &[
     "rustforge_dnd5e",
     "rustforge_core::hero",
     "rustforge_core::rules",
@@ -15,6 +15,18 @@ const FORBIDDEN: [&str; 7] = [
     "rustforge_wiki::condition_ids",
     "rustforge_wiki::Monster",
     "srd::",
+    // Ядро не узнаёт систему по имени и не ветвится на ней.
+    "\"dnd5e\"",
+    // Словарь заклинаний и реакций D&D: область описывается свойствами
+    // (`AreaTraits`), ожидание — `CombatState::waiting`.
+    "polymorph",
+    "react-",
+    "slot_casters",
+    "\"Паутина\"",
+    "\"Шипы\"",
+    "\"Тьма\"",
+    "\"Туманное облако\"",
+    "\"Тишина\"",
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
@@ -84,11 +96,10 @@ fn server_does_not_depend_on_dnd5e() {
 
 #[test]
 fn server_code_has_no_game_rules() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    rust_files(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut files,
-    );
+    rust_files(&root.join("src"), &mut files);
+    rust_files(&root.join("../system-api/src"), &mut files);
     let mut hits = Vec::new();
     for path in files.iter().filter(|p| !is_test_module(p)) {
         let text = fs::read_to_string(path).unwrap();

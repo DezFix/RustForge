@@ -1,0 +1,15 @@
+[package]
+name = "rustforge-dungeon"
+description = "Генератор подземелий RustForge: сцена из комнат, стен, дверей, факелов и сундуков"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+fastrand = { version = "2.5.0", default-features = false }
+serde_json = "1.0.154"
+
+[lints]
+workspace = true

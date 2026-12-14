@@ -5,6 +5,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use rustforge_core::vision::{Seg, blocked};
 use rustforge_protocol::{GridKind, MASTER_ID, ServerMsg, Token, combat::MovementView};
+use rustforge_system_api::grid::area_contains;
 
 use super::combat::META_COMBAT;
 use super::vision::{View, cell_center, segs};
@@ -71,13 +72,14 @@ impl Table {
         }
         // Система остановила токен на маршруте — путь до этой клетки.
         let full = path.len();
-        if let Some(now) = state.world.find_token(&moved.id).map(|(s, t)| {
-            let t = &state.world.scenes[s].tokens[t];
-            [t.col, t.row]
-        }) && let Some(k) = path.iter().position(|&c| c == now)
+        if let Some(now) = state
+            .world
+            .find_token(&moved.id)
+            .map(|(s, t)| state.world.scenes[s].tokens[t].clone())
+            && let Some(k) = path.iter().position(|&c| c == [now.col, now.row])
         {
             path.truncate(k + 1);
-            [moved.col, moved.row] = now;
+            *moved = now;
         }
         let cut = full - path.len();
         if cut == 0 && !traps.is_empty() {
@@ -225,8 +227,15 @@ impl Table {
             .combat
             .as_ref()
             .is_some_and(|combat| combat.scene_id == sd.scene.id);
-        let path = if !in_combat {
-            inner.free_path(sd, t, dest)
+        let plan = if !in_combat {
+            Some(MovementPlan::new(
+                &inner,
+                sd,
+                t,
+                (inner.walking_speed(t) == 0).then_some(0),
+                MASTER_ID,
+                Some(dest),
+            ))
         } else if inner
             .turn_token(actor)
             .is_some_and(|(_, current)| current.id == t.id)
@@ -234,18 +243,24 @@ impl Table {
             let remaining = inner
                 .combat
                 .as_ref()
-                .and_then(|combat| combat.movement(&t.id))
+                .and_then(|c| c.movement(&t.id))
                 .map(|m| m.left);
-            MovementPlan::new(&inner, sd, t, remaining, MASTER_ID, Some(dest)).path_to(dest)
+            Some(MovementPlan::new(
+                &inner,
+                sd,
+                t,
+                remaining,
+                MASTER_ID,
+                Some(dest),
+            ))
         } else {
             None
         };
+        let path = plan.as_ref().and_then(|plan| plan.path_to(dest));
         let msg = ServerMsg::PathPreview {
             token: t.id.clone(),
             to: dest,
-            feet: path.as_ref().map_or(0, |p| {
-                p.len().saturating_sub(1) as u32 * u32::from(FEET_PER_STEP)
-            }),
+            feet: plan.as_ref().map_or(0, |p| p.feet_to(dest)),
             reachable: path.is_some(),
             path: path.unwrap_or_default(),
         };
@@ -281,7 +296,7 @@ impl Table {
             .path_to(dest)
             .ok_or("Эта клетка вне доступного маршрута.")?;
         let traps = sd.stop_at_trap(token, &mut path, &|n, t| inner.system.trap_fires(n, t));
-        let walked = (path.len() - 1) as u16 * FEET_PER_STEP;
+        let walked = plan.feet_to(*path.last().expect("начало пути")) as u16;
         if let Some(m) = combat
             .budgets
             .get_mut(&token.id)
@@ -328,7 +343,9 @@ impl Table {
                 .get_mut(&moved.id)
                 .and_then(|list| list.iter_mut().find(|r| r.movement))
             {
-                m.left = m.left.saturating_add(cut as u16 * FEET_PER_STEP);
+                m.left = m
+                    .left
+                    .saturating_add(walked - plan.feet_to([moved.col, moved.row]) as u16);
             }
             let state = serde_json::to_string(&combat).map_err(|e| e.to_string())?;
             inner
@@ -495,7 +512,7 @@ impl Inner {
 struct MovementPlan {
     origin: Cell,
     cells: Vec<Cell>,
-    parents: HashMap<Cell, Cell>,
+    parents: HashMap<Cell, (Cell, u32)>,
 }
 
 impl MovementPlan {
@@ -546,11 +563,25 @@ impl MovementPlan {
                     !blocked_step(a, b, &walls)
                 })
         };
+        let fields: Vec<_> = sd
+            .tokens
+            .iter()
+            .filter_map(|t| t.concentration.as_ref())
+            .filter(|c| c.traits.difficult)
+            .filter_map(|c| c.area.as_ref())
+            .collect();
+        let px = grid.size as f32 / grid.feet.max(1) as f32;
         let slow: HashSet<Cell> = sd
             .scene
             .surfaces
             .iter()
-            .filter(|s| s.kind == rustforge_protocol::SurfaceKind::Slow)
+            // Лёд — тоже труднопроходимая местность.
+            .filter(|s| {
+                matches!(
+                    s.kind,
+                    rustforge_protocol::SurfaceKind::Slow | rustforge_protocol::SurfaceKind::Ice
+                )
+            })
             .map(|s| [s.col, s.row])
             .collect();
         // При равной длине выбираем маршрут с меньшим числом диагоналей:
@@ -580,7 +611,12 @@ impl MovementPlan {
                 {
                     continue;
                 }
-                let cost = if footprint(to, width).any(|cell| slow.contains(&cell)) {
+                let cost = if footprint(to, width).any(|cell| {
+                    slow.contains(&cell)
+                        || fields
+                            .iter()
+                            .any(|a| area_contains(a, px, cell_center(grid, cell[0], cell[1], 1)))
+                }) {
                     2
                 } else {
                     1
@@ -595,8 +631,7 @@ impl MovementPlan {
                     continue;
                 }
                 best.insert(to, (next, next_diag));
-                plan.parents.insert(to, from);
-                if !plan.cells.contains(&to) {
+                if plan.parents.insert(to, (from, next)).is_none() {
                     plan.cells.push(to);
                 }
                 queue.push(Reverse((next, next_diag, to)));
@@ -605,10 +640,16 @@ impl MovementPlan {
         plan
     }
 
+    fn feet_to(&self, cell: Cell) -> u32 {
+        self.parents
+            .get(&cell)
+            .map_or(0, |(_, cost)| cost * u32::from(FEET_PER_STEP))
+    }
+
     fn path_to(&self, mut cell: Cell) -> Option<Vec<Cell>> {
         let mut path = vec![cell];
         while cell != self.origin {
-            cell = *self.parents.get(&cell)?;
+            cell = self.parents.get(&cell)?.0;
             path.push(cell);
         }
         path.reverse();

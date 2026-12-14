@@ -48,11 +48,6 @@ export class PlayerConnection {
       if (this.#ws) this.#send(this.#ws, msg)
     },
     mediaUrl: async (asset) => `/media/${encodeURIComponent(asset)}`,
-    pluginFile: async (id, path) => {
-      const r = await fetch(`/plugins/${encodeURIComponent(id)}/${path.split('/').map(encodeURIComponent).join('/')}`)
-      if (!r.ok) throw new Error(`Модуль ${id}: файл ${path} недоступен`)
-      return r.text()
-    },
     readSound: async (asset) => {
       const response = await fetch(`/media/${encodeURIComponent(asset)}`, {
         headers: { 'x-session': localStorage.getItem(TOKEN_KEY) ?? '' },
@@ -75,11 +70,13 @@ export class PlayerConnection {
     },
   }
 
+  #onDenied: () => void
   #ws: WebSocket | null = null
   #attempt = 0
   #retry: ReturnType<typeof setTimeout> | null = null
 
-  constructor() {
+  constructor(onDenied: () => void) {
+    this.#onDenied = onDenied
     // Экран входа: мир, система и сцена ещё до того, как игрок назовётся.
     fetch('/room')
       .then((r) => (r.ok ? (r.json() as Promise<RoomInfo>) : null))
@@ -140,6 +137,7 @@ export class PlayerConnection {
           break
         default:
           this.table.apply(msg)
+          if (msg.type === 'denied') this.#onDenied()
       }
     }
 

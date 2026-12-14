@@ -1,5 +1,5 @@
 // Слои света: тьма и туман (холсты FogView), оттенок времени суток. Осадки
-// рисует плагин «Погода». Плавные переходы и мерцание огня идут из цикла доски.
+// рисует слой эффектов доски (BoardFx). Плавные переходы и мерцание огня идут из цикла доски.
 import { CanvasSource, Graphics, Sprite, Texture } from 'pixi.js'
 import type { Scene } from '../../protocol/Scene'
 import type { VisionView } from '../../protocol/VisionView'

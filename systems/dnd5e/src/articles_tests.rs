@@ -57,7 +57,14 @@ fn wiki_draft_item_from_client_json() {
 fn bundled_artwork_matches_srd_articles() {
     let wiki = wiki();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("content/images");
-    let mut sections = Vec::new();
+    for article in articles() {
+        let id = article.meta.id;
+        let filename = format!("{}.webp", id.replace('/', "__"));
+        assert!(
+            path.join(filename).is_file(),
+            "missing illustration for {id}"
+        );
+    }
     for entry in path.read_dir().unwrap() {
         let path = entry.unwrap().path();
         if path.extension().and_then(|ext| ext.to_str()) != Some("webp") {
@@ -82,23 +89,7 @@ fn bundled_artwork_matches_srd_articles() {
             );
             continue;
         }
-        sections.push(
-            wiki.get(&id)
-                .unwrap_or_else(|| panic!("no article for {id}"))
-                .meta
-                .section,
-        );
-    }
-    for section in [
-        WikiSection::Spells,
-        WikiSection::Equipment,
-        WikiSection::MagicItems,
-        WikiSection::Monsters,
-        WikiSection::Conditions,
-        WikiSection::Species,
-        WikiSection::Classes,
-    ] {
-        assert!(sections.contains(&section), "{section:?}");
+        assert!(wiki.get(&id).is_some(), "no article for {id}");
     }
 }
 

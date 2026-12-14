@@ -18,7 +18,7 @@ export const WORLD_SECTIONS: { id: WikiSection; name: string; icon: IconName }[]
   { id: 'places', name: 'Места', icon: 'map' },
   { id: 'people', name: 'Лица', icon: 'users' },
   { id: 'plot', name: 'Сюжет', icon: 'quill' },
-  { id: 'homebrew', name: 'Своё (homebrew)', icon: 'hourglass' },
+  { id: 'homebrew', name: 'Свои материалы', icon: 'hourglass' },
 ]
 
 export const sectionName = (id: WikiSection) => [...SECTIONS, ...WORLD_SECTIONS].find((s) => s.id === id)?.name ?? id

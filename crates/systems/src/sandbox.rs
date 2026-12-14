@@ -109,11 +109,7 @@ impl Rules {
 
     /// То же для уже скомпилированного модуля.
     pub fn from_module(module: &Module, limits: Limits) -> Result<Self> {
-        Self::with_abi(module, limits, ABI_VERSION)
-    }
-
-    /// Модуль с другой версией интерфейса (`plugin.wasm` плагина).
-    pub fn with_abi(module: &Module, limits: Limits, abi: u32) -> Result<Self> {
+        let abi = ABI_VERSION;
         let module = module.clone();
         let mut linker = Linker::new(engine());
         linker

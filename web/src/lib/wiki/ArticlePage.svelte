@@ -183,7 +183,12 @@
   {#if current?.secret}<div class="secret-tag">Секрет мастера — игроки эту страницу не получают.</div>{/if}
   {#if current?.title && pages.length === 1}<h2 class="ptitle">{current.title}</h2>{/if}
   <div class="text">{@html html}</div>
-  {#if article.source}<div class="attr">Источник: {article.source}</div>{/if}
+  {#if article.source}
+    <details class="attr">
+      <summary>Источник и лицензия</summary>
+      <p>{#each article.source.split(/(https?:\/\/[^\s()]*[^\s().,])/g) as part}{#if part.startsWith('https://') || part.startsWith('http://')}<a href={part} target="_blank" rel="noreferrer">{part}</a>{:else}{part}{/if}{/each}</p>
+    </details>
+  {/if}
 
   {#if note && preview}
     <div class="note parch" style="left:{note.x}px;top:{note.y}px">
@@ -248,4 +253,7 @@
     h1 { font-size: 32px; overflow-wrap: anywhere; }
     .note { max-width: calc(100% - 16px); }
   }
+  .attr summary { cursor: pointer; }
+  .attr p { white-space: pre-line; overflow-wrap: anywhere; }
+  .attr a { color: inherit; }
 </style>

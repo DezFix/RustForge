@@ -4,7 +4,10 @@ import type { TurnResource } from '../protocol/TurnResource'
 import { findSpecies } from '../hero/srd'
 import { conditionInfo } from './conditions'
 
-export const automatedAreas = new Set(['fireball', 'burning-hands', 'cone-of-cold', 'lightning-bolt', 'shatter', 'web'])
+export const automatedAreas = new Set([
+  'fireball', 'burning-hands', 'cone-of-cold', 'lightning-bolt', 'shatter', 'web', 'darkness', 'fog-cloud', 'silence', 'spike-growth', 'minor-illusion', 'silent-image', 'major-image',
+  'acid-splash', 'circle-of-death', 'freezing-sphere', 'vitriolic-sphere', 'sunburst', 'ice-storm', 'flame-strike',
+])
 
 export function lifeStatus(t: Token) {
   if (t.health === 'Мёртв' || t.health === 'Стабилен' || t.health === 'Без сознания') return t.health
@@ -26,7 +29,16 @@ export function tokenConditions(token: Token) {
 const battleEffects: Record<string, string> = { shield: 'Щит (+5 к КЗ)', 'half-cover': 'Укрытие наполовину (+2 к КЗ и спасброскам Ловкости)', 'three-quarters-cover': 'Укрытие на три четверти (+5 к КЗ и спасброскам Ловкости)' }
 
 export function effectName(id: string) {
+  if (id.startsWith('image:')) return 'Образ'
+  if (id.startsWith('polymorph:')) return 'Превращение'
   return battleEffects[id] ?? conditionInfo(id)?.name ?? id
+}
+
+export function remainingTime(until: number, round = 1) {
+  if (until === 4294967295) return 'до успешного спасброска'
+  const n = Math.max(0, until - round)
+  const hours = Math.floor(n / 600), minutes = Math.floor(n % 600 / 10)
+  return [hours && hours + ' ч', minutes && minutes + ' мин', n % 10 && (n % 10) * 6 + ' с'].filter(Boolean).join(' ') || '0 с'
 }
 
 export const armorEffects = Object.keys(battleEffects)

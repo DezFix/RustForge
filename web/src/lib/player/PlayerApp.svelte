@@ -2,14 +2,16 @@
   import Icon from '../ui/Icon.svelte'
   import { APP_NAME } from '../brand'
   import TableScreen from '../table/TableScreen.svelte'
-  import { HeroActions, type HeroView } from '../hero/heroes'
+  import type { HeroView } from '../hero/heroes'
   import { PlayerConnection, REJECT_TEXT } from './connection.svelte'
   import HeroPick from './HeroPick.svelte'
 
   const HERO_KEY = 'rustforge.hero'
   const PICKED_KEY = 'rustforge.heroPicked'
 
-  const conn = new PlayerConnection()
+  const conn = new PlayerConnection(() => {
+    if (requested) showPicker()
+  })
   let name = $state(conn.lastName)
   let password = $state('')
 
@@ -17,18 +19,15 @@
   let chosen = $state<string | null>(localStorage.getItem(HERO_KEY))
   let picked = $state(localStorage.getItem(PICKED_KEY) === '1')
   let desk = $state<HeroView | null>(null)
-  /** Новый герой создан, но мастер ещё не подтвердил. */
-  let pending = $state<string | null>(null)
-  // Запомненный герой мог остаться от другого мира — тогда берём героя, которого
-  // мастер отдал этому игроку.
-  const heroId = $derived(
-    conn.table.character(chosen) && conn.table.hero(chosen)?.approved
-      ? chosen
-      : (conn.table.heroes.find((h) => h.owner === conn.table.me?.id && !h.draft && h.approved)?.id ?? null),
-  )
+  // Запрос ещё в пути. Переходим дальше только после назначения владельца.
+  let requested = $state<string | null>(null)
+  const selected = $derived(conn.table.hero(chosen))
+  const owned = $derived(selected && selected.owner === conn.table.me?.id ? selected : undefined)
+  const pendingHero = $derived(picked && owned && !owned.draft && !owned.approved ? owned : undefined)
+  const heroId = $derived(owned?.id ?? (chosen === null
+    ? conn.table.heroes.find((h) => h.owner === conn.table.me?.id && !h.draft && h.approved)?.id
+    : null) ?? null)
   const hero = $derived(conn.table.character(heroId))
-  const pendingHero = $derived(pending ? conn.table.hero(pending) : undefined)
-  const heroActions = new HeroActions(conn.table, conn.link)
 
   function choose(id: string | null) {
     chosen = id
@@ -38,44 +37,32 @@
     localStorage.setItem(PICKED_KEY, '1')
   }
 
-  function pick(choice: string | null) {
-    if (choice === 'new') {
-      const id = heroActions.create('blank')
-      choose(id)
-      desk = { screen: 'builder', id }
-      return
-    }
-    if (choice === 'random') {
-      const id = heroActions.create('random')
-      chosen = id
-      pending = id
-      return
-    }
-    if (choice && !conn.table.hero(choice)) {
-      // Импорт: сервер ещё не прислал героя.
-      chosen = choice
-      pending = choice
-      return
-    }
-    choose(choice)
+  function showPicker() {
+    requested = null
+    picked = false
+    desk = null
+    localStorage.removeItem(PICKED_KEY)
   }
 
-  // Как только мастер подтвердил героя, входим за стол без лишних нажатий.
+  function pick(choice: string | null) {
+    if (choice === null) return choose(null)
+    requested = choice
+  }
+
+  function leave() {
+    showPicker()
+    conn.leave()
+  }
+
   $effect(() => {
-    const id = pending
+    const id = requested
     if (!id) return
-    const hero = conn.table.heroes.find((h) => h.id === id)
-    if (hero && !hero.draft && hero.approved) {
-      pending = null
+    const summary = conn.table.hero(id)
+    if (summary && summary.owner === conn.table.me?.id && conn.table.character(id)) {
+      desk = summary.draft ? { screen: 'builder', id } : null
+      requested = null
       choose(id)
     }
-  })
-
-  // Выбранный герой ждёт мастера или удалён — снова показываем выбор.
-  $effect(() => {
-    if (!picked || pending || !chosen) return
-    const hero = conn.table.heroes.find((h) => h.id === chosen)
-    if (!hero || !hero.approved) picked = false
   })
 
   function submit(e: SubmitEvent) {
@@ -86,17 +73,20 @@
   $effect(() => {
     document.title = conn.room ? `${conn.room.title} · ${APP_NAME}` : APP_NAME
   })
+
+  $effect(() => {
+    if (pendingHero) desk = null
+  })
 </script>
 
-{#if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me && picked}
-  <TableScreen table={conn.table} link={conn.link} bind:desk heroId={heroId} onChoose={(id) => choose(id)}>
+{#if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me && picked && !requested && !pendingHero && (!chosen || owned)}
+  <TableScreen table={conn.table} link={conn.link} bind:desk heroId={heroId} onChoose={pick} onPickHero={showPicker}>
     {#snippet settings()}
-      <button class="b sm" onclick={() => { pending = null; picked = false; desk = null }}><Icon name="users" size={14} />Выбрать героя</button>
-      <button class="b sm" onclick={() => (desk = { screen: 'list' })}><Icon name="users" size={14} />Герои</button>
+      <button class="b sm" onclick={showPicker}><Icon name="users" size={14} />Выбрать героя</button>
       {#if hero}
         <button class="b sm" onclick={() => (desk = { screen: hero.draft ? 'builder' : 'sheet', id: hero.id })}><Icon name="scroll" size={14} />Мой герой: {hero.sheet?.name || hero.name || 'без имени'}</button>
       {/if}
-      <button class="b sm" onclick={() => conn.leave()} title="Встать из-за стола">Выйти из игры</button>
+      <button class="b sm" onclick={leave} title="Встать из-за стола">Выйти из игры</button>
     {/snippet}
     {#snippet banner()}
       {#if conn.phase === 'reconnecting'}
@@ -104,34 +94,36 @@
       {/if}
     {/snippet}
   </TableScreen>
-{:else if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me && pending}
+{:else if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me && (requested || pendingHero)}
   <div class="screen">
     <div class="topbar">
       <span class="logo">{APP_NAME}</span>
-      <span class="crumbs">{conn.room?.title ?? 'Стол'} › <b>Новый герой</b></span>
+      <span class="crumbs">{conn.room?.title ?? 'Стол'} › <b>Выбор героя</b></span>
       <span class="sp"></span>
-      <button class="b sm" onclick={() => conn.leave()}>Выйти</button>
+      <button class="b sm" onclick={leave}>Выйти</button>
     </div>
     <div class="waiting">
-      <h1>{pendingHero ? pendingHero.name : 'Герой создаётся…'}</h1>
+      <h1>{pendingHero ? pendingHero.name : 'Выбираем героя…'}</h1>
       {#if pendingHero}
         <p>{pendingHero.line}</p>
         <p class="dim">Мастер должен подтвердить героя. Как только это случится, вы войдёте за стол автоматически.</p>
-        <button class="b sm" onclick={() => (pending = null)}>Выбрать другого</button>
       {:else}
         <p class="dim">Ждём ответа сервера…</p>
       {/if}
+      {#if conn.table.notice}<p role="alert">{conn.table.notice}</p>{/if}
+      <button class="b sm" onclick={showPicker}>Вернуться к выбору</button>
     </div>
   </div>
 {:else if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me}
   <div class="screen">
     <div class="topbar">
       <span class="logo">{APP_NAME}</span>
-      <span class="crumbs">{conn.room?.title ?? 'Стол'} › <b>Кем вы придёте?</b></span>
+      <span class="crumbs">{conn.room?.title ?? 'Стол'}</span>
       <span class="sp"></span>
-      <button class="b sm" onclick={() => conn.leave()}>Выйти</button>
+      <button class="b sm" onclick={leave}>Выйти</button>
     </div>
     <div class="stage">
+      {#if conn.table.notice}<p role="alert">{conn.table.notice}</p>{/if}
       <HeroPick table={conn.table} link={conn.link} onPick={pick} />
     </div>
   </div>

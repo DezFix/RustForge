@@ -45,7 +45,6 @@
     onScene,
     onTemplate,
     onSelectToken,
-    onModules,
     onSettings,
     onRecipes,
     onHelp,
@@ -84,7 +83,6 @@
     onScene: () => void
     onTemplate: (id: string) => void
     onSelectToken: (id: string) => void
-    onModules: () => void
     /** Окно «Параметры». */
     onSettings: () => void
     /** Книга рецептов (системы с ремеслом). */
@@ -145,7 +143,7 @@
   const actors = $derived<ActorEntry[]>([
     ...table.heroes.map((h) => ({
       id: `hero:${h.id}`, ref: h.id, kind: 'hero' as const, name: h.name, color: h.color, folder: h.folder ?? null,
-      sub: `${h.line || '—'} · ${h.owner ? table.playerName(h.owner) : 'у мастера'}${h.draft ? ' · черновик' : ''}`,
+      sub: `${h.line || '—'} · ${h.owner ? table.playerName(h.owner) : 'у мастера'}${h.draft ? ' · черновик' : !h.approved ? ' · ждёт подтверждения' : ''}`,
     })),
     ...(isMaster ? table.templates.map((t) => ({
       id: `tpl:${t.id}`, ref: t.id, kind: 'template' as const, name: t.name, color: t.color, folder: t.folder ?? null,
@@ -188,6 +186,16 @@
   })
 </script>
 
+{#snippet volumeControls()}
+  <button class="b sm" data-sound-control class:primary={sound.ready && !sound.muted} onclick={sound.toggle}>
+    <Icon name="sound" size={14} />{sound.ready && !sound.muted ? 'Выключить звук' : 'Включить звук'}
+  </button>
+  <label class="vol">Громкость · {Math.round(sound.volume * 100)}%
+    <input type="range" min="0" max="100" step="5" value={Math.round(sound.volume * 100)}
+      oninput={(e) => sound.setVolume(e.currentTarget.valueAsNumber / 100)} aria-label="Громкость" />
+  </label>
+{/snippet}
+
 <aside class="sidebar" class:collapsed={ui.collapsed} aria-label="Боковая панель">
   <div class="tabs" role="tablist">
     {#each tabs as t (t.id)}
@@ -223,7 +231,7 @@
         <Catalog entries={actors} label="Поиск персонажа" filing={isMaster} empty="Персонажей пока нет."
           onFile={(id, folder) => file(id, folder)} onOpen={openActor} onDrag={dragActorEntry}>
           {#snippet tools()}
-            <button class="b sm" onclick={onHeroes} title={isMaster ? 'Все герои, конструктор' : 'Мои герои, конструктор'}>+ Создать</button>
+            <button class="b sm" onclick={onHeroes} >{isMaster ? 'Герои' : 'Выбрать героя'}</button>
             {#if isMaster && onParty}<button class="b sm" onclick={onParty} title="Все герои: хиты, КЗ, спасброски, состояния">Партия</button>{/if}
             {#if isMaster && onEncounter}<button class="b sm" onclick={onEncounter} title="Набрать существ и увидеть сложность встречи">Встреча</button>{/if}
             {#if isMaster}<button class="b sm" class:on={bestiary} onclick={() => (bestiary = !bestiary)} title="Заготовки токенов: новые и удаление">Заготовки</button>{/if}
@@ -299,15 +307,7 @@
 
       {:else if current.id === 'sound'}
         <div class="scroll">
-          <div class="row">
-            <button class="b sm" class:primary={sound.ready && !sound.muted} onclick={sound.toggle}>
-              <Icon name="sound" size={14} />{!sound.ready ? 'Включить звук' : sound.muted ? 'Звук выключен' : 'Звук включён'}
-            </button>
-          </div>
-          <label class="vol">Громкость · {Math.round(sound.volume * 100)}%
-            <input type="range" min="0" max="100" step="5" value={Math.round(sound.volume * 100)}
-              oninput={(e) => sound.setVolume((e.currentTarget as HTMLInputElement).valueAsNumber / 100)} aria-label="Громкость" />
-          </label>
+          {@render volumeControls()}
           {#if isMaster && master && table.scene}
             <AtmospherePanel only="sound" scene={table.scene} lights={table.lights} walls={table.walls} {link} tab="sound" bind:selectedSource
               roster={table.roster} reports={table.playbackReports}
@@ -335,11 +335,7 @@
           {/if}
           <div class="sect">Звук и экран</div>
           <div class="col">
-            <button class="b sm" class:primary={!sound.ready || sound.muted} onclick={sound.toggle}><Icon name="sound" size={14} />{sound.ready && !sound.muted ? 'Выключить звук' : 'Включить звук'}</button>
-            <label class="vol">Громкость · {Math.round(sound.volume * 100)}%
-              <input type="range" min="0" max="100" step="5" value={Math.round(sound.volume * 100)}
-                oninput={(e) => sound.setVolume((e.currentTarget as HTMLInputElement).valueAsNumber / 100)} aria-label="Громкость" />
-            </label>
+            {@render volumeControls()}
             <button class="b sm" onclick={() => { ui.windows.forget(); table.flash('Положения окон сброшены.') }}><Icon name="window" size={14} />Сбросить положения окон</button>
             <button class="b sm" onclick={onHelp}>Горячие клавиши (?)</button>
           </div>
@@ -347,7 +343,6 @@
             <div class="sect">Мир</div>
             <div class="col">
               <button class="b sm" onclick={onSettings}><Icon name="gear" size={14} />Настроить параметры</button>
-              <button class="b sm" onclick={onModules}><Icon name="box" size={14} />Управление модулями</button>
             </div>
           {/if}
           {#if footer}<div class="col exit">{@render footer()}</div>{/if}
@@ -392,7 +387,6 @@
   .tpl { color: #f3e5c8; font: 700 15px var(--serif); border-radius: 50%; }
   .lib { max-height: 45%; display: flex; flex-direction: column; border-top: 1px solid var(--seam); overflow: auto; }
   .b.on { border-color: var(--brass); }
-  .row { display: flex; gap: 4px; margin-bottom: 6px; }
   .vol { display: grid; gap: 3px; font-size: 12.5px; color: var(--dim); }
   .vol input { width: 100%; accent-color: var(--brass); }
   .jrow { display: flex; align-items: center; gap: 4px; }

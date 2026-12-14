@@ -1,7 +1,7 @@
 <!-- Звук стола без интерфейса: музыка и звуки сцены, предпрослушивание у мастера,
      отчёт игрока о воспроизведении, звуки атак. -->
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { SceneSound } from '../sound'
   import type { PlaybackStatus } from '../../protocol/PlaybackStatus'
   import type { AudioTrack } from '../../protocol/AudioTrack'
@@ -41,13 +41,11 @@
   })
   let mediaReport = $state<{ id: string; startedAt: number | null; status: PlaybackStatus }>()
 
-  let lastEnable = 0
   export async function enable() {
     try {
       await engine.enable()
       ready = true
       muted = false
-      lastEnable = performance.now()
     } catch {
       table.flash('Браузер не смог включить звук.')
     }
@@ -56,9 +54,11 @@
   // Браузер не даёт играть звук без жеста человека: у игрока звук включается
   // при первом щелчке или нажатии клавиши в окне стола.
   $effect(() => {
-    if (isMaster || ready) return
-    const first = () => void enable()
-    const opts = { once: true, capture: true } as const
+    if (ready) return
+    const first = (event: Event) => {
+      if (!(event.target instanceof Element && event.target.closest('[data-sound-control]'))) void enable()
+    }
+    const opts = { capture: true } as const
     window.addEventListener('pointerdown', first, opts)
     window.addEventListener('keydown', first, opts)
     return () => {
@@ -69,8 +69,6 @@
 
   export function toggle() {
     if (!ready) return void enable()
-    // Тот же щелчок уже включил звук через авто-включение: не глушим его сразу.
-    if (performance.now() - lastEnable < 500) return
     muted = !muted
   }
 
@@ -96,6 +94,13 @@
     // Мастер может открыть пульт уже после начала воспроизведения.
     const timer = setInterval(send, 10000)
     return () => clearInterval(timer)
+  })
+
+  let heardWhispers = untrack(() => table.whisperCount)
+  $effect(() => {
+    if (heardWhispers === table.whisperCount) return
+    heardWhispers = table.whisperCount
+    if (ready && !muted && table.whisperSound) engine.whisper()
   })
 
   let heard = 0

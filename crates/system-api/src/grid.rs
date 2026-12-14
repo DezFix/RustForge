@@ -3,7 +3,9 @@
 use rustforge_core::vision::{Pt, Seg};
 use rustforge_protocol::Grid;
 use rustforge_protocol::GridKind;
+use rustforge_protocol::combat::PlacedArea;
 use rustforge_protocol::vision::{Door, Wall, WallBlocks};
+use rustforge_protocol::wiki::AreaShape;
 
 const SQRT3: f32 = 1.732_050_8;
 
@@ -134,5 +136,33 @@ pub fn extent(g: &Grid) -> (f32, f32) {
             g.offset_y + rows * s + s / 2.0,
         ),
         GridKind::Square | GridKind::None => (g.offset_x + cols * s, g.offset_y + rows * s),
+    }
+}
+
+/// Лежит ли точка (пиксели сцены) внутри шаблона области; `px` — пикселей на фут.
+pub fn area_contains(a: &PlacedArea, px: f32, point: Pt) -> bool {
+    let (x, y) = (point.0 - a.x, point.1 - a.y);
+    let len = px * f32::from(a.feet);
+    match a.shape {
+        AreaShape::Sphere | AreaShape::Cylinder => x.hypot(y) <= len,
+        AreaShape::Cube => x.abs().max(y.abs()) <= len / 2.0,
+        AreaShape::Cone | AreaShape::Line => {
+            let (dx, dy) = (a.tx - a.x, a.ty - a.y);
+            let n = dx.hypot(dy);
+            let (dx, dy) = if n > 0.001 {
+                (dx / n, dy / n)
+            } else {
+                (1.0, 0.0)
+            };
+            let along = x * dx + y * dy;
+            let across = (y * dx - x * dy).abs();
+            (0.0..=len).contains(&along)
+                && across
+                    <= if a.shape == AreaShape::Cone {
+                        along / 2.0
+                    } else {
+                        2.5 * px
+                    }
+        }
     }
 }

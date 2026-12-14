@@ -3889,19 +3889,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustforge-dungeon-generator"
-version = "1.0.0"
+name = "rustforge-dungeon"
+version = "0.1.0"
 dependencies = [
  "fastrand",
  "image",
- "rustforge-plugin-sdk",
-]
-
-[[package]]
-name = "rustforge-plugin-sdk"
-version = "0.1.0"
-dependencies = [
- "serde",
  "serde_json",
 ]
 
@@ -3929,7 +3921,7 @@ dependencies = [
  "rust-embed",
  "rustforge-core",
  "rustforge-dnd5e",
- "rustforge-plugin-sdk",
+ "rustforge-dungeon",
  "rustforge-protocol",
  "rustforge-storage",
  "rustforge-system-api",
@@ -3998,7 +3990,6 @@ dependencies = [
  "anyhow",
  "fastrand",
  "rustforge-core",
- "rustforge-plugin-sdk",
  "rustforge-protocol",
  "rustforge-storage",
  "rustforge-system-api",

@@ -2,13 +2,14 @@
      (меняет только мастер, игрок их видит),
      инициатива и — у монстра — атаки одной кнопкой (попадание и урон). -->
 <script lang="ts">
+  import { summonOf } from '../economy/data'
   import Icon from '../ui/Icon.svelte'
   import type { HpChange } from '../protocol/HpChange'
   import type { Token } from '../protocol/Token'
   import type { AttackChoice } from '../protocol/dnd5e/AttackChoice'
   import type { TableLink, TableState } from './state.svelte'
   import { CONDITIONS, hex } from './conditions'
-  import { armorEffects, effectName } from './battle'
+  import { armorEffects, effectName, remainingTime } from './battle'
   import type { NpcSheet } from '../protocol/dnd5e/NpcSheet'
 
   let { token, table, link, isMaster }: { token: Token; table: TableState; link: TableLink; isMaster: boolean } = $props()
@@ -18,9 +19,11 @@
   let condition = $state('shield')
   const hp = $derived(token.resources.hp)
   const inCombat = $derived(table.combat?.order.find((x) => x.token === token.id))
-  const monster = $derived(token.stat ? table.wikiCache[`monster/${token.stat}`]?.use.token : undefined)
+  const beast = $derived(token.effects?.find(e => e.condition.startsWith('polymorph:'))?.condition.slice(10))
+  const stat = $derived(beast || token.stat)
+  const monster = $derived(stat ? table.wikiCache[`monster/${stat}`]?.use.token : undefined)
   /** Атаки НПЦ мастера — из его заготовки (игрокам заготовки не приходят). */
-  const npcAttacks = $derived(((table.templates.find((x) => x.id === token.template)?.npc?.data as Partial<NpcSheet> | undefined)?.attacks ?? []))
+  const npcAttacks = $derived(beast ? [] : ((table.templates.find((x) => x.id === token.template)?.npc?.data as Partial<NpcSheet> | undefined)?.attacks ?? []))
   const hero = $derived(table.character(token.character))
   // КЗ и скорость считает сервер: спрашиваем при каждом изменении токена.
   const defense = $derived(table.defense[token.id])
@@ -42,7 +45,7 @@
 
   // Атаки монстра — из его статьи в вики.
   $effect(() => {
-    if (token.stat && !table.wikiCache[`monster/${token.stat}`]) link.send({ type: 'wikiOpen', id: `monster/${token.stat}` })
+    if (stat && !table.wikiCache[`monster/${stat}`]) link.send({ type: 'wikiOpen', id: `monster/${stat}` })
   })
 
   const hpChange = (change: HpChange) => link.send({ type: 'changeHp', id: token.id, change })
@@ -64,8 +67,8 @@
 </script>
 
 <div class="cb">
-  {#if token.stat && monster}
-    <button class="b ghost" onclick={() => (table.wikiTarget = `monster/${token.stat}`)}><Icon name="book" size={14} />Статья в бестиарии</button>
+  {#if stat && monster}
+    <button class="b ghost" onclick={() => (table.wikiTarget = `monster/${stat}`)}><Icon name="book" size={14} />Статья в бестиарии</button>
   {/if}
   {#if hp && hp.max > 0}
     <div class="hprow">
@@ -105,11 +108,15 @@
   {#if token.effects?.length || token.concentration}
     <div class="atks">
       {#each token.effects ?? [] as effect (`${effect.condition}:${effect.source ?? ''}`)}
-        <span class="names">{effectName(effect.condition)} · до раунда {effect.untilRound}
-          {#if isMaster && !effect.source}<button class="b ghost" onclick={() => timedEffect(effect.condition, 0)}>Снять</button>{/if}
+        <span class="names">{effectName(effect.condition)} · {effect.condition.startsWith('image:') && effect.untilRound === 4294967295 ? 'до рассеяния' : remainingTime(effect.untilRound, table.combat?.round)} {effect.source ? table.tokens.find(t => t.id === effect.source)?.name ?? '' : ''}
+          {#if effect.condition === 'mage-hand' && table.canMove(token) && token.character}
+            <button class="b ghost" onclick={() => table.guideHand(token)}>Управлять рукой</button>
+          {/if}
+          {#if isMaster && !effect.condition.startsWith('image:') && !effect.condition.startsWith('polymorph:')}<button class="b ghost" onclick={() => timedEffect(effect.condition, 0)}>Снять</button>{/if}
         </span>
       {/each}
       {#if token.concentration}
+        <span class="names">◉ {token.concentration.spell} · {remainingTime(token.concentration.untilRound, table.combat?.round)}</span>
         <button class="b ghost" onclick={() => link.send({ type: 'battle', action: { kind: 'endConcentration', token: token.id } })}>Завершить концентрацию</button>
       {/if}
     </div>
@@ -142,7 +149,7 @@
     </div>
   {/if}
 
-  {#if isMaster && (npcAttacks.length || monster?.attacks.length)}
+  {#if summonOf(token)?.spell !== 'find-familiar' && (isMaster || ((beast || summonOf(token)) && table.canMove(token))) && (npcAttacks.length || monster?.attacks.length)}
     <div class="orn"></div>
     <div class="atks">
       {#each npcAttacks as a (a.name)}

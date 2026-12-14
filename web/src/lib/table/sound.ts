@@ -38,6 +38,22 @@ export class SceneSound {
     await this.#context.resume()
   }
 
+  whisper() {
+    const ctx = this.#context
+    if (!ctx || !this.#output || ctx.state !== 'running') return
+    const tone = ctx.createOscillator()
+    const gain = ctx.createGain()
+    const now = ctx.currentTime
+    tone.frequency.setValueAtTime(660, now)
+    tone.frequency.setValueAtTime(880, now + 0.12)
+    gain.gain.setValueAtTime(0, now)
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42)
+    tone.connect(gain).connect(this.#output)
+    tone.start(now)
+    tone.stop(now + 0.43)
+  }
+
   effect(area: boolean, hit: boolean, blocked: boolean) {
     const ctx = this.#context
     if (!ctx || !this.#output || ctx.state !== 'running') return

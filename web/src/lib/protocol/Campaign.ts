@@ -2,4 +2,4 @@
 import type { Calendar } from "./Calendar";
 import type { TravelDetour } from "./TravelDetour";
 
-export type Campaign = { id: string, name: string, calendar: Calendar, detour: TravelDetour | null, longRests: { [key in string]: number }, };
+export type Campaign = { sceneFolders: Array<string>, id: string, name: string, calendar: Calendar, detour: TravelDetour | null, longRests: { [key in string]: number }, };

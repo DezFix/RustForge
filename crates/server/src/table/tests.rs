@@ -15,6 +15,8 @@ use rustforge_dnd5e::{Dnd5eEvent, Dnd5eMsg};
 use super::movement::TrapScene;
 use super::{Outbound, Table};
 
+mod spell_catalog_tests;
+
 /// Герои мира — JSON ядра; тесты разбирают их в лист D&D.
 trait HeroList {
     fn hero(&self, index: usize) -> rustforge_dnd5e::sheet::Character;
@@ -208,23 +210,24 @@ fn master_sees_scene_through_controlled_hero_eyes() {
 }
 
 #[test]
-fn level_up_needs_long_rest() {
+fn level_up_after_long_rest_is_a_house_rule() {
     use rustforge_dnd5e::actions::ProgressAction;
     use rustforge_protocol::progress::{RestKind, RestTarget};
 
     let (t, _dir) = table();
     let player = t.join("Игрок", "", "rest").unwrap().player.id;
     let hero = ready_hero(&t, &player);
-    let mut sheet = hero.sheet.clone();
-    sheet.xp = 300;
-    sheet.level_ready = true;
-    t.act(
-        MASTER_ID,
-        Dnd5eMsg::UpdateCharacter {
-            id: hero.id.clone(),
-            sheet: Box::new(sheet),
-        },
-    );
+    let give_xp = |xp: u32| {
+        let mut sheet = t.snapshot(MASTER_ID, None).characters.hero(0).sheet.clone();
+        sheet.xp = xp;
+        t.act(
+            MASTER_ID,
+            Dnd5eMsg::UpdateCharacter {
+                id: hero.id.clone(),
+                sheet: Box::new(sheet),
+            },
+        );
+    };
     let level_up = || Dnd5eMsg::LevelUp {
         id: hero.id.clone(),
         roll_hp: false,
@@ -236,6 +239,19 @@ fn level_up_needs_long_rest() {
         expertise: None,
     };
     let mut rx = t.subscribe();
+    // По SRD 5.2.1 хватает опыта: правило выключено по умолчанию.
+    give_xp(300);
+    t.act(&player, level_up());
+    assert!(!denied(&seen(&mut rx, &player)));
+    assert_eq!(
+        t.snapshot(MASTER_ID, None).characters.hero(0).sheet.level,
+        2
+    );
+    // Домашнее правило включает только мастер.
+    t.act(&player, Dnd5eMsg::SetLevelAfterRest { enabled: true });
+    assert!(denied(&seen(&mut rx, &player)));
+    t.act(MASTER_ID, Dnd5eMsg::SetLevelAfterRest { enabled: true });
+    give_xp(900);
     t.act(&player, level_up());
     assert!(denied(&seen(&mut rx, &player)));
     t.act(
@@ -246,6 +262,7 @@ fn level_up_needs_long_rest() {
                 heroes: vec![RestTarget {
                     hero: hero.id.clone(),
                     dice: 0,
+                    recovery: None,
                 }],
             },
         },
@@ -254,7 +271,7 @@ fn level_up_needs_long_rest() {
     assert!(!denied(&seen(&mut rx, &player)));
     assert_eq!(
         t.snapshot(MASTER_ID, None).characters.hero(0).sheet.level,
-        2
+        3
     );
 }
 
@@ -307,6 +324,54 @@ fn scene_folders_and_surfaces_are_master_only() {
 }
 
 #[test]
+fn difficult_terrain_preview_matches_spent_movement() {
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let owner = t.join("Игрок", "", "terrain").unwrap().player.id;
+    let id = "walker".to_owned();
+    t.act(
+        MASTER_ID,
+        ClientMsg::CreateToken {
+            scene_id: scene.clone(),
+            id: Some(id.clone()),
+            token: draft("Герой", Some(&owner), false),
+        },
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::SetSurface {
+            scene_id: scene.clone(),
+            cells: vec![[2, 1]],
+            kind: Some(rustforge_protocol::SurfaceKind::Slow),
+        },
+    );
+    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    let before = t.snapshot(&owner, None).movement.unwrap().remaining;
+    let mut rx = t.subscribe();
+    t.act(
+        &owner,
+        ClientMsg::PreviewPath {
+            id: id.clone(),
+            col: 2,
+            row: 1,
+        },
+    );
+    assert!(seen(&mut rx, &owner).iter().any(|m| matches!(
+        m,
+        ServerMsg::PathPreview {
+            feet: 10,
+            reachable: true,
+            ..
+        }
+    )));
+    t.act(&owner, ClientMsg::MoveToken { id, col: 2, row: 1 });
+    assert_eq!(
+        t.snapshot(&owner, None).movement.unwrap().remaining,
+        before - 10
+    );
+}
+
+#[test]
 fn free_path_is_straight_on_open_grid() {
     let (t, _dir) = table();
     let scene = active(&t);
@@ -332,8 +397,9 @@ fn hero_attack_on_npc_starts_combat_even_on_miss() {
     npc.resources.insert(
         "hp".into(),
         rustforge_protocol::combat::TokenHp {
-            current: 9,
-            max: 9,
+            // Keep this participant alive even on a critical hit.
+            current: 100,
+            max: 100,
             temp: 0,
         },
     );
@@ -887,6 +953,7 @@ fn travel_interrupted_short_rest_changes_time_without_healing_and_completed_rest
         heroes: vec![RestTarget {
             hero: "hero".into(),
             dice: 1,
+            recovery: None,
         }],
     };
     send(&table, rest(RestKind::Short));
@@ -1050,6 +1117,7 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
                 heroes: vec![RestTarget {
                     hero: "hero".into(),
                     dice: 0,
+                    recovery: None,
                 }],
             },
         },
@@ -1117,6 +1185,7 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
                 .map(|id| RestTarget {
                     hero: (*id).into(),
                     dice,
+                    recovery: None,
                 })
                 .collect(),
         },
@@ -1597,6 +1666,17 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
             .iter()
             .any(|t| t.id == "caster" && t.concentration.is_some())
     );
+    assert!(
+        tokens()
+            .iter()
+            .all(|t| t.effects.iter().all(|e| e.condition != "restrained"))
+    );
+    for _ in 0..6 {
+        t.act(MASTER_ID, ClientMsg::NextTurn);
+        if t.lock().combat.as_ref().unwrap().current() == Some("target") {
+            break;
+        }
+    }
     assert!(
         tokens()
             .iter()
@@ -2643,6 +2723,7 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
                 heroes: vec![RestTarget {
                     hero: "h".into(),
                     dice: 0,
+                    recovery: None,
                 }],
             },
         },
@@ -3486,6 +3567,31 @@ fn combat_movement_routes_around_walls_and_only_shares_budget_with_owner() {
 }
 
 #[test]
+fn finished_hero_keeps_build_and_coins_on_player_edits() {
+    let (t, _dir) = table();
+    let owner = t.join("Игрок", "", "hero-edit").unwrap().player.id;
+    new_hero(&t, &owner, "locked", CharacterStart::Random);
+    let before = t.snapshot(&owner, None).characters.hero(0).sheet.clone();
+    let mut edited = before.clone();
+    edited.method = rustforge_dnd5e::sheet::AbilityMethod::Manual;
+    edited.base = [20; 6];
+    edited.coins.gp = 999999;
+    edited.name = "Клён".into();
+    t.act(
+        &owner,
+        Dnd5eMsg::UpdateCharacter {
+            id: "locked".into(),
+            sheet: Box::new(edited),
+        },
+    );
+    let after = t.snapshot(&owner, None).characters.hero(0).sheet.clone();
+    assert_eq!(after.name, "Клён");
+    assert_eq!(after.base, before.base);
+    assert_eq!(after.method, before.method);
+    assert_eq!(after.coins, before.coins);
+}
+
+#[test]
 fn combat_movement_counts_hex_steps_and_persists_hero_speed_budget() {
     use rustforge_protocol::GridKind;
 
@@ -3498,7 +3604,7 @@ fn combat_movement_counts_hex_steps_and_persists_hero_speed_budget() {
     sheet.lineage = "wood".into();
     sheet.class = "fighter".into();
     t.act(
-        &owner,
+        MASTER_ID,
         Dnd5eMsg::UpdateCharacter {
             id: "wood-elf".into(),
             sheet: Box::new(sheet),
@@ -4356,20 +4462,6 @@ fn compendium_packs_search_and_import() {
             pack: Box::new(pack.clone()),
         },
     );
-    let errors = t.add_plugin_packs(&[PackFile {
-        id: "relics".into(),
-        label: "Реликвии".into(),
-        source: String::new(),
-        entries: vec![PackEntry {
-            id: "lamp".into(),
-            section: WikiSection::Homebrew,
-            title: "Лампа зелий".into(),
-            summary: String::new(),
-            body: "Светит зелёным.".into(),
-            system: Default::default(),
-        }],
-    }]);
-    assert!(errors.is_empty());
     {
         let inner = t.lock();
         let packs = inner.wiki.packs();
@@ -4383,12 +4475,11 @@ fn compendium_packs_search_and_import() {
                 .iter()
                 .any(|p| p.id == "system-spells" && p.count > 100)
         );
-        assert_eq!((src(PackSource::Plugin), src(PackSource::World)), (1, 1));
-        // Поиск по всем пакетам с русским стеммером: «зелье» → «зелья», «Лампа зелий».
+        assert_eq!(src(PackSource::World), 1);
+        // Поиск по всем пакетам с русским стеммером: «зелье» → «зелья».
         let all = inner.wiki.search("зелье", &WikiFilter::default(), true);
         let found = rustforge_wiki::titles(&all.hits);
         assert!(found.contains(&"Болотная ведьма".to_owned()), "{found:?}");
-        assert!(found.contains(&"Лампа зелий".to_owned()), "{found:?}");
         let only = inner.wiki.search(
             "зелье",
             &WikiFilter {

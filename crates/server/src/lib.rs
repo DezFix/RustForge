@@ -21,8 +21,8 @@ use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
 pub use table::{
-    Admitted, CORE, CORE_SETTINGS, MASTER_COLOR, MASTER_NAME, MAX_FAILURES, META_PICTURE, Outbound,
-    SYSTEM, Table, Visibility, view_entry,
+    Admitted, CORE, MASTER_COLOR, MASTER_NAME, META_PICTURE, Outbound, Table, Visibility,
+    view_entry,
 };
 
 pub use rustforge_systems::Registry;
@@ -104,7 +104,6 @@ pub async fn start(config: ServerConfig, table: Arc<Table>) -> std::io::Result<S
         .route("/ws", get(ws_route))
         .route("/room", get(room_route))
         .route("/media/{name}", get(web::media))
-        .route("/plugins/{id}/{*path}", get(plugin_route))
         .route("/upload", axum::routing::post(web::upload_portrait));
     #[cfg(feature = "dev-master")]
     let app = app
@@ -142,39 +141,6 @@ async fn room_route(
     axum::extract::State(state): axum::extract::State<AppState>,
 ) -> axum::Json<rustforge_protocol::RoomInfo> {
     axum::Json(state.table.room_info())
-}
-
-/// Клиентский файл включённого плагина: скрипт для изолированного iframe
-/// или его ресурс. Файлы плагинов не секретны, но выключенные не отдаются.
-async fn plugin_route(
-    axum::extract::State(state): axum::extract::State<AppState>,
-    axum::extract::Path((id, path)): axum::extract::Path<(String, String)>,
-) -> axum::response::Response {
-    use axum::http::{StatusCode, header};
-    use axum::response::IntoResponse;
-    match state.table.plugin_file(&id, &path) {
-        Some(bytes) => {
-            let kind = match path.rsplit('.').next() {
-                Some("js") => "text/javascript; charset=utf-8",
-                Some("json") => "application/json",
-                Some("png") => "image/png",
-                Some("webp") => "image/webp",
-                Some("svg") => "image/svg+xml",
-                Some("ogg") => "audio/ogg",
-                Some("mp3") => "audio/mpeg",
-                _ => "application/octet-stream",
-            };
-            (
-                [
-                    (header::CONTENT_TYPE, kind),
-                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-                ],
-                bytes,
-            )
-                .into_response()
-        }
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
 }
 
 async fn ws_route(

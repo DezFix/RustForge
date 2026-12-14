@@ -16,8 +16,8 @@ pub mod combat;
 pub mod drawing;
 pub mod hero;
 pub mod mechanism;
-pub mod plugin;
 pub mod progress;
+pub mod settings;
 pub mod sheet;
 pub mod tables;
 pub mod travel;
@@ -276,6 +276,11 @@ pub enum ClientMsg {
         name: String,
     },
     /// Папка сцены в списке мастера (`None` — без папки).
+    EditSceneFolder {
+        campaign_id: String,
+        previous: Option<String>,
+        name: Option<String>,
+    },
     SetSceneFolder {
         scene_id: String,
         folder: Option<String>,
@@ -291,9 +296,18 @@ pub enum ClientMsg {
         id: Option<String>,
         name: String,
     },
-    /// Плагины: включение, параметры, команды (только мастер).
-    Plugin {
-        action: plugin::PluginAction,
+    /// Изменить параметр мира (только мастер).
+    SetSetting {
+        scope: String,
+        key: String,
+        #[ts(type = "unknown")]
+        value: serde_json::Value,
+    },
+    /// Генератор подземелий (только мастер): предпросмотр или новая сцена.
+    Dungeon {
+        args: settings::DungeonArgs,
+        /// `true` — только предпросмотр для формы.
+        preview: bool,
     },
     /// Удалить сцену со всем содержимым (последнюю сцену мира удалить нельзя).
     DeleteScene {
@@ -715,29 +729,13 @@ pub enum ServerMsg {
     Denied {
         reason: String,
     },
-    /// Плагины мира и значения параметров (мастеру — все установленные,
-    /// игроку — только включённые).
-    Plugins {
-        plugins: Vec<plugin::PluginInfo>,
-        settings: plugin::SettingValues,
+    /// Значения параметров мира.
+    Settings {
+        settings: settings::SettingValues,
     },
-    /// Событие серверной части плагина для его клиентского скрипта.
-    PluginEvent {
-        plugin: String,
-        #[ts(type = "unknown")]
-        event: serde_json::Value,
-    },
-    /// Предпросмотр команды плагина (только мастеру, открывшему форму).
-    PluginPreview {
-        plugin: String,
-        /// Команда кнопки, чья форма показывает предпросмотр.
-        command: String,
-        preview: plugin::PluginPreview,
-    },
-    /// Плагин упал или нарушил права (только мастеру).
-    PluginError {
-        plugin: String,
-        message: String,
+    /// Предпросмотр подземелья (только мастеру).
+    DungeonPreview {
+        preview: settings::DungeonPreview,
     },
 
     /// Событие игровой системы: ядро пересылает его как есть.
@@ -868,12 +866,9 @@ pub struct TableView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub shown_image: Option<String>,
-    /// Плагины (мастеру — все установленные, игроку — включённые).
+    /// Параметры мира.
     #[serde(default)]
-    pub plugins: Vec<plugin::PluginInfo>,
-    /// Параметры мира: ядро, система, плагины.
-    #[serde(default)]
-    pub settings: plugin::SettingValues,
+    pub settings: settings::SettingValues,
 }
 
 /// Игровая система, в которой открыт мир.
@@ -947,6 +942,8 @@ pub struct Library {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Campaign {
+    #[serde(default)]
+    pub scene_folders: Vec<String>,
     pub id: String,
     pub name: String,
     #[serde(default)]

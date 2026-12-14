@@ -1,9 +1,8 @@
 // Состояние стола на клиенте: применяет события сервера. Источник правды — сервер.
-import type { PluginPreview } from '../protocol/PluginPreview'
-import type { PluginInfo } from '../protocol/PluginInfo'
+import type { DungeonPreview } from '../protocol/DungeonPreview'
 import type { SettingValues } from '../protocol/SettingValues'
 import type { RollTable } from '../protocol/RollTable'
-import { economyOf, shopOf } from '../economy/data'
+import { economyOf, levelAfterRestOf, shopOf } from '../economy/data'
 import { asHero, type Character } from '../hero/character'
 import type { CompendiumPack } from '../protocol/CompendiumPack'
 import type { GameSystemInfo } from '../protocol/GameSystemInfo'
@@ -54,8 +53,6 @@ export interface TableLink {
   /** Загрузить картинку в мир (портрет); вернёт имя ассета или `null`. */
   uploadImage(blob: Blob, ext: string): Promise<string | null>
   readSound(asset: string): Promise<ArrayBuffer>
-  /** Клиентский файл включённого плагина (текст скрипта). */
-  pluginFile(id: string, path: string): Promise<string>
   uploadSound?(blob: Blob): Promise<string>
 }
 
@@ -69,14 +66,10 @@ export class TableState {
   me = $state<Me | null>(null)
   /** Игровая система мира; `readOnly` — почему мир открыт только для чтения. */
   gameSystem = $state<GameSystemInfo | null>(null)
-  /** Плагины мира: мастеру — все установленные, игроку — включённые. */
-  plugins = $state<PluginInfo[]>([])
-  /** Параметры мира: ядро, система, плагины. */
+  /** Параметры мира. */
   settings = $state<SettingValues>({ values: {} })
-  /** Последний предпросмотр команды плагина (форма кнопки мастера). */
-  pluginPreview = $state<{ plugin: string; command: string; preview: PluginPreview } | null>(null)
-  /** Слушатели событий серверной части плагинов (окно плагина). */
-  readonly pluginListeners = new Set<(plugin: string, event: unknown) => void>()
+  /** Последний предпросмотр генератора подземелий (форма мастера). */
+  dungeonPreview = $state<DungeonPreview | null>(null)
   /** Сцена на экране (у игрока — всегда активная). */
   scene = $state<Scene | null>(null)
   calendar = $state<Calendar | null>(null)
@@ -106,6 +99,9 @@ export class TableState {
   /** Герои целиком: игроку — свои, мастеру — все. */
   characters = $state<Character[]>([])
   chat = $state<ChatEntry[]>([])
+  rebuke = $state<{ hero: string; target: string; name: string } | null>(null)
+  whisperSound = $state(localStorage.getItem('rustforge.whisperSound') !== 'off')
+  whisperCount = $state(0)
   /** Линейки других участников (своя рисуется локально). */
   rulers = $state<Record<string, Ruler>>({})
   /** Ответ сервера на предпросмотр маршрута перетаскиваемого токена. */
@@ -114,7 +110,7 @@ export class TableState {
   notice = $state<string | null>(null)
   /** Вики: оглавление (null — ещё не запрошено), результаты поиска, открытая статья. */
   wikiCatalog = $state<ArticleMeta[] | null>(null)
-  /** Пакеты компендиумов (системы, плагинов, мира). */
+  /** Пакеты компендиумов (системы и мира). */
   wikiPacks = $state<CompendiumPack[]>([])
   wikiHits = $state<{ req: number; hits: WikiHit[]; total: number; micros: number } | null>(null)
   wikiTarget = $state<string | null>(null)
@@ -123,10 +119,12 @@ export class TableState {
   playbackReports = $state<Record<string, Extract<ServerMsg, { type: 'playbackReport' }>>>({})
   recipes = $state<Recipe[]>([])
   economyActive = $state(false)
+  /** Домашнее правило: уровень только после долгого отдыха. */
+  levelAfterRest = $state(false)
   /** Статья, которую мастер показал игрокам. */
   wikiShown = $state<Article | null>(null)
   /** Картинка, показанная всем поверх стола. */
-  shownImage = $state<string | null>(null)
+  shownImage = $state<{ asset: string } | null>(null)
   /** Бой на столе. */
   combat = $state<CombatView | null>(null)
   combatReward = $state<CombatReward | null>(null)
@@ -139,14 +137,16 @@ export class TableState {
   wikiCache = $state<Record<string, Article>>({})
   /** Шаблон области заклинания, который ставят на карту (только у себя). */
   /** `action` — действие героя из списка системы (сотворить по шаблону). */
-  areaTemplate = $state<{ area: Area; label: string; spell?: string; hero?: string; run?: unknown } | null>(null)
+  areaTemplate = $state<{ moveImage?: { source: string; key: string }; area: Area; label: string; spell?: string; hero?: string; run?: unknown } | null>(null)
   placedArea = $state<PlacedArea | null>(null)
   areaPreviewRequest = $state(0)
   areaPreview = $state<{ request: number; area: PlacedArea; targets: string[] } | null>(null)
   /** Ждём щелчка по цели: действие героя (`hero` + `action`) или атака монстра. */
   /** Призыв: существо выбрано, ждём щелчок по клетке. `run` — намерение с `$cell`. */
-  summonPick = $state<{ hero: string; label: string; choices: { id: string; name: string }[]; choice: string; run: unknown } | null>(null)
-  attackPick = $state<{ source: string; attack?: AttackChoice; hero?: string; run?: unknown } | null>(null)
+  summonPick = $state<{ knock?: boolean; hand?: { guide: boolean; cell?: [number, number] }; hero: string; label: string; choices: { id: string; name: string }[]; choice: string; run: unknown } | null>(null)
+  attackPick = $state<{ source: string; attack?: AttackChoice; hero?: string; run?: unknown
+    group?: { hero: string; spell: string; label: string; circle: number | null; max: number; repeat: boolean; ids: string[]; area?: string; center: [number, number] | null }
+  } | null>(null)
   /** КЗ и скорость токенов, как их посчитал сервер. */
   defense = $state<Record<string, TokenDefense>>({})
   /** Действия персонажей, присланные системой по запросу листа. */
@@ -213,15 +213,18 @@ export class TableState {
         this.heroes = msg.table.heroes
         this.characters = msg.table.characters.map(asHero)
         this.chat = msg.table.chat
+        this.rebuke = null
         this.combat = msg.table.combat
         this.movement = msg.table.movement
         this.monsterArt = msg.table.monsterArt ?? {}
         this.soundMix = msg.table.soundMix ?? []
         this.gameSystem = msg.table.gameSystem
-        this.shownImage = msg.table.shownImage ?? null
-        this.plugins = msg.table.plugins ?? []
+        if (this.shownImage?.asset !== msg.table.shownImage) {
+          this.shownImage = msg.table.shownImage ? { asset: msg.table.shownImage } : null
+        }
         this.settings = msg.table.settings ?? { values: {} }
         ;({ recipes: this.recipes, economyActive: this.economyActive } = economyOf(msg.table))
+        this.levelAfterRest = levelAfterRestOf(msg.table)
         break
       case 'trapTriggered':
         this.flash(`Ловушка остановила движение: ${msg.token}`)
@@ -339,6 +342,21 @@ export class TableState {
         this.characters = this.characters.filter((c) => c.id !== msg.id)
         break
       case 'chat':
+        if (msg.entry.body.kind === 'strike' && this.inCombat && !this.chat.some(e => e.id === msg.entry.id && e.body.kind === 'strike' && e.body.outcome.applied)) {
+          const hit = msg.entry.body.outcome
+          const victim = this.tokens.find(t => t.id === hit.target)
+          const attacker = this.tokens.find(t => t.id === hit.source)
+          const hero = this.characters.find(h => h.id === victim?.character)
+          if (attacker && victim && this.canMove(victim) && hit.source !== hit.target && hit.applied && hit.damage && hero?.derived.hp &&
+              hero.derived.actions.some(a => a.id === 'spell:hellish-rebuke' && !a.unavailable)) {
+            this.rebuke = { hero: hero.id, target: attacker.id, name: attacker.name }
+          }
+        }
+        if (this.me && msg.entry.body.kind === 'text' && msg.entry.author.id !== this.me.id
+          && msg.entry.audience.kind === 'whisper' && msg.entry.audience.to.includes(this.me.id)
+          && !this.chat.some((entry) => entry.id === msg.entry.id)) {
+          this.whisperCount++
+        }
         upsert(this.chat, msg.entry)
         if (this.chat.length > CHAT_LIMIT) this.chat.splice(0, this.chat.length - CHAT_LIMIT)
         break
@@ -376,6 +394,9 @@ export class TableState {
         this.recipes = msg.recipes
         this.economyActive = msg.economyActive
         break
+      case 'levelRule':
+        this.levelAfterRest = msg.levelAfterRest
+        break
       case 'wikiResults':
         // Ответ на устаревший запрос не нужен.
         if (!this.wikiHits || msg.req >= this.wikiHits.req) this.wikiHits = { req: msg.req, hits: msg.hits, total: msg.total, micros: msg.micros }
@@ -384,6 +405,7 @@ export class TableState {
         this.wikiCache[msg.article.meta.id] = msg.article
         break
       case 'combat':
+        if (!msg.combat || this.combat?.turn !== msg.combat.turn || this.combat?.round !== msg.combat.round) this.rebuke = null
         this.combat = msg.combat
         break
       case 'paused':
@@ -424,20 +446,13 @@ export class TableState {
         this.wikiShown = msg.article
         break
       case 'imageShown':
-        this.shownImage = msg.asset
+        this.shownImage = msg.asset ? { asset: msg.asset } : null
         break
-      case 'plugins':
-        this.plugins = msg.plugins
+      case 'settings':
         this.settings = msg.settings
         break
-      case 'pluginEvent':
-        for (const f of this.pluginListeners) f(msg.plugin, msg.event)
-        break
-      case 'pluginPreview':
-        this.pluginPreview = { plugin: msg.plugin, command: msg.command, preview: msg.preview }
-        break
-      case 'pluginError':
-        this.flash(msg.message)
+      case 'dungeonPreview':
+        this.dungeonPreview = msg.preview
         break
       case 'denied':
         this.flash(msg.reason)
@@ -455,21 +470,22 @@ export class TableState {
     this.monsterArt = {}
   }
 
-  /** Параметр мира (`core`, `system` или id плагина) или значение по умолчанию. */
+  /** Параметр мира (раздел `core`) или значение по умолчанию. */
   setting<T>(scope: string, key: string, fallback: T): T {
     const v = this.settings.values[scope]?.[key]
     return v === undefined || v === null ? fallback : (v as T)
-  }
-
-  /** Плагин включён и работает в этом мире. */
-  pluginOn(id: string): boolean {
-    return this.plugins.some((p) => p.id === id && p.enabled && !p.problem)
   }
 
   flash(text: string) {
     this.notice = text
     if (this.#noticeTimer) clearTimeout(this.#noticeTimer)
     this.#noticeTimer = setTimeout(() => (this.notice = null), 3500)
+  }
+
+  guideHand(token: Token) {
+    if (!this.canMove(token) || !token.character) return
+    this.attackPick = this.areaTemplate = null
+    this.summonPick = { hero: token.character, label: 'Управление рукой', choices: [], choice: '', run: null, hand: { guide: true } }
   }
 
   /** Может ли текущий участник двигать токен (сервер всё равно проверит). */
@@ -505,6 +521,17 @@ export class TableState {
     return this.combat && this.combat.sceneId === this.scene?.id ? this.combat.turn : null
   }
 
+  get shieldPrompt() {
+    if (!this.combat) return null
+    for (const e of this.chat) {
+      if (e.body.kind !== 'strike' || !e.buttons?.some(b => b.id === 'react-pass:' + this.combat?.id)) continue
+      const hit = e.body.outcome
+      const victim = this.tokens.find(t => t.id === hit.target)
+      if (victim && (this.me?.isMaster || this.canMove(victim))) return { id: e.id, name: victim.name, buttons: e.buttons }
+    }
+    return null
+  }
+
   get inCombat(): boolean {
     return !!this.combat && this.combat.sceneId === this.scene?.id
   }
@@ -534,5 +561,6 @@ function upsert<T extends { id: string | number }>(list: T[], item: T) {
 
 /** id для новых сущностей мастера (нужен заранее для отмены/повтора). */
 export function newId(): string {
-  return crypto.randomUUID().replaceAll('-', '')
+  // getRandomValues доступен и игрокам, открывшим стол по HTTP в локальной сети.
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }

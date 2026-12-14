@@ -15,12 +15,10 @@
   import { daylight } from './daylight'
   import { AMBIENT_PREFIX, ambientTracks } from './ambient'
 
-  let { scene, lights, walls, link, tab = $bindable('weather'), selectedSource = $bindable(''), weatherOn = false, only,
+  let { scene, lights, walls, link, tab = $bindable('weather'), selectedSource = $bindable(''), only,
     onClose, onLight, onWall, onChange, onAudio, onPlace, onPreview, previewId, roster, reports }: {
     scene: Scene; lights: Light[]; walls: Wall[]; link: TableLink
     tab?: 'weather' | 'sound' | 'light'; selectedSource?: string
-    /** Включён плагин «Погода» — тогда можно выбрать осадки. */
-    weatherOn?: boolean
     /** `sound` — только звук (вкладка «Звук»), `scene` — погода, свет и двери (окно «Атмосфера»). */
     only?: 'sound' | 'scene'
     onClose: () => void; onLight: (light: Light, patch: Partial<Light>) => void
@@ -124,19 +122,15 @@
     </div>
     <label class="field">Оттенок света <input type="color" aria-label="Оттенок света" value={ambience.tint} onchange={(e) => onChange({ tint: text(e) })} /></label>
     <label class="field">Тьма <input type="range" min="0" max="100" value={Math.round(scene.lighting.darkness * 100)} onchange={(e) => onChange({}, num(e) / 100)} /></label>
-    {#if weatherOn}
-      <label class="field">Погода
-        <select class="f" value={ambience.weather} onchange={(e) => {
-          const option = weatherOptions.find((item) => item.id === e.currentTarget.value)
-          if (option) onChange({ weather: option.id })
-        }}>
-          {#each weatherOptions as result (result.id)}<option value={result.id}>{result.name}</option>{/each}
-        </select>
-      </label>
-      <label class="field">Интенсивность <input type="range" min="0" max="100" value={ambience.intensity} onchange={(e) => onChange({ intensity: num(e) })} /></label>
-    {:else}
-      <p class="dim">Осадки рисует модуль «Погода». Включите его в «Управлении модулями».</p>
-    {/if}
+    <label class="field">Погода
+      <select class="f" value={ambience.weather} onchange={(e) => {
+        const option = weatherOptions.find((item) => item.id === e.currentTarget.value)
+        if (option) onChange({ weather: option.id })
+      }}>
+        {#each weatherOptions as result (result.id)}<option value={result.id}>{result.name}</option>{/each}
+      </select>
+    </label>
+    <label class="field">Интенсивность <input type="range" min="0" max="100" value={ambience.intensity} onchange={(e) => onChange({ intensity: num(e) })} /></label>
   {:else if tab === 'light'}
     <h4>Источники света</h4>
     {#each lights as light, i (light.id)}

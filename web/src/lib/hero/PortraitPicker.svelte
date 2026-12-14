@@ -58,7 +58,7 @@
     {@const on = current?.kind === 'gallery' && current.id === g.id}
     <button class="pt" class:on class:taken={!!taken} disabled={!!taken} onclick={() => onPick({ kind: 'gallery', id: g.id })}
       title={taken ? `Занят: ${taken}` : g.name}>
-      <img src="/portraits/{g.id}.webp" alt="" draggable="false" />
+      <img src="/portraits/{g.id}.webp" alt="" draggable="false" loading="lazy" />
       <span class="cap">{taken ? `занят · ${taken}` : g.name}</span>
     </button>
   {/each}

@@ -17,7 +17,7 @@ export interface TokenLook {
   barColor?: (id: string) => number
 }
 
-export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenLook, art: Promise<Texture | null> | null) {
+export function drawPiece(ctx: BoardCtx, root: Container, t: Pick<Token, 'size' | 'name' | 'color' | 'owner'>, look: TokenLook, art: Promise<Texture | null> | null) {
   clear(root)
   const cell = ctx.cell()
   const r = (t.size * cell) / 2 - Math.max(3, cell * 0.06)
@@ -64,6 +64,11 @@ export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenL
   plate.position.set(0, r + 6)
   plate.visible = ctx.names()
   root.addChild(plate)
+  return { r, cell, plate }
+}
+
+export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenLook, art: Promise<Texture | null> | null) {
+  const { r, cell } = drawPiece(ctx, root, t, look, art)
   if (shopOf(t)) {
     const coin = new Graphics()
       .circle(0, 0, r * 0.34).fill(0x342612)

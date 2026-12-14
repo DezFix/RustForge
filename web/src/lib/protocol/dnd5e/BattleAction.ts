@@ -5,4 +5,4 @@ import type { AttackChoice } from "./AttackChoice";
 /**
  * Действие в бою по правилам D&D.
  */
-export type BattleAction = { "kind": "attack", source: string, target: string, attack: AttackChoice, } | { "kind": "area", source: string, spell: string, placement: PlacedArea, } | { "kind": "previewArea", source: string, spell: string, placement: PlacedArea, request: number, } | { "kind": "applyHit", entry: number, } | { "kind": "effect", token: string, condition: string, rounds: number, } | { "kind": "endConcentration", token: string, } | { "kind": "dash", token: string, };
+export type BattleAction = { "kind": "attack", source: string, target: string, attack: AttackChoice, } | { "kind": "area", source: string, spell: string, placement: PlacedArea, } | { "kind": "moveImage", source: string, key: string, x: number, y: number, } | { "kind": "previewArea", source: string, spell: string, placement: PlacedArea, request: number, } | { "kind": "applyHit", entry: number, } | { "kind": "effect", token: string, condition: string, rounds: number, } | { "kind": "endConcentration", token: string, } | { "kind": "dash", token: string, };

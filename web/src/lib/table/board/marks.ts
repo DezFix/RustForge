@@ -87,7 +87,10 @@ export function drawArea(ctx: BoardCtx, layer: Container, grid: Grid, shape: str
   const g = new Graphics()
   const fill = { color, alpha: 0.24 }
   const stroke = { width: Math.max(2, 2 / ctx.scale()), color }
-  let labelAt = o
+  // Оставляем центр свободным для фигур, в том числе на маленьком масштабе.
+  const radius = shape === 'cube' ? len / 2 : len
+  let labelAt = { x: o.x, y: o.y - radius - 12 / ctx.scale() }
+  if (labelAt.y < 12 / ctx.scale()) labelAt.y = o.y + radius + 12 / ctx.scale()
   if (shape === 'sphere' || shape === 'cylinder') g.circle(o.x, o.y, len).fill(fill).stroke(stroke)
   else if (shape === 'cube') g.rect(o.x - len / 2, o.y - len / 2, len, len).fill(fill).stroke(stroke)
   else {

@@ -1,4 +1,4 @@
-<!-- Компендиумы: пакеты системы, плагинов и мира. Поиск идёт на сервере по
+<!-- Компендиумы: пакеты системы и мира. Поиск идёт на сервере по
      всем пакетам сразу (со словоформами) или по открытому пакету. Мастер
      загружает пакет мира из файла и переносит записи в «Мой мир». -->
 <script lang="ts">
@@ -20,7 +20,6 @@
 
   const SOURCES: { id: PackSource; name: string }[] = [
     { id: 'system', name: 'Система' },
-    { id: 'plugin', name: 'Плагины' },
     { id: 'world', name: 'Мир' },
   ]
   const LIMIT = 300
@@ -82,7 +81,7 @@
   {#if !pack && !searching}
     {#each SOURCES as s (s.id)}
       {@const list = table.wikiPacks.filter((p) => p.source === s.id)}
-      <div class="folder"><Icon name={s.id === 'system' ? 'book' : s.id === 'plugin' ? 'box' : 'map'} size={14} />{s.name}
+      <div class="folder"><Icon name={s.id === 'system' ? 'book' : 'map'} size={14} />{s.name}
         {#if s.id === 'world' && isMaster}
           <span class="sp"></span>
           <button class="b sm" onclick={() => file?.click()} title="Пакет — JSON-файл: id, label, source, entries">
@@ -100,7 +99,7 @@
           {/if}
         </div>
       {:else}
-        <p class="hint">{s.id === 'plugin' ? 'Плагинов с пакетами нет.' : s.id === 'world' ? 'Своих пакетов в мире нет.' : 'Система не принесла пакетов.'}</p>
+        <p class="hint">{s.id === 'world' ? 'Своих пакетов в мире нет.' : 'Система не принесла пакетов.'}</p>
       {/each}
     {/each}
     {#if !table.wikiCatalog}<p class="empty">Загружаем…</p>{/if}
