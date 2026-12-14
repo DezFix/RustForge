@@ -182,7 +182,8 @@ export class Play {
       const selected = slotPart || a.choices[0]?.id
       const circle = selected === undefined ? null : Number(selected)
       const level = record.sheet.level
-      const n = circle || 1
+      // Без ячейки (дар, бесплатное сотворение) — круг самого заклинания, как на сервере.
+      const n = circle || Number(/(\d+) круг/.exec(a.detail)?.[1] ?? 1)
       const limits: Record<string, number> = {
         'magic-missile': n + 2, 'scorching-ray': n + 1,
         'eldritch-blast': 1 + [5, 11, 17].filter((v) => level >= v).length,
