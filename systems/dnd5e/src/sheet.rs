@@ -84,6 +84,9 @@ pub struct Sheet {
     pub coins: Coins,
     pub cantrips: Vec<String>,
     pub spells: Vec<String>,
+    /// Дар мастера: заклинания вне списка класса и лимитов подготовки.
+    /// Раз до долгого отдыха без ячейки или ячейкой нужного круга.
+    pub granted: Vec<String>,
     /// Прибавка хитов за уровни 2+ (броски или среднее).
     pub hp_rolls: Vec<u8>,
     pub hp: HitPoints,
@@ -130,6 +133,7 @@ impl Default for Sheet {
             coins: Coins::default(),
             cantrips: Vec::new(),
             spells: Vec::new(),
+            granted: Vec::new(),
             hp_rolls: Vec::new(),
             hp: HitPoints::default(),
             slots_used: [0; 9],

@@ -163,6 +163,9 @@ pub fn assign_item_ids(items: &mut [InventoryItem]) {
     }
 }
 
+/// Сколько заклинаний мастер может даровать одному герою.
+const MAX_GRANTED: usize = 30;
+
 pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     // Только сервер.
     new.level = prev.level.clamp(1, super::MAX_LEVEL);
@@ -378,6 +381,18 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     }
     new.cantrips = cantrips;
     new.spells = spells;
+    let mut granted: Vec<String> = Vec::new();
+    for id in &new.granted {
+        if granted.len() < MAX_GRANTED
+            && !granted.contains(id)
+            && !new.cantrips.contains(id)
+            && !new.spells.contains(id)
+            && rules::spell(id).is_some()
+        {
+            granted.push(id.clone());
+        }
+    }
+    new.granted = granted;
 
     // Снаряжение: смена набора заново заполняет инвентарь.
     let kit_ok = |k: Option<u8>, n: usize| k.filter(|k| usize::from(*k) < n);

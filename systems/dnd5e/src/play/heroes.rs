@@ -249,6 +249,7 @@ impl Ctx<'_> {
             sheet.coins = old.coins;
             sheet.slots_used = old.slots_used;
             sheet.hp = old.hp;
+            sheet.granted.clone_from(&old.granted);
         }
         // Изменения листа не должны возвращать уже переданные или израсходованные предметы.
         sheet.inventory.clone_from(&old.inventory);

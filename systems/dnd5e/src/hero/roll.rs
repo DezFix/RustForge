@@ -92,6 +92,7 @@ pub fn sheet_formula(
         SheetRoll::SpellEffect { spell } => {
             let known = sheet.cantrips.contains(spell)
                 || sheet.spells.contains(spell)
+                || sheet.granted.contains(spell)
                 || sheet.background_feat.spells.contains(spell)
                 || sheet.feats.iter().any(|f| f.spells.contains(spell))
                 || rules::species(&sheet.species)

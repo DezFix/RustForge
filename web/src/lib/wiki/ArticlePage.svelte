@@ -103,14 +103,21 @@
     const c = table.character(id)
     const sp = u.spell ? findSpell(u.spell) : undefined
     if (!c || !sp) return
-    if (!sp.classes.includes(c.sheet.class)) {
-      table.flash(`«${sp.name}» нет в списке заклинаний класса героя.`)
-      return
-    }
     const kind = sp.level === 0 ? 'cantrips' : 'spells'
-    if (c.sheet[kind].includes(sp.id)) return table.flash('Это заклинание уже у героя.')
-    new HeroActions(table, link).edit(c, { [kind]: [...c.sheet[kind], sp.id] })
-    table.flash(`«${sp.name}» — герою ${c.sheet.name}. Лишнее сервер отбросит по лимиту подготовки.`)
+    if (c.sheet[kind].includes(sp.id) || c.sheet.granted.includes(sp.id)) return table.flash('Это заклинание уже у героя.')
+    const sc = c.derived.spellcasting
+    const fits = !!sc && sp.classes.includes(c.sheet.class)
+      && (sp.level === 0 ? c.sheet.cantrips.length < sc.cantripsMax : sp.level <= sc.maxLevel && c.sheet.spells.length < sc.preparedMax)
+    if (fits) {
+      new HeroActions(table, link).edit(c, { [kind]: [...c.sheet[kind], sp.id] })
+      table.flash(`«${sp.name}» — герою ${c.sheet.name}.`)
+    } else if (table.me?.isMaster) {
+      // Дар мастера: вне списка класса и лимитов, раз до долгого отдыха без ячейки.
+      new HeroActions(table, link).edit(c, { granted: [...c.sheet.granted, sp.id] })
+      table.flash(`«${sp.name}» — дар мастера герою ${c.sheet.name}: раз до долгого отдыха без ячейки.`)
+    } else {
+      table.flash(sp.classes.includes(c.sheet.class) ? `«${sp.name}» герою пока не подготовить: круг или лимит.` : `«${sp.name}» нет в списке заклинаний класса героя.`)
+    }
   }
 
   function roll() {

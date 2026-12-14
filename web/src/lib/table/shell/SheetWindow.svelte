@@ -7,7 +7,7 @@
   import { HeroActions } from '../../hero/heroes'
   import LevelUp from '../../hero/LevelUp.svelte'
   import RestDialog from '../../hero/RestDialog.svelte'
-  import { srd } from '../../hero/srd'
+  import { findSpell, srd } from '../../hero/srd'
   import type { TableLink, TableState } from '../state.svelte'
   import SystemSheet from '../../sheet/SystemSheet.svelte'
   import { fill, type SheetAct } from '../../sheet/layout'
@@ -91,6 +91,14 @@
     {#if activeEffects.length}
       <div class="active-effects">{activeEffects.join(' · ')}</div>
     {/if}
+    {#if c.sheet.granted?.length}
+      <div class="active-effects" title="Дар мастера: раз до долгого отдыха без ячейки или ячейкой нужного круга">Дар мастера:
+        {#each c.sheet.granted as id (id)}
+          <span class="gift">{findSpell(id)?.name ?? id}{#if isMaster}<button class="x" title="Забрать дар" aria-label="Забрать дар"
+            onclick={() => new HeroActions(table, link).edit(c, { granted: c.sheet.granted.filter((g) => g !== id) })}>×</button>{/if}</span>
+        {/each}
+      </div>
+    {/if}
     {#if transformed && beast}
       {@const token = transformed}
       <div class="active-effects">
@@ -120,4 +128,7 @@
   .sp { flex: 1; }
   .none { padding: 16px; color: var(--dim); }
   .main { flex: 1; min-height: 0; position: relative; overflow: auto; }
+  .gift { margin-left: 6px; color: var(--brass); }
+  .gift .x { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0 2px; }
+  .gift .x:hover { color: var(--ember, #e0763a); }
 </style>

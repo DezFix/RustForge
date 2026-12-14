@@ -42,6 +42,11 @@ backgroundFeat: FeatPick,
  */
 classKit: number | null, backgroundKit: number | null, inventory: Array<InventoryItem>, coins: Coins, cantrips: Array<string>, spells: Array<string>, 
 /**
+ * Дар мастера: заклинания вне списка класса и лимитов подготовки.
+ * Раз до долгого отдыха без ячейки или ячейкой нужного круга.
+ */
+granted: Array<string>, 
+/**
  * Прибавка хитов за уровни 2+ (броски или среднее).
  */
 hpRolls: Array<number>, hp: HitPoints, 

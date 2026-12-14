@@ -408,7 +408,8 @@ pub(crate) fn area_rule(id: &str) -> Option<AreaRule> {
             });
         }
         // Зоны: действуют при появлении, входе и в начале или конце хода ([`zone`]).
-        _ if zone(id).is_some() => {
+        // Форму стены или своей зоны задаёт рецепт.
+        _ if zone(id).is_some() && crate::magic::recipe(id).is_none_or(|r| r.area.is_none()) => {
             let (shape, feet, range, rounds) = match id {
                 "cloudkill" => (Sphere, 20, 120, 100),
                 "moonbeam" => (Cylinder, 5, 120, 10),
@@ -645,13 +646,16 @@ fn recipe_zone(id: &str) -> Option<Zone> {
     })
 }
 
-/// «Посвящённый в магию» даёт одно бесплатное применение до долгого отдыха.
+/// «Посвящённый в магию» и дар мастера дают одно бесплатное применение
+/// до долгого отдыха.
 pub(crate) fn free_initiate(s: &Sheet, sp: &crate::srd::Spell) -> bool {
-    sp.level == 1
-        && (s.background_feat.spells.contains(&sp.id)
-            || s.feats
-                .iter()
-                .any(|f| f.feat == "magic-initiate" && f.spells.contains(&sp.id)))
+    sp.level >= 1
+        && ((sp.level == 1
+            && (s.background_feat.spells.contains(&sp.id)
+                || s.feats
+                    .iter()
+                    .any(|f| f.feat == "magic-initiate" && f.spells.contains(&sp.id))))
+            || s.granted.contains(&sp.id))
         && !s
             .resources_spent
             .contains_key(&format!("initiate:{}", sp.id))
@@ -683,6 +687,7 @@ pub fn known_spells(s: &Sheet) -> Vec<String> {
         .chain(&s.background_feat.spells)
         .chain(s.feats.iter().flat_map(|f| &f.spells))
         .chain(&lineage)
+        .chain(&s.granted)
     {
         if !out.contains(id) {
             out.push(id.clone());
@@ -917,6 +922,13 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         }
         if area.is_some() {
             detail.push("область".into());
+        }
+        if s.granted.contains(&sp.id) {
+            detail.push(if free_initiate(s, sp) {
+                "дар мастера".into()
+            } else {
+                "дар мастера · до долгого отдыха".into()
+            });
         }
         let cost = spell_cost(sp);
         detail.extend(cost_note(cost).map(str::to_owned));
