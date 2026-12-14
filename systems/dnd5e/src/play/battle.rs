@@ -1582,6 +1582,7 @@ impl Ctx<'_> {
         }
         spell_targets::sync_budgets(inner, &mut edits);
         walls::sweep(inner, &mut edits);
+        super::summons::sweep(inner, &mut edits);
         self.commit_changes(inner, edits, records, updated, false)
     }
 }
@@ -2211,7 +2212,7 @@ pub(crate) fn recall(w: &World, source: &str, id: &str) -> Option<u8> {
     (c.spell == sp.name).then_some(c.level)
 }
 
-fn start_concentration(
+pub(crate) fn start_concentration(
     world: &World,
     edits: &mut Changes,
     source: &str,
@@ -2298,15 +2299,25 @@ fn pay_spell(
     }
 }
 
-fn spend_initiate(world: &World, edits: &mut Changes, index: usize, sp: &crate::srd::Spell) {
+pub(crate) fn spend_initiate(
+    world: &World,
+    edits: &mut Changes,
+    index: usize,
+    sp: &crate::srd::Spell,
+) {
     let mut hero = edits
         .heroes
         .get(&index)
         .map(parse_hero)
         .unwrap_or_else(|| world.hero(index));
-    hero.sheet
-        .resources_spent
-        .insert(format!("initiate:{}", sp.id), 1);
+    if hero.sheet.granted.contains(&sp.id) {
+        // Дар мастера одноразовый.
+        hero.sheet.granted.retain(|id| id != &sp.id);
+    } else {
+        hero.sheet
+            .resources_spent
+            .insert(format!("initiate:{}", sp.id), 1);
+    }
     hero.derived.actions = crate::casting::hero_actions(&hero.sheet, &hero.derived);
     edits.heroes.insert(index, hero_record(&hero));
 }

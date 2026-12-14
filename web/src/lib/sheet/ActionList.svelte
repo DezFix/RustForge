@@ -7,7 +7,7 @@
   import { dragSlot } from '../table/shell/play.svelte'
   import type { SheetAct } from './layout'
 
-  let { actor, acts, groups, readOnly = false, onUse, titles = true }: {
+  let { actor, acts, groups, readOnly = false, onUse, titles = true, by = 'cost' }: {
     actor: string
     acts: SheetAct[]
     /** Разделы по порядку; пусто — один список без разделов. */
@@ -16,10 +16,23 @@
     /** Нет — список только для просмотра и перетаскивания в хотбар. */
     onUse?: (a: SheetAct) => void
     titles?: boolean
+    /** Разделы: по ресурсу хода или по кругу заклинания. */
+    by?: 'cost' | 'circle'
   } = $props()
+
+  /** Круг из подписи системы: «заговор», «3 круг · …». */
+  const circle = (a: SheetAct) => (/^заговор/.test(a.detail) ? 0 : Number(/^(\d) круг/.exec(a.detail)?.[1] ?? 99))
 
   const sections = $derived.by(() => {
     const visible = groups.length ? acts.filter((a) => groups.some((g) => g.id === a.group)) : acts
+    if (by === 'circle') {
+      const levels = [...new Set(visible.map(circle))].sort((a, b) => a - b)
+      return levels.map((l) => ({
+        id: String(l),
+        label: l === 0 ? 'Заговоры' : l === 99 ? 'Прочее' : `${l} круг`,
+        list: visible.filter((a) => circle(a) === l),
+      }))
+    }
     if (visible.length && visible.every((a) => ['action', 'bonus', 'reaction'].includes(a.cost ?? ''))) {
       return [
         { id: 'action', label: 'Действие' },

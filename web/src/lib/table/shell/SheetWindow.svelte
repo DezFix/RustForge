@@ -92,7 +92,7 @@
       <div class="active-effects">{activeEffects.join(' · ')}</div>
     {/if}
     {#if c.sheet.granted?.length}
-      <div class="active-effects" title="Дар мастера: раз до долгого отдыха без ячейки или ячейкой нужного круга">Дар мастера:
+      <div class="active-effects" title="Дар мастера: одно применение без ячейки, потом заклинание пропадает">Дар мастера:
         {#each c.sheet.granted as id (id)}
           <span class="gift">{findSpell(id)?.name ?? id}{#if isMaster}<button class="x" title="Забрать дар" aria-label="Забрать дар"
             onclick={() => new HeroActions(table, link).edit(c, { granted: c.sheet.granted.filter((g) => g !== id) })}>×</button>{/if}</span>

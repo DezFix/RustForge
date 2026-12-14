@@ -425,7 +425,7 @@
   function openActions(token: Token) {
     const hero = table.character(token.character)
     const title = `Действия: ${hero?.name || token.name}`
-    ui.windows.open(`actions:${hero ? hero.id : token.id}`, 'actions', title, hero ? { hero: hero.id } : { token: token.id }, { w: 380, h: 480 })
+    ui.windows.open(`actions:${hero ? hero.id : token.id}`, 'actions', title, hero ? { hero: hero.id } : { token: token.id }, { w: 430, h: 600 })
   }
 
   function openTokenSettings(token: Token) {

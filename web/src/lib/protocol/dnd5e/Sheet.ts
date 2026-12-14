@@ -43,7 +43,7 @@ backgroundFeat: FeatPick,
 classKit: number | null, backgroundKit: number | null, inventory: Array<InventoryItem>, coins: Coins, cantrips: Array<string>, spells: Array<string>, 
 /**
  * Дар мастера: заклинания вне списка класса и лимитов подготовки.
- * Раз до долгого отдыха без ячейки или ячейкой нужного круга.
+ * Одно применение без ячейки, после него заклинание пропадает.
  */
 granted: Array<string>, 
 /**

@@ -686,6 +686,9 @@ impl World {
                 for (&(si, _), token) in &edits.tokens {
                     store.save_token(&self.scenes[si].scene.id, token)?;
                 }
+                for (_, id) in &edits.removed_tokens {
+                    store.delete_token(id)?;
+                }
                 for hero in edits.heroes.values() {
                     store.save_character(&hero.id, hero)?;
                 }
@@ -803,6 +806,18 @@ impl World {
                 },
             ));
         }
+        // После правок по индексам: удаление сдвигает токены сцены.
+        for (si, id) in edits.removed_tokens {
+            let scene = &mut self.scenes[si];
+            scene.tokens.retain(|t| t.id != id);
+            send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::TokenRemove {
+                    scene_id: scene.scene.id.clone(),
+                    id,
+                },
+            ));
+        }
         let has_heroes = !edits.heroes.is_empty();
         for (i, hero) in edits.heroes {
             self.characters[i] = hero.clone();
@@ -892,6 +907,8 @@ pub struct Changes {
     pub added_walls: Vec<(usize, Wall)>,
     /// Убрать стены сцены по id.
     pub removed_walls: Vec<(usize, String)>,
+    /// Убрать токены по id (призванные существа после конца заклинания).
+    pub removed_tokens: Vec<(usize, String)>,
     pub objects: Vec<(usize, SceneObject)>,
     pub tokens: HashMap<(usize, usize), Token>,
     pub heroes: HashMap<usize, ActorRecord>,

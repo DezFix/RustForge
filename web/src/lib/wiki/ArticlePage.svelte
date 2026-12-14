@@ -112,9 +112,9 @@
       new HeroActions(table, link).edit(c, { [kind]: [...c.sheet[kind], sp.id] })
       table.flash(`«${sp.name}» — герою ${c.sheet.name}.`)
     } else if (table.me?.isMaster) {
-      // Дар мастера: вне списка класса и лимитов, раз до долгого отдыха без ячейки.
+      // Дар мастера: вне списка класса и лимитов, одно применение без ячейки.
       new HeroActions(table, link).edit(c, { granted: [...c.sheet.granted, sp.id] })
-      table.flash(`«${sp.name}» — дар мастера герою ${c.sheet.name}: раз до долгого отдыха без ячейки.`)
+      table.flash(`«${sp.name}» — дар мастера герою ${c.sheet.name}: одно применение без ячейки.`)
     } else {
       table.flash(sp.classes.includes(c.sheet.class) ? `«${sp.name}» герою пока не подготовить: круг или лимит.` : `«${sp.name}» нет в списке заклинаний класса героя.`)
     }

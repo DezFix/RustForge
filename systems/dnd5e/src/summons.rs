@@ -57,7 +57,24 @@ const RULES: &[SummonRule] = &[
         ritual: true,
         count: 1,
     },
+    // Дух дракона: хиты 50 + 10 за круг выше 5-го, держится концентрацией.
+    SummonRule {
+        spell: "summon-dragon",
+        creatures: &["draconic-spirit"],
+        range: 60,
+        minutes: Some(60),
+        ritual: false,
+        count: 1,
+    },
 ];
+
+/// Хиты призванного существа с учётом круга ячейки.
+pub fn hit_points(spell: &str, base: u16, circle: u8) -> u16 {
+    match spell {
+        "summon-dragon" => base + 10 * u16::from(circle.saturating_sub(5)),
+        _ => base,
+    }
+}
 
 pub fn rule(spell: &str) -> Option<&'static SummonRule> {
     RULES

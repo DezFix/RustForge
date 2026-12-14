@@ -55,7 +55,6 @@
     link.send({ type: 'chatButton', entry: e.id, button: b.id, tokens: b.targets && target ? [target.id] : [] })
   }
 
-  let openedRules = $state<number | null>(null)
   let text = $state('')
   let list: HTMLDivElement
 
@@ -118,7 +117,7 @@
       {@const tag = audienceTag(e)}
       {@const spell = findSpell(e.buttons?.find(b => b.id.startsWith('spell-rules:'))?.id.slice(12) ?? '')}
       {@const pending = spell && e.buttons?.some(b => b.id === 'spell-close')}
-      {@const buttons = (e.buttons ?? []).filter((b) => canPress(e, b))}
+      {@const buttons = (e.buttons ?? []).filter((b) => !b.id.startsWith('spell-rules:') && canPress(e, b))}
       <div class="ev">
         <div class="who">
           <span class="dot" style="--c:{e.author.color}">{initial(e.author.name)}</span>
@@ -186,21 +185,14 @@
         {/if}
         {#if spell}
           <div class="muted">{spell.range} · {spell.duration}</div>
-          {#if openedRules === e.id}
-            <div class="txt">{spell.time} · {spell.components}</div>
-            <div class="txt" style="white-space:pre-line">{(spell.text || spell.summary).replace(/\*\*|_/g, '')}</div>
-          {:else if pending}
+          {#if pending}
             <div class="txt">{spell.summary}</div>
           {/if}
         {/if}
         {#if buttons.length}
           <div class="acts">
             {#each buttons as b (b.id)}
-              {#if b.id.startsWith('spell-rules:')}
-                <button onclick={() => openedRules = openedRules === e.id ? null : e.id}>{openedRules === e.id ? 'Свернуть' : 'Правила'}</button>
-              {:else}
-                <button onclick={() => press(e, b)}>{b.label}</button>
-              {/if}
+              <button onclick={() => press(e, b)}>{b.label}</button>
             {/each}
             {#if pending && e.author.id !== table.me?.id && (meIsMaster || e.author.id !== 'master')}
               <button onclick={() => { audience = meIsMaster ? { mode: 'whisper', to: e.author.id } : { mode: 'master', to: '' }; list.parentElement?.querySelector<HTMLTextAreaElement | HTMLInputElement>('.say textarea, .say input')?.focus() }}>{meIsMaster ? 'Ответить шёпотом' : 'Уточнить у мастера'}</button>

@@ -236,7 +236,8 @@ fn srd_content_is_complete() {
     let catalog = w.catalog(false);
     let count = |section: WikiSection| catalog.iter().filter(|m| m.section == section).count();
     assert_eq!(count(WikiSection::Spells), 339, "заклинания SRD 5.2.1");
-    assert_eq!(count(WikiSection::Monsters), 330, "существа SRD 5.2.1");
+    // 330 существ бестиария SRD 5.2.1 и дух из «Призыва дракона».
+    assert_eq!(count(WikiSection::Monsters), 331, "существа SRD 5.2.1");
     assert_eq!(
         count(WikiSection::MagicItems),
         258,

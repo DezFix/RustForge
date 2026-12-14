@@ -4,7 +4,7 @@
 //! какого срока его призвал. Токен хранится в сцене, поэтому призыв
 //! восстанавливается при повторном открытии мира.
 
-use super::battle::{NO_TOKEN, known_spell, spend_cast_slot};
+use super::battle::{NO_TOKEN, known_spell, spend_cast_slot, spend_initiate, start_concentration};
 use super::*;
 use crate::rules;
 use crate::summons::{SUMMON, Summon, SummonRule};
@@ -36,11 +36,13 @@ impl Ctx<'_> {
             return Err(format!("«{}» не призывает такое существо.", spell.name));
         }
         let m = crate::summons::creature(creature).ok_or("Такого существа нет в бестиарии.")?;
+        // Дар мастера и «Посвящённый в магию» творят без ячейки.
         let slot = if ritual {
             None
         } else {
-            crate::casting::slot_for(&c.sheet, &c.derived, spell.level)?
+            crate::casting::spell_slot(&c.sheet, &c.derived, spell, None)?
         };
+        let hp = crate::summons::hit_points(rule.spell, m.hp, slot.unwrap_or(spell.level));
         super::battle::check_slot_turn(&inner, hero, slot)?;
         let (si, ti) = inner.find_token(source).ok_or(NO_TOKEN)?;
         let scene = &inner.scenes[si];
@@ -147,8 +149,8 @@ impl Ctx<'_> {
         resources.insert(
             HP.to_owned(),
             TokenHp {
-                current: m.hp,
-                max: m.hp,
+                current: hp,
+                max: hp,
                 temp: 0,
             },
         );
@@ -205,7 +207,12 @@ impl Ctx<'_> {
         }
         inner.scenes[si].tokens.extend(tokens.iter().cloned());
         let mut edits = Changes::default();
-        spend_cast_slot(&inner, &mut edits, slot.map(|l| (i, l)));
+        if slot.is_none() && !ritual && spell.level > 0 {
+            spend_initiate(&inner, &mut edits, i, spell);
+        } else {
+            spend_cast_slot(&inner, &mut edits, slot.map(|l| (i, l)));
+        }
+        start_concentration(&inner, &mut edits, source, spell, slot);
         let how = if ritual {
             " ритуалом".to_owned()
         } else {
@@ -283,5 +290,57 @@ impl Ctx<'_> {
             },
         ));
         Ok(())
+    }
+}
+
+/// Существа заклинаний с концентрацией исчезают, когда призыватель её теряет.
+pub(super) fn sweep(w: &World, edits: &mut Changes) {
+    let focus = |si: usize, ti: usize| {
+        edits
+            .tokens
+            .get(&(si, ti))
+            .unwrap_or(&w.scenes[si].tokens[ti])
+            .concentration
+            .as_ref()
+            .map(|c| c.spell.clone())
+    };
+    let mut gone = Vec::new();
+    for (si, sd) in w.scenes.iter().enumerate() {
+        for t in &sd.tokens {
+            let Some(s) = t.system.get::<Summon>(SUMMON) else {
+                continue;
+            };
+            if !rules::spell(&s.spell).is_some_and(|sp| sp.concentration) {
+                continue;
+            }
+            let held = w.scenes.iter().enumerate().any(|(ci, cd)| {
+                cd.tokens.iter().enumerate().any(|(cti, c)| {
+                    c.character.as_deref() == Some(s.hero.as_str())
+                        && focus(ci, cti).is_some_and(|f| f == s.spell_name)
+                })
+            });
+            if !held {
+                gone.push((si, t.id.clone()));
+            }
+        }
+    }
+    for (si, id) in gone {
+        let mut combat = edits.combat.clone().or_else(|| w.combat.clone());
+        if let Some(c) = combat.as_mut()
+            && let Some(pos) = c.order.iter().position(|x| x.token == id)
+        {
+            // Чей сейчас ход — того не убираем посреди хода.
+            if pos == c.turn {
+                continue;
+            }
+            c.order.remove(pos);
+            if pos < c.turn {
+                c.turn -= 1;
+            }
+            edits.combat = combat;
+        }
+        if !edits.removed_tokens.iter().any(|(_, x)| *x == id) {
+            edits.removed_tokens.push((si, id));
+        }
     }
 }

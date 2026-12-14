@@ -646,16 +646,22 @@ fn recipe_zone(id: &str) -> Option<Zone> {
     })
 }
 
-/// «Посвящённый в магию» и дар мастера дают одно бесплатное применение
-/// до долгого отдыха.
+/// Дар мастера: одно применение без ячейки, после него заклинание пропадает.
+pub(crate) fn gift(s: &Sheet, sp: &crate::srd::Spell) -> bool {
+    s.granted.contains(&sp.id)
+}
+
+/// «Посвящённый в магию» даёт одно бесплатное применение до долгого отдыха;
+/// дар мастера — одно применение вообще.
 pub(crate) fn free_initiate(s: &Sheet, sp: &crate::srd::Spell) -> bool {
-    sp.level >= 1
-        && ((sp.level == 1
-            && (s.background_feat.spells.contains(&sp.id)
-                || s.feats
-                    .iter()
-                    .any(|f| f.feat == "magic-initiate" && f.spells.contains(&sp.id))))
-            || s.granted.contains(&sp.id))
+    if gift(s, sp) {
+        return sp.level >= 1;
+    }
+    sp.level == 1
+        && (s.background_feat.spells.contains(&sp.id)
+            || s.feats
+                .iter()
+                .any(|f| f.feat == "magic-initiate" && f.spells.contains(&sp.id)))
         && !s
             .resources_spent
             .contains_key(&format!("initiate:{}", sp.id))
@@ -667,7 +673,7 @@ pub(crate) fn spell_slot(
     sp: &crate::srd::Spell,
     requested: Option<u8>,
 ) -> Result<Option<u8>, String> {
-    if requested.unwrap_or(0) == 0 && free_initiate(s, sp) {
+    if gift(s, sp) || (requested.unwrap_or(0) == 0 && free_initiate(s, sp)) {
         return Ok(None);
     }
     chosen_slot(s, d, sp.level, requested)
@@ -923,12 +929,8 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         if area.is_some() {
             detail.push("область".into());
         }
-        if s.granted.contains(&sp.id) {
-            detail.push(if free_initiate(s, sp) {
-                "дар мастера".into()
-            } else {
-                "дар мастера · до долгого отдыха".into()
-            });
+        if gift(s, sp) {
+            detail.push("дар мастера · один раз".into());
         }
         let cost = spell_cost(sp);
         detail.extend(cost_note(cost).map(str::to_owned));
@@ -973,8 +975,11 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
                 crate::summons::choices(rule)
             } else if sp.level > 0 {
                 let free = free_initiate(s, sp);
+                let only_free = gift(s, sp);
                 (0..=9)
-                    .filter(|&l| (l == 0 && free) || (l >= sp.level && free_slots(s, d, l) > 0))
+                    .filter(|&l| {
+                        (l == 0 && free) || (!only_free && l >= sp.level && free_slots(s, d, l) > 0)
+                    })
                     .map(|l| ActionChoice {
                         id: l.to_string(),
                         name: if l == 0 {
