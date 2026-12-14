@@ -61,6 +61,7 @@
   import type { MonsterToken } from '../protocol/MonsterToken'
   import { cellCenter, fitCells, type Pt } from './grid'
   import { newId, type TableLink, type TableState } from './state.svelte'
+  import { reader } from '../sheet/reader'
   import { knownSpells, automatedAreas } from './battle'
   import { LAYERS, TableUi, type ToolDef } from './ui.svelte'
   import { Play } from './shell/play.svelte'
@@ -441,6 +442,7 @@
     ui.windows.open('request', 'request', 'Запросить бросок', { heroes: hero ? [hero] : [] }, { w: 360, h: 440 })
   }
 
+  reader.open = (id) => (table.wikiTarget = id)
   function openArticle(id: string, _kind: 'article' | 'item' = 'article') {
     const title = table.wikiCatalog?.find((a) => a.id === id)?.title ?? 'Статья'
     // Ссылки внутри статьи листают то же окно, а не плодят новые.

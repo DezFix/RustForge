@@ -6,6 +6,7 @@
   import type { SheetGroup } from '../protocol/SheetGroup'
   import { dragSlot } from '../table/shell/play.svelte'
   import type { SheetAct } from './layout'
+  import { articleOf, reader } from './reader'
 
   let { actor, acts, groups, readOnly = false, onUse, titles = true, by = 'cost' }: {
     actor: string
@@ -60,7 +61,7 @@
       <div class="r" class:off={!!a.unavailable} title={a.unavailable ?? 'Перетащите в хотбар'} draggable="true"
         ondragstart={(e) => dragSlot(e, { kind: 'action', hero: actor, action: a.id, name: a.name })} role="listitem">
         <Icon name={icon(a)} size={16} />
-        <span class="n">{a.name}<small>{a.detail}{a.unavailable ? ` · ${a.unavailable}` : ''}</small></span>
+        <span class="n">{#if articleOf(a.id) && reader.open}<button class="read" onclick={() => reader.open?.(articleOf(a.id) ?? '')} title="Прочитать заклинание">{a.name}</button>{:else}{a.name}{/if}<small>{a.detail}{a.unavailable ? ` · ${a.unavailable}` : ''}</small></span>
         {#if onUse}
           {@const circles = a.group === 'spell' && (a.aim !== 'cell' || a.verb === 'Переместиться') ? a.choices : []}
           {@const key = actor + ':' + a.id}
@@ -86,4 +87,6 @@
   .r.off .n { opacity: .6; }
   .n { flex: 1; min-width: 0; }
   .n small { display: block; color: var(--dim); font-size: 11.5px; }
+  .read { all: unset; cursor: pointer; border-bottom: 1px dotted var(--dim); }
+  .read:hover { color: var(--brass); border-color: var(--brass); }
 </style>
