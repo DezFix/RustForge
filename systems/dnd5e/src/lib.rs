@@ -403,6 +403,10 @@ impl GameSystem for Dnd5e {
                 && !matches!(token.health.as_deref(), Some("Мёртв" | "Стабилен")))
     }
 
+    fn new_token(&self, world: &World, token: &mut Token) {
+        play::merchant_shop(world, token);
+    }
+
     fn mask_token(&self, token: &mut Token) {
         // Хиты чужих токенов игрокам — словом; точные значения ядро уберёт.
         if token.owner.is_none()

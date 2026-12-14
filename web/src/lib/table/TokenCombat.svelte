@@ -23,6 +23,8 @@
   const stat = $derived(beast || token.stat)
   const monster = $derived(stat ? table.wikiCache[`monster/${stat}`]?.use.token : undefined)
   /** Атаки НПЦ мастера — из его заготовки (игрокам заготовки не приходят). */
+  const npcSpells = $derived(beast ? [] : ((table.templates.find((x) => x.id === token.template)?.npc?.data as Partial<NpcSheet> | undefined)?.spells ?? []))
+  const spellTitle = (id: string) => table.wikiCatalog?.find((a) => a.id === `spell/${id}` || a.id === id)?.title ?? id
   const npcAttacks = $derived(beast ? [] : ((table.templates.find((x) => x.id === token.template)?.npc?.data as Partial<NpcSheet> | undefined)?.attacks ?? []))
   const hero = $derived(table.character(token.character))
   // КЗ и скорость считает сервер: спрашиваем при каждом изменении токена.
@@ -162,6 +164,17 @@
         <button class="atk" onclick={() => attack(a)} title={a.bonus !== null && a.damage ? 'Выбрать цель' : 'Бросить попадание и урон'}>
           <span class="an">{a.name}</span>
           <span class="dim small">{a.bonus !== null ? sign(a.bonus) : a.save ?? ''}{a.damage ? ` · ${a.damage}` : ''}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if isMaster && npcSpells.length}
+    <div class="orn"></div>
+    <div class="atks">
+      {#each npcSpells as id (id)}
+        <button class="atk" onclick={() => (table.wikiTarget = id.includes('/') ? id : `spell/${id}`)} title="Открыть заклинание">
+          <span class="an">{spellTitle(id)}</span>
+          <span class="dim small">заклинание</span>
         </button>
       {/each}
     </div>

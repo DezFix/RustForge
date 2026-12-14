@@ -857,3 +857,39 @@ fn storage_error(error: anyhow::Error) -> String {
     tracing::error!("не удалось сохранить операцию экономики: {error:#}");
     "Не удалось сохранить операцию.".into()
 }
+
+/// Токен с заготовки торговца сразу становится лавкой с товарами заготовки.
+pub(crate) fn merchant_shop(world: &World, token: &mut Token) {
+    if shop_of(token).is_some() || token.character.is_some() || token.owner.is_some() {
+        return;
+    }
+    let Some(sheet) = crate::npc::NpcSheet::of_token(&world.templates, token) else {
+        return;
+    };
+    if !sheet.merchant {
+        return;
+    }
+    let offers = sheet
+        .goods
+        .iter()
+        .filter_map(|g| {
+            let item = world.item_from_article(MASTER_ID, &g.article).ok()?;
+            let price = if g.price > 0 {
+                g.price
+            } else {
+                item.cost.as_deref().map_or(0, crate::npc::copper)
+            };
+            Some(Offer {
+                stock: Stock {
+                    article: g.article.clone(),
+                    name: item.name,
+                    quantity: g.quantity.min(MAX_STOCK),
+                },
+                price: price.min(MAX_PRICE),
+                payout: None,
+                used: Vec::new(),
+            })
+        })
+        .collect();
+    set_shop(token, Some(&Shop { offers }));
+}

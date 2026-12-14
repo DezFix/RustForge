@@ -209,6 +209,10 @@ pub trait GameSystem: Send + Sync {
     /// Данные системы на токене глазами игрока (у D&D — запас магазина).
     fn mask_token(&self, token: &mut Token);
 
+    /// Новый токен собран: система дополняет его своими данными (у D&D —
+    /// лавка торговца из заготовки).
+    fn new_token(&self, _world: &World, _token: &mut Token) {}
+
     /// Объект глазами игрока: `false` — игрок его не видит (у D&D — тайный сундук).
     fn mask_object(&self, object: &mut SceneObject) -> bool;
 

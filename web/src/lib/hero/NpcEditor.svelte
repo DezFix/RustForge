@@ -6,6 +6,8 @@
   import Cropper from './Cropper.svelte'
   import Medallion from './Medallion.svelte'
   import type { NpcAttack } from '../protocol/dnd5e/NpcAttack'
+  import type { NpcGood } from '../protocol/dnd5e/NpcGood'
+  import { srd } from './srd'
   import type { NpcSheet } from '../protocol/dnd5e/NpcSheet'
   import type { TokenTemplate, TableLink, TableState } from '../table/state.svelte'
   import { npcPortrait } from './npc'
@@ -34,6 +36,9 @@
   let ac = $state(10)
   let attacks = $state<NpcAttack[]>([])
   let notes = $state('')
+  let spells = $state<string[]>([])
+  let merchant = $state(false)
+  let goods = $state<NpcGood[]>([])
   let loaded = $state('')
 
   /** Поля — из сохранённой заготовки (при открытии и после ответа сервера). */
@@ -48,6 +53,9 @@
     hp = t?.npc?.resources?.hp?.max ?? 10
     ac = sheet.ac || 10
     attacks = (sheet.attacks ?? []).map((a) => ({ ...a }))
+    spells = [...(sheet.spells ?? [])]
+    merchant = !!sheet.merchant
+    goods = (sheet.goods ?? []).map((g) => ({ ...g }))
     notes = t?.npc?.notes ?? ''
   }
   $effect(() => {
@@ -106,6 +114,44 @@
   function addAttack() {
     attacks.push({ name: '', bonus: 3, damage: '1d6+1', kind: '', range: 0 })
   }
+  /** Готовые атаки: оружие SRD и атаки выбранного существа бестиария. */
+  const readyAttacks = $derived([
+    ...(monster?.attacks ?? []).filter((m) => m.bonus !== null && m.damage).map((m) => ({ name: m.name, bonus: m.bonus ?? 0, damage: m.damage ?? '', kind: '', range: 0, from: 'бестиарий' })),
+    ...srd.items.filter((i) => i.weapon).map((i) => ({
+      name: i.name, bonus: 3, damage: `${i.weapon!.damage}+1`, kind: i.weapon!.damageType,
+      range: i.weapon!.ranged ? Number(/\d+/.exec(i.weapon!.range ?? '')?.[0] ?? 80) : 0, from: 'оружие',
+    })),
+  ])
+  let attackQuery = $state('')
+  function addReadyAttack() {
+    const a = readyAttacks.find((x) => x.name.toLowerCase() === attackQuery.trim().toLowerCase())
+    if (!a) return
+    const { from: _from, ...atk } = a
+    attacks.push(atk)
+    attackQuery = ''
+  }
+
+  // ---------- заклинания ----------
+  const allSpells = $derived([
+    ...srd.spells.map((s) => ({ id: s.id, name: s.name, sub: s.level ? `${s.level} круг` : 'заговор' })),
+    ...(table.wikiCatalog ?? []).filter((a) => a.section === 'homebrew' && a.subtitle?.includes('круг')).map((a) => ({ id: a.id, name: a.title, sub: a.subtitle })),
+  ])
+  const spellName = (id: string) => allSpells.find((s) => s.id === id)?.name ?? id
+  let spellQuery = $state('')
+  function addSpell() {
+    const s = allSpells.find((x) => x.name.toLowerCase() === spellQuery.trim().toLowerCase())
+    if (s && !spells.includes(s.id)) spells.push(s.id)
+    spellQuery = ''
+  }
+
+  // ---------- товары ----------
+  const wares = $derived((table.wikiCatalog ?? []).filter((a) => a.inventoryItem))
+  let goodQuery = $state('')
+  function addGood() {
+    const a = wares.find((x) => x.title.toLowerCase() === goodQuery.trim().toLowerCase())
+    if (a && !goods.some((g) => g.article === a.id)) goods.push({ article: a.id, name: a.title, quantity: 5, price: 0 })
+    goodQuery = ''
+  }
 
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)))
 
@@ -115,6 +161,9 @@
     const sheet: NpcSheet = {
       ac: clamp(ac, 1, 30),
       attacks: attacks.filter((a) => a.name.trim()).map((a) => ({ ...a, bonus: clamp(a.bonus, -10, 30), range: clamp(a.range, 0, 1000) })),
+      spells: [...spells],
+      merchant,
+      goods: merchant ? goods.map((g) => ({ ...g, quantity: clamp(g.quantity, 1, 999), price: clamp(g.price, 0, 99999900) })) : [],
     }
     link.send({
       type: 'saveTemplate',
@@ -205,8 +254,44 @@
     {#if monster?.attacks.length}
       <p class="dim small">Из бестиария: {monster.attacks.map((x) => x.name).join(', ')}. Свои атаки идут первыми.</p>
     {/if}
-    <button class="b sm" onclick={addAttack}><Icon name="plus" size={13} />Атака</button>
+    <div class="row">
+      <input class="f pick" list="npc-attacks" bind:value={attackQuery} placeholder="+ Атака: оружие или атака существа…" aria-label="Готовая атака"
+        onchange={addReadyAttack} onkeydown={(ev) => ev.key === 'Enter' && (ev.preventDefault(), addReadyAttack())} />
+      <button class="b sm ghost" onclick={addAttack} title="Пустая строка — заполнить вручную"><Icon name="plus" size={13} />Своя атака</button>
+    </div>
+    <datalist id="npc-attacks">{#each readyAttacks as a (a.from + a.name)}<option value={a.name}>{a.from} · {a.damage} {a.kind}</option>{/each}</datalist>
   </div>
+
+  <h4 class="sec">Заклинания</h4>
+  <div class="chipsrow">
+    {#each spells as id, i (id)}
+      <span class="chip">{spellName(id)}<button class="x" onclick={() => spells.splice(i, 1)} aria-label="Убрать {spellName(id)}">✕</button></span>
+    {:else}
+      <span class="dim small">Нет. Мастер творит их из панели «Бой» токена.</span>
+    {/each}
+  </div>
+  <input class="f pick" list="npc-spells" bind:value={spellQuery} placeholder="+ Заклинание: огненный шар, лечение ран…" aria-label="Добавить заклинание"
+    onchange={addSpell} onkeydown={(ev) => ev.key === 'Enter' && (ev.preventDefault(), addSpell())} />
+  <datalist id="npc-spells">{#each allSpells as s (s.id)}<option value={s.name}>{s.sub}</option>{/each}</datalist>
+
+  <h4 class="sec">Торговля</h4>
+  <label class="check"><input type="checkbox" bind:checked={merchant} /> Торговец — на карте сразу стоит лавкой с этими товарами</label>
+  {#if merchant}
+    <div class="goods">
+      {#if goods.length}<div class="gh"><span>Товар</span><span>Запас</span><span>Цена, мм (0 — по статье)</span><span></span></div>{/if}
+      {#each goods as g, i (g.article)}
+        <div class="gr">
+          <span class="gn">{g.name}</span>
+          <input class="f num" type="number" min="1" max="999" bind:value={g.quantity} aria-label="Запас" />
+          <input class="f num" type="number" min="0" max="99999900" bind:value={g.price} aria-label="Цена в медных" />
+          <button class="b sm ghost sq" onclick={() => goods.splice(i, 1)} title="Убрать товар" aria-label="Убрать товар"><Icon name="trash" size={13} /></button>
+        </div>
+      {/each}
+      <input class="f pick" list="npc-goods" bind:value={goodQuery} placeholder="+ Товар из вики: верёвка, зелье лечения…" aria-label="Добавить товар"
+        onchange={addGood} onkeydown={(ev) => ev.key === 'Enter' && (ev.preventDefault(), addGood())} />
+      <datalist id="npc-goods">{#each wares as a (a.id)}<option value={a.title}>{a.subtitle}</option>{/each}</datalist>
+    </div>
+  {/if}
 
   <h4 class="sec">Заметки мастера</h4>
   <textarea class="f notes" bind:value={notes} maxlength="4000" rows="5" placeholder="Кто это, что знает, чего хочет. Игроки этого не видят."></textarea>
@@ -254,6 +339,15 @@
   .ah, .ar { display: grid; grid-template-columns: 1.6fr 80px 1fr 1fr 96px 30px; gap: 4px; width: 100%; align-items: center; }
   .ah { font-size: 11px; color: var(--dim); }
   .ar .num { width: 100%; }
+  .pick { flex: 1; min-width: 220px; height: 28px; font-size: 12px; }
+  .chipsrow { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--seam); border-radius: 12px; font-size: 12px; }
+  .x { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0; }
+  .check { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .goods { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .gh, .gr { display: grid; grid-template-columns: 1fr 80px 150px 30px; gap: 4px; align-items: center; }
+  .gh { font-size: 11px; color: var(--dim); }
+  .gr .num { width: 100%; }
   .notes { width: 100%; resize: vertical; font: 13px var(--sans); }
   .foot { display: flex; align-items: center; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
   .sp { flex: 1; }

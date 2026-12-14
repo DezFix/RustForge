@@ -24,7 +24,20 @@ pub struct NpcAttack {
     pub range: u16,
 }
 
-/// КЗ и атаки НПЦ.
+/// Товар торговца: статья предмета вики, запас и цена в медных монетах
+/// (0 — цена из статьи).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct NpcGood {
+    pub article: String,
+    pub name: String,
+    pub quantity: u16,
+    #[serde(default)]
+    pub price: u32,
+}
+
+/// КЗ, атаки, заклинания и товары НПЦ.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "dnd5e/")]
@@ -33,6 +46,31 @@ pub struct NpcSheet {
     pub ac: u8,
     #[serde(default)]
     pub attacks: Vec<NpcAttack>,
+    /// Заклинания (id SRD или мира) — мастер творит их карточкой.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spells: Vec<String>,
+    /// Торговец: токен с этой заготовки сразу ставится лавкой.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub merchant: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub goods: Vec<NpcGood>,
+}
+
+/// Цена «15 зм» в медных монетах.
+pub fn copper(cost: &str) -> u32 {
+    let mut parts = cost.split_whitespace();
+    let n: f64 = parts
+        .next()
+        .and_then(|n| n.replace([',', '\u{a0}'], ".").parse().ok())
+        .unwrap_or(0.0);
+    let rate = match parts.next().unwrap_or("") {
+        u if u.starts_with("пм") => 1000.0,
+        u if u.starts_with("зм") => 100.0,
+        u if u.starts_with("эм") => 50.0,
+        u if u.starts_with("см") => 10.0,
+        _ => 1.0,
+    };
+    (n * rate).round().clamp(0.0, 99_999_900.0) as u32
 }
 
 /// Наибольшее число атак НПЦ.
@@ -43,7 +81,7 @@ impl NpcSheet {
     pub fn of(t: &TokenTemplate) -> Option<Self> {
         let raw = serde_json::Value::Object(t.system.npc.data.0.clone());
         let mut s: Self = serde_json::from_value(raw).ok()?;
-        if s.ac == 0 && s.attacks.is_empty() {
+        if s.ac == 0 && s.attacks.is_empty() && s.spells.is_empty() && !s.merchant {
             return None;
         }
         s.ac = if s.ac == 0 { 10 } else { s.ac.min(30) };
@@ -55,6 +93,11 @@ impl NpcSheet {
             a.damage = a.damage.trim().chars().take(40).collect();
             a.kind = a.kind.trim().chars().take(20).collect();
             a.range = a.range.min(1000);
+        }
+        s.spells.truncate(40);
+        s.goods.truncate(60);
+        if !s.merchant {
+            s.goods.clear();
         }
         Some(s)
     }

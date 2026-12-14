@@ -14,7 +14,7 @@ mod summons;
 mod traps;
 
 pub(crate) use battle::{BattleChanges, walking_speed};
-pub(crate) use economy::{EconomyWorld, META_ECONOMY};
+pub(crate) use economy::{EconomyWorld, META_ECONOMY, merchant_shop};
 pub(crate) use heroes::HeroWorld;
 pub(crate) use inventory::InventoryWorld;
 pub(crate) use progress::META_LEVEL_AFTER_REST;

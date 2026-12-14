@@ -87,7 +87,7 @@ pub fn make_token(
         .filter(|c| system.is_condition(c))
         .collect();
     let (col, row) = clamp_cell(grid, d.size, d.col, d.row);
-    Ok(Token {
+    let mut token = Token {
         image: d.image,
         id,
         name,
@@ -118,5 +118,7 @@ pub fn make_token(
             dim: v.dim.min(1000),
             flame: v.flame,
         }),
-    })
+    };
+    system.new_token(world, &mut token);
+    Ok(token)
 }

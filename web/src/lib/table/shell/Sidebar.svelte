@@ -7,7 +7,6 @@
   import Medallion from '../../hero/Medallion.svelte'
   import Chronicle from '../Chronicle.svelte'
   import DiceTray from '../DiceTray.svelte'
-  import LibraryPanel from '../LibraryPanel.svelte'
   import AtmospherePanel from '../AtmospherePanel.svelte'
   import { SOUND_FOLDER, label } from '../media/media'
   import type { AudienceChoice } from '../audience'
@@ -41,6 +40,7 @@
     onArticle,
     onHeroes,
     onParty,
+    onNpc,
     onEncounter,
     onWiki,
     onScene,
@@ -77,6 +77,8 @@
     onHeroes: () => void
     /** Сводка партии (мастер). */
     onParty?: () => void
+    /** Новый НПЦ мастера: открыть редактор. */
+    onNpc?: () => void
     /** Конструктор встречи (мастер). */
     onEncounter?: () => void
     /** Полная вики (поиск, правка). */
@@ -142,7 +144,6 @@
   })))
 
   type ActorEntry = CatalogEntry & { kind: 'hero' | 'template' | 'monster'; ref: string; color: string; portrait?: Portrait | null }
-  let bestiary = $state(false)
   /** Герои (видят все) и заготовки токенов мастера; id с приставкой — они из разных каталогов. */
   const actors = $derived<ActorEntry[]>([
     ...table.heroes.map((h) => ({
@@ -236,9 +237,9 @@
           onFile={(id, folder) => file(id, folder)} onOpen={openActor} onDrag={dragActorEntry}>
           {#snippet tools()}
             <button class="b sm" onclick={onHeroes} >{isMaster ? 'Герои' : 'Выбрать героя'}</button>
+            {#if isMaster && onNpc}<button class="b sm" onclick={onNpc} title="Новый НПЦ: из бестиария, торговец, сюжетный персонаж">НПЦ</button>{/if}
             {#if isMaster && onParty}<button class="b sm" onclick={onParty} title="Все герои: хиты, КЗ, спасброски, состояния">Партия</button>{/if}
-            {#if isMaster && onEncounter}<button class="b sm" onclick={onEncounter} title="Набрать существ и увидеть сложность встречи">Встреча</button>{/if}
-            {#if isMaster}<button class="b sm" class:on={bestiary} onclick={() => (bestiary = !bestiary)} title="Заготовки токенов: новые и удаление">Заготовки</button>{/if}
+            {#if isMaster && onEncounter}<button class="b sm" onclick={onEncounter} title="Набрать существ и увидеть сложность встречи">Встречи</button>{/if}
           {/snippet}
           {#snippet row(e)}
             {#if e.kind === 'hero'}
@@ -256,10 +257,7 @@
             <span class="nm">{e.name}<small>{e.sub}</small></span>
           {/snippet}
         </Catalog>
-        {#if isMaster && bestiary}
-          <div class="lib"><LibraryPanel {table} {link} onPlace={onTemplate} /></div>
-        {/if}
-        <p class="hint pad">{isMaster ? 'Перетащите героя, заготовку или существо из бестиария на карту, героя — в хотбар; на папку — разложить.' : 'Перетащите героя в хотбар, чтобы открывать лист одной клавишей.'}</p>
+        <p class="hint pad">{isMaster ? 'Перетащите героя, НПЦ или существо из бестиария на карту, героя — в хотбар; на папку — разложить.' : 'Перетащите героя в хотбар, чтобы открывать лист одной клавишей.'}</p>
 
       {:else if current.id === 'items'}
         <Catalog entries={items} label="Поиск предмета" filing={isMaster} empty={table.wikiCatalog ? 'Предметов пока нет.' : 'Загружаем…'}
@@ -390,8 +388,6 @@
   .hint { color: var(--dim); font-size: 12px; margin: 4px 2px; }
   .hint.pad { padding: 0 10px 6px; margin: 0; }
   .tpl { color: #f3e5c8; font: 700 15px var(--serif); border-radius: 50%; }
-  .lib { max-height: 45%; display: flex; flex-direction: column; border-top: 1px solid var(--seam); overflow: auto; }
-  .b.on { border-color: var(--brass); }
   .vol { display: grid; gap: 3px; font-size: 12.5px; color: var(--dim); }
   .vol input { width: 100%; accent-color: var(--brass); }
   .jrow { display: flex; align-items: center; gap: 4px; }
