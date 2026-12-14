@@ -7,6 +7,7 @@
   import type { MasterCtl } from '../TableScreen.svelte'
   import { onMount } from 'svelte'
   import { migrateOldLibrary } from './migrate'
+  import { storageInfo, storageMove, storageOpen, type StorageInfo } from '../../master/worlds'
   import { IMAGE_EXT, MEDIA_MIME, type MediaPick, SOUND_EXT, UVTT_EXT, extOf, label, sizeText, uploadFile } from './media'
 
   let { table, link, master, pick, onClose, onBackground, onPlace, onShow, onPlaylist, onMapSound, onPreview, previewing }: {
@@ -33,6 +34,20 @@
   let confirm = $state('')
   let fileInput = $state<HTMLInputElement>()
   let urls = $state<Record<string, string>>({})
+  /** Место хранения (только в приложении мастера; в отладке команды нет). */
+  let storage = $state<StorageInfo | null>(null)
+  onMount(() => { storageInfo().then((s) => (storage = s)).catch(() => (storage = null)) })
+  async function moveStorage() {
+    try {
+      const text = await storageMove()
+      if (text) {
+        message = text
+        storage = await storageInfo()
+      }
+    } catch (e) {
+      message = String(e)
+    }
+  }
 
   const lib = $derived(table.media ?? { folders: [], files: [] })
   const kind = $derived(pick?.accept ?? filter)
@@ -252,6 +267,14 @@
     {/if}
   </div>
 
+  {#if storage && !pick}
+    <div class="foot store">
+      <Icon name="folder" size={14} />
+      <span class="dim grow path" title={storage.media}>Хранится: {storage.media}{storage.pending ? ` · после перезапуска миры — в ${storage.pending}` : ''}</span>
+      <button class="b sm" onclick={() => storageOpen('media').catch((e) => (message = String(e)))} title="Открыть папку медиатеки в проводнике">Открыть папку</button>
+      <button class="b sm ghost" onclick={moveStorage} title="Выбрать, где хранить миры вместе с медиатекой; миры скопируются, старые останутся">Место хранения…</button>
+    </div>
+  {/if}
   {#if pick || busy || message}
     <div class="foot">
       <span class="dim grow">{busy ? 'Загрузка…' : message || (pick ? (file ? `Выбрано: ${file.name}` : 'Выберите файл или загрузите с диска.') : '')}</span>
@@ -297,6 +320,7 @@
   aside label { display: grid; gap: 3px; font-size: 12px; }
   aside > .b { align-self: flex-start; }
   .ember { color: var(--ember, #e07a5f); }
+  .store .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 12px; }
   .foot { display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--line); background: #0005; }
   @media (max-width: 760px) {
     .ws, .ws.peeking { grid-template-columns: 120px minmax(0, 1fr); }

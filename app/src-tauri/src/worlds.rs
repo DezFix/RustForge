@@ -37,22 +37,39 @@ pub struct Worlds {
 #[serde(rename_all = "camelCase")]
 struct Settings {
     last_world: Option<String>,
+    /// Папка миров, выбранная мастером; нет — данные приложения.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    worlds_dir: Option<PathBuf>,
+}
+
+fn read_settings(path: &Path) -> Settings {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn write_settings(path: &Path, s: &Settings) {
+    if let Ok(json) = serde_json::to_string(s) {
+        let _ = std::fs::write(path, json);
+    }
 }
 
 impl Worlds {
     /// Открыть последний мир (или создать первый).
     pub fn init(app: &AppHandle) -> Result<Self> {
         let data = app.path().app_data_dir()?;
-        let root = data.join("worlds");
+        let settings = data.join("settings.json");
+        let root = read_settings(&settings)
+            .worlds_dir
+            .filter(|dir| std::fs::create_dir_all(dir).is_ok())
+            .unwrap_or_else(|| data.join("worlds"));
         std::fs::create_dir_all(&root)?;
         purge_deleted(&root);
-        let settings = data.join("settings.json");
         let own_systems = data.join("systems");
         let systems = Arc::new(load_systems(app, &own_systems));
-        let last = std::fs::read_to_string(&settings)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
-            .and_then(|s| s.last_world)
+        let last = read_settings(&settings)
+            .last_world
             .filter(|id| world_exists(&root, id));
         let id = last
             .or_else(|| list_ids(&root).into_iter().next())
@@ -142,12 +159,9 @@ impl Worlds {
     }
 
     fn remember(&self, id: &str) {
-        let s = Settings {
-            last_world: Some(id.to_owned()),
-        };
-        if let Ok(json) = serde_json::to_string(&s) {
-            let _ = std::fs::write(&self.settings, json);
-        }
+        let mut s = read_settings(&self.settings);
+        s.last_world = Some(id.to_owned());
+        write_settings(&self.settings, &s);
     }
 
     /// Пересылать события стола и список игроков онлайн в окно мастера.
@@ -610,6 +624,90 @@ fn copy_dir(src: &Path, dest: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Место хранения
+// ---------------------------------------------------------------------------
+
+/// Где лежат миры и медиатека открытого мира.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    worlds: String,
+    media: String,
+    /// Выбрана новая папка: заработает после перезапуска.
+    pending: Option<String>,
+}
+
+#[tauri::command]
+pub fn storage_info(worlds: State<'_, Worlds>) -> StorageInfo {
+    let pending = read_settings(&worlds.settings)
+        .worlds_dir
+        .filter(|dir| dir != &worlds.root)
+        .map(|dir| dir.display().to_string());
+    StorageInfo {
+        worlds: worlds.root.display().to_string(),
+        media: worlds
+            .root
+            .join(worlds.current_id())
+            .join(ASSETS_DIR)
+            .display()
+            .to_string(),
+        pending,
+    }
+}
+
+/// Открыть папку миров (`worlds`) или медиатеки (`media`) в проводнике.
+#[tauri::command]
+pub fn storage_open(worlds: State<'_, Worlds>, which: String) -> Result<(), String> {
+    let dir = match which.as_str() {
+        "media" => worlds.root.join(worlds.current_id()).join(ASSETS_DIR),
+        _ => worlds.root.clone(),
+    };
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let program = "xdg-open";
+    std::process::Command::new(program)
+        .arg(&dir)
+        .spawn()
+        .map_err(err)?;
+    Ok(())
+}
+
+/// Новая папка миров: миры копируются туда (старые остаются на месте),
+/// приложение берёт её после перезапуска.
+#[tauri::command]
+pub async fn storage_move(worlds: State<'_, Worlds>, path: PathBuf) -> Result<String, String> {
+    let target = path.join("RustForge Миры");
+    if target.starts_with(&worlds.root) {
+        return Err("Выберите папку вне текущей папки миров.".into());
+    }
+    std::fs::create_dir_all(&target).map_err(|e| format!("В эту папку нельзя писать: {e}"))?;
+    let probe = target.join(".rustforge-probe");
+    std::fs::write(&probe, b"ok").map_err(|e| format!("В эту папку нельзя писать: {e}"))?;
+    let _ = std::fs::remove_file(probe);
+    let mut copied = 0;
+    for id in list_ids(&worlds.root) {
+        let to = target.join(&id);
+        if to.exists() {
+            continue;
+        }
+        copy_dir(&worlds.root.join(&id), &to)
+            .map_err(|e| format!("Мир «{id}» не скопировался: {e}"))?;
+        copied += 1;
+    }
+    let mut s = read_settings(&worlds.settings);
+    s.worlds_dir = Some(target.clone());
+    write_settings(&worlds.settings, &s);
+    Ok(format!(
+        "Скопировано миров: {copied}. Новая папка: {}. Перезапустите приложение; старые миры остаются на прежнем месте.",
+        target.display()
+    ))
 }
 
 #[cfg(test)]

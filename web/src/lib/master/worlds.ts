@@ -63,3 +63,14 @@ export const shareImport = (offer: LanOffer) => backend.invoke<WorldInfo>('share
 
 export const confirmDanger = async (message: string): Promise<boolean> =>
   isDevMaster ? confirm(message) : ask(message, { title: 'Подтвердите', kind: 'warning', okLabel: 'Удалить', cancelLabel: 'Отмена' })
+
+/** Где лежат миры и медиатека открытого мира. */
+export type StorageInfo = { worlds: string; media: string; pending: string | null }
+export const storageInfo = () => backend.invoke<StorageInfo>('storage_info')
+export const storageOpen = (which: 'worlds' | 'media') => backend.invoke<void>('storage_open', { which })
+/** Выбрать новую папку миров: миры копируются туда. `null` — передумал. */
+export async function storageMove(): Promise<string | null> {
+  const path = await open({ title: 'Где хранить миры', directory: true, multiple: false })
+  if (!path || Array.isArray(path)) return null
+  return backend.invoke<string>('storage_move', { path })
+}
