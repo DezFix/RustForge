@@ -16,6 +16,7 @@ pub mod combat;
 pub mod drawing;
 pub mod hero;
 pub mod mechanism;
+pub mod media;
 pub mod progress;
 pub mod settings;
 pub mod sheet;
@@ -302,6 +303,10 @@ pub enum ClientMsg {
         key: String,
         #[ts(type = "unknown")]
         value: serde_json::Value,
+    },
+    /// Правка медиатеки мира (только мастер).
+    Media {
+        action: media::MediaAction,
     },
     /// Генератор подземелий (только мастер): предпросмотр или новая сцена.
     Dungeon {
@@ -733,6 +738,10 @@ pub enum ServerMsg {
     Settings {
         settings: settings::SettingValues,
     },
+    /// Медиатека мира (только мастеру).
+    Media {
+        media: media::MediaLibrary,
+    },
     /// Предпросмотр подземелья (только мастеру).
     DungeonPreview {
         preview: settings::DungeonPreview,
@@ -869,6 +878,10 @@ pub struct TableView {
     /// Параметры мира.
     #[serde(default)]
     pub settings: settings::SettingValues,
+    /// Медиатека мира (игрокам — `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub media: Option<media::MediaLibrary>,
 }
 
 /// Игровая система, в которой открыт мир.

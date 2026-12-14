@@ -39,7 +39,9 @@
   import type { Area } from '../protocol/Area'
   import ItemProps from './ItemProps.svelte'
   import LayersPanel from './LayersPanel.svelte'
-  import AssetLibrary from '../master/AssetLibrary.svelte'
+  import MediaWindow from './media/MediaWindow.svelte'
+  import type { MediaPick } from './media/media'
+  import type { MediaFile } from '../protocol/MediaFile'
   import ScenePanel from './ScenePanel.svelte'
   import AtmospherePanel from './AtmospherePanel.svelte'
   import type { AudioTrack } from '../protocol/AudioTrack'
@@ -158,11 +160,10 @@
     return () => { live = false }
   })
   let helpOpen = $state(false)
-  let assetsOpen = $state(false)
+  /** Медиатека в режиме выбора (вместо проводника). */
+  let mediaPick = $state<MediaPick | null>(null)
   let groupRest = $state(false)
   let restHero = $state<string | null>(null)
-  let filePick: HTMLInputElement
-  let pendingObjectAt: Pt | null = null
   let hudRect = $state<ScreenRect | null>(null)
   let textAt = $state<{ at: Pt; screen: Pt; text: string } | null>(null)
 
@@ -467,7 +468,7 @@
     if (action === 'clearArea') return clearArea()
     if (action === 'clearDrawings' && s) return link.send({ type: 'clearDrawings', sceneId: s.id, all: isMaster })
     if (!master || !s) return
-    if (action === 'assets') assetsOpen = true
+    if (action === 'assets') openMedia()
     else if (action.startsWith('atmo:')) openAtmosphere(action.slice(5) as 'weather' | 'sound' | 'light')
     else if (action === 'toggleNotes') link.send({ type: 'setLayers', sceneId: s.id, layers: { ...s.layers, notes: { ...s.layers.notes, visible: !s.layers.notes.visible } } })
     else if (action === 'fogAll') master.actions.fogAll(true)
@@ -501,8 +502,8 @@
       ui.selected = { kind: 'note', id }
       ui.setTool('select')
     } else if (t === 'object') {
-      pendingObjectAt = at
-      filePick.click()
+      const point = { x: at.x, y: at.y }
+      pickMedia('Медиатека · картинка на сцену', { accept: 'image', button: 'Поставить на сцену', onPick: (f) => placeImage(f, point) })
     } else if (t === 'light') {
       const id = master.actions.createLight({ x: Math.round(at.x), y: Math.round(at.y), bright: 20, dim: 40, color: '#ffb35c', flame: true, disabled: false, hidden: false })
       ui.selected = { kind: 'light', id }
@@ -563,23 +564,51 @@
     if (w.door) link.send({ type: 'toggleDoor', id: w.id })
   }
 
-  async function pickObject(e: Event) {
-    const input = e.currentTarget as HTMLInputElement
-    const file = input.files?.[0]
-    input.value = ''
-    const at = pendingObjectAt
-    pendingObjectAt = null
-    if (!file || !at || !master || !table.scene) return
-    const img = await master.upload(file)
-    if (!img) return
-    // Новый объект — не больше двух клеток по большей стороне.
-    const max = table.scene.grid.size * 2
-    const k = Math.min(1, max / Math.max(img.width, img.height))
-    const w = Math.max(4, Math.round(img.width * k))
-    const h = Math.max(4, Math.round(img.height * k))
-    const id = master.actions.createObject({ asset: img.asset, x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2), w, h })
+  // ---------- медиатека ----------
+  function openMedia() {
+    ui.windows.open('media', 'media', 'Медиатека', undefined, { w: 880, h: 540 })
+  }
+
+  /** Открыть медиатеку для выбора файла вместо проводника. */
+  function pickMedia(title: string, p: MediaPick) {
+    mediaPick = { ...p, onPick: (f) => { ui.windows.close('mediapick'); mediaPick = null; p.onPick(f) } }
+    ui.windows.open('mediapick', 'mediapick', title, undefined, { w: 740, h: 500 })
+  }
+
+  function pickMap() {
+    const s = table.scene
+    if (!s) return
+    pickMedia(`Медиатека · карта для сцены «${s.name}»`, {
+      accept: 'image', button: 'Сделать картой сцены', uvttScene: s.id,
+      onPick: (f) => useAsMap(f, s.id),
+    })
+  }
+
+  function useAsMap(f: MediaFile, scene: string) {
+    link.send({ type: 'media', action: { kind: 'useAsMap', asset: f.asset, scene } })
+    master?.history.touch()
+  }
+
+  /** Картинка из медиатеки — объектом сцены в точке (не больше двух клеток). */
+  function placeImage(f: MediaFile, at: Pt) {
+    const s = table.scene
+    if (!master || !s || f.kind !== 'image' || s.mapKind === 'world') return
+    const [iw, ih] = f.size ?? [s.grid.size, s.grid.size]
+    const k = Math.min(1, (s.grid.size * 2) / Math.max(iw, ih))
+    const w = Math.max(4, Math.round(iw * k))
+    const h = Math.max(4, Math.round(ih * k))
+    const id = master.actions.createObject({ asset: f.asset, x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2), w, h })
     ui.selected = { kind: 'object', id }
     ui.setTool('select')
+  }
+
+  function soundTrack(f: MediaFile): AudioTrack {
+    return { id: newId(), name: f.name, asset: f.asset, volume: 65, looping: true }
+  }
+
+  function dropMedia(asset: string, at: Pt) {
+    const f = table.media?.files.find((x) => x.asset === asset)
+    if (f) placeImage(f, at)
   }
 
   function dropTemplate(templateId: string, cell: Cell) {
@@ -660,10 +689,6 @@
     table.flash(`Сетка: клетка ${size} px.`)
   }
 
-  async function uploadMap(file: File) {
-    if (master && table.scene) await master.upload(file, table.scene.id)
-  }
-
   function deleteSelection(sel: NonNullable<Selection>) {
     if (!master) return
     if (sel.kind === 'token') {
@@ -712,7 +737,6 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (assetsOpen) return
     const el = e.target as HTMLElement
     if (el.closest('input, textarea, select, [contenteditable]')) return
     // Поверх стола открыта вики или справка: работает только Esc.
@@ -807,7 +831,6 @@
 </script>
 
 <svelte:window onkeydown={onKey} onresize={onResize} onorientationchange={onResize} />
-<input class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" bind:this={filePick} onchange={pickObject} />
 <SoundEngine bind:this={sound} {table} {link} {isMaster} bind:ready={soundReady} bind:muted bind:preview bind:volume />
 
 <div class="screen vtt" class:edit={editing} class:phone style:--side={ui.collapsed ? '46px' : '320px'}>
@@ -837,6 +860,7 @@
         onDropTemplate={dropTemplate}
         onDropActor={isMaster ? dropActor : undefined}
         onDropMonster={isMaster ? dropMonster : undefined}
+        onDropMedia={isMaster ? dropMedia : undefined}
         onCalibrate={calibrate}
         fogBrush={ui.fogBrush}
         wallBlocks={ui.wallBlocks}
@@ -1064,13 +1088,13 @@
       onScene={() => ui.windows.open('scene', 'scene', 'Настройки сцены', undefined, { w: 340, h: 640 })}
       onTemplate={(id) => board && dropTemplate(id, board.center().cell)}
       onSelectToken={(id) => (ui.selected = { kind: 'token', id })}
-      onSettings={openSettings} onHelp={() => (helpOpen = true)}
+      onSettings={openSettings} onMedia={isMaster ? openMedia : undefined} onHelp={() => (helpOpen = true)}
       onRecipes={table.gameSystem?.id === 'dnd5e' ? () => ui.windows.open('recipes', 'recipes', 'Книга рецептов', undefined, { w: 420, h: 560 }) : undefined}>
       {#snippet settings()}
         {@render settingsExtra?.()}
         {#if isMaster}
           <button class="b sm" disabled={!table.characters.some((c) => table.tokens.some((t) => t.character === c.id))} onclick={() => (groupRest = true)}>Отдых группы</button>
-          <button class="b sm" onclick={() => (assetsOpen = true)}><Icon name="image" size={14} />Медиатека</button>
+          <button class="b sm" onclick={openMedia}><Icon name="image" size={14} />Медиатека</button>
         {/if}
       {/snippet}
       {#snippet footer()}{@render exit?.()}{/snippet}
@@ -1134,9 +1158,22 @@
         {#if c}<FormsWindow {c} {table} {link} />{:else}<p class="gone">Героя больше нет.</p>{/if}
       {:else if win.kind === 'request' && isMaster}
         <RequestDialog {table} {link} heroes={(win.data?.heroes as string[]) ?? []} onDone={() => ui.windows.close(win.id)} />
+      {:else if win.kind === 'media' && master && isMaster}
+        <MediaWindow {table} {link} {master} onClose={() => ui.windows.close(win.id)}
+          onBackground={(f) => table.scene && useAsMap(f, table.scene.id)}
+          onPlace={table.scene?.mapKind !== 'world' ? (f) => board && placeImage(f, board.center().at) : undefined}
+          onShow={(f) => link.send({ type: 'showImage', asset: f.asset })}
+          onPreview={(f) => { if (f) void sound?.enable(); preview = f ? { ...soundTrack(f), id: 'media:' + f.asset } : undefined }}
+          previewing={preview?.id.startsWith('media:') ? preview.id.slice(6) : undefined}
+          onPlaylist={(f) => { const t = soundTrack(f); sound?.audioAction({ kind: 'saveTrack', track: t }); table.flash(`«${f.name}» — в плейлисте сцены.`) }}
+          onMapSound={(f) => { pendingRadius = 30; pendingSound = soundTrack(f); table.flash('Щёлкните по карте, где будет звучать.') }} />
+      {:else if win.kind === 'mediapick' && master && isMaster}
+        {#if mediaPick}
+          <MediaWindow {table} {link} {master} pick={mediaPick} onClose={() => { mediaPick = null; ui.windows.close(win.id) }} />
+        {:else}<p class="gone">Выбор уже закрыт.</p>{/if}
       {:else if win.kind === 'scene' && master && isMaster}
         <div class="pad">
-          <ScenePanel {table} {link} actions={master.actions} upload={uploadMap} calibrating={tool === 'calibrate'}
+          <ScenePanel {table} {link} actions={master.actions} onPickMap={pickMap} calibrating={tool === 'calibrate'}
             onCalibrate={() => { ui.setLayer('tiles'); ui.setTool(ui.toolId === 'calibrate' ? 'select' : 'calibrate') }} bind:wallBlocks={ui.wallBlocks} />
           <LayersPanel {table} {link} onChange={() => master.history.touch()} />
         </div>
@@ -1253,9 +1290,6 @@
         <ArticlePage article={table.wikiShown} {table} {link} isMaster={false} onOpen={(id) => { table.wikiShown = null; openArticle(id) }} onSheet={(h) => { table.wikiShown = null; openSheet(h) }} />
       </div>
     </div>
-  {/if}
-  {#if assetsOpen && master && isMaster}
-    <AssetLibrary {table} {link} {master} center={() => board?.center()} close={() => (assetsOpen = false)} />
   {/if}
   </div>
 </div>

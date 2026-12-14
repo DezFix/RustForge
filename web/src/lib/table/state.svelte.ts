@@ -1,4 +1,5 @@
 // Состояние стола на клиенте: применяет события сервера. Источник правды — сервер.
+import type { MediaLibrary } from '../protocol/MediaLibrary'
 import type { DungeonPreview } from '../protocol/DungeonPreview'
 import type { SettingValues } from '../protocol/SettingValues'
 import type { RollTable } from '../protocol/RollTable'
@@ -68,6 +69,8 @@ export class TableState {
   gameSystem = $state<GameSystemInfo | null>(null)
   /** Параметры мира. */
   settings = $state<SettingValues>({ values: {} })
+  /** Медиатека мира (только у мастера). */
+  media = $state<MediaLibrary | null>(null)
   /** Последний предпросмотр генератора подземелий (форма мастера). */
   dungeonPreview = $state<DungeonPreview | null>(null)
   /** Сцена на экране (у игрока — всегда активная). */
@@ -223,6 +226,7 @@ export class TableState {
           this.shownImage = msg.table.shownImage ? { asset: msg.table.shownImage } : null
         }
         this.settings = msg.table.settings ?? { values: {} }
+        this.media = msg.table.media ?? null
         ;({ recipes: this.recipes, economyActive: this.economyActive } = economyOf(msg.table))
         this.levelAfterRest = levelAfterRestOf(msg.table)
         break
@@ -450,6 +454,9 @@ export class TableState {
         break
       case 'settings':
         this.settings = msg.settings
+        break
+      case 'media':
+        this.media = msg.media
         break
       case 'dungeonPreview':
         this.dungeonPreview = msg.preview

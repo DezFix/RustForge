@@ -1,7 +1,8 @@
-//! Параметры мира и генератор подземелий на столе.
+//! Параметры мира, генератор подземелий и медиатека на столе.
 
 use std::sync::Arc;
 
+use rustforge_protocol::media::{MediaAction, MediaKind};
 use rustforge_protocol::settings::DungeonArgs;
 use rustforge_protocol::{ClientMsg, MASTER_ID, ServerMsg};
 use rustforge_storage::Store;
@@ -199,4 +200,116 @@ fn dungeon_generator_creates_a_persisted_scene_with_system_chests() {
     let table = reopen(&dir);
     let content = table.snapshot(MASTER_ID, Some(&id)).content;
     assert_eq!(content.scene.map.unwrap(), map);
+}
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(w, h)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
+fn media(action: MediaAction) -> ClientMsg {
+    ClientMsg::Media { action }
+}
+
+#[test]
+fn media_library_is_master_only_and_kept_in_world() {
+    let (table, dir) = table();
+    let player = table.join("Аня", "", "t").unwrap().player.id;
+    let asset = table.put_asset(&png(30, 20), "png").unwrap();
+    assert!(
+        table.snapshot(&player, None).media.is_none(),
+        "игроку медиатеку не шлём"
+    );
+    // Файл мира виден сразу — без папки.
+    let lib = table.snapshot(MASTER_ID, None).media.unwrap();
+    let file = lib.files.iter().find(|f| f.asset == asset).unwrap();
+    assert_eq!(file.folder, "");
+    assert_eq!(file.size, Some([30, 20]));
+    assert_eq!(file.kind, MediaKind::Image);
+
+    let mut rx = table.subscribe();
+    table.act(
+        &player,
+        media(MediaAction::NewFolder {
+            path: "Карты".into(),
+        }),
+    );
+    assert!(denied(&seen(&mut rx, &player)), "медиатеку правит мастер");
+
+    table.act(
+        MASTER_ID,
+        media(MediaAction::NewFolder {
+            path: "Карты/ Подземелья ".into(),
+        }),
+    );
+    let edit = |folder: &str| {
+        media(MediaAction::Edit {
+            asset: asset.clone(),
+            name: "Склеп".into(),
+            folder: folder.into(),
+            tags: "вода".into(),
+        })
+    };
+    table.act(MASTER_ID, edit("Нет такой"));
+    assert!(denied(&seen(&mut rx, MASTER_ID)));
+    table.act(MASTER_ID, edit("Карты/Подземелья"));
+    let msgs = seen(&mut rx, MASTER_ID);
+    assert!(!denied(&msgs));
+    assert!(
+        seen(&mut rx, &player)
+            .iter()
+            .all(|m| !matches!(m, ServerMsg::Media { .. })),
+        "игрок не получает правки медиатеки"
+    );
+    let ServerMsg::Media { media: lib } = msgs.last().unwrap() else {
+        panic!("ожидалась медиатека")
+    };
+    assert_eq!(lib.folders, ["Карты", "Карты/Подземелья"]);
+
+    // Удалённая папка отдаёт содержимое родителю.
+    table.act(
+        MASTER_ID,
+        media(MediaAction::DeleteFolder {
+            path: "Карты/Подземелья".into(),
+        }),
+    );
+    let scene = table.snapshot(MASTER_ID, None).content.scene.id;
+    table.act(
+        MASTER_ID,
+        media(MediaAction::UseAsMap {
+            asset: asset.clone(),
+            scene: scene.clone(),
+        }),
+    );
+    assert!(!denied(&seen(&mut rx, MASTER_ID)));
+
+    drop(table);
+    let table = reopen(&dir);
+    let view = table.snapshot(MASTER_ID, None);
+    let map = view.content.scene.map.unwrap();
+    assert_eq!(
+        (map.asset.as_str(), map.width, map.height),
+        (asset.as_str(), 30, 20)
+    );
+    let lib = view.media.unwrap();
+    assert_eq!(lib.folders, ["Карты"]);
+    let file = lib.files.iter().find(|f| f.asset == asset).unwrap();
+    assert_eq!(
+        (file.name.as_str(), file.folder.as_str(), file.tags.as_str()),
+        ("Склеп", "Карты", "вода")
+    );
+
+    // Убранный файл пропадает из медиатеки, но остаётся картой сцены.
+    table.act(
+        MASTER_ID,
+        media(MediaAction::Remove {
+            asset: asset.clone(),
+        }),
+    );
+    let view = table.snapshot(MASTER_ID, None);
+    assert!(view.media.unwrap().files.iter().all(|f| f.asset != asset));
+    assert!(table.asset_path(&asset).is_some());
 }

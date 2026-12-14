@@ -14,6 +14,7 @@ mod dungeon;
 #[cfg(test)]
 mod mechanism_tests;
 mod mechanisms;
+mod media;
 mod movement;
 mod scenes;
 mod settings;
@@ -565,6 +566,7 @@ impl Table {
             system: inner.system.view_for(&inner.world, viewer),
             chat: chat.into_iter().skip(skip).collect(),
             settings: inner.settings.clone(),
+            media: is_master.then(|| inner.media()),
             game_system: GameSystemInfo {
                 id: inner.system.id().to_owned(),
                 title: inner.system.title().to_owned(),
@@ -709,6 +711,7 @@ impl Table {
             ClientMsg::Audio { scene_id, action } => self.audio_act(&scene_id, *action),
             ClientMsg::SetSetting { scope, key, value } => self.set_setting(scope, key, value),
             ClientMsg::Dungeon { args, preview } => self.dungeon(args, preview),
+            ClientMsg::Media { action } => self.media_act(action),
             msg @ (ClientMsg::CreateWall { .. }
             | ClientMsg::UpdateWall { .. }
             | ClientMsg::DeleteWall { .. }

@@ -14,6 +14,7 @@ import type { Library } from "./Library";
 import type { Light } from "./Light";
 import type { Mechanism } from "./Mechanism";
 import type { MechanismCheck } from "./MechanismCheck";
+import type { MediaLibrary } from "./MediaLibrary";
 import type { MovementView } from "./MovementView";
 import type { Note } from "./Note";
 import type { PlacedArea } from "./PlacedArea";
@@ -48,4 +49,4 @@ packs: Array<CompendiumPack>, } | { "type": "wikiResults", req: number, hits: Ar
 /**
  * Время поиска на сервере, мкс.
  */
-micros: number, } | { "type": "wikiArticle", article: Article, } | { "type": "wikiChanged", meta: ArticleMeta, } | { "type": "wikiRemoved", id: string, } | { "type": "wikiShown", article: Article, } | { "type": "combat", combat: CombatView | null, } | { "type": "movement", movement: MovementView | null, } | { "type": "areaTemplate", by: string, color: string, sceneId: string, template: PlacedArea | null, } | { "type": "wallUpsert", sceneId: string, wall: Wall, } | { "type": "wallRemove", sceneId: string, id: string, } | { "type": "lightUpsert", sceneId: string, light: Light, } | { "type": "lightRemove", sceneId: string, id: string, } | { "type": "mechanismUpsert", sceneId: string, mechanism: Mechanism, } | { "type": "mechanismRemove", sceneId: string, id: string, } | { "type": "mechanismCheck", check: MechanismCheck, } | { "type": "vision", sceneId: string, vision: VisionView, } | { "type": "paused", paused: boolean, } | { "type": "denied", reason: string, } | { "type": "settings", settings: SettingValues, } | { "type": "dungeonPreview", preview: DungeonPreview, } | never;
+micros: number, } | { "type": "wikiArticle", article: Article, } | { "type": "wikiChanged", meta: ArticleMeta, } | { "type": "wikiRemoved", id: string, } | { "type": "wikiShown", article: Article, } | { "type": "combat", combat: CombatView | null, } | { "type": "movement", movement: MovementView | null, } | { "type": "areaTemplate", by: string, color: string, sceneId: string, template: PlacedArea | null, } | { "type": "wallUpsert", sceneId: string, wall: Wall, } | { "type": "wallRemove", sceneId: string, id: string, } | { "type": "lightUpsert", sceneId: string, light: Light, } | { "type": "lightRemove", sceneId: string, id: string, } | { "type": "mechanismUpsert", sceneId: string, mechanism: Mechanism, } | { "type": "mechanismRemove", sceneId: string, id: string, } | { "type": "mechanismCheck", check: MechanismCheck, } | { "type": "vision", sceneId: string, vision: VisionView, } | { "type": "paused", paused: boolean, } | { "type": "denied", reason: string, } | { "type": "settings", settings: SettingValues, } | { "type": "media", media: MediaLibrary, } | { "type": "dungeonPreview", preview: DungeonPreview, } | never;

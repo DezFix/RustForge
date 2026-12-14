@@ -1,5 +1,5 @@
 <!-- Главная мастера в виде Foundry (макет foundry.html, экран «Главная мастера»):
-     вкладки «Миры», «Игровые системы», «Медиатека». -->
+     вкладки «Миры» и «Игровые системы». Медиатека — у каждого мира, в окне на столе. -->
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from '../ui/Icon.svelte'
@@ -10,7 +10,6 @@
   import type { LanOffer } from '../protocol/LanOffer'
   import type { SystemEntry } from '../protocol/SystemEntry'
   import type { MasterTable } from './link'
-  import AssetLibrary from './AssetLibrary.svelte'
   import GateChip from './GateChip.svelte'
   import UpdateBar from './UpdateBar.svelte'
   import { gate } from './gate.svelte'
@@ -23,7 +22,7 @@
 
   const table = $derived(master.table)
   const lib = $derived(table.library)
-  type Tab = 'worlds' | 'systems' | 'media'
+  type Tab = 'worlds' | 'systems'
   let tab = $state<Tab>('worlds')
   let worlds = $state<WorldInfo[]>([])
   let systems = $state<SystemEntry[]>([])
@@ -180,7 +179,6 @@
     <nav class="snav">
       <button class:on={tab === 'worlds'} onclick={() => (tab = 'worlds')}>Миры</button>
       <button class:on={tab === 'systems'} onclick={() => (tab = 'systems')}>Игровые системы</button>
-      <button class:on={tab === 'media'} onclick={() => (tab = 'media')}>Медиатека</button>
     </nav>
     <span class="sp"></span>
     <GateChip />
@@ -255,8 +253,6 @@
       {:else}
         <p class="note">Систем не найдено.</p>
       {/each}
-    {:else if tab === 'media'}
-      <AssetLibrary inline table={master.table} link={master.link} {master} center={() => undefined} close={() => {}} />
     {/if}
   </div>
   {#if table.notice}<div class="notice" role="status">{table.notice}</div>{/if}

@@ -7,6 +7,7 @@ import type { GameSystemInfo } from "./GameSystemInfo";
 import type { HeroSummary } from "./HeroSummary";
 import type { Library } from "./Library";
 import type { Me } from "./Me";
+import type { MediaLibrary } from "./MediaLibrary";
 import type { MovementView } from "./MovementView";
 import type { Note } from "./Note";
 import type { PlayerPublic } from "./PlayerPublic";
@@ -75,4 +76,8 @@ shownImage?: string,
 /**
  * Параметры мира.
  */
-settings: SettingValues, };
+settings: SettingValues, 
+/**
+ * Медиатека мира (игрокам — `None`).
+ */
+media?: MediaLibrary, };

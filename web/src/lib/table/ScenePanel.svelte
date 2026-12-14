@@ -13,7 +13,7 @@
     table,
     link,
     actions,
-    upload,
+    onPickMap,
     calibrating,
     onCalibrate,
     wallBlocks = $bindable(),
@@ -21,7 +21,8 @@
     table: TableState
     link: TableLink
     actions: MasterActions
-    upload: (file: File) => Promise<void>
+    /** Выбрать карту сцены в медиатеке. */
+    onPickMap: () => void
     calibrating: boolean
     onCalibrate: () => void
     /** Что задерживают новые стены. */
@@ -42,7 +43,6 @@
   let oy = $state(0)
   let cols = $state(30)
   let rows = $state(20)
-  let busy = $state(false)
 
   $effect(() => {
     const g = scene.grid
@@ -71,19 +71,6 @@
     if (scene.map) grid = fitCells(grid, scene.map.width, scene.map.height)
     actions.setGrid(grid)
   }
-
-  async function pick(e: Event) {
-    const input = e.currentTarget as HTMLInputElement
-    const file = input.files?.[0]
-    input.value = ''
-    if (!file) return
-    busy = true
-    try {
-      await upload(file)
-    } finally {
-      busy = false
-    }
-  }
 </script>
 
 <div class="panel">
@@ -100,12 +87,10 @@
   </label>
 
   <span class="lab">Карта</span>
-  <label class="b file" class:busy>
-    <Icon name="image" size={16} />
-    {busy ? 'Загружаем…' : scene.map ? 'Заменить карту…' : 'Загрузить карту…'}
-    <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,.dd2vtt,.uvtt,.df2vtt" onchange={pick} disabled={busy} />
-  </label>
-  <div class="dim small sub">{scene.map ? `${scene.map.width}×${scene.map.height} px · ` : ""}Можно и файл Universal VTT (.dd2vtt, .uvtt): придут сетка, стены, двери и свет.</div>
+  <button class="b file" onclick={onPickMap}>
+    <Icon name="image" size={16} />{scene.map ? 'Заменить карту…' : 'Выбрать карту…'}
+  </button>
+  <div class="dim small sub">{scene.map ? `${scene.map.width}×${scene.map.height} px · ` : ""}Карта выбирается в медиатеке; оттуда же — файл Universal VTT (.dd2vtt, .uvtt): придут сетка, стены, двери и свет.</div>
 
   {#if scene.mapKind !== 'world'}
   <form onsubmit={apply}>
@@ -171,9 +156,7 @@
 <style>
   .panel { padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
   .fld { display: block; margin-bottom: 8px; }
-  .file { position: relative; overflow: hidden; width: 100%; }
-  .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-  .file.busy { opacity: .6; }
+  .file { width: 100%; }
   .sub { margin-top: 4px; }
   .ph { padding: 14px 0 8px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-bottom: 10px; }

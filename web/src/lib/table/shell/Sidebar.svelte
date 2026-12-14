@@ -9,6 +9,7 @@
   import DiceTray from '../DiceTray.svelte'
   import LibraryPanel from '../LibraryPanel.svelte'
   import AtmospherePanel from '../AtmospherePanel.svelte'
+  import { SOUND_FOLDER, label } from '../media/media'
   import type { AudienceChoice } from '../audience'
   import type { Token } from '../../protocol/Token'
   import type { AudioTrack } from '../../protocol/AudioTrack'
@@ -46,6 +47,7 @@
     onTemplate,
     onSelectToken,
     onSettings,
+    onMedia,
     onRecipes,
     onHelp,
     settings,
@@ -85,6 +87,8 @@
     onSelectToken: (id: string) => void
     /** Окно «Параметры». */
     onSettings: () => void
+    /** Открыть медиатеку мира (мастер). */
+    onMedia?: () => void
     /** Книга рецептов (системы с ремеслом). */
     onRecipes?: () => void
     onHelp: () => void
@@ -313,7 +317,8 @@
               roster={table.roster} reports={table.playbackReports}
               onClose={() => (ui.tab = 'chat')} onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
               onLight={(light, patch) => master.actions.updateLight(light, patch)} onWall={(wall, patch) => master.actions.updateWall(wall, patch)}
-              onAudio={sound.audio} onPlace={sound.place} onPreview={sound.preview} previewId={sound.previewId} />
+              onAudio={sound.audio} onPlace={sound.place} onPreview={sound.preview} previewId={sound.previewId}
+              media={table.media} onMedia={onMedia} onUploaded={(asset, name) => label(table, link, asset, name, SOUND_FOLDER)} />
           {:else}
             {#each table.soundMix as t (t.id)}
               <div class="item"><span class="av"><Icon name="music" size={16} /></span><span class="nm">{t.asset.split('/').at(-1)}<small>{t.looping ? 'по кругу' : 'один раз'}</small></span></div>

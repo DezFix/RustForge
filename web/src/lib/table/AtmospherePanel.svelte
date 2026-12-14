@@ -11,12 +11,14 @@
   import type { SoundSource } from '../protocol/SoundSource'
   import type { TableLink } from './state.svelte'
   import type { Wall } from '../protocol/Wall'
+  import type { MediaLibrary } from '../protocol/MediaLibrary'
   import { newId } from './state.svelte'
   import { daylight } from './daylight'
   import { AMBIENT_PREFIX, ambientTracks } from './ambient'
 
   let { scene, lights, walls, link, tab = $bindable('weather'), selectedSource = $bindable(''), only,
-    onClose, onLight, onWall, onChange, onAudio, onPlace, onPreview, previewId, roster, reports }: {
+    onClose, onLight, onWall, onChange, onAudio, onPlace, onPreview, previewId,
+    roster, reports, media, onMedia, onUploaded }: {
     scene: Scene; lights: Light[]; walls: Wall[]; link: TableLink
     tab?: 'weather' | 'sound' | 'light'; selectedSource?: string
     /** `sound` — только звук (вкладка «Звук»), `scene` — погода, свет и двери (окно «Атмосфера»). */
@@ -29,7 +31,24 @@
     previewId?: string
     roster: PlayerPublic[]
     reports: Record<string, Extract<ServerMsg, { type: 'playbackReport' }>>
+    /** Медиатека мира: звуки из неё можно добавить на сцену. */
+    media?: MediaLibrary | null
+    /** Открыть окно медиатеки. */
+    onMedia?: () => void
+    /** Загруженный звук — в медиатеку. */
+    onUploaded?: (asset: string, name: string) => void
   } = $props()
+  /** Откуда добавлять звук: встроенные заготовки или медиатека мира. */
+  let from = $state<'ambient' | 'media'>('ambient')
+  const sounds = $derived((media?.files ?? []).filter((f) => f.kind === 'sound'))
+  let mediaAsset = $state('')
+  function addMedia() {
+    const f = sounds.find((x) => x.asset === mediaAsset) ?? sounds[0]
+    if (!f) return
+    if (previewId) onPreview()
+    pending = { id: newId(), name: f.name, asset: f.asset, volume: 65, looping: true }
+    error = ''
+  }
 
   const weatherOptions = [
     { id: 'clear', name: 'Ясно' }, { id: 'rain', name: 'Дождь' }, { id: 'snow', name: 'Снег' },
@@ -84,6 +103,7 @@
       const asset = await link.uploadSound(file)
       const name = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 80) || 'Дорожка'
       pending = { id: newId(), name, asset, volume: 65, looping: false }
+      onUploaded?.(asset, name)
     } catch (e) {
       error = String(e)
     } finally {
@@ -104,8 +124,7 @@
   const text = (e: Event) => (e.currentTarget as HTMLInputElement).value
 </script>
 
-<section class="atmo glass" aria-label="Пульт атмосферы">
-  <header><h3>{only === 'sound' ? 'Звук' : 'Атмосфера'}</h3><button class="b ghost sq" title="Закрыть" aria-label="Закрыть пульт" onclick={onClose}><Icon name="close" size={16} /></button></header>
+<section class="atmo" aria-label={only === 'sound' ? 'Звук' : 'Атмосфера'}>
   {#if only !== 'sound'}
   <div class="switch">
     <button class="b" class:on={tab === 'weather'} onclick={() => (tab = 'weather')}>Погода</button>
@@ -152,17 +171,35 @@
     {:else}<p class="dim">На сцене нет дверей.</p>{/each}
   {:else}
     <h4>Добавить звук</h4>
-    <form class="draft" onsubmit={(e) => { e.preventDefault(); addAmbient() }}>
-      <div class="row">
-        <select class="f grow" aria-label="Встроенный фон" bind:value={ambientId}>
-          {#each ambientTracks as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
-        </select>
-        <button class="b">Выбрать</button>
-      </div>
-    </form>
+    <div class="switch">
+      <button class="b" class:on={from === 'ambient'} onclick={() => (from = 'ambient')}>Заготовки</button>
+      <button class="b" class:on={from === 'media'} onclick={() => (from = 'media')}>Медиатека</button>
+    </div>
+    {#if from === 'ambient'}
+      <form class="draft" onsubmit={(e) => { e.preventDefault(); addAmbient() }}>
+        <div class="row">
+          <select class="f grow" aria-label="Встроенный фон" bind:value={ambientId}>
+            {#each ambientTracks as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+          </select>
+          <button class="b">Выбрать</button>
+        </div>
+      </form>
+    {:else}
+      <form class="draft" onsubmit={(e) => { e.preventDefault(); addMedia() }}>
+        {#if sounds.length}
+          <div class="row">
+            <select class="f grow" aria-label="Звук из медиатеки" bind:value={mediaAsset}>
+              {#each sounds as f (f.asset)}<option value={f.asset}>{f.folder ? `${f.folder} / ` : ''}{f.name}</option>{/each}
+            </select>
+            <button class="b">Выбрать</button>
+          </div>
+        {:else}<p class="dim">В медиатеке пока нет звуков: загрузите файл ниже или в окне медиатеки.</p>{/if}
+        {#if onMedia}<button type="button" class="b ghost" onclick={onMedia}>Открыть медиатеку…</button>{/if}
+      </form>
+    {/if}
     <details class="more">
       <summary>Свой файл или ссылка</summary>
-      <label class="upload">{busy ? 'Загрузка…' : 'Загрузить WAV, MP3 или Ogg'}
+      <label class="upload">{busy ? 'Загрузка…' : 'Загрузить WAV, MP3 или Ogg (ляжет в медиатеку)'}
         <input type="file" aria-label="Загрузить звук" accept=".mp3,.ogg,.wav,audio/mpeg,audio/ogg,audio/wav" disabled={busy} onchange={upload} />
       </label>
       <form class="draft" onsubmit={(e) => { e.preventDefault(); addLink() }}>
@@ -246,10 +283,9 @@
 </section>
 
 <style>
-  .atmo { display: grid; gap: 9px; max-height: min(68vh, 650px); overflow: auto; padding: 14px; }
-  header, h4, .switch, .row, .line, .field { display: flex; align-items: center; gap: 7px; }
-  header, h4, .field { justify-content: space-between; }
-  h3 { font: 600 23px var(--serif); color: var(--brass-hi); }
+  .atmo { display: grid; gap: 9px; padding: 10px 12px; }
+  h4, .switch, .row, .line, .field { display: flex; align-items: center; gap: 7px; }
+  h4, .field { justify-content: space-between; }
   h4 { font: 16px var(--serif); color: var(--brass-hi); margin-top: 6px; }
   .switch, .row { flex-wrap: wrap; }
   .switch .b { flex: 1; }

@@ -17,6 +17,7 @@
 <script lang="ts">
   import { fill } from '../sheet/layout'
   import { ACTOR_MIME, BAG_MIME, MONSTER_MIME, readBag } from './shell/catalog'
+  import { MEDIA_MIME } from './media/media'
   import type { Intent } from '../intent'
   import { chestOf, shopOf } from '../economy/data'
   import { onMount } from 'svelte'
@@ -64,6 +65,7 @@
     onDropTemplate,
     onDropActor,
     onDropMonster,
+    onDropMedia,
     onCalibrate,
     fogBrush = { reveal: true, size: 1 },
     wallBlocks = { movement: true, sight: true, light: true, sound: true },
@@ -104,6 +106,8 @@
     onDropActor?: (actorId: string, cell: Cell) => void
     /** Существо бестиария брошено на карту (`stat` — id без `monster/`). */
     onDropMonster?: (stat: string, cell: Cell) => void
+    /** Картинка из медиатеки — в точку сцены. */
+    onDropMedia?: (asset: string, at: { x: number; y: number }) => void
     onCalibrate?: (rect: { x: number; y: number; w: number; h: number }) => void
     fogBrush?: FogBrush
     /** Что задерживают новые стены. */
@@ -1537,7 +1541,7 @@
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
       return
     }
-    if (types.includes(TEMPLATE_MIME) || (onDropActor && types.includes(ACTOR_MIME)) || (onDropMonster && types.includes(MONSTER_MIME))) {
+    if (types.includes(TEMPLATE_MIME) || (onDropActor && types.includes(ACTOR_MIME)) || (onDropMonster && types.includes(MONSTER_MIME)) || (onDropMedia && types.includes(MEDIA_MIME))) {
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
     }
@@ -1563,13 +1567,15 @@
     const id = e.dataTransfer?.getData(TEMPLATE_MIME)
     const actor = e.dataTransfer?.getData(ACTOR_MIME)
     const monster = e.dataTransfer?.getData(MONSTER_MIME)
-    if ((!id && !actor && !monster) || !app || !table.scene) return
+    const media = onDropMedia ? e.dataTransfer?.getData(MEDIA_MIME) : undefined
+    if ((!id && !actor && !monster && !media) || !app || !table.scene) return
     e.preventDefault()
     const rect = app.canvas.getBoundingClientRect()
     const p = world.toLocal({ x: e.clientX - rect.left, y: e.clientY - rect.top })
     if (id) onDropTemplate?.(id, cellAt(grid(), p))
     else if (actor) onDropActor?.(actor, cellAt(grid(), p))
     else if (monster) onDropMonster?.(monster, cellAt(grid(), p))
+    else if (media) onDropMedia?.(media, { x: p.x, y: p.y })
   }
 
   // ---------- для панелей ----------
