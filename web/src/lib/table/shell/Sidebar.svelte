@@ -221,7 +221,7 @@
 
       {#if current.id === 'chat'}
         <div class="chat">
-          <Chronicle {table} {link} bind:audience {target} />
+          <Chronicle {table} {link} bind:audience {target} onArticle={(id) => onArticle(id)} />
           <DiceTray {link} {audience} />
         </div>
 

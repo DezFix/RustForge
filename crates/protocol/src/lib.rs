@@ -286,6 +286,13 @@ pub enum ClientMsg {
         scene_id: String,
         folder: Option<String>,
     },
+    /// Переставить сцену: перед сценой `before` (`None` — в конец) и в папку
+    /// `folder` своей кампании.
+    MoveScene {
+        scene_id: String,
+        before: Option<String>,
+        folder: Option<String>,
+    },
     /// Покрасить клетки поверхности (`None` — стереть).
     SetSurface {
         scene_id: String,
@@ -957,6 +964,9 @@ pub struct Library {
 pub struct Campaign {
     #[serde(default)]
     pub scene_folders: Vec<String>,
+    /// Порядок сцен в списке мастера (id); сцены не из списка — в конце.
+    #[serde(default)]
+    pub scene_order: Vec<String>,
     pub id: String,
     pub name: String,
     #[serde(default)]

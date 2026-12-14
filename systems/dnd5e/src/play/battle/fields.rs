@@ -54,6 +54,17 @@ impl Ctx<'_> {
                 self.commit_battle(w, edits, &[], None)?;
             }
         }
+        if !start && path.len() > 1 {
+            let mut edits = Changes::default();
+            let mut records = Vec::new();
+            super::zones::moved(w, &mut edits, &mut records, id, path)?;
+            if !edits.tokens.is_empty() || !records.is_empty() {
+                self.commit_battle(w, edits, &records, None)?;
+            }
+        }
+        let Some(pos) = w.find_token(id) else {
+            return Ok(());
+        };
         let sd = &w.scenes[pos.0];
         let t = sd.tokens[pos.1].clone();
         let fields: Vec<_> = sd
@@ -127,6 +138,8 @@ impl Ctx<'_> {
                         source: Some(source.clone()),
                         until_round: *until,
                         drops_temp_hp: false,
+                        spell: None,
+                        circle: 0,
                     });
                     stuck = true;
                 }

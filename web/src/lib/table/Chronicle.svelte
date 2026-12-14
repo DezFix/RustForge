@@ -10,13 +10,20 @@
   import type { Token } from '../protocol/Token'
   import type { TableLink, TableState } from './state.svelte'
   import { parseRollCommand, toAudience, type AudienceChoice } from './audience'
+  import { chatParts } from './chatLinks'
 
   let {
     table,
     link,
     audience = $bindable(),
     target = null,
-  }: { table: TableState; link: TableLink; audience: AudienceChoice; target?: Token | null } = $props()
+    onArticle,
+  }: { table: TableState; link: TableLink; audience: AudienceChoice; target?: Token | null; onArticle?: (id: string) => void } = $props()
+
+  // Ссылкам в чате нужно оглавление вики.
+  $effect(() => {
+    if (onArticle && !table.wikiCatalog) link.send({ type: 'wikiCatalog' })
+  })
 
   /** Кнопку карточки объявила система; сервер ещё раз проверит, можно ли её нажать. */
   function canPress(e: ChatEntry, b: CardButton) {
@@ -101,6 +108,10 @@
   const time = (at: number) => new Date(at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
 </script>
 
+{#snippet linked(text: string)}
+  {#each chatParts(text, onArticle ? table.wikiCatalog : null) as p, i (i)}{#if p.id && onArticle}{@const id = p.id}<button class="ref" onclick={() => onArticle(id)} title="Открыть статью">{p.text}</button>{:else if p.mark}<b class="out {p.mark}">{p.text}</b>{:else}{p.text}{/if}{/each}
+{/snippet}
+
 <div class="chronicle">
   <div class="log" bind:this={list}>
     {#each table.chat as e (e.id)}
@@ -112,15 +123,15 @@
         <div class="who">
           <span class="dot" style="--c:{e.author.color}">{initial(e.author.name)}</span>
           <b>{e.author.name}</b>
-          {#if (e.body.kind === 'roll' || e.body.kind === 'secretRoll') && e.body.label}<span class="muted">· {e.body.label}</span>{/if}
+          {#if (e.body.kind === 'roll' || e.body.kind === 'secretRoll') && e.body.label}<span class="muted">· {@render linked(e.body.label)}</span>{/if}
           {#if tag}<span class="tag gm">{tag}</span>{/if}
           <span class="at">{time(e.at)}</span>
         </div>
         {#if e.body.kind === 'text'}
-          <div class="txt">{e.body.text}</div>
+          <div class="txt">{@render linked(e.body.text)}</div>
         {:else if e.body.kind === 'strike'}
           {@const result = e.body.outcome}
-          <div class="txt">{result.label}</div>
+          <div class="txt">{@render linked(result.label)}</div>
           <div class="acts">
             <span class="tag" class:ok={result.hit} class:no={!result.hit}>{result.critical ? 'Критическое попадание' : result.hit ? 'Попал' : 'Промах'}</span>
             <span>{result.roll.formula} = {result.roll.total}</span>
@@ -241,6 +252,9 @@
   .dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 10px var(--serif); color: #fff; background: var(--c); box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--brass-lo); flex: none; }
   .at { margin-left: auto; color: var(--dim); font-size: 11px; }
   .tag.gm { border-color: #5a4a8a; color: #cbb8ff; }
+  .out { font-weight: 700; }
+  .out.ok { color: #7fd18b; }
+  .out.no { color: #ef7a6a; }
   .txt { font-family: var(--serif); font-size: 15px; color: #e0d3ba; padding-left: 27px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .roll {
     margin-left: 27px; position: relative; border-radius: 5px; padding: 8px 56px 8px 52px; min-height: 52px;
@@ -261,6 +275,8 @@
   .roll.fumble { border-color: #6a2a24; }
   .roll.secret { border: 1px dashed #5a4a8a; background: #5a8fd614; }
   .roll.secret .tot { color: #cbb8ff; text-shadow: 0 0 12px rgba(155, 127, 224, .5); }
+  .ref { background: none; border: 0; padding: 0; font: inherit; color: var(--rubric, var(--brass-hi)); cursor: pointer; border-bottom: 1px dotted currentColor; text-align: inherit; }
+  .ref:hover { color: var(--brass-hi); }
   .empty { font-family: var(--serif); font-style: italic; color: var(--muted); text-align: center; margin-top: 30px; }
   .say { padding: 10px 12px 12px; border-top: 1px solid var(--seam); display: flex; flex-direction: column; gap: 6px; }
   .aud { display: flex; gap: 6px; }

@@ -1,4 +1,6 @@
-<!-- Вкладка «Сцены» мастера: кампании — папки сцен (макет foundry.html).
+<!-- Вкладка «Сцены» мастера: кампании, в них папки сцен — как каталог
+     персонажей. Сцену перетаскивают на другую сцену (встанет перед ней и в её
+     папку), на заголовок папки или на «Вынуть из папки».
      «⋯» у кампании: переименовать, в архив, поделиться по сети, удалить.
      В шапке — генератор подземелий. -->
 <script lang="ts">
@@ -35,13 +37,26 @@
     if (!f || !name) return
     if (name !== f.old) link.send({ type: 'editSceneFolder', campaignId: f.campaign, previous: f.old ?? null, name })
   }
-  function moveToFolder(sceneId: string, folder: string | null) {
-    link.send({ type: 'setSceneFolder', sceneId, folder })
-  }
-  function dropScene(e: DragEvent, campaign: string, folder: string | null) {
+  const MOVE = 'text/x-scene'
+  /** Перетаскиваемая сцена и то, над чем она сейчас. */
+  let dragging = $state<string | null>(null)
+  let over = $state<string | null>(null)
+  function overIt(e: DragEvent, key: string, campaign: string) {
+    const s = lib.scenes.find((x) => x.id === dragging)
+    if (!s || s.campaignId !== campaign) return
     e.preventDefault()
-    const id = e.dataTransfer?.getData('text/x-scene')
-    if (id && lib.scenes.some(s => s.id === id && s.campaignId === campaign)) moveToFolder(id, folder)
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    over = key
+  }
+  /** Бросили сцену: перед `before` (или в конец) и в папку `folder`. */
+  function dropScene(e: DragEvent, folder: string | null, before: string | null) {
+    e.preventDefault()
+    e.stopPropagation()
+    const id = e.dataTransfer?.getData(MOVE) || dragging
+    dragging = null
+    over = null
+    if (!id || id === before) return
+    link.send({ type: 'moveScene', sceneId: id, before, folder })
   }
   /** Открыта форма генератора подземелий. */
   let dungeonOpen = $state(false)
@@ -144,8 +159,11 @@
 </header>
 
 {#snippet sceneRow(s: SceneSummary)}
-  <div class="item" class:cur={s.id === table.scene?.id} draggable="true" role="listitem"
-    ondragstart={(e) => e.dataTransfer?.setData('text/x-scene', s.id)}>
+  <div class="item" class:cur={s.id === table.scene?.id} class:over={over === 'scene:' + s.id} draggable="true" role="listitem"
+    ondragstart={(e) => { e.dataTransfer?.setData(MOVE, s.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; dragging = s.id }}
+    ondragend={() => { dragging = null; over = null }}
+    ondragover={(e) => overIt(e, 'scene:' + s.id, s.campaignId)} ondragleave={() => (over = null)}
+    ondrop={(e) => dropScene(e, s.folder ?? null, s.id)}>
     {#if renaming?.kind === 'scene' && renaming.id === s.id}
       <form class="ren" onsubmit={saveRename}>
         <!-- svelte-ignore a11y_autofocus -->
@@ -159,9 +177,6 @@
       <span class="acts">
         {#if s.id !== lib.activeSceneId}
           <button class="b sm ghost sq" onclick={() => link.send({ type: 'setActiveScene', sceneId: s.id })} title="Перевести игроков сюда" aria-label="Перевести игроков сюда"><Icon name="broadcast" size={13} /></button>
-        {/if}
-        {#if s.folder}
-          <button class="b sm ghost sq" onclick={() => moveToFolder(s.id, null)} title="Убрать из папки" aria-label="Убрать из папки"><Icon name="back" size={13} /></button>
         {/if}
         <button class="b sm ghost sq" onclick={() => (renaming = { kind: 'scene', id: s.id, name: s.name })} title="Переименовать" aria-label="Переименовать"><Icon name="edit" size={13} /></button>
         <button class="b sm ghost sq" onclick={() => deleteScene(s.id, s.name)} disabled={lib.scenes.length < 2} title="Удалить сцену" aria-label="Удалить сцену"><Icon name="trash" size={13} /></button>
@@ -209,36 +224,47 @@
       </form>
     {/if}
 
-    {#if folders.length}
-      <div class="drop" role="group" ondrop={(e) => dropScene(e, c.id, null)} ondragover={(e) => e.preventDefault()} title="Перетащите сюда, чтобы убрать из папки">
-        <span class="dim">Без папки</span>
-      </div>
-    {/if}
-    {#each loose as s (s.id)}{@render sceneRow(s)}{/each}
-
     {#each folders as f (f)}
       {@const inFolder = scenes.filter((s) => s.folder === f)}
-      <div class="folder sub" role="group" ondrop={(e) => dropScene(e, c.id, f)} ondragover={(e) => e.preventDefault()}>
+      {@const key = folderKey(c.id, f)}
+      <div class="folder sub" class:over={over === key} data-open={!collapsed[key]} role="group" aria-label="Папка"
+        ondragover={(e) => overIt(e, key, c.id)} ondragleave={() => (over = null)} ondrop={(e) => dropScene(e, f, null)}>
         {#if folderEdit?.campaign === c.id && folderEdit.old === f}
           <form class="ren" onsubmit={saveFolder}>
             <!-- svelte-ignore a11y_autofocus -->
             <input class="f" bind:value={folderEdit.name} maxlength="40" autofocus onblur={() => (folderEdit = null)} onkeydown={(e) => e.key === 'Escape' && (folderEdit = null)} />
           </form>
         {:else}
-          <button class="fold" onclick={() => (collapsed = { ...collapsed, [folderKey(c.id, f)]: !collapsed[folderKey(c.id, f)] })}>
-            <Icon name={collapsed[folderKey(c.id, f)] ? 'chevr' : 'chev'} size={13} />{f}
+          <button class="fold" onclick={() => (collapsed = { ...collapsed, [key]: !collapsed[key] })}>
+            <Icon name="chevr" size={12} /><Icon name="box" size={14} />{f}
           </button>
         {/if}
         <span class="sp"></span>
-        {#if !inFolder.length}
-          <button class="b sm ghost sq" onclick={() => link.send({type: 'editSceneFolder', campaignId: c.id, previous: f, name: null})} title="Удалить пустую папку" aria-label="Удалить пустую папку"><Icon name="trash" size={12} /></button>
-        {/if}
-        <button class="b sm ghost sq" onclick={() => (folderEdit = { campaign: c.id, old: f, name: f })} title="Переименовать папку" aria-label="Переименовать папку"><Icon name="edit" size={12} /></button>
+        <span class="fa">
+          {#if !inFolder.length}
+            <button class="b sm ghost sq" onclick={() => link.send({type: 'editSceneFolder', campaignId: c.id, previous: f, name: null})} title="Удалить пустую папку" aria-label="Удалить пустую папку"><Icon name="trash" size={12} /></button>
+          {/if}
+          <button class="b sm ghost sq" onclick={() => (folderEdit = { campaign: c.id, old: f, name: f })} title="Переименовать папку" aria-label="Переименовать папку"><Icon name="edit" size={12} /></button>
+        </span>
+        <span class="cnt">{inFolder.length}</span>
       </div>
-      {#if !collapsed[folderKey(c.id, f)]}
-        {#each inFolder as s (s.id)}{@render sceneRow(s)}{/each}
+      {#if !collapsed[key]}
+        <div class="in">
+          {#each inFolder as s (s.id)}{@render sceneRow(s)}{/each}
+          {#if !inFolder.length}<p class="none">Пусто: перетащите сюда сцену.</p>{/if}
+        </div>
       {/if}
     {/each}
+
+    {#if dragging && folders.length && lib.scenes.some((s) => s.id === dragging && s.campaignId === c.id && s.folder)}
+      <div class="folder root" class:over={over === 'root:' + c.id} role="group" aria-label="Вынуть из папки"
+        ondragover={(e) => overIt(e, 'root:' + c.id, c.id)} ondragleave={() => (over = null)} ondrop={(e) => dropScene(e, null, null)}>
+        <Icon name="close" size={14} />Вынуть из папки
+      </div>
+    {/if}
+    <div class="loose" role="list" ondragover={(e) => overIt(e, 'end:' + c.id, c.id)} ondrop={(e) => dropScene(e, null, null)}>
+      {#each loose as s (s.id)}{@render sceneRow(s)}{/each}
+    </div>
 
     {#if !scenes.length}<p class="none">Сцен нет.</p>{/if}
   {/each}
@@ -256,10 +282,19 @@
   .folder { margin: 8px 0 2px; padding: 3px 4px 3px 6px; background: #ffffff0d; border-left: 3px solid var(--brass); font-weight: 600; display: flex; gap: 6px; align-items: center; min-height: 28px; }
   .folder.sub { margin-left: 10px; background: #ffffff08; border-left-color: var(--line-hi); font-weight: 500; }
   .fname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fold { display: flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; min-width: 0; padding: 0; }
+  .fold { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; min-width: 0; padding: 0; }
   .fold:hover { color: var(--brass-hi); }
-  .drop { margin: 2px 0 2px 10px; padding: 2px 6px; border: 1px dashed var(--line); border-radius: 4px; font-size: 11.5px; }
-  .drop:hover { border-color: var(--brass); }
+  .folder.sub { padding-left: 0; }
+  .folder.over, .item.over { background: #ff640030; outline: 1px dashed var(--brass); }
+  .folder.root { padding: 5px 6px; font-weight: 400; color: var(--dim); border-left-style: dashed; margin-left: 10px; }
+  .fold :global(svg:first-child) { transition: transform .12s; }
+  .folder[data-open="true"] .fold :global(svg:first-child) { transform: rotate(90deg); }
+  .cnt { font-size: 11px; color: var(--dim); font-weight: 400; }
+  .fa { display: none; gap: 1px; }
+  .folder:hover .fa, .folder:focus-within .fa { display: flex; }
+  .in { padding-left: 12px; border-left: 1px solid #ffffff14; margin-left: 14px; }
+  .loose { min-height: 8px; }
+  .item[draggable='true'] { cursor: grab; }
   .folder-new { margin: 2px 0 2px 10px; }
   .folder-new .f { height: 26px; }
   .item { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 4px; }

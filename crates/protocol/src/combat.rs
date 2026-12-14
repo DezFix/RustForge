@@ -175,6 +175,11 @@ pub struct PlacedArea {
     /// Направление (для конуса и линии) — точка, куда смотрит шаблон.
     pub tx: f32,
     pub ty: f32,
+    /// Ещё центры той же фигуры: заклинание из нескольких областей
+    /// («Огненная буря» — до десяти кубов, «Метеоритный дождь» — четыре сферы).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub more: Option<Vec<[f32; 2]>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -188,6 +193,15 @@ pub struct TimedEffect {
     /// (например, облик, дающий свои хиты).
     #[serde(default)]
     pub drops_temp_hp: bool,
+    /// Заклинание, от которого эффект: потеря концентрации на другом
+    /// заклинании его не снимает.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub spell: Option<String>,
+    /// Круг ячейки заклинания (0 — не заклинание или не важен): у «Магического
+    /// оружия» от него зависит бонус.
+    #[serde(default)]
+    pub circle: u8,
 }
 
 /// Чем область длительного эффекта влияет на стол. Ядро учитывает только
@@ -222,6 +236,9 @@ pub struct Concentration {
     pub traits: AreaTraits,
     pub spell: String,
     pub until_round: u32,
+    /// Сила эффекта (у D&D — круг ячейки): от неё зависит урон области.
+    #[serde(default)]
+    pub level: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

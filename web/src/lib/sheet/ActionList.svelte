@@ -49,7 +49,7 @@
         <Icon name={icon(a)} size={16} />
         <span class="n">{a.name}<small>{a.detail}{a.unavailable ? ` · ${a.unavailable}` : ''}</small></span>
         {#if onUse}
-          {@const circles = a.group === 'spell' && (a.aim !== 'cell' || a.id === 'spell:misty-step') ? a.choices : []}
+          {@const circles = a.group === 'spell' && (a.aim !== 'cell' || a.verb === 'Переместиться') ? a.choices : []}
           {@const key = actor + ':' + a.id}
           {@const slot = circles.find((v) => v.id === slots[key])?.id ?? circles[0]?.id}
           {#if circles.length}

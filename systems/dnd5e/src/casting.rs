@@ -49,6 +49,7 @@ pub fn group_limit(id: &str, circle: u8, level: u8) -> Option<u8> {
         "scorching-ray" => circle + 1,
         "eldritch-blast" => 1 + [5, 11, 17].iter().filter(|&&n| level >= n).count() as u8,
         "mass-healing-word" | "mass-cure-wounds" | "slow" => 6,
+        "prayer-of-healing" => 5,
         "sleep" => 9,
         "hold-person" | "invisibility" => circle.saturating_sub(1),
         "hold-monster" => circle.saturating_sub(4),
@@ -65,6 +66,15 @@ pub fn group_limit(id: &str, circle: u8, level: u8) -> Option<u8> {
         | "greater-invisibility"
         | "power-word-stun" => 1,
         "chain-lightning" => circle.saturating_sub(2),
+        // Конструктор магии: заклинание по существам без своей области.
+        _ if area_rule(id).is_none()
+            && crate::summons::rule(id).is_none()
+            && crate::magic::teleport(id).is_none() =>
+        {
+            let r = crate::magic::recipe(id)?;
+            let base = crate::rules::spell(id)?.level;
+            crate::magic::targets(r, base, circle.max(base))
+        }
         _ => return None,
     })
 }
@@ -101,7 +111,9 @@ pub fn target_range(sp: &crate::srd::Spell, level: u8) -> Option<u16> {
             11..=16 => 60,
             _ => 120,
         }),
-        _ if sp.range == "Касание" => Some(5),
+        // «Святая аура» — эманация 30 фт вокруг заклинателя.
+        "holy-aura" => Some(30),
+        _ if sp.range == "Касание" || sp.range == "На себя" => Some(5),
         _ => None,
     }
 }
@@ -361,7 +373,65 @@ pub(crate) fn area_rule(id: &str) -> Option<AreaRule> {
                 rounds: 600,
             });
         }
-        _ => return None,
+        // Мгновенный удар из области с длительным эффектом после.
+        "thunderwave" => (Cube, 15, 0, "зву"),
+        "call-lightning" => (Sphere, 5, 120, "электр"),
+        "sunbeam" => {
+            return Some(AreaRule {
+                shape: Line,
+                feet: 60,
+                range: 0,
+                half: true,
+                damage: "излучен",
+                // До начала следующего хода заклинателя.
+                condition: Some("blinded"),
+                rounds: 1,
+            });
+        }
+        // Области с состоянием без урона.
+        "color-spray" | "fear" | "hypnotic-pattern" | "faerie-fire" => {
+            let (shape, feet, range, condition, rounds) = match id {
+                // До конца следующего хода заклинателя.
+                "color-spray" => (Cone, 15, 0, "blinded", 1),
+                "fear" => (Cone, 30, 0, "frightened", 10),
+                "hypnotic-pattern" => (Cube, 30, 120, "incapacitated", 10),
+                _ => (Cube, 20, 60, "faerie-fire", 10),
+            };
+            return Some(AreaRule {
+                shape,
+                feet,
+                range,
+                half: false,
+                damage: "",
+                condition: Some(condition),
+                rounds,
+            });
+        }
+        // Зоны: действуют при появлении, входе и в начале или конце хода ([`zone`]).
+        _ if zone(id).is_some() => {
+            let (shape, feet, range, rounds) = match id {
+                "cloudkill" => (Sphere, 20, 120, 100),
+                "moonbeam" => (Cylinder, 5, 120, 10),
+                "insect-plague" => (Sphere, 20, 300, 100),
+                "incendiary-cloud" => (Sphere, 20, 150, 10),
+                "spirit-guardians" => (Sphere, 15, 0, 100),
+                "sleet-storm" => (Cylinder, 20, 150, 10),
+                "stinking-cloud" => (Sphere, 20, 90, 10),
+                "black-tentacles" => (Cube, 20, 90, 10),
+                _ => (Cube, 20, 90, 10), // entangle
+            };
+            let z = zone(id)?;
+            return Some(AreaRule {
+                shape,
+                feet,
+                range,
+                half: z.half,
+                damage: z.damage,
+                condition: z.condition,
+                rounds,
+            });
+        }
+        _ => return recipe_area(id),
     };
     Some(AreaRule {
         shape,
@@ -371,6 +441,207 @@ pub(crate) fn area_rule(id: &str) -> Option<AreaRule> {
         damage,
         condition: None,
         rounds: 0,
+    })
+}
+
+/// Область из рецепта конструктора магии.
+fn recipe_area(id: &str) -> Option<AreaRule> {
+    use crate::magic::{Check, Effect};
+    let r = crate::magic::recipe(id)?;
+    let a = r.area.as_ref()?;
+    let sp = rules::spell(id)?;
+    let damage = r.effects.iter().find_map(|e| match e {
+        Effect::Damage { kind, .. } => Some(crate::magic::damage_kind(kind)),
+        _ => None,
+    });
+    let condition = r.effects.iter().find_map(|e| match e {
+        Effect::Condition { id, .. } => crate::articles::condition_ids().find(|c| c == id),
+        _ => None,
+    });
+    // Конус и линия «на себя» исходят от заклинателя; стена ставится в пределах дистанции.
+    let range = match a.shape {
+        AreaShape::Cone => 0,
+        AreaShape::Line if a.wall.is_none() => 0,
+        _ => crate::magic::range_feet(&sp.range).max(5),
+    };
+    Some(AreaRule {
+        shape: a.shape,
+        feet: a.feet.max(5),
+        range,
+        half: matches!(r.check, Check::Save { half: true, .. }),
+        damage: damage.unwrap_or(""),
+        condition,
+        rounds: if r.rounds > 0 {
+            r.rounds
+        } else {
+            crate::magic::duration_rounds(&sp.duration)
+        },
+    })
+}
+
+/// Когда зона действует на существо, уже стоящее в ней (вход и появление —
+/// поля [`Zone::on_enter`] и [`Zone::on_cast`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ZoneTrigger {
+    /// Существо начало ход в области.
+    Start,
+    /// Существо закончило ход в области.
+    End,
+}
+
+/// Зона заклинания на карте: что она делает с существами внутри (SRD 5.2.1).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Zone {
+    pub save: crate::srd::Ability,
+    /// Тип урона; пусто — без урона (кости — [`spell_formula`] по кругу).
+    pub damage: &'static str,
+    pub half: bool,
+    /// Состояние при провале.
+    pub condition: Option<&'static str>,
+    /// Состояние держится, пока длится заклинание (иначе — до конца хода).
+    pub lasting: bool,
+    pub on_cast: bool,
+    pub on_enter: bool,
+    pub on_start: bool,
+    pub on_end: bool,
+    /// Эманация вокруг заклинателя: движется вместе с ним.
+    pub aura: bool,
+    /// Провал сбивает концентрацию цели.
+    pub breaks_focus: bool,
+    /// В начале хода заклинателя зона смещается на 10 фт от него.
+    pub drifts: bool,
+}
+
+impl Zone {
+    pub fn fires(&self, trigger: ZoneTrigger) -> bool {
+        match trigger {
+            ZoneTrigger::Start => self.on_start,
+            ZoneTrigger::End => self.on_end,
+        }
+    }
+}
+
+/// Зоны с повторным действием («Облако убийства», «Лунный луч», «Духовные стражи»…).
+pub(crate) fn zone(id: &str) -> Option<Zone> {
+    use crate::srd::Ability::*;
+    let base = Zone {
+        save: Con,
+        damage: "",
+        half: true,
+        condition: None,
+        lasting: false,
+        on_cast: true,
+        on_enter: true,
+        on_start: false,
+        on_end: true,
+        aura: false,
+        breaks_focus: false,
+        drifts: false,
+    };
+    Some(match id {
+        "cloudkill" => Zone {
+            damage: "яд",
+            on_cast: false,
+            on_start: true,
+            on_end: false,
+            drifts: true,
+            ..base
+        },
+        "moonbeam" => Zone {
+            damage: "излучен",
+            ..base
+        },
+        "insect-plague" => Zone {
+            damage: "колющ",
+            ..base
+        },
+        "incendiary-cloud" => Zone {
+            save: Dex,
+            damage: "огн",
+            drifts: true,
+            ..base
+        },
+        "spirit-guardians" => Zone {
+            save: Wis,
+            damage: "излучен",
+            on_cast: false,
+            aura: true,
+            ..base
+        },
+        "sleet-storm" => Zone {
+            save: Dex,
+            half: false,
+            condition: Some("prone"),
+            on_cast: false,
+            on_start: true,
+            on_end: false,
+            breaks_focus: true,
+            ..base
+        },
+        "stinking-cloud" => Zone {
+            half: false,
+            condition: Some("poisoned"),
+            on_cast: false,
+            on_enter: false,
+            on_start: true,
+            on_end: false,
+            ..base
+        },
+        "black-tentacles" => Zone {
+            save: Str,
+            damage: "дробящ",
+            half: false,
+            condition: Some("restrained"),
+            lasting: true,
+            ..base
+        },
+        "entangle" => Zone {
+            save: Str,
+            half: false,
+            condition: Some("restrained"),
+            lasting: true,
+            on_enter: false,
+            on_end: false,
+            ..base
+        },
+        _ => return recipe_zone(id),
+    })
+}
+
+/// Зона из рецепта: стена огня, шипы, своя «зона» мастера.
+fn recipe_zone(id: &str) -> Option<Zone> {
+    use crate::magic::{Check, Effect};
+    let r = crate::magic::recipe(id)?;
+    let when = r.area.as_ref()?.zone?;
+    let sp = rules::spell(id)?;
+    let save = match r.check {
+        Check::Save { ability, .. } => ability.or(sp.save),
+        Check::None | Check::Attack => sp.save,
+    }
+    .unwrap_or(crate::srd::Ability::Dex);
+    Some(Zone {
+        save,
+        damage: r
+            .effects
+            .iter()
+            .find_map(|e| match e {
+                Effect::Damage { kind, .. } => Some(crate::magic::damage_kind(kind)),
+                _ => None,
+            })
+            .unwrap_or(""),
+        half: matches!(r.check, Check::Save { half: true, .. }),
+        condition: r.effects.iter().find_map(|e| match e {
+            Effect::Condition { id, .. } => crate::articles::condition_ids().find(|c| c == id),
+            _ => None,
+        }),
+        lasting: true,
+        on_cast: true,
+        on_enter: when.enter,
+        on_start: when.start,
+        on_end: when.end,
+        aura: false,
+        breaks_focus: false,
+        drifts: false,
     })
 }
 
@@ -510,10 +781,19 @@ pub struct HeroAction {
     /// Из чего выбирать для `aim: cell` (существа призыва).
     #[serde(default)]
     pub choices: Vec<ActionChoice>,
+    /// Варианты на выбор при сотворении (id состояния и название).
+    #[serde(default)]
+    pub variants: Vec<ActionChoice>,
     /// Подпись кнопки, если общая («Атаковать», «Сотворить») не подходит.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub verb: Option<String>,
+    /// Сколько существ можно выбрать на круге заклинания и сколько
+    /// прибавляет каждый круг выше (конструктор магии); 0 — одна цель.
+    #[serde(default)]
+    pub targets: u8,
+    #[serde(default)]
+    pub per_circle: u8,
 }
 
 /// Ресурсы хода D&D 5e.
@@ -569,6 +849,9 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             cost: ACTION.into(),
             choices: Vec::new(),
             verb: None,
+            variants: Vec::new(),
+            targets: 0,
+            per_circle: 0,
         });
     }
     out.push(HeroAction {
@@ -584,6 +867,9 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         cost: ACTION.into(),
         choices: Vec::new(),
         verb: Some("Выполнить".into()),
+        variants: Vec::new(),
+        targets: 0,
+        per_circle: 0,
     });
     out.push(HeroAction {
         id: "wake:".into(),
@@ -598,6 +884,9 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         cost: ACTION.into(),
         choices: Vec::new(),
         verb: Some("Растолкать".into()),
+        variants: Vec::new(),
+        targets: 0,
+        per_circle: 0,
     });
     let mut spells: Vec<_> = known_spells(s)
         .iter()
@@ -637,11 +926,16 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             name: sp.name.clone(),
             detail: detail.join(" · "),
             aim: if summon.is_some()
-                || matches!(sp.id.as_str(), "misty-step" | "mage-hand" | "knock")
+                || matches!(sp.id.as_str(), "mage-hand" | "knock")
+                || crate::magic::teleport(&sp.id).is_some()
             {
                 ActionAim::Cell
             } else if area.is_some() {
                 ActionAim::Area
+            } else if crate::magic::recipe(&sp.id)
+                .is_some_and(|r| r.target == crate::magic::Target::Caster)
+            {
+                ActionAim::None
             } else if sp.attack && sp.damage.is_some() || targeted(sp) {
                 ActionAim::Token
             } else {
@@ -650,6 +944,10 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             area: area.as_ref().map(|r| Area {
                 shape: r.shape,
                 feet: r.feet,
+                count: crate::magic::recipe(&sp.id)
+                    .and_then(|x| x.area.as_ref())
+                    .map(|a| a.count)
+                    .filter(|&n| n > 1),
             }),
             ranged: sp.range != "Касание",
             level: sp.level,
@@ -681,7 +979,22 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             } else {
                 Vec::new()
             },
-            verb: None,
+            verb: crate::magic::teleport(&sp.id).map(|_| "Переместиться".into()),
+            variants: crate::magic::variants(&sp.id)
+                .into_iter()
+                .map(|id| ActionChoice {
+                    name: crate::magic::variant_title(&id),
+                    id,
+                })
+                .collect(),
+            targets: crate::magic::recipe(&sp.id)
+                .filter(|_| {
+                    area.is_none() && summon.is_none() && crate::magic::teleport(&sp.id).is_none()
+                })
+                .map_or(0, |r| crate::magic::targets(r, sp.level, sp.level)),
+            per_circle: crate::magic::recipe(&sp.id)
+                .filter(|_| area.is_none() && summon.is_none())
+                .map_or(0, |r| r.per_circle),
         });
     }
     for it in &s.inventory {
@@ -728,6 +1041,9 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             cost: cost.into(),
             choices: Vec::new(),
             verb: None,
+            variants: Vec::new(),
+            targets: 0,
+            per_circle: 0,
         });
     }
     out

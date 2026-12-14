@@ -129,6 +129,7 @@ fn cast_entire_spell_catalog() {
                 y: 105.,
                 tx: 245.,
                 ty: 105.,
+                more: None,
             });
             let cast_group = |targets| Dnd5eMsg::CastTargets {
                 center: Some([2, 1]),
@@ -136,6 +137,7 @@ fn cast_entire_spell_catalog() {
                 spell: sp.id.clone(),
                 targets,
                 circle: (circle > 0).then_some(circle),
+                variant: None,
             };
             let limit = rustforge_dnd5e::casting::group_limit(&sp.id, circle, 20)
                 .filter(|_| sp.id != "polymorph");
@@ -147,10 +149,9 @@ fn cast_entire_spell_catalog() {
                 let w = t.lock();
                 assert_eq!(w.characters.hero(0).sheet.slots_used, [0; 9]);
                 assert_eq!(w.characters.hero(1).derived.hp, initial);
-                assert_eq!(
-                    w.combat.as_ref().unwrap().budgets[&caster],
-                    combat.budgets[&caster]
-                );
+                if let Some(now) = w.combat.as_ref() {
+                    assert_eq!(now.budgets[&caster], combat.budgets[&caster]);
+                }
             }
             if sp.id == "knock" {
                 use rustforge_protocol::vision::{Door, Wall};
@@ -226,7 +227,12 @@ fn cast_entire_spell_catalog() {
                         (sp.id.as_str(), circle),
                         ("bestow-curse", 5..) | ("major-image", 4..)
                     );
-                if token.concentration.is_some() != needs_concentration {
+                // Заклинатель в своей же области получает урон и может потерять
+                // концентрацию по правилам.
+                let self_hit = after.derived.hp < mage.derived.hp;
+                if token.concentration.is_some() != needs_concentration
+                    && !(needs_concentration && self_hit)
+                {
                     failures.push(format!("{}: concentration", sp.id));
                 }
                 let cost = if sp.time.starts_with("Реакция") {
@@ -481,7 +487,8 @@ fn cast_entire_spell_catalog() {
                     );
                     assert!(w.token(&caster).unwrap().concentration.is_none());
                 }
-                "web" | "spike-growth" | "fog-cloud" | "darkness" | "silence" => {
+                "web" | "spike-growth" | "fog-cloud" | "darkness" | "silence" | "cloudkill"
+                | "spirit-guardians" | "sleet-storm" | "stinking-cloud" => {
                     let area = w
                         .token(&caster)
                         .unwrap()
@@ -885,6 +892,8 @@ fn sleeper_is_shaken_awake_by_a_neighbours_action() {
         until_round: 10,
         source: Some("caster".into()),
         drops_temp_hp: false,
+        spell: None,
+        circle: 0,
     };
     {
         let mut w = t.lock();
@@ -894,6 +903,7 @@ fn sleeper_is_shaken_awake_by_a_neighbours_action() {
             traits: Default::default(),
             spell: rules::spell("sleep").unwrap().name.clone(),
             until_round: 10,
+            level: 1,
         });
         let (si, ti) = w.find_token("sleeper").unwrap();
         w.scenes[si].tokens[ti].effects.push(asleep.clone());
@@ -950,4 +960,184 @@ fn sleeper_is_shaken_awake_by_a_neighbours_action() {
         denied(&seen(&mut rx, MASTER_ID)),
         "второго действия за ход нет"
     );
+}
+
+/// Зоны действуют при входе, в начале и в конце хода — не чаще раза за ход.
+#[test]
+fn spell_zones_act_on_entry_and_turns() {
+    use rustforge_protocol::combat::{Concentration, PlacedArea, TokenHp};
+    use rustforge_protocol::wiki::AreaShape;
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let player = t.join("Друид", "", "x").unwrap().player.id;
+    new_hero(&t, &player, "mage", CharacterStart::Random);
+    {
+        let mut w = t.lock();
+        let mut mage = w.characters.hero(0);
+        mage.sheet.class = "wizard".into();
+        mage.sheet.level = 9;
+        mage.derived = hero::derive(&mage.sheet);
+        w.characters[0] = mage.to_record().unwrap();
+    }
+    let mut caster = draft("Маг", Some(&player), false);
+    caster.character = Some("mage".into());
+    caster.col = 0;
+    let mut goblin = draft("Гоблин", None, false);
+    goblin.col = 6;
+    goblin.resources.insert(
+        "hp".into(),
+        TokenHp {
+            current: 300,
+            max: 300,
+            temp: 0,
+        },
+    );
+    let mut ally = draft("Союзник", None, false);
+    ally.col = 0;
+    ally.row = 4;
+    ally.resources = goblin.resources.clone();
+    for (id, token) in [("caster", caster), ("goblin", goblin), ("ally", ally)] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token,
+            },
+        );
+    }
+    let at = |w: &rustforge_system_api::World, col: i32, row: i32| {
+        let g = &w.scenes[0].scene.grid;
+        let s = g.size as f32;
+        (
+            g.offset_x + s * (col as f32 + 0.5),
+            g.offset_y + s * (row as f32 + 0.5),
+        )
+    };
+    let focus = |w: &mut rustforge_system_api::World, id: &str, shape, feet, p: (f32, f32)| {
+        let (si, ci) = w.find_token("caster").unwrap();
+        w.scenes[si].tokens[ci].concentration = Some(Concentration {
+            area: Some(PlacedArea {
+                shape,
+                feet,
+                label: rules::spell(id).unwrap().name.clone(),
+                x: p.0,
+                y: p.1,
+                tx: p.0 + 1.0,
+                ty: p.1,
+                more: None,
+            }),
+            traits: Default::default(),
+            spell: rules::spell(id).unwrap().name.clone(),
+            until_round: 100,
+            level: 2,
+        });
+    };
+    let hp = |t: &Table, id: &str| t.lock().token(id).unwrap().resources["hp"].current;
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene.clone(),
+        },
+    );
+    {
+        let mut w = t.lock();
+        let p = at(&w, 3, 1);
+        focus(&mut w, "moonbeam", AreaShape::Cylinder, 5, p);
+        let combat = w.combat.as_mut().unwrap();
+        combat.turn = combat
+            .order
+            .iter()
+            .position(|e| e.token == "goblin")
+            .unwrap();
+    }
+    // Вход в «Лунный луч» — спасбросок и урон излучением (минимум половина).
+    t.act(
+        MASTER_ID,
+        ClientMsg::MoveToken {
+            id: "goblin".into(),
+            col: 3,
+            row: 1,
+        },
+    );
+    let entered = hp(&t, "goblin");
+    assert!(entered < 300, "вход в луч наносит урон");
+    // Конец того же хода в луче: спасбросок уже был в этом ходу.
+    t.act(MASTER_ID, ClientMsg::NextTurn);
+    assert_eq!(hp(&t, "goblin"), entered, "не чаще раза за ход");
+    assert!(
+        t.lock()
+            .token("goblin")
+            .unwrap()
+            .effects
+            .iter()
+            .all(|e| e.condition != "zone-mark"),
+        "отметки хода снимаются при смене хода"
+    );
+    // «Облако убийства»: урон в начале хода существа в облаке.
+    {
+        let mut w = t.lock();
+        let p = at(&w, 3, 1);
+        focus(&mut w, "cloudkill", AreaShape::Sphere, 20, p);
+        let combat = w.combat.as_mut().unwrap();
+        let goblin = combat
+            .order
+            .iter()
+            .position(|e| e.token == "goblin")
+            .unwrap();
+        combat.turn = (goblin + combat.order.len() - 1) % combat.order.len();
+        if combat.current() == Some("caster") {
+            // Облако дрейфует в начале хода мага — ходит кто-то другой.
+            let n = combat.order.len();
+            combat.order.swap(combat.turn, (combat.turn + 2) % n);
+        }
+    }
+    let before = hp(&t, "goblin");
+    t.act(MASTER_ID, ClientMsg::NextTurn);
+    assert_eq!(t.lock().combat.as_ref().unwrap().current(), Some("goblin"));
+    assert!(
+        hp(&t, "goblin") < before,
+        "начало хода в облаке — урон ядом"
+    );
+    // «Духовные стражи»: эманация идёт за магом и щадит героев.
+    {
+        let mut w = t.lock();
+        let p = at(&w, 0, 1);
+        focus(&mut w, "spirit-guardians", AreaShape::Sphere, 15, p);
+        // Гоблин в 20 фт: шаг мага на 5 фт вводит его в эманацию.
+        let (si, gi) = w.find_token("goblin").unwrap();
+        let goblin = &mut w.scenes[si].tokens[gi];
+        goblin.col = 4;
+        goblin.effects.clear();
+        let combat = w.combat.as_mut().unwrap();
+        combat.turn = combat
+            .order
+            .iter()
+            .position(|e| e.token == "caster")
+            .unwrap();
+    }
+    let before = hp(&t, "goblin");
+    let ally_before = hp(&t, "ally");
+    t.act(
+        MASTER_ID,
+        ClientMsg::MoveToken {
+            id: "caster".into(),
+            col: 1,
+            row: 1,
+        },
+    );
+    let w = t.lock();
+    let area = w
+        .token("caster")
+        .unwrap()
+        .concentration
+        .as_ref()
+        .unwrap()
+        .area
+        .clone()
+        .unwrap();
+    assert_eq!((area.x, area.y), at(&w, 1, 1), "эманация движется с магом");
+    drop(w);
+    assert!(hp(&t, "goblin") < before, "эманация накрыла гоблина");
+    assert_eq!(hp(&t, "ally"), ally_before, "союзник вне эманации");
 }

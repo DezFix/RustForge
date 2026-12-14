@@ -73,6 +73,33 @@ pub fn record_item(record: &ItemRecord) -> Option<ItemTemplate> {
 /// id, а у старых статей — из черновика) даёт сведения, бросок и картинку.
 pub fn world_article(items: &[ItemRecord], id: &str, d: &WikiDraft) -> Article {
     let mut article = rustforge_wiki::world_article(id, d);
+    if let Some(h) = d
+        .system
+        .get::<crate::magic::Homebrew>(crate::magic::HOMEBREW)
+    {
+        let sp = &h.spell;
+        article.meta.subtitle = if sp.level == 0 {
+            "Заговор · своё заклинание".into()
+        } else {
+            format!("Заклинание {} круга · своё", sp.level)
+        };
+        for (label, value) in [
+            ("Время", sp.time.clone()),
+            ("Дистанция", sp.range.clone()),
+            ("Компоненты", sp.components.clone()),
+            ("Длительность", sp.duration.clone()),
+        ] {
+            if !value.is_empty() {
+                article.facts.push(rustforge_protocol::wiki::Fact {
+                    label: label.into(),
+                    value,
+                });
+            }
+        }
+        article.usage.spell = Some(id.to_owned());
+        article.usage.system.set(crate::magic::HOMEBREW, Some(&h));
+        return article;
+    }
     let item = items
         .iter()
         .find(|i| i.id == id)
@@ -188,7 +215,11 @@ pub fn spell_area(sp: &Spell) -> Option<Area> {
         _ => None,
     };
     if let Some((shape, feet)) = known {
-        return Some(Area { shape, feet });
+        return Some(Area {
+            shape,
+            feet,
+            count: None,
+        });
     }
     let shapes = [
         ("Сфера", AreaShape::Sphere),
@@ -208,7 +239,11 @@ pub fn spell_area(sp: &Spell) -> Option<Area> {
                     .take_while(char::is_ascii_digit)
                     .collect();
                 if let Ok(feet) = digits.parse::<u16>() {
-                    return Some(Area { shape, feet });
+                    return Some(Area {
+                        shape,
+                        feet,
+                        count: None,
+                    });
                 }
             }
         }

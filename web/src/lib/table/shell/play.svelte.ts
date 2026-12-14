@@ -48,6 +48,8 @@ const NO_TOKEN = 'Поставьте героя на активную сцену
 
 export class Play {
   transformation = $state<{ beast: string; choose: (id: string) => void } | null>(null)
+  /** Выбор варианта заклинания перед сотворением («Слепота/глухота»). */
+  variantPick = $state<{ label: string; options: { id: string; name: string }[]; pick: string; choose: (id: string) => void } | null>(null)
   replacement = $state<{ old: string; next: string; resume: () => void } | null>(null)
   readonly heroes: HeroActions
 
@@ -119,9 +121,10 @@ export class Play {
     if (a.id.startsWith('spell:') && this.table.gameSystem?.id === 'dnd5e') {
       const current = this.tokenOf(actor)?.concentration?.spell
       const next = findSpell(a.id.slice(6))
-      const circle = Number(a.slot ?? a.choices[0]?.id ?? next?.level)
+      const circle = Number(a.slot?.split('|')[0] || a.choices[0]?.id || next?.level)
       const sustained = next?.concentration && !(next.id === 'bestow-curse' && circle >= 5 || next.id === 'major-image' && circle >= 4)
-      if (current && current !== accepted && sustained) {
+      // Повтор того же заклинания («Духовное оружие» бьёт снова) концентрацию не меняет.
+      if (current && current !== accepted && current !== a.name && sustained) {
         this.replacement = { old: current, next: a.name, resume: () => this.act(actor, a, current) }
         return
       }
@@ -129,6 +132,11 @@ export class Play {
     if (a.id === 'spell:polymorph' && !a.slot?.includes('|')) {
       if (!this.table.wikiCatalog) this.link.send({type:'wikiCatalog'})
       this.transformation = { beast: 'wolf', choose: (id) => this.act(actor, { ...a, slot: (a.slot ?? a.choices[0]?.id ?? '4') + '|' + id }, accepted) }
+      return
+    }
+    if (a.variants?.length && !a.slot?.includes('|')) {
+      const options = a.variants
+      this.variantPick = { label: a.name, options, pick: options[0].id, choose: (id) => this.act(actor, { ...a, slot: (a.slot ?? '') + '|' + id }, accepted) }
       return
     }
     const lang = this.table.gameSystem?.sheets?.lang ?? {}
@@ -146,7 +154,7 @@ export class Play {
         this.table.summonPick = { hero: actor, label: a.name, choices: [], choice: '', hand: { guide: false }, run }
         return
       }
-      if (a.id === 'spell:misty-step' || a.id === 'spell:knock') {
+      if (a.id === 'spell:misty-step' || a.id === 'spell:knock' || a.verb === 'Переместиться') {
         this.table.attackPick = this.table.areaTemplate = null
         this.table.summonPick = { hero: actor, label: a.name, choices: [], choice: a.slot ?? a.choices[0]?.id, knock: a.id === 'spell:knock', run }
         return
@@ -160,13 +168,18 @@ export class Play {
     if (a.aim === 'area' && a.area) {
       this.table.attackPick = null
       this.table.placedArea = null
-      const area = a.id === 'spell:fog-cloud' ? { ...a.area, feet: 20 * Math.max(1, Number(a.slot ?? a.choices[0]?.id ?? 1)) } : a.area
+      const variant = a.slot?.split('|')[1] ?? ''
+      const area = a.id === 'spell:fog-cloud' ? { ...a.area, feet: 20 * Math.max(1, Number(a.slot ?? a.choices[0]?.id ?? 1)) }
+        // Стена кольцом: вариант «ring:радиус».
+        : variant.startsWith('ring:') ? { ...a.area, shape: 'ring' as const, feet: Number(variant.slice(5)) || a.area.feet }
+        : a.area
       this.table.areaTemplate = { area, label: a.name, spell: a.id.replace(/^spell:/, ''), hero: actor, run }
       return
     }
     if (a.id.startsWith('spell:') && this.table.gameSystem?.id === 'dnd5e') {
       const spell = a.id.slice(6)
-      const selected = a.slot ?? a.choices[0]?.id
+      const [slotPart, variant] = (a.slot ?? '').split('|')
+      const selected = slotPart || a.choices[0]?.id
       const circle = selected === undefined ? null : Number(selected)
       const level = record.sheet.level
       const n = circle || 1
@@ -176,14 +189,15 @@ export class Play {
         bless: n + 2, bane: n + 2, 'mass-healing-word': 6, 'chain-lightning': n - 2,
         'hold-person': n - 1, 'hold-monster': n - 4, invisibility: n - 1,
         heroism: n, longstrider: n,
-        'mass-cure-wounds': 6, slow: 6, sleep: 9,
+        'mass-cure-wounds': 6, slow: 6, sleep: 9, 'prayer-of-healing': 5,
       }
-      const max = limits[spell]
+      // Конструктор магии: сколько существ даёт рецепт на этом круге.
+      const max = limits[spell] ?? (a.pick ? a.pick.count + a.pick.perCircle * Math.max(0, n - a.pick.level) : undefined)
       if (max > 1) {
         this.table.areaTemplate = this.table.placedArea = this.table.summonPick = null
         const repeat = ['magic-missile', 'scorching-ray', 'eldritch-blast'].includes(spell)
         this.table.attackPick = { source: source.id, hero: actor, group: {
-          hero: actor, spell, label: a.name, circle, max, repeat, ids: [], center: null,
+          hero: actor, spell, label: a.name, circle, max, repeat, ids: [], center: null, variant: variant || undefined,
           area: ({ 'mass-cure-wounds': 'сфера радиусом 30 фт', sleep: 'сфера радиусом 5 фт', slow: 'куб со стороной 40 фт' } as Record<string, string>)[spell],
         } }
         return

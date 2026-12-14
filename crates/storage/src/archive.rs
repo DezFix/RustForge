@@ -357,6 +357,7 @@ mod tests {
                 calendar: Default::default(),
                 detour: None,
                 scene_folders: Vec::new(),
+                scene_order: Vec::new(),
                 long_rests: Default::default(),
             })
             .unwrap();
@@ -367,6 +368,7 @@ mod tests {
                 calendar: Default::default(),
                 detour: None,
                 scene_folders: Vec::new(),
+                scene_order: Vec::new(),
                 long_rests: Default::default(),
             })
             .unwrap();

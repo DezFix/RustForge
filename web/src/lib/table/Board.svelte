@@ -1035,6 +1035,16 @@
   }
 
   function templateClick(local: Pt) {
+    // Несколько областей («Огненная буря», «Метеоритный дождь»): каждый
+    // следующий щелчок добавляет центр, пока не наберётся нужное число.
+    const count = table.areaTemplate?.area.count ?? 1
+    const placed = table.placedArea
+    if (count > 1 && tplDone && placed && !directional()) {
+      const more = placed.more ?? []
+      if (more.length + 1 >= count) return table.flash(`Все области (${count}) уже стоят. Щёлкните «Сотворить» или правой кнопкой — заново.`)
+      table.placedArea = { ...placed, more: [...more, [local.x, local.y]] }
+      return
+    }
     if (!tplA || tplDone) {
       table.placedArea = null
       table.areaPreview = null
@@ -1089,11 +1099,11 @@
         const a = images[e.condition]
         if (!a) continue
         const known = table.me?.isMaster || table.chat.some(c => c.author.id === table.me?.id && c.buttons?.some(b => b.id === 'discerned:' + e.condition))
-        drawArea(ctx, tplLayer, g0, a.shape, a.feet, known ? a.label + ' · иллюзия' : a.label, { x: a.x, y: a.y }, { x: a.tx, y: a.ty }, known ? 0xb49ae6 : 0xc0aa83)
+        drawArea(ctx, tplLayer, g0, a.shape, a.feet, known ? a.label + ' · иллюзия' : a.label, { x: a.x, y: a.y }, { x: a.tx, y: a.ty }, known ? 0xb49ae6 : 0xc0aa83, a.more)
       }
       const area = source.concentration?.area
       if (area) drawArea(ctx, tplLayer, g0, area.shape, area.feet, area.label,
-        { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, 0xb49ae6)
+        { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, 0xb49ae6, area.more)
     }
     const handCell = table.summonPick?.hand?.cell
     if (handCell) {
@@ -1106,11 +1116,11 @@
     }
     for (const o of others) {
       const c = parseInt(o.color.slice(1), 16) || 0xffb24a
-      drawArea(ctx, tplLayer, g0, o.area.shape, o.area.feet, o.area.label, { x: o.area.x, y: o.area.y }, { x: o.area.tx, y: o.area.ty }, c)
+      drawArea(ctx, tplLayer, g0, o.area.shape, o.area.feet, o.area.label, { x: o.area.x, y: o.area.y }, { x: o.area.tx, y: o.area.ty }, c, o.area.more)
     }
     if (t && preview && table.placedArea) {
       const area = preview.area
-      drawArea(ctx, tplLayer, g0, area.shape, area.feet, area.label, { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, 0xffb24a)
+      drawArea(ctx, tplLayer, g0, area.shape, area.feet, area.label, { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, 0xffb24a, table.placedArea.more ?? area.more)
       const rings = new Graphics()
       const hit = new Set(preview.targets)
       for (const token of table.tokens) {
@@ -1121,7 +1131,7 @@
       }
       tplLayer.addChild(rings)
     } else if (t && (a || b)) {
-      drawArea(ctx, tplLayer, g0, t.area.shape, t.area.feet, t.label, (a ?? b)!, a ? b : null, 0xffb24a)
+      drawArea(ctx, tplLayer, g0, t.area.shape, t.area.feet, t.label, (a ?? b)!, a ? b : null, 0xffb24a, table.placedArea?.more)
     }
   })
 

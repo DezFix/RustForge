@@ -27,6 +27,8 @@ pub(super) fn place(
         source: focus.then(|| t.id.clone()),
         until_round: until,
         drops_temp_hp: false,
+        spell: None,
+        circle: 0,
     });
     card.body = ChatBody::Text {
         text: format!("На карте · {}", area.label),

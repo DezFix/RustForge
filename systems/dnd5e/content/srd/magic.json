@@ -1,0 +1,143 @@
+{
+  "beacon-of-hope": {
+    "target": "many", "count": 11,
+    "effects": [{ "kind": "buff", "advantageSaves": ["wis"], "maxHeal": true, "deathSaves": true }]
+  },
+  "foresight": {
+    "effects": [{ "kind": "buff", "allSaves": true, "advantageAttacks": true, "attackersDisadvantage": true }]
+  },
+  "holy-aura": {
+    "target": "caster",
+    "effects": [{ "kind": "buff", "allSaves": true, "attackersDisadvantage": true }]
+  },
+  "warding-bond": {
+    "effects": [{ "kind": "buff", "ac": 1, "saves": 1, "resist": ["all"] }]
+  },
+  "freedom-of-movement": {
+    "perCircle": 1,
+    "effects": [{ "kind": "buff", "immune": ["paralyzed", "restrained"] }]
+  },
+  "mage-armor": {
+    "effects": [{ "kind": "buff", "acBase": 13 }]
+  },
+  "magic-weapon": {
+    "effects": [{ "kind": "buff", "weapon": 1, "weaponSteps": [[3, 2], [6, 3]] }]
+  },
+  "true-seeing": {
+    "effects": [{ "kind": "condition", "id": "see-invisibility" }]
+  },
+  "blindness-deafness": {
+    "perCircle": 1,
+    "check": { "kind": "save" },
+    "effects": [{ "kind": "condition", "id": "blinded", "repeat": "con", "or": ["deafened"] }]
+  },
+  "charm-person": {
+    "perCircle": 1,
+    "check": { "kind": "save" },
+    "effects": [{ "kind": "condition", "id": "charmed" }]
+  },
+  "charm-monster": {
+    "perCircle": 1,
+    "check": { "kind": "save" },
+    "effects": [{ "kind": "condition", "id": "charmed" }]
+  },
+  "animal-friendship": {
+    "perCircle": 1,
+    "check": { "kind": "save" },
+    "effects": [{ "kind": "condition", "id": "charmed" }]
+  },
+  "hideous-laughter": {
+    "perCircle": 1,
+    "check": { "kind": "save" },
+    "effects": [
+      { "kind": "condition", "id": "prone" },
+      { "kind": "condition", "id": "incapacitated", "repeat": "wis" }
+    ]
+  },
+  "lesser-restoration": {
+    "effects": [{ "kind": "cure", "ids": ["blinded", "deafened", "paralyzed", "poisoned"] }]
+  },
+  "greater-restoration": {
+    "effects": [{ "kind": "cure", "ids": ["exhaustion", "charmed", "petrified"] }]
+  },
+  "faerie-fire": {
+    "effects": [{ "kind": "buff", "attackersAdvantage": true }]
+  },
+  "irresistible-dance": {
+    "check": { "kind": "save", "ability": "wis" },
+    "effects": [
+      { "kind": "condition", "id": "charmed" },
+      { "kind": "buff", "attackersAdvantage": true }
+    ]
+  },
+  "flesh-to-stone": {
+    "check": { "kind": "save", "ability": "con" },
+    "effects": [{ "kind": "condition", "id": "restrained", "repeat": "con" }]
+  },
+  "banishment": {
+    "perCircle": 1,
+    "check": { "kind": "save", "ability": "cha" },
+    "effects": [{ "kind": "condition", "id": "incapacitated" }]
+  },
+  "mind-blank": {
+    "effects": [{ "kind": "buff", "immuneDamage": ["псих"], "immune": ["charmed"] }]
+  },
+  "protection-from-energy": {
+    "effects": [{ "kind": "buff", "resistChoice": ["кислот", "холод", "огн", "электр", "зву"] }]
+  },
+  "wall-of-fire": {
+    "check": { "kind": "save", "half": true },
+    "area": { "shape": "line", "feet": 60, "ring": 10, "wall": { "sight": true }, "zone": { "enter": true, "end": true } },
+    "effects": [{ "kind": "damage", "type": "огн" }]
+  },
+  "wall-of-force": {
+    "area": { "shape": "line", "feet": 100, "ring": 10, "wall": { "movement": true } },
+    "effects": []
+  },
+  "wall-of-stone": {
+    "area": { "shape": "line", "feet": 100, "wall": { "movement": true, "sight": true } },
+    "effects": []
+  },
+  "wall-of-ice": {
+    "check": { "kind": "save", "half": true },
+    "area": { "shape": "line", "feet": 100, "ring": 10, "wall": { "movement": true, "sight": true } },
+    "effects": [{ "kind": "damage", "type": "холод" }]
+  },
+  "wall-of-thorns": {
+    "check": { "kind": "save", "half": true },
+    "area": { "shape": "line", "feet": 60, "ring": 10, "wall": { "sight": true }, "zone": { "enter": true } },
+    "effects": [{ "kind": "damage", "type": "колющ" }]
+  },
+  "blade-barrier": {
+    "check": { "kind": "save", "half": true },
+    "area": { "shape": "line", "feet": 100, "ring": 30, "wall": {}, "zone": { "enter": true, "end": true } },
+    "effects": [{ "kind": "damage", "type": "силов" }]
+  },
+  "wind-wall": {
+    "check": { "kind": "save", "half": true },
+    "area": { "shape": "line", "feet": 50, "wall": {} },
+    "effects": [{ "kind": "damage", "type": "дробящ" }]
+  },
+  "fire-storm": {
+    "check": { "kind": "save", "half": true },
+    "area": { "shape": "cube", "feet": 10, "count": 10 },
+    "effects": [{ "kind": "damage", "type": "огн" }]
+  },
+  "meteor-swarm": {
+    "check": { "kind": "save", "half": true },
+    "area": { "shape": "sphere", "feet": 40, "count": 4 },
+    "effects": [{ "kind": "damage", "dice": "20d6", "type": "огн" }, { "kind": "damage", "dice": "20d6", "type": "дробящ" }]
+  },
+  "dimension-door": {
+    "target": "caster",
+    "effects": [{ "kind": "teleport", "feet": 500 }]
+  },
+  "fly": {
+    "perCircle": 1,
+    "effects": [{ "kind": "buff" }]
+  },
+  "enlarge-reduce": {
+    "check": { "kind": "save" },
+    "effects": [{ "kind": "buff", "weaponDice": "1d4" }]
+  }
+}

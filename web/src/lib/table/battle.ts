@@ -1,12 +1,14 @@
 import type { Character } from '../hero/character'
 import type { Token } from '../protocol/Token'
 import type { TurnResource } from '../protocol/TurnResource'
-import { findSpecies } from '../hero/srd'
+import { findSpecies, findSpell } from '../hero/srd'
 import { conditionInfo } from './conditions'
 
 export const automatedAreas = new Set([
   'fireball', 'burning-hands', 'cone-of-cold', 'lightning-bolt', 'shatter', 'web', 'darkness', 'fog-cloud', 'silence', 'spike-growth', 'minor-illusion', 'silent-image', 'major-image',
   'acid-splash', 'circle-of-death', 'freezing-sphere', 'vitriolic-sphere', 'sunburst', 'ice-storm', 'flame-strike',
+  'thunderwave', 'sunbeam', 'call-lightning', 'cloudkill', 'moonbeam', 'insect-plague', 'incendiary-cloud', 'spirit-guardians',
+  'sleet-storm', 'stinking-cloud', 'black-tentacles', 'entangle', 'color-spray', 'fear', 'hypnotic-pattern', 'faerie-fire',
 ])
 
 export function lifeStatus(t: Token) {
@@ -22,8 +24,16 @@ export function knownSpells(hero: Character) {
   return new Set([...s.cantrips, ...s.spells, ...s.backgroundFeat.spells, ...s.feats.flatMap((f) => f.spells), ...(lineage?.cantrips ?? [])])
 }
 
+/** Служебная отметка сервера «зона уже действовала в этом ходу». */
+export const ZONE_MARK = 'zone-mark'
+
+/** Эффекты, которые видны людям: без служебных отметок. */
+export function shownEffects(token: Token) {
+  return (token.effects ?? []).filter((e) => e.condition !== ZONE_MARK)
+}
+
 export function tokenConditions(token: Token) {
-  return [...new Set([...token.conditions, ...(token.effects ?? []).map((effect) => effect.condition)])]
+  return [...new Set([...token.conditions, ...shownEffects(token).map((effect) => effect.condition)])]
 }
 
 const battleEffects: Record<string, string> = { shield: 'Щит (+5 к КЗ)', 'half-cover': 'Укрытие наполовину (+2 к КЗ и спасброскам Ловкости)', 'three-quarters-cover': 'Укрытие на три четверти (+5 к КЗ и спасброскам Ловкости)' }
@@ -31,7 +41,7 @@ const battleEffects: Record<string, string> = { shield: 'Щит (+5 к КЗ)', '
 export function effectName(id: string) {
   if (id.startsWith('image:')) return 'Образ'
   if (id.startsWith('polymorph:')) return 'Превращение'
-  return battleEffects[id] ?? conditionInfo(id)?.name ?? id
+  return battleEffects[id] ?? conditionInfo(id)?.name ?? findSpell(id)?.name ?? findSpell(id.split(':')[0])?.name ?? id
 }
 
 export function remainingTime(until: number, round = 1) {

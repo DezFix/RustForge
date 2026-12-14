@@ -196,6 +196,10 @@ impl Store {
         })
     }
 
+    pub fn delete_wall(&self, id: &str) -> Res {
+        self.op(StoreOp::DeleteWall { id: id.into() })
+    }
+
     pub fn save_scene(&self, scene: &Scene) -> Res {
         self.op(StoreOp::SaveScene {
             scene: Box::new(scene.clone()),

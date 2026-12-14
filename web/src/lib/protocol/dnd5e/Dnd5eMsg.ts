@@ -17,7 +17,11 @@ import type { TrapRule } from "./TrapRule";
 /**
  * Намерение игровой системы D&D 5e. Права проверяет сервер.
  */
-export type Dnd5eMsg = { "type": "castTargets", center: [number, number] | null, hero: string, spell: string, targets: Array<string>, circle: number | null, } | { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "approveCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "levelUp", id: string, rollHp: boolean, 
+export type Dnd5eMsg = { "type": "castTargets", center: [number, number] | null, hero: string, spell: string, targets: Array<string>, circle: number | null, 
+/**
+ * Выбранный вариант («deafened» у «Слепоты/глухоты»).
+ */
+variant?: string, } | { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "approveCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "levelUp", id: string, rollHp: boolean, 
 /**
  * Подкласс, если герой выбирает его на этом уровне (с 3-го).
  */

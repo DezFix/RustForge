@@ -33,6 +33,12 @@
   </div>
 
   {#if sc}<p class="sc dim">Заклинания: СЛ {sc.dc} · атака {signed(sc.attack)}</p>{/if}
+  {#if token?.concentration}
+    <div class="focus">
+      <Icon name="sparkle" size={14} /><span>Концентрация: <b>{token.concentration.spell}</b></span>
+      {#if !readOnly}<button class="b sm ghost" onclick={() => link.send({ type: 'battle', action: { kind: 'endConcentration', token: token.id } })}>Прервать</button>{/if}
+    </div>
+  {/if}
   <ActionList actor={c.id} acts={play.acts(c.id)} groups={play.layout?.actions?.groups ?? []} {readOnly} onUse={(a) => play.act(c.id, a)} />
 
   <h5>Ход</h5>
@@ -57,6 +63,8 @@
   .tgt { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: #0004; font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
   h5 { margin: 10px 0 2px; font: 600 12px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; display: flex; justify-content: space-between; }
   .sc { margin: 8px 0 0; font-size: 12px; }
+  .focus { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 6px; border: 1px solid #b49ae666; border-radius: 4px; background: #b49ae612; font-size: 12.5px; }
+  .focus span { flex: 1; }
   .row { display: flex; gap: 4px; flex-wrap: wrap; }
   .left { margin: 2px 0 6px; font-size: 12.5px; }
   .hint { font-size: 11.5px; margin: 8px 0 0; }

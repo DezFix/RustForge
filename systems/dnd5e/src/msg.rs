@@ -27,6 +27,10 @@ pub enum Dnd5eMsg {
         spell: String,
         targets: Vec<String>,
         circle: Option<u8>,
+        /// Выбранный вариант («deafened» у «Слепоты/глухоты»).
+        #[serde(default)]
+        #[ts(optional)]
+        variant: Option<String>,
     },
     // --- герои (свой герой или мастер) ---
     /// Создать героя. Игрок становится его владельцем, у мастера герой свободен.

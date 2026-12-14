@@ -1,0 +1,226 @@
+//! Исполнитель рецептов конструктора магии ([`crate::magic`]) для одной цели.
+//! Выбор целей, дальность, ячейка и концентрация — общие с групповыми
+//! заклинаниями (`spell_targets`).
+use super::*;
+use crate::magic::{Check, Effect, Recipe};
+
+/// Заклинания со своим кодом: рецепт им нужен только для чисел баффа.
+pub(super) const NATIVE: [&str; 0] = [];
+
+/// Что знает исполнитель о сотворении.
+pub(super) struct Cast<'a> {
+    pub caster: &'a Token,
+    pub spell: &'a crate::srd::Spell,
+    pub recipe: &'a Recipe,
+    pub dc: u8,
+    /// Модификатор заклинательной характеристики.
+    pub modifier: i32,
+    pub level: u8,
+    pub circle: u8,
+    pub round: u32,
+    /// Выбранный вариант состояния (`Effect::Condition::or`).
+    pub variant: Option<&'a str>,
+}
+
+/// Применить рецепт к одной цели; возвращает строку для чата.
+pub(super) fn apply(
+    w: &mut World,
+    edits: &mut Changes,
+    notes: &mut Vec<ChatEntry>,
+    pos: (usize, usize),
+    target: &Token,
+    c: &Cast,
+) -> R<String> {
+    let mut parts = Vec::new();
+    let passed = match c.recipe.check {
+        Check::None => false,
+        Check::Save { ability, half: _ } => {
+            let ability = ability
+                .or(c.spell.save)
+                .ok_or("У заклинания нет спасброска.")?;
+            let (ok, roll) = save(w, target, ability, c.dc)?;
+            parts.push(format!(
+                "спасбросок {} против СЛ {} · {}",
+                roll.map_or_else(|| "автопровал".into(), |r| r.to_string()),
+                c.dc,
+                if ok { "успех" } else { "провал" }
+            ));
+            ok
+        }
+        Check::Attack => {
+            let stats = w
+                .hero_on(c.caster)
+                .and_then(|h| h.derived.spellcasting.clone())
+                .ok_or("Нет бонуса атаки заклинанием.")?;
+            let ac = w.armor(target);
+            let d20 = Formula::parse("1d20")?.roll(&mut w.rng).total;
+            let total = d20 + i32::from(stats.attack);
+            let hit = d20 == 20 || (d20 != 1 && total >= ac);
+            parts.push(format!(
+                "атака {d20}{:+} = {total} против КЗ {ac} · {}",
+                stats.attack,
+                if d20 == 20 {
+                    "критическое попадание"
+                } else if hit {
+                    "попадание"
+                } else {
+                    "промах"
+                }
+            ));
+            if !hit {
+                return Ok(parts.join(" · "));
+            }
+            false
+        }
+    };
+    let half = matches!(c.recipe.check, Check::Save { half: true, .. });
+    let rounds = if c.recipe.rounds > 0 {
+        c.recipe.rounds
+    } else {
+        crate::magic::duration_rounds(&c.spell.duration)
+    };
+    let until = c.round.saturating_add(rounds.max(1));
+    // Концентрационные эффекты снимаются вместе с концентрацией; прочие
+    // помнят заклинателя для повторных спасбросков.
+    let effect = |condition: &str| TimedEffect {
+        condition: condition.into(),
+        source: Some(c.caster.id.clone()),
+        until_round: until,
+        drops_temp_hp: false,
+        spell: Some(c.spell.id.clone()),
+        circle: c.circle,
+    };
+    for e in &c.recipe.effects {
+        match e {
+            Effect::Damage {
+                dice,
+                kind,
+                modifier,
+            } => {
+                if passed && !half {
+                    continue;
+                }
+                let formula = dice
+                    .clone()
+                    .or_else(|| crate::casting::spell_formula(c.spell, c.level, Some(c.circle)));
+                let Some(formula) = formula else { continue };
+                let base = roll_amount(w, &formula, *modifier, c)?;
+                let amount = adjust_damage(w, target, if passed { base / 2 } else { base }, kind);
+                if amount > 0 && target.hp().is_some() {
+                    edits.apply_hp(w, pos, HpChange::Damage(amount), false, notes)?;
+                }
+                parts.push(format!("{amount} урона"));
+            }
+            Effect::Heal { dice, modifier } => {
+                let formula = match dice {
+                    Some(d) => d.clone(),
+                    None => crate::casting::spell_formula(c.spell, c.level, Some(c.circle))
+                        .ok_or("Нет формулы лечения.")?,
+                };
+                let amount = if super::max_heal(target) {
+                    let top =
+                        Formula::parse(&formula)?.max() + if *modifier { c.modifier } else { 0 };
+                    top.clamp(0, i32::from(u16::MAX)) as u16
+                } else {
+                    roll_amount(w, &formula, *modifier, c)?
+                };
+                let old = target.hp().ok_or("Не заданы хиты.")?;
+                edits.apply_hp(w, pos, HpChange::Heal(amount), false, notes)?;
+                parts.push(format!(
+                    "+{} хитов",
+                    amount.min(old.max.saturating_sub(old.current))
+                ));
+            }
+            Effect::TempHp { dice, modifier } => {
+                let amount = roll_amount(w, dice, *modifier, c)?;
+                edits.apply_hp(w, pos, HpChange::SetTemp(amount), false, notes)?;
+                parts.push(format!("{amount} временных хитов"));
+            }
+            Effect::Buff(m) => {
+                if passed {
+                    continue;
+                }
+                // Сопротивление на выбор: вид урона — в id эффекта.
+                let id = if m.resist_choice.is_empty() {
+                    c.spell.id.clone()
+                } else {
+                    let kind = c
+                        .variant
+                        .filter(|v| m.resist_choice.iter().any(|k| k == v))
+                        .unwrap_or(m.resist_choice[0].as_str());
+                    format!("{}:{kind}", c.spell.id)
+                };
+                let own = format!("{}:", c.spell.id);
+                let t = edits.token(w, pos);
+                t.effects
+                    .retain(|old| old.condition != c.spell.id && !old.condition.starts_with(&own));
+                t.effects.push(effect(&id));
+                parts.push("эффект наложен".into());
+            }
+            Effect::Condition { id, or, .. } => {
+                if passed {
+                    continue;
+                }
+                let id = match c.variant {
+                    Some(v) if or.iter().any(|x| x == v) => v.to_owned(),
+                    _ => id.clone(),
+                };
+                let id = &id;
+                let t = edits.token(w, pos);
+                if id == "prone" {
+                    if !t.conditions.iter().any(|x| x == "prone") {
+                        t.conditions.push("prone".into());
+                    }
+                } else {
+                    t.effects.retain(|old| {
+                        old.condition != *id || old.spell.as_deref() != Some(&c.spell.id)
+                    });
+                    t.effects.push(effect(id));
+                }
+                if matches!(
+                    id.as_str(),
+                    "incapacitated" | "paralyzed" | "stunned" | "unconscious"
+                ) {
+                    edits.break_concentration(w, pos);
+                }
+                parts.push(condition_title(id));
+            }
+            Effect::Cure { ids } => {
+                let t = edits.token(w, pos);
+                let found = ids.iter().find(|id| {
+                    t.conditions.iter().any(|x| x == *id)
+                        || t.effects.iter().any(|x| x.condition == **id)
+                });
+                if let Some(id) = found {
+                    t.conditions.retain(|x| x != id);
+                    t.effects.retain(|x| x.condition != *id);
+                    parts.push(format!("снято: {}", condition_title(id)));
+                } else {
+                    parts.push("снимать нечего".into());
+                }
+            }
+            // Призыв идёт отдельным путём (клетка и выбор существа).
+            Effect::Summon { .. } | Effect::Teleport { .. } => {}
+        }
+    }
+    Ok(parts.join(" · "))
+}
+
+fn roll_amount(w: &mut World, formula: &str, modifier: bool, c: &Cast) -> R<u16> {
+    let total =
+        Formula::parse(formula)?.roll(&mut w.rng).total + if modifier { c.modifier } else { 0 };
+    Ok(total.clamp(0, i32::from(u16::MAX)) as u16)
+}
+
+/// Повторный спасбросок от состояния рецепта в конце хода цели.
+pub(super) fn repeat_save(e: &TimedEffect) -> Option<crate::srd::Ability> {
+    let r = crate::magic::recipe(e.spell.as_deref()?)?;
+    r.effects.iter().find_map(|x| match x {
+        Effect::Condition { id, repeat, or } if *id == e.condition || or.contains(&e.condition) => {
+            *repeat
+        }
+        _ => None,
+    })
+}
+
+pub(super) use crate::magic::condition_title;

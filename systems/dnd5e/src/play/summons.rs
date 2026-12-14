@@ -70,12 +70,45 @@ impl Ctx<'_> {
                 spell.name, rule.range
             ));
         }
-        let busy = scene.tokens.iter().any(|t| {
-            let s = i32::from(t.size);
-            col < t.col + s && t.col < col + size && row < t.row + s && t.row < row + size
-        });
-        if busy {
+        let busy = |col: i32, row: i32, placed: &[[i32; 2]]| {
+            scene.tokens.iter().any(|t| {
+                let s = i32::from(t.size);
+                col < t.col + s && t.col < col + size && row < t.row + s && t.row < row + size
+            }) || placed.iter().any(|[c, r]| {
+                col < c + size && *c < col + size && row < r + size && *r < row + size
+            })
+        };
+        if busy(col, row, &[]) {
             return Err("Клетка занята.".into());
+        }
+        // Остальные существа — на ближайших свободных клетках в пределах дальности.
+        let mut spots = vec![cell];
+        'ring: for r in 1..=6i32 {
+            for dr in -r..=r {
+                for dc in -r..=r {
+                    if spots.len() >= usize::from(rule.count.max(1)) {
+                        break 'ring;
+                    }
+                    if dc.abs().max(dr.abs()) != r {
+                        continue;
+                    }
+                    let (c, w) = (col + dc * size, row + dr * size);
+                    let inside = c >= 0
+                        && w >= 0
+                        && c + size <= grid.cols as i32
+                        && w + size <= grid.rows as i32;
+                    let near = gap(from.col, i32::from(from.size), c, size).max(gap(
+                        from.row,
+                        i32::from(from.size),
+                        w,
+                        size,
+                    )) * 5
+                        <= i32::from(rule.range);
+                    if inside && near && !busy(c, w, &spots) {
+                        spots.push([c, w]);
+                    }
+                }
+            }
         }
         // Новое существо того же заклинания заменяет прежнее.
         let previous: Vec<(String, String)> = inner
@@ -119,27 +152,36 @@ impl Ctx<'_> {
                 temp: 0,
             },
         );
-        let draft = TokenDraft {
-            name: format!("{} ({hero_name})", m.name),
-            col,
-            row,
-            size: m.cells(),
-            color: c.sheet.color.clone(),
-            owner: c.owner.clone(),
-            hidden: false,
-            character: None,
-            resources,
-            bars: vec![HP.to_owned()],
-            legacy_hp: None,
-            conditions: Vec::new(),
-            stat: Some(m.id.clone()),
-            image: None,
-            vision: None,
-            template: None,
-        };
-        let id = inner.fresh_id(None)?;
-        let mut token = self.host.make_token(&inner, id, draft, &grid)?;
-        token.system.set(SUMMON, Some(&summon));
+        let many = spots.len() > 1;
+        let mut tokens = Vec::new();
+        for (n, [col, row]) in spots.iter().copied().enumerate() {
+            let draft = TokenDraft {
+                name: if many {
+                    format!("{} {} ({hero_name})", m.name, n + 1)
+                } else {
+                    format!("{} ({hero_name})", m.name)
+                },
+                col,
+                row,
+                size: m.cells(),
+                color: c.sheet.color.clone(),
+                owner: c.owner.clone(),
+                hidden: false,
+                character: None,
+                resources: resources.clone(),
+                bars: vec![HP.to_owned()],
+                legacy_hp: None,
+                conditions: Vec::new(),
+                stat: Some(m.id.clone()),
+                image: None,
+                vision: None,
+                template: None,
+            };
+            let id = inner.fresh_id(None)?;
+            let mut token = self.host.make_token(&inner, id, draft, &grid)?;
+            token.system.set(SUMMON, Some(&summon));
+            tokens.push(token);
+        }
         let scene_id = inner.scenes[si].scene.id.clone();
         inner
             .store
@@ -147,7 +189,10 @@ impl Ctx<'_> {
                 for (_, old) in &previous {
                     s.delete_token(old)?;
                 }
-                s.save_token(&scene_id, &token)
+                for token in &tokens {
+                    s.save_token(&scene_id, token)?;
+                }
+                Ok(())
             })
             .map_err(|e| {
                 tracing::error!("не удалось призвать существо: {e:#}");
@@ -158,7 +203,7 @@ impl Ctx<'_> {
                 sd.tokens.retain(|t| &t.id != old);
             }
         }
-        inner.scenes[si].tokens.push(token.clone());
+        inner.scenes[si].tokens.extend(tokens.iter().cloned());
         let mut edits = Changes::default();
         spend_cast_slot(&inner, &mut edits, slot.map(|l| (i, l)));
         let how = if ritual {
@@ -166,9 +211,14 @@ impl Ctx<'_> {
         } else {
             slot.map_or_else(String::new, |l| format!(" (ячейка {l} круга)"))
         };
+        let who = if tokens.len() > 1 {
+            format!("{} ×{}", m.name, tokens.len())
+        } else {
+            m.name.clone()
+        };
         let text = format!(
-            "{hero_name} призывает: {} — «{}»{how}. Срок: {}.",
-            m.name, spell.name, summon.term
+            "{hero_name} призывает: {who} — «{}»{how}. Срок: {}.",
+            spell.name, summon.term
         );
         let record = entry(&inner, actor, Audience::Public, ChatBody::Text { text }, 0);
         self.commit_changes(&mut inner, edits, &[record], None, false)?;
@@ -179,10 +229,15 @@ impl Ctx<'_> {
                 ServerMsg::TokenRemove { scene_id, id },
             ));
         }
-        self.send(Outbound::to(
-            Visibility::Master,
-            ServerMsg::TokenUpsert { scene_id, token },
-        ));
+        for token in tokens {
+            self.send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::TokenUpsert {
+                    scene_id: scene_id.clone(),
+                    token,
+                },
+            ));
+        }
         Ok(())
     }
 

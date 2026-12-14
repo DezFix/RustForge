@@ -245,6 +245,8 @@ impl Ctx<'_> {
             source: None,
             until_round: until,
             drops_temp_hp: false,
+            spell: None,
+            circle: 0,
         });
         t.system.set("mageHand", Some(&hand));
         let audience = if w.player_sees(source) {

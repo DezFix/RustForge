@@ -10,6 +10,7 @@ mod content;
 pub mod economy;
 pub mod hero;
 pub mod inventory;
+pub mod magic;
 mod msg;
 pub mod npc;
 pub mod rules;
@@ -104,6 +105,12 @@ impl GameSystem for Dnd5e {
 
     fn prepare(&self, world: &mut World) -> anyhow::Result<()> {
         migrate_records(world)?;
+        // Заклинания мастера из конструктора — до пересчёта листов.
+        for article in world.store.articles()? {
+            if let Some(h) = article.draft.system.get::<magic::Homebrew>(magic::HOMEBREW) {
+                magic::register(&h);
+            }
+        }
         // Расчёты листа пересчитываем: правила могли обновиться.
         for i in 0..world.all_heroes().len() {
             world.edit_hero(i, |c| {
@@ -173,16 +180,26 @@ impl GameSystem for Dnd5e {
                 spell,
                 targets,
                 circle,
-            } => ctx.use_action(
-                actor,
-                &hero,
-                &format!("spell:{spell}"),
-                None,
-                None,
-                center,
-                circle.map(|v| v.to_string()),
-                Some(targets),
-            ),
+                variant,
+            } => {
+                let choice = match (circle, variant) {
+                    (c, Some(v)) => Some(format!(
+                        "{}|{v}",
+                        c.map(|c| c.to_string()).unwrap_or_default()
+                    )),
+                    (c, None) => c.map(|v| v.to_string()),
+                };
+                ctx.use_action(
+                    actor,
+                    &hero,
+                    &format!("spell:{spell}"),
+                    None,
+                    None,
+                    center,
+                    choice,
+                    Some(targets),
+                )
+            }
             Dnd5eMsg::Dismiss { token } => ctx.dismiss(actor, &token),
             Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
             Dnd5eMsg::SetLevelAfterRest { enabled } => ctx.set_level_after_rest(actor, enabled),
@@ -318,6 +335,7 @@ impl GameSystem for Dnd5e {
         data.set("recipes", Some(&world.recipes_for_play()));
         data.set("economyActive", Some(&world.dnd().economy_active));
         data.set("levelAfterRest", Some(&world.dnd().level_after_rest));
+        data.set("homebrewSpells", Some(&magic::homebrew_list()));
         data
     }
 
@@ -453,6 +471,15 @@ impl GameSystem for Dnd5e {
         id: &str,
         draft: &mut WikiDraft,
     ) -> R<Option<ItemRecord>> {
+        // Заклинание мастера из конструктора остаётся в статье «Своё».
+        if let Some(mut h) = draft.system.get::<magic::Homebrew>(magic::HOMEBREW) {
+            magic::clean(id, &draft.title, &mut h)?;
+            draft.section = rustforge_protocol::wiki::WikiSection::Homebrew;
+            draft.system = SystemData::default();
+            draft.system.set(magic::HOMEBREW, Some(&h));
+            magic::register(&h);
+            return Ok(None);
+        }
         // Статья с предметом — «Своё» в вики, а шаблон — запись предмета мира.
         let Some(mut item) = articles::draft_item(draft) else {
             draft.system = SystemData::default();

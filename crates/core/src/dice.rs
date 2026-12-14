@@ -63,6 +63,27 @@ impl Formula {
     }
 
     /// Бросить кубы. `rng` подставляется снаружи (в тестах — с зерном).
+    /// Наибольший возможный итог (минус-слагаемые — в наименьшем значении).
+    pub fn max(&self) -> i32 {
+        self.terms
+            .iter()
+            .map(|(neg, term)| {
+                let (hi, lo) = match term {
+                    Term::Flat(v) => (*v as i32, *v as i32),
+                    Term::Dice { count, sides, keep } => {
+                        let kept = match keep {
+                            None => *count,
+                            Some(Keep::High(n) | Keep::Low(n)) => (*n).min(*count),
+                            Some(Keep::DropHigh(n) | Keep::DropLow(n)) => count.saturating_sub(*n),
+                        };
+                        ((kept * sides) as i32, kept as i32)
+                    }
+                };
+                if *neg { -lo } else { hi }
+            })
+            .sum()
+    }
+
     pub fn roll(&self, rng: &mut fastrand::Rng) -> RollResult {
         let mut total: i64 = 0;
         let mut terms = Vec::with_capacity(self.terms.len());

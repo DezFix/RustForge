@@ -21,6 +21,8 @@ pub struct SummonRule {
     pub minutes: Option<u32>,
     /// Вне боя можно ритуалом, без ячейки.
     pub ritual: bool,
+    /// Сколько существ встаёт на карту (заклинания мастера).
+    pub count: u8,
 }
 
 /// Заклинания, которые ставят существо на карту. Остальные призывы SRD 5.2
@@ -35,6 +37,7 @@ const RULES: &[SummonRule] = &[
         range: 10,
         minutes: None,
         ritual: true,
+        count: 1,
     },
     SummonRule {
         spell: "find-steed",
@@ -44,6 +47,7 @@ const RULES: &[SummonRule] = &[
         range: 30,
         minutes: None,
         ritual: false,
+        count: 1,
     },
     SummonRule {
         spell: "phantom-steed",
@@ -51,11 +55,15 @@ const RULES: &[SummonRule] = &[
         range: 30,
         minutes: Some(60),
         ritual: true,
+        count: 1,
     },
 ];
 
 pub fn rule(spell: &str) -> Option<&'static SummonRule> {
-    RULES.iter().find(|r| r.spell == spell)
+    RULES
+        .iter()
+        .find(|r| r.spell == spell)
+        .or_else(|| crate::magic::summon_rule(spell))
 }
 
 pub fn permitted(rule: &SummonRule, m: &content::Monster) -> bool {

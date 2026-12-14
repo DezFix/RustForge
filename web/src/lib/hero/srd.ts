@@ -79,6 +79,20 @@ export const findFeat = (id: string) => featById.get(id)
 export const findItem = (id: string) => itemById.get(id)
 export const findSpell = (id: string) => spellById.get(id)
 
+/** Заклинание мастера из конструктора магии: карточка и рецепт. */
+export interface Homebrew { spell: Srd['spells'][number]; recipe: Record<string, unknown> }
+
+/** Заклинания мастера приходят с сервером: добавить их в справочник, чтобы
+ *  их видели лист героя, вики и списки заклинаний класса. */
+export function registerHomebrew(list: Homebrew[]) {
+  for (const h of list) {
+    const i = srd.spells.findIndex((s) => s.id === h.spell.id)
+    if (i >= 0) srd.spells[i] = h.spell
+    else srd.spells.push(h.spell)
+    spellById.set(h.spell.id, h.spell)
+  }
+}
+
 export const abilityName = (a: Ability) => srd.meta.abilities.find((x) => x.id === a)?.name ?? a
 export const abilityShort = (a: Ability) => srd.meta.abilities.find((x) => x.id === a)?.short ?? a
 export const skillName = (s: Skill) => srd.meta.skills.find((x) => x.id === s)?.name ?? s

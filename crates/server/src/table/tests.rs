@@ -1597,6 +1597,7 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
         y: 105.0,
         tx: 735.0,
         ty: 105.0,
+        more: None,
     };
     let cast = |spell: &str| {
         t.act(

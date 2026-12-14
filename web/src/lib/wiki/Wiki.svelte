@@ -15,6 +15,8 @@
   import { SECTIONS, WORLD_SECTIONS, sectionName } from './sections'
   import WikiEditor from './WikiEditor.svelte'
   import WikiArtwork from './WikiArtwork.svelte'
+  import SpellForge from './SpellForge.svelte'
+  import type { Homebrew } from '../hero/srd'
 
   let {
     table,
@@ -42,6 +44,8 @@
   let cr = $state('')
   let selected = $state<string | null>(null)
   let editing = $state<{ id: string; draft: ItemDraft; isNew: boolean } | null>(null)
+  /** Конструктор магии: новое заклинание (`null` в `edit`) или правка своего. */
+  let forging = $state<{ edit: { id: string; homebrew: Homebrew; art?: string | null } | null } | null>(null)
   let req = 0
 
   $effect(() => {
@@ -89,6 +93,7 @@
   function open(id: string) {
     selected = id
     editing = null
+    forging = null
     link.send({ type: 'wikiOpen', id })
   }
   function pickSection(s: WikiSection | null) {
@@ -111,6 +116,11 @@
   function edit() {
     const a = article
     if (!a) return
+    const homebrew = (a.use as { homebrewSpell?: Homebrew }).homebrewSpell
+    if (homebrew) {
+      forging = { edit: { id: a.meta.id, homebrew, art: a.meta.art?.custom ? a.meta.art.asset : null } }
+      return
+    }
     editing = { id: a.meta.id, isNew: false, draft: { section: a.meta.section, title: a.meta.title, summary: a.meta.summary, body: '', visible: a.meta.visible, pages: a.pages.length ? a.pages.map((p) => ({ ...p })) : [{ ...blankPage(), body: a.body }], item: itemOf(a.use) } }
   }
   function save(d: ItemDraft) {
@@ -142,12 +152,13 @@
     <div class="crumb">{#each crumbs as c, i (i)}{#if i}<i>›</i>{/if}{#if i === crumbs.length - 1}<b>{c}</b>{:else}{c}{/if}{/each}</div>
     <span class="sp"></span>
     {#if isMaster}
+      <button class="b" onclick={() => { editing = null; forging = { edit: null } }} title="Конструктор магии: своё заклинание из блоков"><Icon name="sparkle" size={16} />Новое заклинание</button>
       <button class="b" onclick={newItem}><Icon name="sparkle" size={16} />Новый предмет</button>
       <button class="b" onclick={newArticle}><Icon name="plus" size={16} />Новая статья</button>
     {/if}
   </header>
 
-  <div class="body" class:reading={!!(article || editing)}>
+  <div class="body" class:reading={!!(article || editing || forging)}>
     <nav class="pnl idx">
       <div class="ph">Оглавление</div>
       <div class="pb">
@@ -202,7 +213,15 @@
     </section>
 
     <main class="view">
-      {#if editing}
+      {#if forging}
+        <div class="forge">
+          {#key forging.edit?.id ?? "new"}<SpellForge {table} {link} edit={forging.edit} onDone={() => {
+            const id = forging?.edit?.id
+            forging = null
+            if (id) setTimeout(() => open(id), 300)
+          }} />{/key}
+        </div>
+      {:else if editing}
         {#key editing.id}
           <WikiEditor initial={editing.draft} isNew={editing.isNew} {link} {table} onSave={save} onDelete={remove} onCancel={() => (editing = null)} />
         {/key}
@@ -226,6 +245,7 @@
 </div>
 
 <style>
+  .forge { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--panel); container: forge / inline-size; }
   .wiki { position: absolute; inset: 0; z-index: 9; display: flex; flex-direction: column; background: var(--ink); }
   .bar { height: 54px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: #000a; box-shadow: 0 2px 10px rgba(0, 0, 0, .6); position: relative; z-index: 2; }
   .logo { display: flex; align-items: center; gap: 8px; color: var(--brass-hi); font: 19px var(--serif); letter-spacing: .1em; }

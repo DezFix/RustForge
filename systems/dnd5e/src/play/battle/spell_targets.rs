@@ -50,6 +50,8 @@ pub(super) fn sync_budgets(w: &World, edits: &mut Changes) {
                 until_round: combat.round + 2,
                 source: None,
                 drops_temp_hp: false,
+                spell: None,
+                circle: 0,
             });
         }
         let before = walking_speed(w, old);
@@ -130,16 +132,20 @@ pub(super) fn managed(id: &str) -> bool {
 }
 
 impl Ctx<'_> {
+    /// Телепорт заклинателя: «Туманный шаг», «Переносящая дверь», свои
+    /// телепорты мастера. Клетка должна быть свободной и в пределах `feet`.
     pub(super) fn misty_step(
         &self,
         actor: &str,
         source: &str,
+        id: &str,
+        feet: u16,
         [col, row]: [i32; 2],
         requested: Option<u8>,
     ) -> R {
         let mut w = self.lock();
         let (si, caster) = w.battle_source(actor, source)?;
-        let spell = rules::spell("misty-step").ok_or("Нет заклинания.")?;
+        let spell = rules::spell(id).ok_or("Нет заклинания.")?;
         let slot = cast_slot(&w, &caster, &spell.id, requested)?;
         let scene = &w.scenes[si];
         let grid = &scene.scene.grid;
@@ -154,12 +160,15 @@ impl Ctx<'_> {
         } else {
             geo::dist(from, to)
         };
+        // «Переносящая дверь» переносит и в место, которое описали, а не видят.
+        let sight = id == "misty-step";
         if d == 0.
-            || d * grid.feet as f32 > 30. * grid.size as f32 + 0.01
-            || geo::blocked(from, to, &segs(&scene.walls, |b| b.sight))
-            || has(&caster, "blinded")
+            || d * grid.feet as f32 > f32::from(feet) * grid.size as f32 + 0.01
+            || (sight
+                && (geo::blocked(from, to, &segs(&scene.walls, |b| b.sight))
+                    || has(&caster, "blinded")))
         {
-            return Err("Выберите видимую клетку в пределах 30 футов.".into());
+            return Err(format!("Выберите клетку в пределах {feet} футов."));
         }
         if scene.tokens.iter().any(|t| {
             t.id != source
@@ -217,8 +226,13 @@ impl Ctx<'_> {
             .spellcasting
             .as_ref()
             .ok_or("Не определена характеристика заклинателя.")?;
-        let slot = cast_slot(&w, &caster, id, requested)?;
-        let circle = slot.map_or(sp.level, |s| s.1);
+        let recalled = super::recall(&w, &caster.id, id);
+        let slot = if recalled.is_some() {
+            None
+        } else {
+            cast_slot(&w, &caster, id, requested)?
+        };
+        let circle = recalled.unwrap_or_else(|| slot.map_or(sp.level, |s| s.1));
         let max = usize::from(
             crate::casting::group_limit(id, circle, hero.sheet.level)
                 .ok_or("Нельзя выбрать группу.")?,
@@ -341,19 +355,23 @@ impl Ctx<'_> {
         let public = scene_id == w.active && w.player_sees(source);
         let shared = if matches!(
             id,
-            "mass-healing-word" | "mass-cure-wounds" | "chain-lightning"
+            "mass-healing-word" | "mass-cure-wounds" | "chain-lightning" | "prayer-of-healing"
         ) {
             let formula = crate::casting::spell_formula(sp, hero.sheet.level, Some(circle))
                 .ok_or("Нет формулы.")?;
-            let modifier = if id != "chain-lightning" {
+            // «Молитва исцеления» — ровно 2d8 (+1d8 за круг) без модификатора.
+            let modifier = if !matches!(id, "chain-lightning" | "prayer-of-healing") {
                 i32::from(hero.derived.mods[stats.ability.index()])
             } else {
                 0
             };
-            (Formula::parse(&formula)?.roll(&mut w.rng).total + modifier).max(0) as u16
+            let parsed = Formula::parse(&formula)?;
+            let rolled = (parsed.roll(&mut w.rng).total + modifier).max(0) as u16;
+            (rolled, (parsed.max() + modifier).max(0) as u16)
         } else {
-            0
+            (0, 0)
         };
+        let (shared, shared_max) = shared;
         for (ti, t, count) in selected {
             let pos = (si, ti);
             let audience = if public && w.player_sees(&t.id) {
@@ -378,6 +396,8 @@ impl Ctx<'_> {
                             source: Some(source.into()),
                             until_round: round.saturating_add(600),
                             drops_temp_hp: true,
+                            spell: None,
+                            circle: 0,
                         });
                         format!("{} · {} временных хитов", m.name, m.hp)
                     }
@@ -422,10 +442,32 @@ impl Ctx<'_> {
                         if passed { "успех" } else { "провал" }
                     )
                 }
-                "mass-healing-word" | "mass-cure-wounds" => {
+                _ if crate::magic::recipe(id).is_some()
+                    && crate::casting::area_rule(id).is_none()
+                    && !super::recipe::NATIVE.contains(&id) =>
+                {
+                    let cast = super::recipe::Cast {
+                        caster: &caster,
+                        spell: sp,
+                        recipe: crate::magic::recipe(id).expect("проверено выше"),
+                        dc: stats.dc,
+                        modifier: i32::from(hero.derived.mods[stats.ability.index()]),
+                        level: hero.sheet.level,
+                        circle,
+                        round,
+                        variant: form,
+                    };
+                    super::recipe::apply(&mut w, &mut edits, &mut notes, pos, &t, &cast)?
+                }
+                "mass-healing-word" | "mass-cure-wounds" | "prayer-of-healing" => {
                     let old = t.hp().ok_or("Не заданы хиты.")?;
-                    edits.apply_hp(&mut w, pos, HpChange::Heal(shared), false, &mut notes)?;
-                    format!("+{} хитов", shared.min(old.max.saturating_sub(old.current)))
+                    let heal = if super::max_heal(&t) {
+                        shared_max
+                    } else {
+                        shared
+                    };
+                    edits.apply_hp(&mut w, pos, HpChange::Heal(heal), false, &mut notes)?;
+                    format!("+{} хитов", heal.min(old.max.saturating_sub(old.current)))
                 }
                 _ => {
                     let save_ability = match id {
@@ -487,6 +529,8 @@ impl Ctx<'_> {
                                 round.saturating_add(if stop { 1 } else { duration(id) })
                             }),
                             drops_temp_hp: false,
+                            spell: None,
+                            circle: 0,
                         });
                         if stop {
                             "скорость 0".into()
@@ -511,6 +555,9 @@ impl Ctx<'_> {
             }
         }
         pay_spell(&w, &mut edits, &caster, sp, slot);
+        if let Some((si, _)) = w.find_token(source) {
+            super::zones::auras(&w, &mut edits, si);
+        }
         self.commit_battle(&mut w, edits, &records, None)
     }
 
@@ -539,7 +586,10 @@ impl Ctx<'_> {
                     "stunned" => Ability::Con,
                     "paralyzed" | "slow" => Ability::Wis,
                     "incapacitated" if from_sleep(w, e) => Ability::Wis,
-                    _ => continue,
+                    _ => match super::recipe::repeat_save(e) {
+                        Some(a) => a,
+                        None => continue,
+                    },
                 };
                 let Some(stats) = w
                     .hero_on(caster)
@@ -582,6 +632,7 @@ impl Ctx<'_> {
                 ));
             }
         }
+        super::zones::turn_changed(w, &mut edits, &mut records, ended, started)?;
         if let Some(id) = started {
             self.cross_fields(w, id, &[], true)?;
         }

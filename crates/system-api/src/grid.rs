@@ -141,10 +141,28 @@ pub fn extent(g: &Grid) -> (f32, f32) {
 
 /// Лежит ли точка (пиксели сцены) внутри шаблона области; `px` — пикселей на фут.
 pub fn area_contains(a: &PlacedArea, px: f32, point: Pt) -> bool {
+    one_contains(a, px, point)
+        || a.more.iter().flatten().any(|&[x, y]| {
+            let (dx, dy) = (x - a.x, y - a.y);
+            let moved = PlacedArea {
+                x,
+                y,
+                tx: a.tx + dx,
+                ty: a.ty + dy,
+                more: None,
+                ..a.clone()
+            };
+            one_contains(&moved, px, point)
+        })
+}
+
+fn one_contains(a: &PlacedArea, px: f32, point: Pt) -> bool {
     let (x, y) = (point.0 - a.x, point.1 - a.y);
     let len = px * f32::from(a.feet);
     match a.shape {
         AreaShape::Sphere | AreaShape::Cylinder => x.hypot(y) <= len,
+        // Стена-кольцо толщиной в клетку.
+        AreaShape::Ring => (x.hypot(y) - len).abs() <= 2.5 * px,
         AreaShape::Cube => x.abs().max(y.abs()) <= len / 2.0,
         AreaShape::Cone | AreaShape::Line => {
             let (dx, dy) = (a.tx - a.x, a.ty - a.y);

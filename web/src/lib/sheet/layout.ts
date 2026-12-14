@@ -142,6 +142,11 @@ export interface SheetAct {
   ranged: boolean
   /** Подпись кнопки. */
   verb: string
+  /** Сколько существ выбрать (конструктор магии D&D): на базовом круге
+   *  `count`, за каждый круг выше — `perCircle`. */
+  pick?: { count: number; perCircle: number; level: number }
+  /** Варианты на выбор при сотворении («Ослеплённый» или «Оглохший»). */
+  variants?: { id: string; name: string }[]
 }
 
 const VERBS: Record<string, string> = { attack: 'Атаковать', spell: 'Сотворить', item: 'Использовать' }
@@ -162,6 +167,8 @@ export function toAct(raw: Record<string, unknown>): SheetAct {
     unavailable: (raw.unavailable as string | null | undefined) ?? null,
     ranged: !!raw.ranged,
     choices: Array.isArray(raw.choices) ? (raw.choices as { id: string; name: string }[]) : [],
+    variants: Array.isArray(raw.variants) && raw.variants.length ? (raw.variants as { id: string; name: string }[]) : undefined,
+    pick: raw.aim && Number(raw.targets ?? 0) > 0 ? { count: Number(raw.targets), perCircle: Number(raw.perCircle ?? 0), level: Number(raw.level ?? 0) } : undefined,
     verb: typeof raw.verb === 'string' ? raw.verb : raw.id === 'spell:misty-step' ? 'Переместиться' : aim === 'cell' ? 'Призвать' : aim === 'area' ? 'Наложить' : aim === 'token' && group !== 'spell' ? 'Атаковать' : VERBS[group] ?? 'Выполнить',
   }
 }

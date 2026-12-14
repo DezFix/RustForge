@@ -150,6 +150,9 @@ pub enum StoreOp {
         scene: String,
         wall: Box<rustforge_protocol::vision::Wall>,
     },
+    DeleteWall {
+        id: String,
+    },
     SaveScene {
         scene: Box<Scene>,
     },
@@ -169,6 +172,8 @@ pub enum StoreOp {
 #[serde(default)]
 pub struct ChangesData {
     pub walls: Vec<(usize, usize, rustforge_protocol::vision::Wall)>,
+    pub added_walls: Vec<(usize, rustforge_protocol::vision::Wall)>,
+    pub removed_walls: Vec<(usize, String)>,
     pub objects: Vec<(usize, SceneObject)>,
     pub tokens: Vec<(usize, usize, Token)>,
     pub heroes: Vec<(usize, ActorRecord)>,
@@ -195,6 +200,8 @@ impl From<Changes> for ChangesData {
                 .into_iter()
                 .map(|((s, i), wall)| (s, i, wall))
                 .collect(),
+            added_walls: c.added_walls,
+            removed_walls: c.removed_walls,
             objects: c.objects,
             heroes,
             scene: c.scene,
@@ -218,6 +225,8 @@ impl From<ChangesData> for Changes {
                 .into_iter()
                 .map(|(s, i, wall)| ((s, i), wall))
                 .collect(),
+            added_walls: c.added_walls,
+            removed_walls: c.removed_walls,
             objects: c.objects,
             heroes: c.heroes.into_iter().collect(),
             scene: c.scene,
@@ -584,6 +593,7 @@ mod host {
                 Self::SaveObject { scene, object } => store.save_object(scene, object),
                 Self::SaveNote { scene, note } => store.save_note(scene, note),
                 Self::SaveWall { scene, wall } => store.save_wall(scene, wall),
+                Self::DeleteWall { id } => store.delete_wall(id),
                 Self::SaveScene { scene } => store.save_scene(scene),
                 Self::SaveCampaign { campaign } => store.save_campaign(campaign),
                 Self::AppendChat { entry } => store.append_chat(entry),

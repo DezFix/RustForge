@@ -4,6 +4,7 @@ import type { DungeonPreview } from '../protocol/DungeonPreview'
 import type { SettingValues } from '../protocol/SettingValues'
 import type { RollTable } from '../protocol/RollTable'
 import { economyOf, levelAfterRestOf, shopOf } from '../economy/data'
+import { registerHomebrew, type Homebrew } from '../hero/srd'
 import { asHero, type Character } from '../hero/character'
 import type { CompendiumPack } from '../protocol/CompendiumPack'
 import type { GameSystemInfo } from '../protocol/GameSystemInfo'
@@ -148,7 +149,7 @@ export class TableState {
   /** Призыв: существо выбрано, ждём щелчок по клетке. `run` — намерение с `$cell`. */
   summonPick = $state<{ knock?: boolean; hand?: { guide: boolean; cell?: [number, number] }; hero: string; label: string; choices: { id: string; name: string }[]; choice: string; run: unknown } | null>(null)
   attackPick = $state<{ source: string; attack?: AttackChoice; hero?: string; run?: unknown
-    group?: { hero: string; spell: string; label: string; circle: number | null; max: number; repeat: boolean; ids: string[]; area?: string; center: [number, number] | null }
+    group?: { hero: string; spell: string; label: string; circle: number | null; max: number; repeat: boolean; ids: string[]; area?: string; center: [number, number] | null; variant?: string }
   } | null>(null)
   /** КЗ и скорость токенов, как их посчитал сервер. */
   defense = $state<Record<string, TokenDefense>>({})
@@ -228,6 +229,7 @@ export class TableState {
         this.settings = msg.table.settings ?? { values: {} }
         this.media = msg.table.media ?? null
         ;({ recipes: this.recipes, economyActive: this.economyActive } = economyOf(msg.table))
+        registerHomebrew((msg.table as { homebrewSpells?: Homebrew[] }).homebrewSpells ?? [])
         this.levelAfterRest = levelAfterRestOf(msg.table)
         break
       case 'trapTriggered':

@@ -110,9 +110,14 @@ pub struct ArticleMeta {
 }
 
 impl ArticleMeta {
-    /// Что игрок видит в вики: правила и открытые мастером статьи мира.
+    /// Что игрок видит в вики: весь компендиум системы (только чтение) и
+    /// открытые мастером статьи мира.
     pub fn player_visible(&self) -> bool {
         matches!(self.section, WikiSection::Rules | WikiSection::Conditions)
+            || self
+                .pack
+                .as_deref()
+                .is_some_and(|p| p.starts_with("system-"))
             || (self.section.is_world() && self.visible)
     }
 }
@@ -206,6 +211,8 @@ pub enum AreaShape {
     Line,
     Cube,
     Cylinder,
+    /// Кольцо: стена по окружности радиусом `feet` («Стена огня» кольцом).
+    Ring,
 }
 
 /// Область заклинания: форма и размер в футах (радиус, длина или сторона).
@@ -215,6 +222,10 @@ pub enum AreaShape {
 pub struct Area {
     pub shape: AreaShape,
     pub feet: u16,
+    /// Сколько таких областей ставит заклинание (по умолчанию одну).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub count: Option<u8>,
 }
 
 /// Чем пригодна статья за столом: кнопки «Герою», «Бросить», «Шаблон на карту», «Токен».

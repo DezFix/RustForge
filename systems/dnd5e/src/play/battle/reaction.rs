@@ -87,6 +87,8 @@ impl Ctx<'_> {
                 source: None,
                 until_round: round.saturating_add(2),
                 drops_temp_hp: false,
+                spell: None,
+                circle: 0,
             });
             if kept(&outcome.roll) != 20 && outcome.roll.total < w.armor(&t) + 5 {
                 outcome.hit = false;

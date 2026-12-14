@@ -9,7 +9,7 @@
   import type { AttackChoice } from '../protocol/dnd5e/AttackChoice'
   import type { TableLink, TableState } from './state.svelte'
   import { CONDITIONS, hex } from './conditions'
-  import { armorEffects, effectName, remainingTime } from './battle'
+  import { armorEffects, effectName, remainingTime, shownEffects } from './battle'
   import type { NpcSheet } from '../protocol/dnd5e/NpcSheet'
 
   let { token, table, link, isMaster }: { token: Token; table: TableState; link: TableLink; isMaster: boolean } = $props()
@@ -105,9 +105,9 @@
   {#if token.conditions.length}
     <div class="names">{token.conditions.map((id) => CONDITIONS.find((c) => c.id === id)?.name).join(', ')}</div>
   {/if}
-  {#if token.effects?.length || token.concentration}
+  {#if shownEffects(token).length || token.concentration}
     <div class="atks">
-      {#each token.effects ?? [] as effect (`${effect.condition}:${effect.source ?? ''}`)}
+      {#each shownEffects(token) as effect (`${effect.condition}:${effect.source ?? ''}`)}
         <span class="names">{effectName(effect.condition)} · {effect.condition.startsWith('image:') && effect.untilRound === 4294967295 ? 'до рассеяния' : remainingTime(effect.untilRound, table.combat?.round)} {effect.source ? table.tokens.find(t => t.id === effect.source)?.name ?? '' : ''}
           {#if effect.condition === 'mage-hand' && table.canMove(token) && token.character}
             <button class="b ghost" onclick={() => table.guideHand(token)}>Управлять рукой</button>

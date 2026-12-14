@@ -4,4 +4,8 @@ import type { AreaShape } from "./AreaShape";
 /**
  * Область заклинания: форма и размер в футах (радиус, длина или сторона).
  */
-export type Area = { shape: AreaShape, feet: number, };
+export type Area = { shape: AreaShape, feet: number, 
+/**
+ * Сколько таких областей ставит заклинание (по умолчанию одну).
+ */
+count?: number, };

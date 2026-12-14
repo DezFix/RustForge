@@ -934,7 +934,7 @@
     {#if table.areaTemplate}
       <div class="hint tpl">
         {#if table.placedArea}
-          <span>Шаблон «{table.areaTemplate.label}»</span>
+          <span>Шаблон «{table.areaTemplate.label}»{#if (table.areaTemplate.area.count ?? 1) > 1} · областей {1 + (table.placedArea.more?.length ?? 0)} / {table.areaTemplate.area.count}, щелчок — ещё одна{/if}</span>
           {#if table.areaTemplate.moveImage}
             <button class="b sm primary" onclick={moveImage}>Переместить · действие</button>
           {:else if (castable || areaAction) && areaCaster}
@@ -1006,7 +1006,7 @@
         {/each}
         <button class="b sm gold" disabled={!group.ids.length || (group.repeat && group.ids.length !== group.max)}
           onclick={() => {
-            link.send({ type: 'castTargets', hero: group.hero, spell: group.spell, circle: group.circle, targets: [...group.ids], center: group.center && [group.center[0], group.center[1]] })
+            link.send({ type: 'castTargets', hero: group.hero, spell: group.spell, circle: group.circle, targets: [...group.ids], center: group.center && [group.center[0], group.center[1]], variant: group.variant })
             table.attackPick = null
           }}>Сотворить</button>
         <button class="b sm ghost" onclick={() => (table.attackPick = null)}>Отмена</button>
@@ -1230,6 +1230,20 @@
         {#each prompt.buttons as b}
           <button class="b" class:gold={b.id.startsWith('react-shield:')} onclick={() => link.send({ type: 'chatButton', entry: prompt.id, button: b.id, tokens: [] })}>{b.label}</button>
         {/each}
+      </div>
+    </div>
+  {:else if play.variantPick}
+    {@const pick = play.variantPick}
+    <div class="shown" role="dialog" aria-modal="true" aria-label="Вариант заклинания">
+      <div class="glass" style="padding:16px;max-width:360px">
+        <strong>{pick.label}</strong>
+        <div class="chips" style="margin:10px 0 12px">
+          {#each pick.options as o (o.id)}
+            <button class="chip" class:on={pick.pick === o.id} onclick={() => (pick.pick = o.id)}>{o.name}</button>
+          {/each}
+        </div>
+        <button class="b gold" onclick={() => { const { choose, pick: id } = pick; play.variantPick = null; choose(id) }}>Продолжить</button>
+        <button class="b ghost" onclick={() => (play.variantPick = null)}>Отмена</button>
       </div>
     </div>
   {:else if play.transformation}

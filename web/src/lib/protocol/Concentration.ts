@@ -6,4 +6,8 @@ export type Concentration = { area?: PlacedArea,
 /**
  * Свойства области; без области не действуют.
  */
-traits: AreaTraits, spell: string, untilRound: number, };
+traits: AreaTraits, spell: string, untilRound: number, 
+/**
+ * Сила эффекта (у D&D — круг ячейки): от неё зависит урон области.
+ */
+level: number, };

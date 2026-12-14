@@ -138,6 +138,7 @@ impl Table {
                 calendar: Default::default(),
                 detour: None,
                 scene_folders: Vec::new(),
+                scene_order: Vec::new(),
                 long_rests: Default::default(),
             };
             store.save_campaign(&c)?;
@@ -1058,6 +1059,27 @@ impl Inner {
             .collect()
     }
 
+    /// Сцены по кампаниям в порядке мастера (`Campaign::scene_order`).
+    fn ordered_scenes(&self) -> Vec<&SceneData> {
+        let mut list: Vec<&SceneData> = self.scenes.iter().collect();
+        list.sort_by_key(|s| {
+            let c = self
+                .campaigns
+                .iter()
+                .position(|c| c.id == s.scene.campaign_id);
+            let at = c
+                .and_then(|c| {
+                    self.campaigns[c]
+                        .scene_order
+                        .iter()
+                        .position(|id| *id == s.scene.id)
+                })
+                .unwrap_or(usize::MAX);
+            (c.unwrap_or(usize::MAX), at)
+        });
+        list
+    }
+
     fn library(&self) -> Library {
         Library {
             world_name: self.world_name.clone(),
@@ -1069,8 +1091,8 @@ impl Inner {
                 .filter(|s| !s.is_empty()),
             campaigns: self.campaigns.clone(),
             scenes: self
-                .scenes
-                .iter()
+                .ordered_scenes()
+                .into_iter()
                 .map(|s| SceneSummary {
                     map_kind: s.scene.map_kind,
                     id: s.scene.id.clone(),

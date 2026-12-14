@@ -579,8 +579,9 @@ body.scene-world #calendar { display: flex; }
     </section>
 
     <section class="tab" data-tab="actors">
-      <header><h3>Персонажи</h3><button class="btn sm">+ Создать</button></header>
-      <div class="search"><input placeholder="Поиск…"><button class="btn sm">Папка</button></div>
+      <header><h3>Персонажи</h3></header>
+      <!-- Заготовки убраны (пользователь, 2026-12-14). -->
+      <div class="search" style="flex-wrap:wrap"><button class="btn sm">Папка</button><button class="btn sm">Герои</button><button class="btn sm">НПЦ</button><button class="btn sm">Партия</button><button class="btn sm">Встречи</button><input placeholder="Поиск…" style="flex-basis:100%"></div>
       <div class="scroll" id="actors"></div>
     </section>
 
@@ -626,7 +627,7 @@ body.scene-world #calendar { display: flex; }
     </section>
 
     <section class="tab" data-tab="compendium">
-      <header><h3>Компендиумы</h3></header>
+      <header><h3>Компендиумы</h3><button class="btn sm gm" data-open="spellforge">Конструктор магии</button></header>
       <div class="search"><input placeholder="Поиск по всем пакетам…"></div>
       <div class="scroll" id="packs"></div>
     </section>
@@ -1125,6 +1126,76 @@ body.scene-world #calendar { display: flex; }
   </div>
 </template>
 
+<template id="tpl-spellforge">
+  <!-- Конструктор магии: заклинание мастера собирается из тех же блоков, что и заклинания SRD.
+       Слева — карточка заклинания (как в вики), справа — что оно делает. Сохраняется статьёй вики мира. -->
+  <style>
+    .sf { display: grid; grid-template-columns: 230px 1fr; gap: 12px; padding: 10px; height: 100%; box-sizing: border-box; overflow: auto; }
+    .sf .card { display: flex; flex-direction: column; gap: 7px; }
+    .sf .blk { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; background: #0003; }
+    .sf .blk h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #d9a35b; display: flex; align-items: center; gap: 6px; }
+    .sf .blk h4 small { text-transform: none; letter-spacing: 0; color: var(--dim); font-weight: 400; }
+    .sf .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+    .sf .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--dim); }
+    .sf > div { min-width: 0; }
+    .sf .row .f, .sf .fx .f { width: auto; max-width: 200px; flex: none; }
+    .sf .row input.f, .sf .fx input.f { width: 52px; }
+    .sf .fx { flex-wrap: wrap; }
+    .sf .fx { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; margin-bottom: 5px; background: var(--panel-2); font-size: 12px; }
+    .sf .fx b { color: var(--text); min-width: 92px; }
+    .sf .fx .sp { flex: 1; }
+    .sf .menu { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin-top: 6px; }
+    .sf .menu .btn { justify-content: flex-start; }
+    .sf .sum { font-size: 12px; color: var(--text); background: #ff640012; border: 1px dashed #ff640066; border-radius: 6px; padding: 7px 9px; }
+  </style>
+  <div class="sf">
+    <div class="card">
+      <label class="lbl">Название<input class="f" value="Призыв меча"></label>
+      <div class="grid2">
+        <label class="lbl">Круг<select class="f"><option>Заговор</option><option selected>2</option><option>3</option></select></label>
+        <label class="lbl">Школа<select class="f"><option selected>Вызов</option><option>Воплощение</option><option>Ограждение</option></select></label>
+      </div>
+      <div class="grid2">
+        <label class="lbl">Время<select class="f"><option>Действие</option><option selected>Бонусное действие</option><option>Реакция</option><option>1 минута</option></select></label>
+        <label class="lbl">Дистанция<select class="f"><option>На себя</option><option>Касание</option><option selected>30 футов</option><option>60 футов</option></select></label>
+      </div>
+      <div class="lbl">Компоненты
+        <div class="chips"><label class="chip on" title="Вербальный: нельзя в «Тишине»"><input type="checkbox" checked hidden>Голос</label><label class="chip on" title="Соматический: нужна свободная рука"><input type="checkbox" checked hidden>Жест</label><label class="chip" title="Материальный: фокусировка или мешочек"><input type="checkbox" hidden>Материал</label></div></div>
+      <div class="lbl">Классы
+        <div class="chips"><span class="chip">Бард</span><span class="chip on">Волшебник</span><span class="chip">Друид</span><span class="chip">Жрец</span><span class="chip on">Колдун</span><span class="chip">Паладин</span><span class="chip">Следопыт</span><span class="chip">Чародей</span></div></div>
+      <label class="lbl">Описание<textarea class="f" rows="4">Клинок героя вспыхивает в воздухе рядом с ним.</textarea></label>
+    </div>
+    <div>
+      <div class="blk">
+        <h4>1. Цель <small>кого затрагивает</small></h4>
+        <div class="chips"><span class="chip on">На себя</span><span class="chip">Одно существо</span><span class="chip">Несколько</span><span class="chip">Область</span><span class="chip">Клетка на карте</span></div>
+        <div class="row"><select class="f"><option>3 существа</option></select><select class="f"><option>+1 за круг</option></select> <span>(для «Область»: форма · размер · от себя / в точке)</span></div>
+      </div>
+      <div class="blk">
+        <h4>2. Проверка <small>что решает, сработало ли</small></h4>
+        <div class="chips"><span class="chip on">Нет</span><span class="chip">Бросок атаки заклинанием</span><span class="chip">Спасбросок цели</span></div>
+        <div class="row"><select class="f"><option>Ловкость</option><option>Телосложение</option><option>Мудрость</option></select><select class="f"><option>Успех: ничего</option><option>Успех: половина урона</option></select></div>
+      </div>
+      <div class="blk">
+        <h4>3. Эффекты <small>что происходит — можно несколько</small></h4>
+        <div class="fx"><b>Призыв предмета</b><select class="f"><option>Оружие заклинателя</option><option>Предмет из вики</option></select><select class="f"><option>Длинный меч Лиры (1d8 рубящий)</option><option>Кинжал Лиры</option></select><span class="sp"></span><button class="btn sm" title="Убрать эффект">✕</button></div>
+        <div class="fx"><b>Бафф</b><select class="f"><option>+ к урону оружием</option><option>+ к КЗ</option><option>Преимущество на спасброски</option><option>Сопротивление</option></select><select class="f"><option>1d8</option></select><select class="f"><option>силовой</option></select><span class="sp"></span><button class="btn sm">✕</button></div>
+        <div class="menu">
+          <button class="btn sm">+ Урон</button><button class="btn sm">+ Лечение</button><button class="btn sm">+ Временные хиты</button>
+          <button class="btn sm">+ Бафф / дебафф</button><button class="btn sm">+ Состояние</button><button class="btn sm">+ Снять состояние</button>
+          <button class="btn sm">+ Зона на карте</button><button class="btn sm">+ Перенос (телепорт)</button><button class="btn sm">+ Призыв существа</button>
+        </div>
+      </div>
+      <div class="blk">
+        <h4>4. Время</h4>
+        <div class="row"><select class="f"><option>1 минута</option><option>10 минут</option><option>1 час</option></select><label class="chip on"><input type="checkbox" checked hidden>Концентрация</label></div>
+      </div>
+      <div class="sum">Бонусное действие · на себя · меч заклинателя · +1d8 силовой · 1 мин, концентрация</div>
+    </div>
+  </div>
+  <div class="foot"><button class="btn">Копия из SRD…</button><span class="sp"></span><button class="btn" data-close>Отмена</button><button class="btn">Проверить на столе</button><button class="btn primary">Сохранить в вики мира</button></div>
+</template>
+
 <template id="tpl-dungeon">
   <div class="pad">
     <div class="grid2">
@@ -1514,6 +1585,7 @@ const WINDOWS = {
   request: () => ({ title: 'Запрос броска', tpl: '#tpl-request', w: 360, h: 270 }),
   actions: () => ({ title: 'Действия · Лира', tpl: '#tpl-actions', w: 380, h: 240 }),
   settings: () => ({ title: 'Параметры', tpl: '#tpl-settings', w: 380, h: 330 }),
+  spellforge: () => ({ title: 'Конструктор магии · Призыв меча', tpl: '#tpl-spellforge', w: 760, h: 600 }),
 }
 function openWin(kind, at) {
   const ex = $(`.app[data-kind="${kind}"]`)

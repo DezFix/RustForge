@@ -81,7 +81,12 @@ export function drawPath(ctx: BoardCtx, layer: Container, grid: Grid, path: [num
 }
 
 /** Область заклинания: сфера, куб, цилиндр от точки; конус и линия — с направлением. */
-export function drawArea(ctx: BoardCtx, layer: Container, grid: Grid, shape: string, feet: number, label: string, o: Pt, tgt: Pt | null, color: number) {
+export function drawArea(ctx: BoardCtx, layer: Container, grid: Grid, shape: string, feet: number, label: string, o: Pt, tgt: Pt | null, color: number, more?: [number, number][] | null) {
+  // Заклинание из нескольких областей: те же фигуры в других центрах, подпись — у первой.
+  for (const [x, y] of more ?? []) {
+    const shift = { x: x - o.x, y: y - o.y }
+    drawArea(ctx, layer, grid, shape, feet, '', { x, y }, tgt && { x: tgt.x + shift.x, y: tgt.y + shift.y }, color)
+  }
   const k = grid.size / Math.max(1, grid.feet)
   const len = feet * k
   const g = new Graphics()
@@ -92,6 +97,8 @@ export function drawArea(ctx: BoardCtx, layer: Container, grid: Grid, shape: str
   let labelAt = { x: o.x, y: o.y - radius - 12 / ctx.scale() }
   if (labelAt.y < 12 / ctx.scale()) labelAt.y = o.y + radius + 12 / ctx.scale()
   if (shape === 'sphere' || shape === 'cylinder') g.circle(o.x, o.y, len).fill(fill).stroke(stroke)
+  // Стена-кольцо: полоса толщиной в клетку по окружности.
+  else if (shape === 'ring') g.circle(o.x, o.y, len).stroke({ width: 5 * k, color, alpha: 0.4 }).circle(o.x, o.y, len).stroke(stroke)
   else if (shape === 'cube') g.rect(o.x - len / 2, o.y - len / 2, len, len).fill(fill).stroke(stroke)
   else {
     const to = tgt && (tgt.x !== o.x || tgt.y !== o.y) ? tgt : { x: o.x + 1, y: o.y }
@@ -106,6 +113,10 @@ export function drawArea(ctx: BoardCtx, layer: Container, grid: Grid, shape: str
     labelAt = { x: o.x + dx * len * 0.5, y: o.y + dy * len * 0.5 }
   }
   const kk = ctx.scale()
+  if (!label) {
+    layer.addChild(g)
+    return
+  }
   const text = new Text({
     text: `${label} · ${feet} фт`,
     style: { fontFamily: SERIF, fontSize: Math.max(ctx.cell() * 0.28, 15 / kk), fill: 0xffe0b0, stroke: { color: 0x000000, width: Math.max(4, 4 / kk) } },
@@ -175,7 +186,7 @@ export class BattleEffects {
         let layer = this.#areas.get(id)
         if (!layer) {
           layer = new Container()
-          drawArea(this.ctx, layer, grid, area.shape, area.feet, area.label, { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, color)
+          drawArea(this.ctx, layer, grid, area.shape, area.feet, area.label, { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, color, area.more)
           this.layer.addChildAt(layer, 0)
           this.#areas.set(id, layer)
         }

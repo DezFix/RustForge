@@ -3,4 +3,4 @@
 /**
  * Форма области заклинания (шаблон на карту).
  */
-export type AreaShape = "sphere" | "cone" | "line" | "cube" | "cylinder";
+export type AreaShape = "sphere" | "cone" | "line" | "cube" | "cylinder" | "ring";

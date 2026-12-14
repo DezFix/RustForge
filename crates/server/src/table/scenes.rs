@@ -103,6 +103,11 @@ impl Table {
                     Ok(())
                 })
             }
+            ClientMsg::MoveScene {
+                scene_id,
+                before,
+                folder,
+            } => self.move_scene(&scene_id, before.as_deref(), folder),
             ClientMsg::CreateScene {
                 campaign_id,
                 id,
@@ -577,6 +582,57 @@ impl Table {
         Ok(())
     }
 
+    /// Перетаскивание сцены в списке: новое место и папка.
+    fn move_scene(&self, id: &str, before: Option<&str>, folder: Option<String>) -> R {
+        let folder = folder
+            .map(|f| f.trim().chars().take(MAX_FOLDER).collect::<String>())
+            .filter(|f| !f.is_empty());
+        let mut inner = self.lock();
+        let campaign_id = inner
+            .scenes
+            .iter()
+            .find(|s| s.scene.id == id)
+            .map(|s| s.scene.campaign_id.clone())
+            .ok_or("Такой сцены нет.")?;
+        let mut order: Vec<String> = inner
+            .ordered_scenes()
+            .into_iter()
+            .filter(|s| s.scene.campaign_id == campaign_id && s.scene.id != id)
+            .map(|s| s.scene.id.clone())
+            .collect();
+        let at = before
+            .and_then(|b| order.iter().position(|x| x == b))
+            .unwrap_or(order.len());
+        order.insert(at, id.to_owned());
+        let c = inner
+            .campaigns
+            .iter()
+            .position(|c| c.id == campaign_id)
+            .ok_or("Такой кампании нет.")?;
+        let mut campaign = inner.campaigns[c].clone();
+        campaign.scene_order = order;
+        let s = inner
+            .scenes
+            .iter()
+            .position(|s| s.scene.id == id)
+            .expect("сцена найдена выше");
+        let mut scene = inner.scenes[s].scene.clone();
+        scene.folder = folder;
+        inner
+            .store
+            .transaction(|store| {
+                store.save_campaign(&campaign)?;
+                store.save_scene(&scene)
+            })
+            .map_err(|e| e.to_string())?;
+        inner.campaigns[c] = campaign;
+        inner.scenes[s].scene = scene.clone();
+        self.send(Outbound::to(Visibility::Master, ServerMsg::Scene { scene }));
+        drop(inner);
+        self.send_library();
+        Ok(())
+    }
+
     fn edit_scene_folder(&self, id: &str, previous: Option<String>, name: Option<String>) -> R {
         let mut inner = self.lock();
         let i = inner
@@ -810,6 +866,7 @@ impl Table {
             calendar: Default::default(),
             detour: None,
             scene_folders: Vec::new(),
+            scene_order: Vec::new(),
             long_rests: Default::default(),
         };
         inner.persist(|s| s.save_campaign(&campaign));

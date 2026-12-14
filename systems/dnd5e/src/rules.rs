@@ -62,7 +62,11 @@ pub fn item(id: &str) -> Option<&'static Item> {
     srd().items.iter().find(|i| i.id == id)
 }
 pub fn spell(id: &str) -> Option<&'static Spell> {
-    srd().spells.iter().find(|s| s.id == id)
+    srd()
+        .spells
+        .iter()
+        .find(|s| s.id == id)
+        .or_else(|| crate::magic::homebrew_spell(id))
 }
 
 /// Название характеристики по индексу: «Ловкость».

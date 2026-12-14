@@ -674,6 +674,12 @@ impl World {
                 for (&(si, _), wall) in &edits.walls {
                     store.save_wall(&self.scenes[si].scene.id, wall)?;
                 }
+                for (si, wall) in &edits.added_walls {
+                    store.save_wall(&self.scenes[*si].scene.id, wall)?;
+                }
+                for (_, id) in &edits.removed_walls {
+                    store.delete_wall(id)?;
+                }
                 for (si, object) in &edits.objects {
                     store.save_object(&self.scenes[*si].scene.id, object)?;
                 }
@@ -741,6 +747,29 @@ impl World {
         for ((si, wi), wall) in edits.walls {
             let scene = &mut self.scenes[si];
             scene.walls[wi] = wall.clone();
+            send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::WallUpsert {
+                    scene_id: scene.scene.id.clone(),
+                    wall,
+                },
+            ));
+        }
+        for (si, id) in edits.removed_walls {
+            let scene = &mut self.scenes[si];
+            scene.walls.retain(|w| w.id != id);
+            send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::WallRemove {
+                    scene_id: scene.scene.id.clone(),
+                    id,
+                },
+            ));
+        }
+        for (si, wall) in edits.added_walls {
+            let scene = &mut self.scenes[si];
+            scene.walls.retain(|w| w.id != wall.id);
+            scene.walls.push(wall.clone());
             send(Outbound::to(
                 Visibility::Master,
                 ServerMsg::WallUpsert {
@@ -859,6 +888,10 @@ impl Player {
 #[derive(Default, Clone)]
 pub struct Changes {
     pub walls: HashMap<(usize, usize), Wall>,
+    /// Новые стены сцены (стены заклинаний).
+    pub added_walls: Vec<(usize, Wall)>,
+    /// Убрать стены сцены по id.
+    pub removed_walls: Vec<(usize, String)>,
     pub objects: Vec<(usize, SceneObject)>,
     pub tokens: HashMap<(usize, usize), Token>,
     pub heroes: HashMap<usize, ActorRecord>,

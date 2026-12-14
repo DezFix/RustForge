@@ -2,7 +2,7 @@
      управление мастером) и сам лист. -->
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
-  import { effectName, remainingTime } from '../battle'
+  import { effectName, remainingTime, shownEffects } from '../battle'
   import type { Character } from '../../hero/character'
   import { HeroActions } from '../../hero/heroes'
   import LevelUp from '../../hero/LevelUp.svelte'
@@ -42,7 +42,7 @@
   })
   const focus = $derived(table.tokens.find(t => t.character === c.id && t.concentration))
   const activeEffects = $derived([...new Set(table.tokens.filter(t => t.character === c.id)
-    .flatMap(t => (t.effects ?? []).filter(e => !e.condition.startsWith("image:") && effectName(e.condition) !== t.concentration?.spell).map(e => effectName(e.condition) + " · " + remainingTime(e.untilRound, table.combat?.round))))])
+    .flatMap(t => shownEffects(t).filter(e => !e.condition.startsWith("image:") && effectName(e.condition) !== t.concentration?.spell).map(e => effectName(e.condition) + " · " + remainingTime(e.untilRound, table.combat?.round))))])
   const readOnly = $derived(!isMaster && c.masterControlled)
   const nextXp = $derived(srd.meta.xp[c.sheet.level])
   // По SRD хватает опыта; домашнее правило мира требует ещё и долгого отдыха.
