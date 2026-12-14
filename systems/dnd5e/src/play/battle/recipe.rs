@@ -199,6 +199,15 @@ pub(super) fn apply(
                     parts.push("снимать нечего".into());
                 }
             }
+            Effect::Light { bright, dim } => {
+                let t = edits.token(w, pos);
+                let mut v = t.vision.unwrap_or_default();
+                v.bright = v.bright.max(*bright);
+                v.dim = v.dim.max(*dim);
+                v.flame = false;
+                t.vision = Some(v);
+                parts.push(format!("свет {bright}/{dim} фт"));
+            }
             Effect::Revive { hp } => {
                 parts.push(super::revive(w, edits, pos, *hp)?);
             }

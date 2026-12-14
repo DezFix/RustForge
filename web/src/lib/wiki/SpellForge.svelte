@@ -28,6 +28,7 @@
     | { kind: 'summon'; creatures: string[]; count: number }
     | { kind: 'teleport'; feet: number }
     | { kind: 'revive'; hp: number }
+    | { kind: 'light'; bright: number; dim: number }
 
   const ABILITIES: [Ability, string][] = [['str', 'Сила'], ['dex', 'Ловкость'], ['con', 'Телосложение'], ['int', 'Интеллект'], ['wis', 'Мудрость'], ['cha', 'Харизма']]
   const DAMAGE: [string, string][] = [['огн', 'огонь'], ['холод', 'холод'], ['электр', 'электричество'], ['зву', 'звук'], ['кислот', 'кислота'], ['яд', 'яд'], ['силов', 'силовое поле'], ['излучен', 'излучение'], ['некрот', 'некротическая энергия'], ['псих', 'психическая энергия'], ['колющ', 'колющий'], ['дробящ', 'дробящий'], ['рубящ', 'рубящий']]
@@ -40,7 +41,7 @@
   const BUFFS: [string, string][] = [
     ['ac', '+ к КЗ'], ['acBase', 'КЗ без доспеха = N + Лвк'], ['saves', '+ к спасброскам'], ['allSaves', 'Преимущество на спасброски'],
     ['advantageAttacks', 'Преимущество на атаки'], ['attackersDisadvantage', 'Атаки по цели с помехой'], ['attackersAdvantage', 'Атаки по цели с преимуществом'],
-    ['disadvantageAttacks', 'Помеха на свои атаки'], ['saveDice', 'Кость к спасброскам'], ['deathWard', 'Не падает до 0 хитов (один раз)'],
+    ['disadvantageAttacks', 'Помеха на свои атаки'], ['saveDice', 'Кость к спасброскам'], ['deathWard', 'Не падает до 0 хитов (один раз)'], ['speed', '+ к скорости, фт'],
     ['weapon', '+ к атаке и урону оружием'], ['weaponDice', 'Лишний урон оружием'], ['resist', 'Сопротивление урону'], ['immune', 'Иммунитет к состоянию'],
   ]
   /** Бестиарий из оглавления вики: id существа → имя. */
@@ -128,6 +129,7 @@
       else if (e.kind === 'summon') out.push({ kind: 'summon', creatures: [...((e.creatures as string[]) ?? [])], count: Number(e.count ?? 1) })
       else if (e.kind === 'teleport') out.push({ kind: 'teleport', feet: Number(e.feet ?? 30) })
       else if (e.kind === 'revive') out.push({ kind: 'revive', hp: Number(e.hp ?? 0) })
+      else if (e.kind === 'light') out.push({ kind: 'light', bright: Number(e.bright ?? 20), dim: Number(e.dim ?? 20) })
       else if (e.kind === 'buff') {
         const b = { kind: 'buff' as const, value: 1, n: 1, die: 6, type: 'огн', condition: 'poisoned' }
         if (e.ac) out.push({ ...b, mod: 'ac', value: Number(e.ac) })
@@ -135,6 +137,7 @@
         if (e.saves) out.push({ ...b, mod: 'saves', value: Number(e.saves) })
         for (const k of ['allSaves', 'advantageAttacks', 'attackersDisadvantage', 'attackersAdvantage', 'disadvantageAttacks', 'deathWard']) if (e[k]) out.push({ ...b, mod: k })
         if (e.weapon) out.push({ ...b, mod: 'weapon', value: Number(e.weapon) })
+        if (e.speed) out.push({ ...b, mod: 'speed', value: Number(e.speed) })
         if (e.saveDice) out.push({ ...b, mod: 'saveDice', ...dice(e.saveDice as string) })
         if (e.weaponDice) out.push({ ...b, mod: 'weaponDice', ...dice(e.weaponDice as string), type: String(e.weaponKind || 'силов') })
         for (const t of (e.resist as string[]) ?? []) out.push({ ...b, mod: 'resist', type: t })
@@ -154,6 +157,7 @@
       : kind === 'summon' ? { kind, creatures: [], count: 1 }
       : kind === 'teleport' ? { kind, feet: 30 }
       : kind === 'revive' ? { kind, hp: 1 }
+      : kind === 'light' ? { kind, bright: 20, dim: 20 }
       : { kind, id: 'poisoned' },
     )
   }
@@ -180,9 +184,10 @@
       else if (e.kind === 'summon') out.push({ kind: 'summon', creatures: [...e.creatures], count: e.count })
       else if (e.kind === 'teleport') out.push({ kind: 'teleport', feet: e.feet })
       else if (e.kind === 'revive') out.push({ kind: 'revive', hp: e.hp })
+      else if (e.kind === 'light') out.push({ kind: 'light', bright: e.bright, dim: e.dim })
       else {
         hasBuff = true
-        if (['ac', 'acBase', 'saves', 'weapon'].includes(e.mod)) buff[e.mod] = e.value
+        if (['ac', 'acBase', 'saves', 'weapon', 'speed'].includes(e.mod)) buff[e.mod] = e.value
         else if (e.mod === 'weaponDice') { buff.weaponDice = f; buff.weaponKind = e.type }
         else if (e.mod === 'saveDice') buff.saveDice = f
         else if (e.mod === 'resist') buff.resist = [...((buff.resist as string[]) ?? []), e.type]
@@ -233,6 +238,7 @@
       case 'buff': return BUFFS.find(([k]) => k === e.mod)?.[1] ?? e.mod
       case 'summon': return `призыв${e.count > 1 ? ` ×${e.count}` : ''}: ${e.creatures.map(monsterName).join(' / ') || '—'}`
       case 'teleport': return `телепорт до ${e.feet} фт`
+      case 'light': return `свет ${e.bright}/${e.dim} фт`
       case 'revive': return e.hp ? `возвращение к жизни с ${e.hp} хитами` : 'возвращение к жизни с полными хитами'
     }
   }
@@ -387,7 +393,9 @@
           {:else if e.kind === 'buff'}
             <b>Бафф</b>
             <select class="f sm" bind:value={e.mod} aria-label="Что даёт">{#each BUFFS as [k, n] (k)}<option value={k}>{n}</option>{/each}</select>
-            {#if e.mod === 'ac' || e.mod === 'saves' || e.mod === 'weapon'}
+            {#if e.mod === 'speed'}
+              <select class="f sm" bind:value={e.value} aria-label="Сколько футов">{#each [5, 10, 15, 20, 30] as n (n)}<option value={n}>+{n} фт</option>{/each}</select>
+            {:else if e.mod === 'ac' || e.mod === 'saves' || e.mod === 'weapon'}
               <select class="f sm" bind:value={e.value} aria-label="Сколько">{#each [1, 2, 3, 4, 5] as n (n)}<option value={n}>+{n}</option>{/each}</select>
             {:else if e.mod === 'acBase'}
               <select class="f sm" bind:value={e.value} aria-label="Базовая КЗ">{#each [11, 12, 13, 14, 15, 16] as n (n)}<option value={n}>{n}</option>{/each}</select>
@@ -425,6 +433,10 @@
             <b>Телепорт</b>
             <select class="f sm" bind:value={e.feet} aria-label="Дальность телепорта">{#each [10, 15, 30, 60, 90, 120, 300, 500, 1000] as n (n)}<option value={n}>до {n} фт</option>{/each}</select>
             <span class="dim">заклинатель переносится в свободную клетку</span>
+          {:else if e.kind === 'light'}
+            <b>Свет</b>
+            <select class="f sm" bind:value={e.bright} aria-label="Яркий свет">{#each [0, 10, 20, 30, 60] as n (n)}<option value={n}>яркий {n} фт</option>{/each}</select>
+            <select class="f sm" bind:value={e.dim} aria-label="Тусклый свет">{#each [10, 20, 30, 60] as n (n)}<option value={n}>тусклый ещё {n} фт</option>{/each}</select>
           {:else if e.kind === 'revive'}
             <b>Возвращение к жизни</b>
             <select class="f sm" bind:value={e.hp} aria-label="Сколько хитов">{#each [1, 0] as n (n)}<option value={n}>{n ? 'с 1 хитом' : 'с полными хитами'}</option>{/each}</select>
@@ -444,6 +456,7 @@
         <button class="b sm" onclick={() => add('condition')}>+ Состояние</button>
         <button class="b sm" onclick={() => add('cure')}>+ Снять состояние</button>
         <button class="b sm" onclick={() => add('summon')} disabled={summoning}>+ Призыв</button>
+        <button class="b sm" onclick={() => add('light')} disabled={effects.some((e) => e.kind === 'light')}>+ Свет</button>
         <button class="b sm" onclick={() => add('revive')} disabled={effects.some((e) => e.kind === 'revive')}>+ Воскрешение</button>
         <button class="b sm" onclick={() => add('teleport')} disabled={effects.some((e) => e.kind === 'teleport')}>+ Телепорт</button>
       </div>

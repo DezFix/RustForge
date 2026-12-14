@@ -179,6 +179,9 @@ pub enum Effect {
     },
     /// Телепорт заклинателя в свободную клетку в пределах `feet`.
     Teleport { feet: u16 },
+    /// Цель начинает светить: яркий и тусклый свет, фт («Свет», «Дневной
+    /// свет»). Гасит свет мастер в настройках токена.
+    Light { bright: u16, dim: u16 },
     /// Возвращение к жизни: хиты `hp` (0 — полный максимум), спасброски
     /// от смерти обнуляются («Возрождение», «Воскрешение»).
     Revive {
@@ -212,6 +215,9 @@ pub struct Mods {
     /// Атаки по существу с помехой.
     #[serde(default)]
     pub attackers_disadvantage: bool,
+    /// Прибавка к скорости, фт («Поспешное отступление»).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub speed: i8,
     /// Кость к спасброскам («Сопротивление»: «1d4»).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub save_dice: String,
@@ -629,6 +635,10 @@ pub fn range_feet(text: &str) -> u16 {
         n
     };
     feet.min(u32::from(u16::MAX)) as u16
+}
+
+fn is_zero(v: &i8) -> bool {
+    *v == 0
 }
 
 #[cfg(test)]

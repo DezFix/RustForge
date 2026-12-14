@@ -2913,6 +2913,7 @@ pub(crate) fn walking_speed(world: &World, token: &Token) -> u16 {
     }
     let adjusted = base
         .saturating_add(10 * u16::from(has(token, "longstrider")))
+        .saturating_add_signed(buffs(token).map(|m| i16::from(m.speed)).sum())
         .saturating_sub(if has(token, "exhaustion") { 5 } else { 0 })
         .saturating_mul(if has(token, "haste") { 2 } else { 1 });
     let adjusted = if has(token, "slow") {

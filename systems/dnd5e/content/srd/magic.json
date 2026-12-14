@@ -969,5 +969,60 @@
     ]
    }
   ]
+ },
+ "light": {
+  "effects": [
+   {
+    "kind": "light",
+    "bright": 20,
+    "dim": 20
+   }
+  ]
+ },
+ "daylight": {
+  "effects": [
+   {
+    "kind": "light",
+    "bright": 60,
+    "dim": 60
+   }
+  ]
+ },
+ "continual-flame": {
+  "effects": [
+   {
+    "kind": "light",
+    "bright": 20,
+    "dim": 20
+   }
+  ]
+ },
+ "dancing-lights": {
+  "target": "caster",
+  "effects": [
+   {
+    "kind": "light",
+    "bright": 0,
+    "dim": 10
+   }
+  ]
+ },
+ "expeditious-retreat": {
+  "target": "caster",
+  "effects": [
+   {
+    "kind": "buff",
+    "speed": 30
+   }
+  ]
+ },
+ "maze": {
+  "effects": [
+   {
+    "kind": "condition",
+    "id": "incapacitated",
+    "repeat": "int"
+   }
+  ]
  }
 }
