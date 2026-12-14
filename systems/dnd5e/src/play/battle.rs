@@ -572,6 +572,24 @@ impl Ctx<'_> {
                 continue;
             }
             let to = center(&grid, &t);
+            if let Some((text, lost)) = sanctuary(&mut inner, &caster, &t)? {
+                let audience = if inner.player_sees(&t.id) {
+                    Audience::Public
+                } else {
+                    Audience::Master
+                };
+                let e = entry(
+                    &inner,
+                    MASTER_ID,
+                    audience,
+                    ChatBody::Text { text },
+                    records.len() as u32,
+                );
+                records.push(e);
+                if lost {
+                    continue;
+                }
+            }
             let ac = inner.armor(&t);
             let near = geo::dist(from, to) <= grid.size as f32 * 1.45;
             let (adv, dis) = attack_edges(&caster, &t, near, rule.ranged);
@@ -2540,6 +2558,40 @@ pub(super) fn revive(
         }
     }
     Ok(format!("возвращён к жизни · {amount} хитов"))
+}
+
+/// «Святилище» (SRD 5.2.1): кто атакует защищённого, делает спасбросок
+/// Мудрости против СЛ заклинателя; провал — атака потеряна. Возвращает
+/// запись для чата, если атака не состоялась.
+fn sanctuary(inner: &mut World, attacker: &Token, target: &Token) -> R<Option<(String, bool)>> {
+    let Some(ward) = target
+        .effects
+        .iter()
+        .find(|e| e.condition == "sanctuary" && e.source.as_deref() != Some(attacker.id.as_str()))
+    else {
+        return Ok(None);
+    };
+    let dc = ward
+        .source
+        .as_deref()
+        .and_then(|id| inner.token(id))
+        .and_then(|t| inner.hero_on(t))
+        .and_then(|h| h.derived.spellcasting.as_ref().map(|s| s.dc))
+        .unwrap_or(13);
+    let (passed, roll) = save(inner, attacker, Ability::Wis, dc)?;
+    let value = roll.map_or("автоматически".into(), |v| v.to_string());
+    let result = if passed {
+        "успех, атака идёт"
+    } else {
+        "провал, атака потеряна"
+    };
+    Ok(Some((
+        format!(
+            "«Святилище» · {} атакует {} · спасбросок Мдр {value} против СЛ {dc} · {result}",
+            attacker.name, target.name
+        ),
+        !passed,
+    )))
 }
 
 /// «Защита от смерти»: хиты упали до 0 — остаётся 1; возвращает эффект,

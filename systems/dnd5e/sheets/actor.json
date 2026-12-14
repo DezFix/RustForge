@@ -646,6 +646,7 @@
      "items": "derived.features",
      "title": "{row.name}",
      "detail": "{row.source}",
+     "note": "{row.text}",
      "value": "",
      "empty": "Пока нет."
     },

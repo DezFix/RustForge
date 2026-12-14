@@ -194,8 +194,8 @@
         {@const rowClick = w.click !== undefined && !ctx.readOnly ? () => send(w.click, at) : undefined}
         {@const canOpen = w.open && !!ctx.item}
         <div class="r" class:open={opened === ri}>
-          {#if canOpen}
-            <button class="n open-row" aria-expanded={opened === ri} onclick={() => (opened = opened === ri ? null : ri)}>{r(w.title, row)}{#if w.detail}<small>{r(w.detail, row)}</small>{/if}</button>
+          {#if canOpen || (w.note && r(w.note, row))}
+            <button class="n open-row" aria-expanded={opened === ri} onclick={() => (opened = opened === ri ? null : ri)} title={canOpen ? undefined : 'Прочитать'}>{r(w.title, row)}{#if w.detail}<small>{r(w.detail, row)}</small>{/if}</button>
           {:else}
             <span class="n">{r(w.title, row)}{#if w.detail}<small>{r(w.detail, row)}</small>{/if}</span>
           {/if}
@@ -206,6 +206,9 @@
             <SheetButton button={b} scope={at} heroes={ctx.heroes} disabled={ctx.readOnly} onSend={(input) => send(b.click, at, input)} />
           {/each}
         </div>
+        {#if !canOpen && w.note && opened === ri}
+          <p class="note">{r(w.note, row)}</p>
+        {/if}
         {#if canOpen && opened === ri && ctx.item}
           {@const inner = rowScope(row)}
           <div class="item">
@@ -316,4 +319,5 @@
   .shift button { width: 30px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font-weight: 700; cursor: pointer; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
   .chip { font-size: 11px; border: 1px solid var(--line-hi); border-radius: 10px; padding: 1px 8px; color: var(--text); background: #ffffff0a; }
+  .note { margin: 0 0 6px 24px; padding: 6px 8px; border-left: 2px solid var(--brass); background: #ffffff06; font-size: 12.5px; white-space: pre-line; }
 </style>

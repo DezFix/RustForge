@@ -632,8 +632,7 @@
  "sanctuary": {
   "effects": [
    {
-    "kind": "buff",
-    "attackersDisadvantage": true
+    "kind": "buff"
    }
   ]
  },
@@ -1024,5 +1023,33 @@
     "repeat": "int"
    }
   ]
+ },
+ "conjure-animals": {
+  "check": {
+   "kind": "save",
+   "ability": "dex"
+  },
+  "area": {
+   "shape": "sphere",
+   "feet": 15,
+   "zone": {
+    "enter": true,
+    "start": true
+   }
+  },
+  "effects": [
+   {
+    "kind": "damage",
+    "type": "рубящ"
+   }
+  ]
+ },
+ "antimagic-field": {
+  "target": "caster",
+  "area": {
+   "shape": "sphere",
+   "feet": 10
+  },
+  "effects": []
  }
 }
