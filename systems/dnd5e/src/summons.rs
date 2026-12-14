@@ -66,6 +66,35 @@ const RULES: &[SummonRule] = &[
         ritual: false,
         count: 1,
     },
+    SummonRule {
+        spell: "animate-dead",
+        creatures: &["skeleton", "zombie"],
+        range: 10,
+        minutes: Some(24 * 60),
+        ritual: false,
+        count: 1,
+    },
+    SummonRule {
+        spell: "create-undead",
+        creatures: &["ghoul"],
+        range: 10,
+        minutes: Some(24 * 60),
+        ritual: false,
+        count: 3,
+    },
+    SummonRule {
+        spell: "giant-insect",
+        creatures: &[
+            "giant-spider",
+            "giant-wasp",
+            "giant-centipede",
+            "giant-scorpion",
+        ],
+        range: 60,
+        minutes: Some(10),
+        ritual: false,
+        count: 1,
+    },
 ];
 
 /// Хиты призванного существа с учётом круга ячейки.

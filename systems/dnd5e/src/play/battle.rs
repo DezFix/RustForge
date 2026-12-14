@@ -1696,6 +1696,7 @@ impl BattleChanges for Changes {
         reports: &mut Vec<ChatEntry>,
     ) -> R {
         let token = self.token(inner, pos).clone();
+        let warded;
         let mut hp = token.hp().unwrap_or(TokenHp {
             current: 0,
             max: 0,
@@ -1723,6 +1724,7 @@ impl BattleChanges for Changes {
             }
             let old_hp = hp;
             rustforge_system_api::change_hp(&mut hp, change);
+            warded = death_ward(&token, old_hp, &mut hp);
             if let HpChange::Damage(amount) = change
                 && amount > 0
                 && old_hp.current == 0
@@ -1769,7 +1771,9 @@ impl BattleChanges for Changes {
             if hp.max > 0 && hp.current == 0 && matches!(change, HpChange::Heal(_)) {
                 return Err("Погибшее существо нельзя вылечить.".into());
             }
+            let old_hp = hp;
             rustforge_system_api::change_hp(&mut hp, change);
+            warded = death_ward(&token, old_hp, &mut hp);
             let t = self.token(inner, pos);
             t.set_hp(Some(hp));
             if matches!(change, HpChange::Damage(n) if n > 0) && hp.current == 0 {
@@ -1789,6 +1793,17 @@ impl BattleChanges for Changes {
             self.token(inner, pos)
                 .effects
                 .retain(|e| !e.condition.starts_with("polymorph:"));
+        }
+        if let Some(id) = warded {
+            self.token(inner, pos).effects.retain(|e| e.condition != id);
+            let text = format!("{} · «Защита от смерти»: остаётся 1 хит", token.name);
+            reports.push(entry(
+                inner,
+                MASTER_ID,
+                Audience::Public,
+                ChatBody::Text { text },
+                reports.len() as u32,
+            ));
         }
         if matches!(change,HpChange::Damage(n) if n>0) {
             self.token(inner, pos)
@@ -2483,6 +2498,63 @@ pub(crate) fn sheet_modifier(
         labels.join(", "),
     ))
 }
+/// Вернуть к жизни: героя — со сбросом спасбросков от смерти, существо —
+/// снять отметку «Мёртв». `hp` 0 — полный максимум.
+pub(super) fn revive(
+    inner: &mut World,
+    edits: &mut Changes,
+    pos: (usize, usize),
+    hp: u16,
+) -> R<String> {
+    let token = edits.token(inner, pos).clone();
+    let old = token.hp().ok_or("Не заданы хиты.")?;
+    let amount = if hp == 0 { old.max } else { hp.min(old.max) };
+    if let Some(i) = token.character.as_ref().and_then(|id| inner.hero_index(id)) {
+        let mut hero = edits
+            .heroes
+            .get(&i)
+            .map_or_else(|| inner.hero(i), parse_hero);
+        if hero.derived.hp > 0 {
+            return Ok("цель жива".into());
+        }
+        hero.sheet.hp.current = Some(amount);
+        hero.sheet.hp.death_successes = 0;
+        hero.sheet.hp.death_failures = 0;
+        hero.derived = hero::derive(&hero.sheet);
+        edits.heroes.insert(i, hero_record(&hero));
+    } else if old.current > 0 {
+        return Ok("цель жива".into());
+    }
+    for (si, sd) in inner.scenes.iter().enumerate() {
+        for (ti, t) in sd.tokens.iter().enumerate() {
+            let same =
+                (si, ti) == pos || (token.character.is_some() && t.character == token.character);
+            if same {
+                let t = edits.token(inner, (si, ti));
+                t.set_hp(Some(TokenHp {
+                    current: amount,
+                    ..old
+                }));
+                t.health = None;
+            }
+        }
+    }
+    Ok(format!("возвращён к жизни · {amount} хитов"))
+}
+
+/// «Защита от смерти»: хиты упали до 0 — остаётся 1; возвращает эффект,
+/// который надо снять.
+fn death_ward(t: &Token, old: TokenHp, hp: &mut TokenHp) -> Option<String> {
+    if old.current == 0 || hp.current > 0 {
+        return None;
+    }
+    let e = t
+        .effects
+        .iter()
+        .find(|e| crate::magic::mods(&e.condition).is_some_and(|m| m.death_ward))?;
+    hp.current = 1;
+    Some(e.condition.clone())
+}
 /// Прибавка и преимущество к спасброску от баффов конструктора магии.
 fn save_buffs(t: &Token, ability: Ability) -> (i32, bool) {
     let bonus = buffs(t).map(|m| i32::from(m.saves)).sum();
@@ -2517,6 +2589,7 @@ fn attack_edges(from: &Token, to: &Token, near: bool, ranged: bool) -> (bool, bo
         || buffs(from).any(|m| m.advantage_attacks)
         || buffs(to).any(|m| m.attackers_advantage);
     let disadvantage = buffs(to).any(|m| m.attackers_disadvantage)
+        || buffs(from).any(|m| m.disadvantage_attacks)
         || has_any(
             from,
             &["blinded", "frightened", "poisoned", "prone", "restrained"],
@@ -2598,7 +2671,14 @@ pub(crate) fn save(
         })
         .unwrap_or(0);
     let dex = ability == Ability::Dex;
-    let (spell_bonus, spell_advantage) = save_buffs(t, ability);
+    let (mut spell_bonus, spell_advantage) = save_buffs(t, ability);
+    let dice: Vec<String> = buffs(t)
+        .filter(|m| !m.save_dice.is_empty())
+        .map(|m| m.save_dice.clone())
+        .collect();
+    for d in dice {
+        spell_bonus += Formula::parse(&d)?.roll(&mut inner.rng).total;
+    }
     let result = roll_d20(
         inner,
         bonus + spell_bonus - exhaustion(t)
@@ -2731,7 +2811,14 @@ fn area_traits(id: &str) -> rustforge_protocol::combat::AreaTraits {
             silences: true,
             ..Default::default()
         },
-        _ => AreaTraits::default(),
+        _ => crate::magic::recipe(id)
+            .and_then(|r| r.area.as_ref())
+            .map(|a| AreaTraits {
+                difficult: a.difficult,
+                obscures: a.obscures,
+                ..Default::default()
+            })
+            .unwrap_or_default(),
     }
 }
 

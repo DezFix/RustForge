@@ -199,6 +199,9 @@ pub(super) fn apply(
                     parts.push("снимать нечего".into());
                 }
             }
+            Effect::Revive { hp } => {
+                parts.push(super::revive(w, edits, pos, *hp)?);
+            }
             // Призыв идёт отдельным путём (клетка и выбор существа).
             Effect::Summon { .. } | Effect::Teleport { .. } => {}
         }

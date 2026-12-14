@@ -27,6 +27,7 @@
     | { kind: 'cure'; id: string }
     | { kind: 'summon'; creatures: string[]; count: number }
     | { kind: 'teleport'; feet: number }
+    | { kind: 'revive'; hp: number }
 
   const ABILITIES: [Ability, string][] = [['str', 'Сила'], ['dex', 'Ловкость'], ['con', 'Телосложение'], ['int', 'Интеллект'], ['wis', 'Мудрость'], ['cha', 'Харизма']]
   const DAMAGE: [string, string][] = [['огн', 'огонь'], ['холод', 'холод'], ['электр', 'электричество'], ['зву', 'звук'], ['кислот', 'кислота'], ['яд', 'яд'], ['силов', 'силовое поле'], ['излучен', 'излучение'], ['некрот', 'некротическая энергия'], ['псих', 'психическая энергия'], ['колющ', 'колющий'], ['дробящ', 'дробящий'], ['рубящ', 'рубящий']]
@@ -39,6 +40,7 @@
   const BUFFS: [string, string][] = [
     ['ac', '+ к КЗ'], ['acBase', 'КЗ без доспеха = N + Лвк'], ['saves', '+ к спасброскам'], ['allSaves', 'Преимущество на спасброски'],
     ['advantageAttacks', 'Преимущество на атаки'], ['attackersDisadvantage', 'Атаки по цели с помехой'], ['attackersAdvantage', 'Атаки по цели с преимуществом'],
+    ['disadvantageAttacks', 'Помеха на свои атаки'], ['saveDice', 'Кость к спасброскам'], ['deathWard', 'Не падает до 0 хитов (один раз)'],
     ['weapon', '+ к атаке и урону оружием'], ['weaponDice', 'Лишний урон оружием'], ['resist', 'Сопротивление урону'], ['immune', 'Иммунитет к состоянию'],
   ]
   /** Бестиарий из оглавления вики: id существа → имя. */
@@ -56,7 +58,7 @@
 
   // svelte-ignore state_referenced_locally
   const start = edit?.homebrew
-  type RecipeArea = { shape: string; feet: number; count?: number; ring?: number; wall?: { movement?: boolean; sight?: boolean } | null; zone?: { enter?: boolean; start?: boolean; end?: boolean } | null }
+  type RecipeArea = { shape: string; feet: number; count?: number; ring?: number; wall?: { movement?: boolean; sight?: boolean } | null; zone?: { enter?: boolean; start?: boolean; end?: boolean } | null; difficult?: boolean; obscures?: boolean }
   const r = (start?.recipe ?? {}) as { target?: string; count?: number; perCircle?: number; check?: { kind: string; ability?: Ability | null; half?: boolean }; effects?: Record<string, unknown>[]; area?: RecipeArea | null; repeat?: boolean }
   /** Фигуры области; «стена» — линия, которая стоит на карте и задерживает. */
   const SHAPES: [string, string][] = [['none', 'Нет'], ['sphere', 'Сфера'], ['cone', 'Конус'], ['line', 'Линия'], ['cube', 'Куб'], ['cylinder', 'Цилиндр'], ['wall', 'Стена']]
@@ -66,6 +68,7 @@
     shape: ra ? (ra.wall ? 'wall' : ra.shape) : 'none', feet: ra?.feet ?? 20, count: ra?.count ?? 1, ring: ra?.ring ?? 0,
     movement: !!ra?.wall?.movement, sight: !!ra?.wall?.sight,
     enter: !!ra?.zone?.enter, start: !!ra?.zone?.start, end: !!ra?.zone?.end,
+    difficult: !!ra?.difficult, obscures: !!ra?.obscures,
   })
   let repeat = $state(!!r.repeat)
   const directional = $derived(['cone', 'line', 'wall'].includes(area.shape))
@@ -124,13 +127,15 @@
       else if (e.kind === 'cure') out.push({ kind: 'cure', id: String((e.ids as string[])?.[0] ?? 'poisoned') })
       else if (e.kind === 'summon') out.push({ kind: 'summon', creatures: [...((e.creatures as string[]) ?? [])], count: Number(e.count ?? 1) })
       else if (e.kind === 'teleport') out.push({ kind: 'teleport', feet: Number(e.feet ?? 30) })
+      else if (e.kind === 'revive') out.push({ kind: 'revive', hp: Number(e.hp ?? 0) })
       else if (e.kind === 'buff') {
         const b = { kind: 'buff' as const, value: 1, n: 1, die: 6, type: 'огн', condition: 'poisoned' }
         if (e.ac) out.push({ ...b, mod: 'ac', value: Number(e.ac) })
         if (e.acBase) out.push({ ...b, mod: 'acBase', value: Number(e.acBase) })
         if (e.saves) out.push({ ...b, mod: 'saves', value: Number(e.saves) })
-        for (const k of ['allSaves', 'advantageAttacks', 'attackersDisadvantage', 'attackersAdvantage']) if (e[k]) out.push({ ...b, mod: k })
+        for (const k of ['allSaves', 'advantageAttacks', 'attackersDisadvantage', 'attackersAdvantage', 'disadvantageAttacks', 'deathWard']) if (e[k]) out.push({ ...b, mod: k })
         if (e.weapon) out.push({ ...b, mod: 'weapon', value: Number(e.weapon) })
+        if (e.saveDice) out.push({ ...b, mod: 'saveDice', ...dice(e.saveDice as string) })
         if (e.weaponDice) out.push({ ...b, mod: 'weaponDice', ...dice(e.weaponDice as string), type: String(e.weaponKind || 'силов') })
         for (const t of (e.resist as string[]) ?? []) out.push({ ...b, mod: 'resist', type: t })
         for (const c of (e.immune as string[]) ?? []) out.push({ ...b, mod: 'immune', condition: c })
@@ -148,6 +153,7 @@
       : kind === 'condition' ? { kind, id: 'blinded', repeat: '' }
       : kind === 'summon' ? { kind, creatures: [], count: 1 }
       : kind === 'teleport' ? { kind, feet: 30 }
+      : kind === 'revive' ? { kind, hp: 1 }
       : { kind, id: 'poisoned' },
     )
   }
@@ -173,10 +179,12 @@
       else if (e.kind === 'cure') out.push({ kind: 'cure', ids: [e.id] })
       else if (e.kind === 'summon') out.push({ kind: 'summon', creatures: [...e.creatures], count: e.count })
       else if (e.kind === 'teleport') out.push({ kind: 'teleport', feet: e.feet })
+      else if (e.kind === 'revive') out.push({ kind: 'revive', hp: e.hp })
       else {
         hasBuff = true
         if (['ac', 'acBase', 'saves', 'weapon'].includes(e.mod)) buff[e.mod] = e.value
         else if (e.mod === 'weaponDice') { buff.weaponDice = f; buff.weaponKind = e.type }
+        else if (e.mod === 'saveDice') buff.saveDice = f
         else if (e.mod === 'resist') buff.resist = [...((buff.resist as string[]) ?? []), e.type]
         else if (e.mod === 'immune') buff.immune = [...((buff.immune as string[]) ?? []), e.condition]
         else buff[e.mod] = true
@@ -194,6 +202,7 @@
         count: directional ? 1 : area.count, ring: area.shape === 'wall' ? area.ring : 0,
         wall: area.shape === 'wall' ? { movement: area.movement, sight: area.sight } : null,
         zone: zone && duration !== 'Мгновенная' ? { enter: area.enter, start: area.start, end: area.end } : null,
+        difficult: area.shape !== 'wall' && area.difficult, obscures: area.shape !== 'wall' && area.obscures,
       },
       repeat: repeat && concentration && area.shape === 'none' && !summoning,
     }
@@ -224,6 +233,7 @@
       case 'buff': return BUFFS.find(([k]) => k === e.mod)?.[1] ?? e.mod
       case 'summon': return `призыв${e.count > 1 ? ` ×${e.count}` : ''}: ${e.creatures.map(monsterName).join(' / ') || '—'}`
       case 'teleport': return `телепорт до ${e.feet} фт`
+      case 'revive': return e.hp ? `возвращение к жизни с ${e.hp} хитами` : 'возвращение к жизни с полными хитами'
     }
   }
 
@@ -313,6 +323,13 @@
             <button class="chip" class:on={area.start} onclick={() => (area.start = !area.start)}>в начале хода</button>
             <button class="chip" class:on={area.end} onclick={() => (area.end = !area.end)}>в конце хода</button>
           </div>
+          {#if area.shape !== 'wall'}
+            <div class="chips row" aria-label="Местность">
+              <span class="dim">Местность:</span>
+              <button class="chip" class:on={area.difficult} onclick={() => (area.difficult = !area.difficult)}>труднопроходимая</button>
+              <button class="chip" class:on={area.obscures} onclick={() => (area.obscures = !area.obscures)}>заслоняет обзор</button>
+            </div>
+          {/if}
         {/if}
       {/if}
     </section>
@@ -378,6 +395,8 @@
               <select class="f sm" bind:value={e.n} aria-label="Кубов">{#each COUNTS.slice(0, 6) as n (n)}<option value={n}>{n}</option>{/each}</select>
               <select class="f sm" bind:value={e.die} aria-label="Кость">{#each DICE as d (d)}<option value={d}>d{d}</option>{/each}</select>
               <select class="f sm" bind:value={e.type} aria-label="Вид урона">{#each DAMAGE as [k, n] (k)}<option value={k}>{n}</option>{/each}</select>
+            {:else if e.mod === 'saveDice'}
+              <select class="f sm" bind:value={e.die} aria-label="Кость">{#each DICE as d (d)}<option value={d}>+1d{d}</option>{/each}</select>
             {:else if e.mod === 'resist'}
               <select class="f sm" bind:value={e.type} aria-label="Вид урона"><option value="all">всему урону</option>{#each DAMAGE as [k, n] (k)}<option value={k}>{n}</option>{/each}</select>
             {:else if e.mod === 'immune'}
@@ -406,6 +425,9 @@
             <b>Телепорт</b>
             <select class="f sm" bind:value={e.feet} aria-label="Дальность телепорта">{#each [10, 15, 30, 60, 90, 120, 300, 500, 1000] as n (n)}<option value={n}>до {n} фт</option>{/each}</select>
             <span class="dim">заклинатель переносится в свободную клетку</span>
+          {:else if e.kind === 'revive'}
+            <b>Возвращение к жизни</b>
+            <select class="f sm" bind:value={e.hp} aria-label="Сколько хитов">{#each [1, 0] as n (n)}<option value={n}>{n ? 'с 1 хитом' : 'с полными хитами'}</option>{/each}</select>
           {:else}
             <b>Снять</b>
             <select class="f sm" bind:value={e.id} aria-label="Состояние">{#each CONDITIONS as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select>
@@ -422,6 +444,7 @@
         <button class="b sm" onclick={() => add('condition')}>+ Состояние</button>
         <button class="b sm" onclick={() => add('cure')}>+ Снять состояние</button>
         <button class="b sm" onclick={() => add('summon')} disabled={summoning}>+ Призыв</button>
+        <button class="b sm" onclick={() => add('revive')} disabled={effects.some((e) => e.kind === 'revive')}>+ Воскрешение</button>
         <button class="b sm" onclick={() => add('teleport')} disabled={effects.some((e) => e.kind === 'teleport')}>+ Телепорт</button>
       </div>
       <datalist id="forge-monsters">{#each monsters as m (m.id)}<option value={m.name}>{m.sub}</option>{/each}</datalist>

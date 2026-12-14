@@ -2982,7 +2982,8 @@ fn hidden_world_articles_never_reach_players() {
                 a.section,
                 rustforge_protocol::wiki::WikiSection::Rules
                     | rustforge_protocol::wiki::WikiSection::Conditions
-            ) || a.section.is_world())))
+            ) || a.section.is_world()
+                || a.pack.as_deref().is_some_and(|p| p.starts_with("system-")))))
     );
     // Игрок не может писать статьи.
     let mut rx = t.subscribe();

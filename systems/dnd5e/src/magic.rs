@@ -66,6 +66,12 @@ pub struct RecipeArea {
     /// в конце хода существа внутри.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zone: Option<ZoneWhen>,
+    /// Область — труднопроходимая местность.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub difficult: bool,
+    /// Область сильно заслоняет обзор.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub obscures: bool,
 }
 
 /// Что задерживает стена заклинания.
@@ -173,6 +179,12 @@ pub enum Effect {
     },
     /// Телепорт заклинателя в свободную клетку в пределах `feet`.
     Teleport { feet: u16 },
+    /// Возвращение к жизни: хиты `hp` (0 — полный максимум), спасброски
+    /// от смерти обнуляются («Возрождение», «Воскрешение»).
+    Revive {
+        #[serde(default)]
+        hp: u16,
+    },
 }
 
 /// Числа баффа или дебаффа.
@@ -200,6 +212,16 @@ pub struct Mods {
     /// Атаки по существу с помехой.
     #[serde(default)]
     pub attackers_disadvantage: bool,
+    /// Кость к спасброскам («Сопротивление»: «1d4»).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub save_dice: String,
+    /// Хиты падают до 0 — вместо этого остаётся 1, эффект пропадает
+    /// («Защита от смерти»).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub death_ward: bool,
+    /// Свои броски атаки с помехой («Луч слабости»).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disadvantage_attacks: bool,
     /// Атаки по существу с преимуществом.
     #[serde(default)]
     pub attackers_advantage: bool,
