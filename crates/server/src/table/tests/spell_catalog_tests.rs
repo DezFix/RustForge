@@ -855,3 +855,99 @@ fn mage_hand_moves_loot_and_respects_locks_and_range() {
     );
     act(2, r#"{"guide":true}"#, false);
 }
+
+#[test]
+fn sleeper_is_shaken_awake_by_a_neighbours_action() {
+    use rustforge_protocol::combat::{Concentration, TimedEffect};
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let player = t.join("Будильник", "", "x").unwrap().player.id;
+    new_hero(&t, &player, "hero", CharacterStart::Random);
+    let mut friend = draft("Друг", Some(&player), false);
+    friend.character = Some("hero".into());
+    friend.col = 0;
+    let mut sleeper = draft("Соня", None, false);
+    sleeper.col = 3;
+    let mut caster = draft("Колдун", None, false);
+    caster.col = 8;
+    for (id, token) in [("friend", friend), ("sleeper", sleeper), ("caster", caster)] {
+        t.act(
+            MASTER_ID,
+            ClientMsg::CreateToken {
+                scene_id: scene.clone(),
+                id: Some(id.into()),
+                token,
+            },
+        );
+    }
+    let asleep = TimedEffect {
+        condition: "unconscious".into(),
+        until_round: 10,
+        source: Some("caster".into()),
+        drops_temp_hp: false,
+    };
+    {
+        let mut w = t.lock();
+        let (si, ci) = w.find_token("caster").unwrap();
+        w.scenes[si].tokens[ci].concentration = Some(Concentration {
+            area: None,
+            traits: Default::default(),
+            spell: rules::spell("sleep").unwrap().name.clone(),
+            until_round: 10,
+        });
+        let (si, ti) = w.find_token("sleeper").unwrap();
+        w.scenes[si].tokens[ti].effects.push(asleep.clone());
+    }
+    let wake = |target: &str| Dnd5eMsg::UseAction {
+        hero: "hero".into(),
+        action: "wake:".into(),
+        target: Some(target.into()),
+        placement: None,
+        cell: None,
+        choice: None,
+    };
+    let mut rx = t.subscribe();
+    // Далеко — нельзя; рядом — спящий просыпается.
+    t.act(&player, wake("sleeper"));
+    assert!(
+        denied(&seen(&mut rx, &player)),
+        "растолкать можно только рядом"
+    );
+    {
+        let mut w = t.lock();
+        let (si, ti) = w.find_token("friend").unwrap();
+        w.scenes[si].tokens[ti].col = 2;
+    }
+    t.act(&player, wake("caster"));
+    assert!(denied(&seen(&mut rx, &player)), "не спит — будить некого");
+    t.act(&player, wake("sleeper"));
+    let msgs = seen(&mut rx, &player);
+    assert!(!denied(&msgs), "{msgs:?}");
+    assert!(!t.lock().token("sleeper").unwrap().effects.contains(&asleep));
+    // В бою это действие: второе за ход нельзя.
+    t.lock()
+        .scenes
+        .iter_mut()
+        .flat_map(|s| s.tokens.iter_mut())
+        .find(|x| x.id == "sleeper")
+        .unwrap()
+        .effects
+        .push(asleep.clone());
+    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    seen(&mut rx, MASTER_ID);
+    t.act(MASTER_ID, wake("sleeper"));
+    assert!(!denied(&seen(&mut rx, MASTER_ID)));
+    t.lock()
+        .scenes
+        .iter_mut()
+        .flat_map(|s| s.tokens.iter_mut())
+        .find(|x| x.id == "sleeper")
+        .unwrap()
+        .effects
+        .push(asleep);
+    t.act(MASTER_ID, wake("sleeper"));
+    assert!(
+        denied(&seen(&mut rx, MASTER_ID)),
+        "второго действия за ход нет"
+    );
+}

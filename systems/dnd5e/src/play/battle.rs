@@ -171,6 +171,61 @@ impl Ctx<'_> {
         self.commit_battle(&mut inner, edits, &[record], None)
     }
 
+    /// «Сон» (SRD 5.2.1): действие существа в 5 футах от спящего будит его.
+    pub(crate) fn shake_awake(&self, actor: &str, source: &str, target: &str) -> R {
+        let mut inner = self.lock();
+        let (si, t) = inner.battle_source(actor, source)?;
+        let ti = inner.scenes[si]
+            .tokens
+            .iter()
+            .position(|x| x.id == target)
+            .ok_or("Цель не на этой сцене.")?;
+        let goal = inner.scenes[si].tokens[ti].clone();
+        if goal.id == t.id {
+            return Err("Себя не растолкать.".into());
+        }
+        let asleep: Vec<_> = goal
+            .effects
+            .iter()
+            .filter(|e| spell_targets::from_sleep(&inner, e))
+            .cloned()
+            .collect();
+        if asleep.is_empty() {
+            return Err("Цель не спит от «Сна».".into());
+        }
+        let grid = inner.scenes[si].scene.grid.clone();
+        let px = grid.size as f32 / grid.feet.max(1) as f32;
+        let (from, to) = (center(&grid, &t), center(&grid, &goal));
+        // Соседняя клетка (с запасом на диагональ и крупные токены).
+        let reach = 5.0
+            + f32::from(grid.feet as u16) * 0.5
+            + (f32::from(t.size.max(1) as u16) + f32::from(goal.size.max(1) as u16) - 2.0)
+                * f32::from(grid.feet as u16)
+                * 0.5;
+        if geo::dist(from, to) > reach * px {
+            return Err("Чтобы растолкать, нужно стоять рядом (5 фт).".into());
+        }
+        let mut edits = Changes::default();
+        edits
+            .token(&inner, (si, ti))
+            .effects
+            .retain(|e| !asleep.contains(e));
+        let record = entry(
+            &inner,
+            actor,
+            if inner.player_sees(target) {
+                Audience::Public
+            } else {
+                Audience::Master
+            },
+            ChatBody::Text {
+                text: format!("{} расталкивает {}: «Сон» прерван.", t.name, goal.name),
+            },
+            0,
+        );
+        self.commit_battle(&mut inner, edits, &[record], None)
+    }
+
     pub(crate) fn battle_act(&self, actor: &str, action: BattleAction) -> R {
         self.battle_at_slot(actor, action, None)
     }
@@ -2759,6 +2814,13 @@ impl Ctx<'_> {
                 })
             }
             ("dash", _) => self.dash(actor, &token.ok_or(NO_TOKEN)?),
+            ("wake", _) => {
+                let source = token.ok_or(NO_TOKEN)?;
+                let target = target()?;
+                self.with_cost(actor, Some(&source), crate::casting::ACTION, || {
+                    self.shake_awake(actor, &source, &target)
+                })
+            }
             _ => Err("Неизвестное действие.".into()),
         }
     }

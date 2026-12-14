@@ -35,4 +35,8 @@ cost: string,
 /**
  * Из чего выбирать для `aim: cell` (существа призыва).
  */
-choices: Array<ActionChoice>, };
+choices: Array<ActionChoice>, 
+/**
+ * Подпись кнопки, если общая («Атаковать», «Сотворить») не подходит.
+ */
+verb?: string, };

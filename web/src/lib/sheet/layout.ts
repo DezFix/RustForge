@@ -162,7 +162,7 @@ export function toAct(raw: Record<string, unknown>): SheetAct {
     unavailable: (raw.unavailable as string | null | undefined) ?? null,
     ranged: !!raw.ranged,
     choices: Array.isArray(raw.choices) ? (raw.choices as { id: string; name: string }[]) : [],
-    verb: raw.id === 'spell:misty-step' ? 'Переместиться' : aim === 'cell' ? 'Призвать' : aim === 'area' ? 'Наложить' : aim === 'token' && group !== 'spell' ? 'Атаковать' : VERBS[group] ?? 'Выполнить',
+    verb: typeof raw.verb === 'string' ? raw.verb : raw.id === 'spell:misty-step' ? 'Переместиться' : aim === 'cell' ? 'Призвать' : aim === 'area' ? 'Наложить' : aim === 'token' && group !== 'spell' ? 'Атаковать' : VERBS[group] ?? 'Выполнить',
   }
 }
 

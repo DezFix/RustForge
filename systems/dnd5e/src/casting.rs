@@ -510,6 +510,10 @@ pub struct HeroAction {
     /// Из чего выбирать для `aim: cell` (существа призыва).
     #[serde(default)]
     pub choices: Vec<ActionChoice>,
+    /// Подпись кнопки, если общая («Атаковать», «Сотворить») не подходит.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub verb: Option<String>,
 }
 
 /// Ресурсы хода D&D 5e.
@@ -564,6 +568,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             unavailable: None,
             cost: ACTION.into(),
             choices: Vec::new(),
+            verb: None,
         });
     }
     out.push(HeroAction {
@@ -578,6 +583,21 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         unavailable: None,
         cost: ACTION.into(),
         choices: Vec::new(),
+        verb: Some("Выполнить".into()),
+    });
+    out.push(HeroAction {
+        id: "wake:".into(),
+        group: ActionGroup::Attack,
+        name: "Растолкать".into(),
+        detail: "разбудить усыплённого «Сном» в 5 фт".into(),
+        aim: ActionAim::Token,
+        area: None,
+        ranged: false,
+        level: 0,
+        unavailable: None,
+        cost: ACTION.into(),
+        choices: Vec::new(),
+        verb: Some("Растолкать".into()),
     });
     let mut spells: Vec<_> = known_spells(s)
         .iter()
@@ -661,6 +681,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             } else {
                 Vec::new()
             },
+            verb: None,
         });
     }
     for it in &s.inventory {
@@ -706,6 +727,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             unavailable,
             cost: cost.into(),
             choices: Vec::new(),
+            verb: None,
         });
     }
     out

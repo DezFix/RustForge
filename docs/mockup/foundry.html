@@ -349,6 +349,23 @@ select.f { padding: 3px 6px; }
 .assets { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
 .asset { border: 1px solid var(--line); border-radius: 5px; overflow: hidden; background: #0004; font-size: 12px; }
 .asset .pic { height: 84px; } .asset div { padding: 3px 6px; } .asset small { color: var(--dim); display: block; }
+/* медиатека мира: папки · сетка · просмотр */
+.lib { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+.lib .toolbar { padding: 8px 10px 0; margin-bottom: 8px; }
+.lib .toolbar .f { max-width: none; flex: 1; }
+.lib .toolbar select.f { flex: none; width: 130px; }
+.lib .ws { display: grid; grid-template-columns: 170px 1fr 210px; min-height: 0; border-top: 1px solid var(--line); }
+.lib .ws > * { overflow: auto; padding: 8px; min-width: 0; }
+.lib .tree { border-right: 1px solid var(--line); background: #0003; }
+.lib .tree .dir-item { padding: 5px 6px; cursor: pointer; } .lib .tree .dir-item.on { color: var(--brass-hi, #e2c48a); background: #ffffff10; border-radius: 4px; }
+.lib .tree .sub { padding-left: 18px; }
+.lib .peek { border-left: 1px solid var(--line); background: #0003; display: flex; flex-direction: column; gap: 8px; }
+.lib .peek .big { height: 120px; border-radius: 4px; background: url(crypt.svg) center/cover; }
+.lib .peek .acts { display: grid; gap: 4px; }
+.asset.on { border-color: var(--brass, #c9aa71); box-shadow: 0 0 0 1px var(--brass, #c9aa71); }
+.asset .tag { float: right; font-size: 10px; color: var(--dim); }
+.lib .foot { margin: 0; }
+.snd-src { display: flex; gap: 6px; margin: 6px 0; }
 
 /* вход игрока */
 .join { flex-direction: row; background: radial-gradient(circle at 30% 40%, #2c3a33, #0b0a09 70%); }
@@ -554,7 +571,7 @@ body.scene-world #calendar { display: flex; }
         <div class="dir-folder">Кампания «Ржавый берег» <span class="badge">у игроков</span><span class="sp"></span><button class="btn sm" title="Кампания: переименовать, в архив, поделиться по сети, удалить">⋯</button></div>
         <div class="dir-item"><div class="av" style="background:#2c3a33">С</div><div>Затопленный склеп<small>тактическая · игроки здесь</small></div></div>
         <div class="dir-item"><div class="av" style="background:#3b2c22">Т</div><div>Таверна «Ржавый якорь»<small>тактическая</small></div></div>
-        <div class="dir-item" data-scene="world"><div class="av" style="background:#2b3446">К</div><div>Карта мира<small>путешествия · календарь</small></div></div>
+        <div class="dir-item" data-scene="world"><div class="av" style="background:#2b3446">К</div><div>Карта мира<small>путешествия · календарь</small></div><span class="sp"></span><button class="btn sm gm" data-open="mediapick" title="Выбрать карту из медиатеки">Карта…</button></div>
         <div class="dir-folder">Кампания «Шпиль» <span class="sp"></span><button class="btn sm">⋯</button></div>
         <div class="dir-item"><div class="av" style="background:#3a2b46">Б</div><div>Библиотека шпиля<small>тактическая</small></div></div>
         <p class="note" style="margin:8px 4px">Кампании — папки сцен. «⋯» у кампании: в архив, поделиться по сети, удалить. Новая кампания — «+ Сцена» → «В новую кампанию».</p>
@@ -595,11 +612,16 @@ body.scene-world #calendar { display: flex; }
     <section class="tab" data-tab="playlists">
       <header><h3>Звук</h3><button class="btn sm gm">+ Плейлист</button><button class="btn sm gm" data-open="atmos">Атмосфера</button></header>
       <div class="scroll">
-        <div class="dir-folder">Склеп <span class="badge">играет</span></div>
+        <div class="dir-folder">Играет на сцене <span class="badge">у игроков</span></div>
         <div class="dir-item"><div class="av">♪</div><div>Капающая вода<small>фон · повтор</small></div><input type="range" style="width:70px"></div>
         <div class="dir-item"><div class="av">♪</div><div>Гул под землёй<small>фон</small></div><input type="range" style="width:70px"></div>
-        <div class="dir-folder">Бой</div>
-        <div class="dir-item"><div class="av">♪</div><div>Барабаны<small>музыка</small></div></div>
+        <div class="dir-folder gm">Добавить звук</div>
+        <div class="snd-src gm"><span class="chip on">Заготовки</span><span class="chip">Медиатека</span></div>
+        <div class="dir-item gm"><div class="av">♪</div><div>Дождь за окном<small>заготовка · фон</small></div><button class="btn sm">+</button></div>
+        <div class="dir-item gm"><div class="av">♪</div><div>Таверна, гомон<small>заготовка · фон</small></div><button class="btn sm">+</button></div>
+        <div class="dir-item gm"><div class="av">♪</div><div>Капли<small>медиатека · Звуки</small></div><button class="btn sm">+</button></div>
+        <button class="btn sm gm" data-open="media" style="margin:6px 4px">Открыть медиатеку…</button>
+        <p class="note gm" style="margin:8px 4px">«Заготовки» — встроенные звуки приложения, «Медиатека» — свои файлы мира. Загруженный звук сразу ложится в медиатеку, в папку «Звуки». «+» — в плейлист сцены; «Точкой на карте» — из медиатеки.</p>
       </div>
     </section>
 
@@ -618,7 +640,6 @@ body.scene-world #calendar { display: flex; }
           <div style="color:var(--dim);font-size:12px">Мир «Хроники Ржавого берега» · RustForge 0.4</div>
         </div>
         <button class="btn" data-open="settings">Настроить параметры</button>
-        <button class="btn gm" data-open="modules">Управление модулями</button>
         <button class="btn gm" data-open="systems">Игровые системы</button>
         <button class="btn">Клавиши управления</button>
         <button class="btn gm">Права игроков</button>
@@ -1043,25 +1064,64 @@ body.scene-world #calendar { display: flex; }
 </template>
 
 <template id="tpl-media">
-  <div class="media" style="padding:10px">
-    <div class="folders">
-      <div class="dir-folder">Источник</div>
-      <div class="dir-item">Мои файлы</div><div class="dir-item">Папка «D:\Карты»</div>
-      <div class="dir-folder">Вид</div>
-      <div class="chips"><span class="chip on">Все</span><span class="chip">Фон сцены</span><span class="chip">Герой</span><span class="chip">Злодей</span><span class="chip">Звук</span></div>
-      <button class="btn sm" style="margin-top:10px;width:100%">Импорт изображений</button>
-      <button class="btn sm" style="margin-top:4px;width:100%">Подключить папку</button>
-    </div>
-    <div>
-      <div class="toolbar"><input class="f" placeholder="Название, тег или папка"></div>
-      <div class="assets">
-        <div class="asset"><div class="pic" style="background:url(crypt.svg) center/cover"></div><div>Склеп<small>фон сцены · подземелье</small></div></div>
-        <div class="asset"><div class="pic" style="background:linear-gradient(135deg,#46503a,#1c2a31)"></div><div>Побережье<small>карта мира</small></div></div>
-        <div class="asset"><div class="pic" style="background:radial-gradient(circle,#b98a5a,#4c3222)"></div><div>Лира<small>герой · портрет</small></div></div>
-        <div class="asset"><div class="pic" style="background:radial-gradient(circle,#8b2a1d,#200)"></div><div>Утопленник<small>злодей · токен</small></div></div>
-        <div class="asset"><div class="pic" style="background:linear-gradient(#333,#111);display:grid;place-items:center">♪</div><div>Капли<small>звук · фон</small></div></div>
+  <!-- Медиатека мира: файлы лежат в мире на сервере, попадают в архив. Обычное плавающее окно стола. -->
+  <div class="lib">
+    <div class="toolbar"><input class="f" placeholder="Найти по названию или тегу во всей медиатеке">
+      <select class="f"><option>Все типы</option><option>Картинки и карты</option><option>Звуки</option></select>
+      <button class="btn sm">+ Папка</button><button class="btn sm primary">Загрузить с диска</button></div>
+    <div class="ws">
+      <div class="tree">
+        <div class="dir-item">Вся медиатека</div>
+        <div class="dir-item on">Карты</div><div class="dir-item sub">Подземелья</div><div class="dir-item sub">Города</div>
+        <div class="dir-item">Картинки</div><div class="dir-item">Звуки</div>
+        <div class="dir-item" title="Всё, что уже загружено в мир, но не разложено по папкам">Без папки <span class="badge">12</span></div>
+      </div>
+      <div>
+        <div class="assets">
+          <div class="asset on"><div class="pic" style="background:url(crypt.svg) center/cover"></div><div>Затопленный склеп<small>2400×1600 · на 2 сценах</small></div></div>
+          <div class="asset"><div class="pic" style="background:linear-gradient(135deg,#46503a,#1c2a31)"></div><div>Побережье<small>карта мира</small></div></div>
+          <div class="asset"><div class="pic" style="background:radial-gradient(circle,#3b2c22,#120c08)"></div><div>Таверна<small>1800×1200</small></div></div>
+          <div class="asset"><div class="pic" style="background:linear-gradient(#333,#111);display:grid;place-items:center;font-size:26px">♪</div><div>Капли<small>звук · 0:42</small></div></div>
+        </div>
+        <p class="note">Перетащите файлы с диска сюда или картинку из сетки прямо на доску.</p>
+      </div>
+      <div class="peek">
+        <div class="big"></div>
+        <b>Затопленный склеп</b><small class="note" style="margin:0">PNG · 2400×1600 · 1,8 МБ</small>
+        <div class="acts">
+          <button class="btn sm primary">Фон сцены</button>
+          <button class="btn sm">На сцену картинкой</button>
+          <button class="btn sm gm">Показать всем</button>
+        </div>
+        <label class="lbl">Название<input class="f" value="Затопленный склеп"></label>
+        <label class="lbl">Теги<input class="f" value="подземелье, вода"></label>
+        <button class="btn sm" style="align-self:flex-start">Удалить</button>
+        <p class="note">У звука вместо этих кнопок: «Прослушать», «В плейлист сцены», «Точкой на карте».</p>
       </div>
     </div>
+  </div>
+</template>
+
+<template id="tpl-mediapick">
+  <!-- Та же медиатека в режиме выбора: открывается вместо проводника, когда мастер выбирает карту сцены или карту мира. -->
+  <div class="lib">
+    <div class="toolbar"><input class="f" placeholder="Найти карту"><button class="btn sm">+ Папка</button><button class="btn sm primary">Загрузить с диска</button></div>
+    <div class="ws" style="grid-template-columns:170px 1fr">
+      <div class="tree">
+        <div class="dir-item">Вся медиатека</div>
+        <div class="dir-item on">Карты</div><div class="dir-item sub">Подземелья</div><div class="dir-item sub">Города</div>
+        <div class="dir-item">Картинки</div><div class="dir-item">Без папки <span class="badge">12</span></div>
+      </div>
+      <div>
+        <div class="assets">
+          <div class="asset"><div class="pic" style="background:url(crypt.svg) center/cover"></div><div>Затопленный склеп<small>2400×1600</small></div></div>
+          <div class="asset on"><div class="pic" style="background:linear-gradient(135deg,#46503a,#1c2a31)"></div><div>Побережье<small>4000×2800</small></div></div>
+          <div class="asset"><div class="pic" style="background:radial-gradient(circle,#3b2c22,#120c08)"></div><div>Таверна<small>1800×1200</small></div></div>
+        </div>
+        <p class="note">Показаны только картинки. «Загрузить с диска» кладёт файл в открытую папку и сразу выбирает его. Файл Universal VTT (.dd2vtt) тоже грузится отсюда: придут стены, двери и свет.</p>
+      </div>
+    </div>
+    <div class="foot"><span class="note" style="margin:0 auto 0 0">Выбрано: Побережье</span><button class="btn" data-close>Отмена</button><button class="btn primary">Сделать картой сцены</button></div>
   </div>
 </template>
 
@@ -1435,7 +1495,8 @@ const WINDOWS = {
   invite: () => ({ title: 'Пригласить игроков', tpl: '#tpl-invite', w: 470, h: 200 }),
   newworld: () => ({ title: 'Новый мир', tpl: '#tpl-newworld', w: 560, h: 400 }),
   lan: () => ({ title: 'Обмен по сети', tpl: '#tpl-lan', w: 480, h: 260 }),
-  media: () => ({ title: 'Медиатека', tpl: '#tpl-media', w: 720, h: 440 }),
+  media: () => ({ title: 'Медиатека', tpl: '#tpl-media', w: 820, h: 460 }),
+  mediapick: () => ({ title: 'Медиатека · карта для сцены «Карта мира»', tpl: '#tpl-mediapick', w: 680, h: 420 }),
   dungeon: () => ({ title: 'Генератор подземелий', tpl: '#tpl-dungeon', w: 380, h: 250 }),
   atmos: () => ({ title: 'Атмосфера', tpl: '#tpl-atmos', w: 380, h: 330 }),
   reward: () => ({ title: 'Награда за бой', tpl: '#tpl-reward', w: 400, h: 300 }),
