@@ -214,9 +214,20 @@ impl Wiki {
         }
     }
 
-    /// Пакеты компендиумов: сначала системы, потом мира.
-    pub fn packs(&self) -> Vec<CompendiumPack> {
+    /// Пакеты компендиумов: сначала системы, потом мира. Игроку (`player`) —
+    /// со счётом только тех записей, которые он видит.
+    pub fn packs(&self, player: bool) -> Vec<CompendiumPack> {
         let mut out = self.packs.clone();
+        if player {
+            for pack in &mut out {
+                pack.count = self
+                    .articles
+                    .values()
+                    .filter(|a| a.meta.pack.as_ref() == Some(&pack.id) && a.meta.player_visible())
+                    .count() as u32;
+            }
+            out.retain(|p| p.count > 0);
+        }
         out.sort_by_key(|p| match p.source {
             PackSource::System => 0,
             PackSource::World => 1,
@@ -272,7 +283,6 @@ impl Wiki {
     pub fn monster_art(&self) -> BTreeMap<String, String> {
         self.articles
             .values()
-            .filter(|article| article.meta.visible)
             .filter_map(|article| {
                 let id = article.meta.id.strip_prefix("monster/")?;
                 Some((id.to_owned(), article.meta.art.as_ref()?.asset.clone()))

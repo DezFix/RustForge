@@ -21,11 +21,13 @@ pub(super) enum Kind {
 }
 
 /// Параметры ядра: ключ и вид. Подписи — в окне «Параметры» клиента.
-pub(super) const CORE_SETTINGS: [(&str, Kind); 6] = [
+pub(super) const CORE_SETTINGS: [(&str, Kind); 7] = [
     // Имена под токенами на карте.
     ("tokenNames", Kind::Bool(true)),
     // Игроки могут рисовать на карте.
     ("playerDrawing", Kind::Bool(true)),
+    // Секунды на решение о реакции; 0 — ждать без таймера.
+    ("reactionSeconds", Kind::Number(0.0, 300.0)),
     // Плотность дождя, снега и листопада.
     ("weatherDensity", Kind::Number(0.25, 2.0)),
     // Полёт удара и вспышка попадания.

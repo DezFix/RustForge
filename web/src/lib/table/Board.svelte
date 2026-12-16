@@ -16,7 +16,7 @@
      и ведёт ввод. Все анимации идут через один общий цикл BoardLoop. -->
 <script lang="ts">
   import { fill } from '../sheet/layout'
-  import { ACTOR_MIME, BAG_MIME, MONSTER_MIME, readBag } from './shell/catalog'
+  import { ACTOR_MIME, BAG_MIME, MONSTER_MIME, giveBag, readBag } from './shell/catalog'
   import { MEDIA_MIME } from './media/media'
   import type { Intent } from '../intent'
   import { chestOf, shopOf } from '../economy/data'
@@ -202,7 +202,7 @@
   const layers = $derived(table.scene?.layers)
   const grid = () => table.scene!.grid
   const cell = () => table.scene?.grid.size ?? 70
-  const ctx: BoardCtx = { cell, scale: () => world?.scale.x || 1, editing: () => editing, names: () => table.setting('core', 'tokenNames', true) }
+  const ctx: BoardCtx = { cell, feet: () => table.scene?.grid.feet ?? 5, scale: () => world?.scale.x || 1, editing: () => editing, names: () => table.setting('core', 'tokenNames', true) }
   const drawTool = $derived(tool === 'drawFree' || tool === 'drawRect' || tool === 'drawEllipse')
 
   // ---------- инициализация ----------
@@ -283,6 +283,7 @@
       ro.disconnect()
       destroyed = true
       loop.detach()
+      textures.stop()
       if (app) app.destroy(true, { children: true })
       app = null
     }
@@ -366,15 +367,6 @@
     void scene.atmosphere
     void scene.lighting
     atmo.setTone(scene, editing)
-  })
-
-  $effect(() => {
-    const s = table.scene
-    const v = table.vision
-    const master = isMaster
-    const ed = editing
-    if (!app || !s) return
-    atmo.renderFog(s, v, master, ed, (id) => motion.point(id))
   })
 
   // ---------- стены и двери ----------
@@ -744,11 +736,12 @@
     if (asset === mapAsset) return
     mapAsset = asset
     if (!s.map) {
+      textures.stop()
       mapSprite.texture = Texture.EMPTY
       return
     }
     try {
-      const tex = await textures.asset(asset)
+      const tex = await textures.map(asset)
       if (mapAsset !== asset || !table.scene?.map) return
       mapSprite.texture = tex
       mapSprite.width = table.scene.map.width
@@ -821,7 +814,7 @@
       const asset = t.image ?? (t.stat ? table.monsterArt[t.stat] : undefined)
       const artUrl = t.stat ? wikiArtUrl(`monster/${t.stat}`) : undefined
       const hpKey = t.bars.map((id) => { const v = t.resources[id]; return v ? `${id}:${v.current}/${v.max}/${v.temp}` : id }).join(',') + (t.health ?? '')
-      const key = [t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id, meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id), table.setting('core', 'tokenNames', true)].join('|')
+      const key = [t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id, meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id), table.setting('core', 'tokenNames', true), t.elevation, t.facing, t.aura?.feet, t.aura?.color, s.grid.feet].join('|')
       const v = ensure(tokenViews, tokenLayer, t.id, (e) => onTokenDown(e, t.id))
       if (v.key !== key) {
         const builtIn = () => artUrl ? textures.image(`wiki:${artUrl}`, () => artUrl) : null
@@ -876,6 +869,17 @@
       v.cell = { col: t.col, row: t.row }
     }
     prune(tokenViews, seen)
+  })
+
+  // Туман — после токенов: к этому кадру уже известно, кто шагает, и обзор
+  // не мелькнёт в конце пути.
+  $effect(() => {
+    const s = table.scene
+    const v = table.vision
+    const master = isMaster
+    const ed = editing
+    if (!app || !s) return
+    atmo.renderFog(s, v, master, ed, (id) => motion.point(id))
   })
 
   // ---------- объекты ----------
@@ -1065,7 +1069,7 @@
     const b = tplB ?? tplA
     const area: PlacedArea = { shape: t.area.shape, feet: t.area.feet, label: t.label, x: tplA.x, y: tplA.y, tx: b.x, ty: b.y }
     table.placedArea = area
-    if (!t.moveImage && (!t.spell || !automatedAreas.has(t.spell))) {
+    if (!t.moveImage && !t.ability && (!t.spell || !automatedAreas.has(t.spell))) {
       tplShared = true
       link.send({ type: 'areaTemplate', sceneId: table.scene.id, template: area })
     }
@@ -1530,9 +1534,27 @@
     mode = { kind: 'none' }
   }
 
+  /** Shift + колесо над выбранным токеном — поворот, а не масштаб. */
+  function turnByWheel(e: WheelEvent): boolean {
+    const id = hudToken ?? (selected?.kind === 'token' ? selected.id : null)
+    const t = e.shiftKey && id ? table.tokens.find((x) => x.id === id) : undefined
+    const v = t && tokenViews.get(t.id)
+    if (!app || !t || !v || t.facing === undefined || !table.canMove(t)) return false
+    const rect = app.canvas.getBoundingClientRect()
+    const p = world.toLocal({ x: e.clientX - rect.left, y: e.clientY - rect.top })
+    if (Math.hypot(p.x - v.root.x, p.y - v.root.y) > (t.size * cell()) / 2) return false
+    // С Shift браузер отдаёт прокрутку по горизонтали.
+    const step = Math.sign(e.deltaY || e.deltaX) * 15
+    if (step) {
+      t.facing = (t.facing + step + 360) % 360
+      link.send({ type: 'turnToken', id: t.id, facing: t.facing })
+    }
+    return true
+  }
+
   function onWheel(e: WheelEvent) {
     e.preventDefault()
-    if (!app) return
+    if (!app || turnByWheel(e)) return
     userMoved = true
     const rect = app.canvas.getBoundingClientRect()
     const mx = e.clientX - rect.left
@@ -1566,9 +1588,8 @@
     const cell = cellAt(grid(), world.toLocal({ x: e.clientX - rect.left, y: e.clientY - rect.top }))
     const onto = table.tokens.find((t) => t.character && t.character !== bag.actor
       && cell.col >= t.col && cell.col < t.col + Math.max(1, t.size) && cell.row >= t.row && cell.row < t.row + Math.max(1, t.size))
-    const template = onto ? bag.give : bag.ground
-    if (template === undefined) return true
-    link.send(fill(template, { record: null, row: bag.row, lang: {}, vars: { actor: bag.actor, to: onto?.character } }) as Intent)
+    if (onto?.character) void giveBag(bag, onto.character, link)
+    else if (bag.ground !== undefined) link.send(fill(bag.ground, { record: null, row: bag.row, lang: {}, vars: { actor: bag.actor } }) as Intent)
     return true
   }
 

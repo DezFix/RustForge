@@ -3,10 +3,13 @@
 
 pub use rustforge_core::dice;
 
+mod abilities;
 pub mod actions;
+mod arms;
 mod articles;
 pub mod casting;
 mod content;
+pub mod creature;
 pub mod economy;
 pub mod hero;
 pub mod inventory;
@@ -43,7 +46,7 @@ use rustforge_system_api::{Changes, CombatState, GameSystem, HeroCard, Host, R, 
 
 use play::{
     Ctx, DndWorld, EconomyWorld, HeroWorld, Heroes, InventoryWorld, META_ECONOMY, check_rest_clock,
-    defeated_foe, remember_long_rest, rest_minutes, rest_targets, stage_rest, walking_speed,
+    defeated_foe, remember_long_rest, rest_minutes, rest_targets, stage_rest,
 };
 
 /// Перенос записей мира в общие записи ядра (этап 16): у героя тип, имя и
@@ -148,7 +151,7 @@ impl GameSystem for Dnd5e {
     fn act(&self, host: &dyn Host, actor: &str, msg: serde_json::Value) -> R {
         let msg: Dnd5eMsg =
             serde_json::from_value(msg).map_err(|_| "Неизвестное намерение.".to_owned())?;
-        let ctx = Ctx { host };
+        let ctx = Ctx::new(host);
         // На паузе игрок может смотреть и править лист, но не действовать.
         let acts = matches!(
             msg,
@@ -163,78 +166,21 @@ impl GameSystem for Dnd5e {
         if acts && actor != MASTER_ID && ctx.lock().paused {
             return Err("Игра на паузе.".into());
         }
-        match msg {
-            Dnd5eMsg::Inventory { hero, action } => ctx.inventory_act(actor, &hero, action),
-            Dnd5eMsg::TokenDefense { token } => ctx.token_defense(actor, &token),
-            Dnd5eMsg::UseAction {
-                hero,
-                action,
-                target,
-                placement,
-                cell,
-                choice,
-            } => ctx.use_action(actor, &hero, &action, target, placement, cell, choice, None),
-            Dnd5eMsg::CastTargets {
-                center,
-                hero,
-                spell,
-                targets,
-                circle,
-                variant,
-            } => {
-                let choice = match (circle, variant) {
-                    (c, Some(v)) => Some(format!(
-                        "{}|{v}",
-                        c.map(|c| c.to_string()).unwrap_or_default()
-                    )),
-                    (c, None) => c.map(|v| v.to_string()),
-                };
-                ctx.use_action(
-                    actor,
-                    &hero,
-                    &format!("spell:{spell}"),
-                    None,
-                    None,
-                    center,
-                    choice,
-                    Some(targets),
-                )
-            }
-            Dnd5eMsg::Dismiss { token } => ctx.dismiss(actor, &token),
-            Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
-            Dnd5eMsg::SetLevelAfterRest { enabled } => ctx.set_level_after_rest(actor, enabled),
-            Dnd5eMsg::Battle { action } => ctx.battle_act(actor, *action),
-            Dnd5eMsg::SetTrap { note, rule } => ctx.set_trap(actor, &note, rule),
-            Dnd5eMsg::ChangeForm { hero, form } => ctx.change_form(actor, &hero, form),
-            Dnd5eMsg::SetForms { hero, forms } => ctx.set_forms(actor, &hero, forms),
-            Dnd5eMsg::AddBeastForm { hero, beast } => ctx.add_beast_form(actor, &hero, &beast),
-            Dnd5eMsg::Progress { action } => ctx.progress_act(actor, action),
-            Dnd5eMsg::RequestRoll {
-                roll,
-                dc,
-                hide_dc,
-                heroes,
-            } => ctx.request_roll(actor, roll, dc, hide_dc, heroes),
-            Dnd5eMsg::AnswerRequest { entry, hero } => ctx.answer_request(actor, entry, &hero),
-            Dnd5eMsg::PlaceLibraryHero { .. } if actor != MASTER_ID => {
-                Err("Это может только мастер.".to_owned())
-            }
-            Dnd5eMsg::PlaceLibraryHero {
-                scene_id,
-                id,
-                sheet,
-                token,
-            } => ctx.place_library_hero(&scene_id, id, *sheet, token),
-            msg => ctx.hero_act(actor, msg),
-        }
+        ctx.dispatch(actor, msg)
+    }
+
+    fn answer_prompt(&self, host: &dyn Host, actor: &str, option: &str) -> R {
+        let resume = Ctx::new(host).answer(actor, option)?;
+        finish_spell(host, resume);
+        Ok(())
     }
 
     fn end_combat(&self, host: &dyn Host, world: &mut World) -> R {
-        Ctx { host }.finish_combat_locked(world, None)
+        Ctx::new(host).finish_combat_locked(world, None)
     }
 
     fn new_round(&self, host: &dyn Host, world: &mut World, scene: &str, round: u32) -> R {
-        Ctx { host }.expire_battle_effects(world, scene, Some(round))
+        Ctx::new(host).expire_battle_effects(world, scene, Some(round))
     }
 
     fn turn_changed(
@@ -244,7 +190,7 @@ impl GameSystem for Dnd5e {
         ended: Option<&str>,
         started: Option<&str>,
     ) -> R {
-        Ctx { host }.spell_turn(world, ended, started)
+        Ctx::new(host).spell_turn(world, ended, started)
     }
 
     fn card_buttons(
@@ -262,12 +208,14 @@ impl GameSystem for Dnd5e {
         button: &str,
         tokens: &[String],
     ) -> R {
-        Ctx { host }.chat_button(actor, entry, button, tokens)
+        let resume = Ctx::new(host).chat_button(actor, entry, button, tokens)?;
+        finish_spell(host, resume);
+        Ok(())
     }
 
     fn change_hp(&self, host: &dyn Host, world: &mut World, token: &str, change: HpChange) -> R {
         // Хиты напрямую меняет только мастер: лечение поднимает и погибшего героя.
-        Ctx { host }.resolve_hp_locked(world, token, change, true)
+        Ctx::new(host).resolve_hp_locked(world, token, change, true)
     }
 
     /// к20 плюс бонус: у героя — из листа, у монстра — из бестиария.
@@ -286,11 +234,27 @@ impl GameSystem for Dnd5e {
     }
 
     fn is_condition(&self, id: &str) -> bool {
-        crate::articles::condition_ids().any(|c| c == id)
+        play::battle::is_state(id)
     }
 
     fn speed(&self, world: &World, token: &Token) -> u16 {
-        walking_speed(world, token)
+        play::move_speed(world, token)
+    }
+
+    fn elevate(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        actor: &str,
+        token: &str,
+        feet: u16,
+        flying: bool,
+    ) -> R {
+        Ctx::new(host).elevate(world, actor, token, feet, flying)
+    }
+
+    fn token_edited(&self, host: &dyn Host, world: &mut World, before: &Token) -> R {
+        Ctx::new(host).token_edited(world, before)
     }
 
     /// Действие, бонусное действие, реакция и движение на скорость.
@@ -303,7 +267,7 @@ impl GameSystem for Dnd5e {
         use rustforge_protocol::combat::TurnResource;
         let mut reaction = TurnResource::new(REACTION, "реакция", 1);
         reaction.anytime = true;
-        let mut movement = TurnResource::new(MOVEMENT, "движение", walking_speed(world, token));
+        let mut movement = TurnResource::new(MOVEMENT, "движение", play::move_speed(world, token));
         movement.unit = "фт".into();
         movement.movement = true;
         let mut resources = vec![
@@ -376,7 +340,7 @@ impl GameSystem for Dnd5e {
         note: &str,
         token: &str,
     ) -> R {
-        Ctx { host }.trap_sprung(world, scene, note, token)
+        Ctx::new(host).trap_sprung(world, scene, note, token)
     }
 
     fn token_moved(
@@ -387,9 +351,21 @@ impl GameSystem for Dnd5e {
         token: &str,
         path: &[[i32; 2]],
     ) -> R {
-        let ctx = Ctx { host };
+        let ctx = Ctx::new(host);
+        // Уход из досягаемости врага: токен ждёт на последней клетке рядом с ним.
+        let leave = play::battle::provoked(world, token, path);
+        let path = leave.as_ref().map_or(path, |p| &path[..=p.step]);
+        if leave.is_some()
+            && let Some(&at) = path.last()
+        {
+            ctx.halt(world, token, at)?;
+        }
         ctx.token_moved(world, scene, token, path)?;
-        ctx.cross_fields(world, token, path, false)
+        ctx.cross_fields(world, token, path, false)?;
+        match (leave, path.last()) {
+            (Some(p), Some(&at)) => ctx.ask_leave(world, token, at, p),
+            _ => Ok(()),
+        }
     }
 
     fn is_down(&self, token: &Token) -> bool {
@@ -532,5 +508,128 @@ impl GameSystem for Dnd5e {
 impl From<Dnd5eMsg> for ClientMsg {
     fn from(msg: Dnd5eMsg) -> Self {
         ClientMsg::System(serde_json::to_value(msg).expect("намерение D&D сериализуется"))
+    }
+}
+
+/// Заклинание дождалось решений о «Контрзаклинании»: выполнить его намерение.
+fn finish_spell(host: &dyn Host, resume: Option<play::battle::Resume>) {
+    let Some(resume) = resume else { return };
+    let ctx = Ctx::new(host);
+    ctx.counter.set(resume.counter);
+    let result = serde_json::from_value(resume.msg)
+        .map_err(|_| "Неизвестное намерение.".to_owned())
+        .and_then(|msg| ctx.dispatch(&resume.actor, msg));
+    if let Err(reason) = result {
+        host.send(rustforge_system_api::Outbound::to(
+            rustforge_system_api::Visibility::Only(vec![resume.actor]),
+            rustforge_protocol::ServerMsg::Denied { reason },
+        ));
+    }
+}
+
+impl Ctx<'_> {
+    /// Выполнить намерение; заклинания и урон могут вызвать чужую реакцию.
+    fn dispatch(&self, actor: &str, msg: Dnd5eMsg) -> R {
+        let source = self.acting(&msg);
+        if source.is_none() {
+            return self.run(actor, msg);
+        }
+        let raw = serde_json::to_value(&msg).map_err(|e| e.to_string())?;
+        self.watched(source.as_deref(), &raw, || self.run(actor, msg))
+    }
+
+    /// Чей токен действует в бою этим намерением.
+    fn acting(&self, msg: &Dnd5eMsg) -> Option<String> {
+        use crate::actions::BattleAction as B;
+        let w = self.lock();
+        let combat = w.combat.as_ref()?;
+        match msg {
+            Dnd5eMsg::UseAction { hero, .. } | Dnd5eMsg::CastTargets { hero, .. } => w
+                .scene(&combat.scene_id)?
+                .tokens
+                .iter()
+                .find(|t| t.character.as_ref() == Some(hero))
+                .map(|t| t.id.clone()),
+            Dnd5eMsg::Battle { action } => match &**action {
+                B::Attack { source, .. }
+                | B::Area { source, .. }
+                | B::Ability {
+                    source,
+                    preview: None,
+                    ..
+                }
+                | B::Declare { source, .. } => Some(source.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn run(&self, actor: &str, msg: Dnd5eMsg) -> R {
+        let ctx = self;
+        match msg {
+            Dnd5eMsg::Inventory { hero, action } => ctx.inventory_act(actor, &hero, action),
+            Dnd5eMsg::TokenDefense { token } => ctx.token_defense(actor, &token),
+            Dnd5eMsg::UseAction {
+                hero,
+                action,
+                target,
+                placement,
+                cell,
+                choice,
+            } => ctx.use_action(actor, &hero, &action, target, placement, cell, choice, None),
+            Dnd5eMsg::CastTargets {
+                center,
+                hero,
+                spell,
+                targets,
+                circle,
+                variant,
+            } => {
+                let choice = match (circle, variant) {
+                    (c, Some(v)) => Some(format!(
+                        "{}|{v}",
+                        c.map(|c| c.to_string()).unwrap_or_default()
+                    )),
+                    (c, None) => c.map(|v| v.to_string()),
+                };
+                ctx.use_action(
+                    actor,
+                    &hero,
+                    &format!("spell:{spell}"),
+                    None,
+                    None,
+                    center,
+                    choice,
+                    Some(targets),
+                )
+            }
+            Dnd5eMsg::Dismiss { token } => ctx.dismiss(actor, &token),
+            Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
+            Dnd5eMsg::SetLevelAfterRest { enabled } => ctx.set_level_after_rest(actor, enabled),
+            Dnd5eMsg::Battle { action } => ctx.battle_act(actor, *action),
+            Dnd5eMsg::SetTrap { note, rule } => ctx.set_trap(actor, &note, rule),
+            Dnd5eMsg::ChangeForm { hero, form } => ctx.change_form(actor, &hero, form),
+            Dnd5eMsg::SetForms { hero, forms } => ctx.set_forms(actor, &hero, forms),
+            Dnd5eMsg::AddBeastForm { hero, beast } => ctx.add_beast_form(actor, &hero, &beast),
+            Dnd5eMsg::Progress { action } => ctx.progress_act(actor, action),
+            Dnd5eMsg::RequestRoll {
+                roll,
+                dc,
+                hide_dc,
+                heroes,
+            } => ctx.request_roll(actor, roll, dc, hide_dc, heroes),
+            Dnd5eMsg::AnswerRequest { entry, hero } => ctx.answer_request(actor, entry, &hero),
+            Dnd5eMsg::PlaceLibraryHero { .. } if actor != MASTER_ID => {
+                Err("Это может только мастер.".to_owned())
+            }
+            Dnd5eMsg::PlaceLibraryHero {
+                scene_id,
+                id,
+                sheet,
+                token,
+            } => ctx.place_library_hero(&scene_id, id, *sheet, token),
+            msg => ctx.hero_act(actor, msg),
+        }
     }
 }

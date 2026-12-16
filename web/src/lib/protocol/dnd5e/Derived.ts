@@ -29,7 +29,11 @@ capacity: number,
 /**
  * Сумка для сетки инвентаря: те же предметы с разделом, местом и подписями.
  */
-bag: Array<BagItem>, saves: Array<SaveLine>, skills: Array<SkillLine>, attacks: Array<Attack>, 
+bag: Array<BagItem>, 
+/**
+ * На сколько магических предметов герой настроен (не больше трёх).
+ */
+attuned: number, saves: Array<SaveLine>, skills: Array<SkillLine>, attacks: Array<Attack>, 
 /**
  * Все действия героя одним списком: оружие, заклинания, расходники.
  */

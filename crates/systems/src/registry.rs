@@ -27,20 +27,13 @@ pub struct Installed {
     pub id: String,
     pub title: String,
     pub version: String,
-    /// Встроена в приложение.
-    pub builtin: bool,
     /// Папка или архив пакета.
-    pub source: Option<PathBuf>,
-}
-
-enum Kind {
-    Builtin(Arc<dyn GameSystem>),
-    Package(Arc<SystemPackage>),
+    pub source: PathBuf,
 }
 
 struct Entry {
     info: Installed,
-    kind: Kind,
+    package: Arc<SystemPackage>,
     /// Скомпилированный `rules.wasm` (компилируется при первом открытии мира).
     module: OnceLock<Result<wasmtime::Module, String>>,
 }
@@ -67,25 +60,6 @@ impl Registry {
         Self::default()
     }
 
-    /// Система, встроенная в приложение (D&D 5e до этапа 18).
-    pub fn add_builtin(&mut self, system: Arc<dyn GameSystem>) {
-        let info = Installed {
-            id: system.id().to_owned(),
-            title: system.title().to_owned(),
-            version: system.version().to_owned(),
-            builtin: true,
-            source: None,
-        };
-        self.systems.insert(
-            info.id.clone(),
-            Entry {
-                info,
-                kind: Kind::Builtin(system),
-                module: OnceLock::new(),
-            },
-        );
-    }
-
     /// Загрузить систему из папки или ZIP. Более новая версия заменяет старую.
     pub fn install(&mut self, path: &Path) -> Result<Installed> {
         let package = SystemPackage::load(path)?;
@@ -94,8 +68,7 @@ impl Registry {
             id: m.id.clone(),
             title: m.title.clone(),
             version: m.version.clone(),
-            builtin: false,
-            source: Some(path.to_path_buf()),
+            source: path.to_path_buf(),
         };
         if let Some(old) = self.systems.get(&info.id)
             && newer(&old.info.version, &info.version)
@@ -106,7 +79,7 @@ impl Registry {
             info.id.clone(),
             Entry {
                 info: info.clone(),
-                kind: Kind::Package(Arc::new(package)),
+                package: Arc::new(package),
                 module: OnceLock::new(),
             },
         );
@@ -140,14 +113,12 @@ impl Registry {
     }
 
     pub fn package(&self, id: &str) -> Option<Arc<SystemPackage>> {
-        match &self.systems.get(id)?.kind {
-            Kind::Package(p) => Some(p.clone()),
-            Kind::Builtin(_) => None,
-        }
+        Some(self.systems.get(id)?.package.clone())
     }
 
     /// Правила пакета: система по листам (ABI v1) или полная система (ABI v2).
-    fn load(&self, entry: &Entry, package: &Arc<SystemPackage>) -> Result<Arc<dyn GameSystem>> {
+    fn load(&self, entry: &Entry) -> Result<Arc<dyn GameSystem>> {
+        let package = &entry.package;
         let module = entry
             .module
             .get_or_init(|| compile(&package.rules).map_err(|e| format!("{e:#}")))
@@ -228,20 +199,17 @@ impl Registry {
                 Some(info),
             ));
         }
-        let system: Arc<dyn GameSystem> = match &entry.kind {
-            Kind::Builtin(s) => s.clone(),
-            Kind::Package(p) => match self.load(entry, p) {
-                Ok(s) => s,
-                Err(e) => {
-                    return Ok(read_only(
-                        format!(
-                            "Правила системы «{}» не загрузились: {e:#}. Мир открыт только для чтения.",
-                            info.title
-                        ),
-                        Some(info),
-                    ));
-                }
-            },
+        let system = match self.load(entry) {
+            Ok(s) => s,
+            Err(e) => {
+                return Ok(read_only(
+                    format!(
+                        "Правила системы «{}» не загрузились: {e:#}. Мир открыт только для чтения.",
+                        info.title
+                    ),
+                    Some(info),
+                ));
+            }
         };
         write_meta(store, info)?;
         let sheets = system.sheets();

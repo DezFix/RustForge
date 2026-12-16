@@ -4,6 +4,7 @@
   import Icon from '../ui/Icon.svelte'
   import Medallion from '../hero/Medallion.svelte'
   import { HeroActions } from '../hero/heroes'
+  import { confirmAction } from '../ui/ask.svelte'
   import type { TableLink, TableState } from '../table/state.svelte'
 
   let {
@@ -21,14 +22,15 @@
   let importer: HTMLInputElement
   const ownHero = $derived(table.heroes.find((h) => h.owner === me))
   /** Перед новым героем или чужой заменой отпускаем прежнего. */
-  function releaseOwn(except?: string) {
+  async function releaseOwn(except?: string) {
     if (!ownHero || ownHero.id === except) return true
-    if (!confirm(`Отпустить героя «${ownHero.name}» и выбрать другого?`)) return false
-    link.send({ type: 'releaseCharacter', id: ownHero.id })
+    const { id, name } = ownHero
+    if (!(await confirmAction(`Отпустить героя «${name}» и выбрать другого?`, 'Отпустить'))) return false
+    link.send({ type: 'releaseCharacter', id })
     return true
   }
-  function create(start: 'blank' | 'random') {
-    if (releaseOwn()) onPick(actions.create(start))
+  async function create(start: 'blank' | 'random') {
+    if (await releaseOwn()) onPick(actions.create(start))
   }
 
   function status(h: { owner?: string | null; draft: boolean; approved: boolean; line: string }) {
@@ -37,10 +39,10 @@
     return `${line} · ${h.owner === me ? 'ваш герой' : 'свободен'}`
   }
 
-  function enter(id: string) {
+  async function enter(id: string) {
     const h = table.hero(id)
     if (!h || (h.owner && h.owner !== me)) return table.flash('Этот герой больше недоступен.')
-    if (!releaseOwn(h.id)) return
+    if (!(await releaseOwn(h.id))) return
     if (!h.owner) link.send({ type: 'claimCharacter', id: h.id })
     onPick(id)
   }
@@ -52,7 +54,7 @@
     if (!file) return
     const sheet = await actions.readFile(file)
     if (!sheet) return table.flash('Это не похоже на файл героя.')
-    if (!releaseOwn()) return
+    if (!(await releaseOwn())) return
     onPick(actions.import(sheet))
   }
 </script>

@@ -4,7 +4,7 @@
 //! ни при прямом запросе по id.
 
 use rustforge_protocol::wiki::{
-    Article, JournalPage, PackFile, PackSource, WikiDraft, WikiSection,
+    Article, ArticleMeta, JournalPage, PackFile, PackSource, WikiDraft, WikiSection,
 };
 use rustforge_protocol::{ClientMsg, MASTER_ID, ServerMsg};
 use rustforge_storage::WorldArticle;
@@ -28,7 +28,7 @@ impl Table {
                 let inner = self.lock();
                 let msg = ServerMsg::WikiCatalog {
                     articles: inner.wiki.catalog(!is_master),
-                    packs: inner.wiki.packs(),
+                    packs: inner.wiki.packs(!is_master),
                 };
                 drop(inner);
                 self.send(Outbound::to(to_me(), msg));
@@ -211,6 +211,21 @@ impl Table {
             .wiki
             .set_art(id, asset)
             .expect("article checked under lock");
+        // Статья существа игрокам закрыта, но его картинка стоит на токене:
+        // игроки получают её без названия и сведений.
+        if !meta.visible && meta.section == WikiSection::Monsters {
+            let art = ArticleMeta {
+                title: String::new(),
+                subtitle: String::new(),
+                summary: String::new(),
+                folder: None,
+                ..meta.clone()
+            };
+            self.send(Outbound::to(
+                Visibility::Players,
+                ServerMsg::WikiChanged { meta: art },
+            ));
+        }
         let to = if meta.visible {
             Visibility::All
         } else {
@@ -244,14 +259,13 @@ impl Table {
     /// Оглавление вики заново всем: пакеты изменились.
     fn send_catalogs(&self) {
         let inner = self.lock();
-        let packs = inner.wiki.packs();
         let master = ServerMsg::WikiCatalog {
             articles: inner.wiki.catalog(false),
-            packs: packs.clone(),
+            packs: inner.wiki.packs(false),
         };
         let players = ServerMsg::WikiCatalog {
             articles: inner.wiki.catalog(true),
-            packs,
+            packs: inner.wiki.packs(true),
         };
         drop(inner);
         self.send(Outbound::to(Visibility::Master, master));

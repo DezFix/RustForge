@@ -105,6 +105,7 @@ pub async fn upload(
             asset,
             width: size.width as u32,
             height: size.height as u32,
+            still: None,
         };
         if let Some(scene) = &q.scene {
             state.table.set_map(scene, image.clone())?;
@@ -125,6 +126,21 @@ pub async fn import_uvtt(
     let scene = q.scene.unwrap_or_default();
     match state.table.import_uvtt(&scene, &body) {
         Ok(done) => axum::Json(done.summary()).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
+    }
+}
+
+pub async fn upload_video(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let still = headers
+        .get("x-still")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    match state.table.put_video(&body, still) {
+        Ok(image) => axum::Json(image).into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
     }
 }

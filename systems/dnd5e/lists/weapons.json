@@ -1,0 +1,192 @@
+[
+ {
+  "id": "halberd",
+  "name": "Алебарда",
+  "hint": "1d10"
+ },
+ {
+  "id": "war-pick",
+  "name": "Боевая кирка",
+  "hint": "1d8"
+ },
+ {
+  "id": "warhammer",
+  "name": "Боевой молот",
+  "hint": "1d8"
+ },
+ {
+  "id": "quarterstaff",
+  "name": "Боевой посох",
+  "hint": "1d6"
+ },
+ {
+  "id": "battleaxe",
+  "name": "Боевой топор",
+  "hint": "1d8"
+ },
+ {
+  "id": "mace",
+  "name": "Булава",
+  "hint": "1d6"
+ },
+ {
+  "id": "glaive",
+  "name": "Глефа",
+  "hint": "1d10"
+ },
+ {
+  "id": "greatsword",
+  "name": "Двуручный меч",
+  "hint": "2d6"
+ },
+ {
+  "id": "lance",
+  "name": "Длинное копьё",
+  "hint": "1d10"
+ },
+ {
+  "id": "longbow",
+  "name": "Длинный лук",
+  "hint": "1d8"
+ },
+ {
+  "id": "longsword",
+  "name": "Длинный меч",
+  "hint": "1d8"
+ },
+ {
+  "id": "dart",
+  "name": "Дротик",
+  "hint": "1d4"
+ },
+ {
+  "id": "club",
+  "name": "Дубинка",
+  "hint": "1d4"
+ },
+ {
+  "id": "blowgun",
+  "name": "Духовая трубка",
+  "hint": "1"
+ },
+ {
+  "id": "dagger",
+  "name": "Кинжал",
+  "hint": "1d4"
+ },
+ {
+  "id": "whip",
+  "name": "Кнут",
+  "hint": "1d4"
+ },
+ {
+  "id": "spear",
+  "name": "Копьё",
+  "hint": "1d6"
+ },
+ {
+  "id": "shortbow",
+  "name": "Короткий лук",
+  "hint": "1d6"
+ },
+ {
+  "id": "shortsword",
+  "name": "Короткий меч",
+  "hint": "1d6"
+ },
+ {
+  "id": "light-crossbow",
+  "name": "Лёгкий арбалет",
+  "hint": "1d8"
+ },
+ {
+  "id": "light-hammer",
+  "name": "Лёгкий молот",
+  "hint": "1d4"
+ },
+ {
+  "id": "javelin",
+  "name": "Метательное копьё",
+  "hint": "1d6"
+ },
+ {
+  "id": "maul",
+  "name": "Молот",
+  "hint": "2d6"
+ },
+ {
+  "id": "morningstar",
+  "name": "Моргенштерн",
+  "hint": "1d8"
+ },
+ {
+  "id": "musket",
+  "name": "Мушкет",
+  "hint": "1d12"
+ },
+ {
+  "id": "greatclub",
+  "name": "Палица",
+  "hint": "1d8"
+ },
+ {
+  "id": "pike",
+  "name": "Пика",
+  "hint": "1d10"
+ },
+ {
+  "id": "pistol",
+  "name": "Пистоль",
+  "hint": "1d10"
+ },
+ {
+  "id": "sling",
+  "name": "Праща",
+  "hint": "1d4"
+ },
+ {
+  "id": "rapier",
+  "name": "Рапира",
+  "hint": "1d8"
+ },
+ {
+  "id": "hand-crossbow",
+  "name": "Ручной арбалет",
+  "hint": "1d6"
+ },
+ {
+  "id": "handaxe",
+  "name": "Ручной топор",
+  "hint": "1d6"
+ },
+ {
+  "id": "greataxe",
+  "name": "Секира",
+  "hint": "1d12"
+ },
+ {
+  "id": "sickle",
+  "name": "Серп",
+  "hint": "1d4"
+ },
+ {
+  "id": "scimitar",
+  "name": "Скимитар",
+  "hint": "1d6"
+ },
+ {
+  "id": "trident",
+  "name": "Трезубец",
+  "hint": "1d8"
+ },
+ {
+  "id": "heavy-crossbow",
+  "name": "Тяжёлый арбалет",
+  "hint": "1d10"
+ },
+ {
+  "id": "flail",
+  "name": "Цеп",
+  "hint": "1d8"
+ }
+]

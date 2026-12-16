@@ -125,6 +125,7 @@ impl Table {
                 asset,
                 width,
                 height,
+                still: None,
             },
         )?;
         let mut grid = self

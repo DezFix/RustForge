@@ -279,6 +279,15 @@ pub enum RpcCall {
         token: String,
         change: HpChange,
     },
+    Elevate {
+        actor: String,
+        token: String,
+        feet: u16,
+        flying: bool,
+    },
+    TokenEdited {
+        before: Box<Token>,
+    },
     InitiativeFormula {
         token: Box<Token>,
     },
@@ -306,6 +315,10 @@ pub enum RpcCall {
         entry: Box<ChatEntry>,
         button: String,
         tokens: Vec<String>,
+    },
+    AnswerPrompt {
+        actor: String,
+        option: String,
     },
     HeroCard {
         hero: Box<ActorRecord>,
@@ -362,24 +375,6 @@ pub enum RpcCall {
 }
 
 impl RpcCall {
-    /// Нужен ли вызову мир.
-    pub fn needs_world(&self) -> bool {
-        !matches!(
-            self,
-            Self::Info
-                | Self::IsCondition { .. }
-                | Self::TrapFires { .. }
-                | Self::HeroCard { .. }
-                | Self::MaskToken { .. }
-                | Self::MaskObject { .. }
-                | Self::CheckToken { .. }
-                | Self::Articles
-                | Self::Facets { .. }
-                | Self::WorldArticle { .. }
-                | Self::DefeatedFoe { .. }
-        )
-    }
-
     /// Меняет ли вызов мир (тогда модуль возвращает мир после вызова).
     pub fn changes_world(&self) -> bool {
         matches!(
@@ -392,7 +387,10 @@ impl RpcCall {
                 | Self::TrapSprung { .. }
                 | Self::TokenMoved { .. }
                 | Self::ChangeHp { .. }
+                | Self::Elevate { .. }
+                | Self::TokenEdited { .. }
                 | Self::ChatButton { .. }
+                | Self::AnswerPrompt { .. }
                 | Self::FinishRest { .. }
         )
     }

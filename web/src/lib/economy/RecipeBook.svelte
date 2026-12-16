@@ -97,7 +97,7 @@
       </div>
     {/each}
     <div class="row">
-      <button class="b gold" onclick={save} disabled={!editing.draft.name || !editing.draft.output || !editing.draft.tool || !(editing.draft.materialCost || editing.draft.materials?.length)}>Сохранить рецепт</button>
+      <button class="b primary" onclick={save} disabled={!editing.draft.name || !editing.draft.output || !editing.draft.tool || !(editing.draft.materialCost || editing.draft.materials?.length)}>Сохранить рецепт</button>
       <button class="b" onclick={() => (editing = undefined)}>Отмена</button>
     </div>
   {:else if recipe}
@@ -118,7 +118,7 @@
     </div>
     {#if reason}<span class="reason">{reason}</span>{/if}
     <div class="row">
-      <button class="b gold" disabled={!!reason} onclick={() => send({ kind: 'craft', hero: hero.id, recipe: recipe.id })}>Изготовить</button>
+      <button class="b primary" disabled={!!reason} onclick={() => send({ kind: 'craft', hero: hero.id, recipe: recipe.id })}>Изготовить</button>
       {#if master}
         <button class="b" onclick={() => edit()}>Новый рецепт</button>
         {#if !recipe.id.startsWith('srd-')}

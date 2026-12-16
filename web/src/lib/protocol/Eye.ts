@@ -11,4 +11,8 @@ darkvision: number, truesight: number,
 /**
  * Многоугольник видимости: x1, y1, x2, y2…
  */
-poly: Array<number>, };
+poly: Array<number>, 
+/**
+ * Чьи это глаза: клиент двигает обзор вместе с шагающим героем.
+ */
+token?: string, };

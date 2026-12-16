@@ -26,6 +26,12 @@ pub struct Recipe {
     /// Сколько существ прибавляет каждый круг ячейки выше базового.
     #[serde(default)]
     pub per_circle: u8,
+    /// На какие типы существ действует заклинание; пусто — на всех.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<crate::creature::CreatureType>,
+    /// На какие типы не действует («Воскрешение» — не на нежить).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<crate::creature::CreatureType>,
     /// Что решает, сработало ли заклинание на цели.
     #[serde(default)]
     pub check: Check,
@@ -131,6 +137,7 @@ pub enum Check {
 /// Эффект на цели.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
+#[allow(clippy::large_enum_variant)] // рецептов немного, и читаются они один раз
 pub enum Effect {
     /// Урон: кости заклинания (с ростом по кругу) или свои.
     Damage {
@@ -252,6 +259,10 @@ pub struct Mods {
     /// энергии»); выбранный вид пишется в эффект: `id:вид`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resist_choice: Vec<String>,
+    /// Помеха атакующим и иммунитет к состояниям — только против этих типов
+    /// существ; пусто — против всех («Защита от добра и зла»).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub against: Vec<crate::creature::CreatureType>,
     /// Любое лечение даёт максимум хитов («Маяк надежды»).
     #[serde(default)]
     pub max_heal: bool,
@@ -350,16 +361,6 @@ fn summons() -> &'static RwLock<BTreeMap<String, &'static crate::summons::Summon
 /// Правило призыва заклинания мастера.
 pub fn summon_rule(id: &str) -> Option<&'static crate::summons::SummonRule> {
     summons().read().ok()?.get(id).copied()
-}
-
-/// Забыть заклинание мастера (статья удалена).
-pub fn unregister(id: &str) {
-    if let Ok(mut map) = homebrew().write() {
-        map.remove(id);
-    }
-    if let Ok(mut map) = summons().write() {
-        map.remove(id);
-    }
 }
 
 /// Заклинание мастера по id.
@@ -516,6 +517,11 @@ pub fn condition_title(id: &str) -> String {
         "stunned" => "Ошеломлённый",
         "unconscious" => "Без сознания",
         "see-invisibility" => "Истинное зрение",
+        "command:approach" => "Подойди",
+        "command:drop" => "Брось",
+        "command:flee" => "Беги",
+        "command:grovel" => "Падай",
+        "command:halt" => "Стой",
         other => other,
     }
     .to_owned()

@@ -32,19 +32,30 @@ pub(super) fn apply(
     c: &Cast,
 ) -> R<String> {
     let mut parts = Vec::new();
+    if !kinds::reaches(w, notes, target, c.spell) {
+        return Ok(match c.recipe.check {
+            Check::Save { .. } => "успешный спасбросок".into(),
+            _ => "не действует".into(),
+        });
+    }
     let passed = match c.recipe.check {
         Check::None => false,
         Check::Save { ability, half: _ } => {
             let ability = ability
                 .or(c.spell.save)
                 .ok_or("У заклинания нет спасброска.")?;
-            let (ok, roll) = save(w, target, ability, c.dc)?;
-            parts.push(format!(
-                "спасбросок {} против СЛ {} · {}",
-                roll.map_or_else(|| "автопровал".into(), |r| r.to_string()),
-                c.dc,
-                if ok { "успех" } else { "провал" }
-            ));
+            let (ok, roll) = kinds::spell_save(w, c.caster, target, ability, c.dc, &c.spell.id)?;
+            parts.push(match (crate::creature::limited(&c.spell.id), ok) {
+                // Без чисел: иначе неподходящая цель выдала бы себя.
+                (true, true) => "успешный спасбросок".into(),
+                (true, false) => "провал".into(),
+                (false, _) => format!(
+                    "спасбросок {} против СЛ {} · {}",
+                    kinds::rolled(ok, roll),
+                    c.dc,
+                    if ok { "успех" } else { "провал" }
+                ),
+            });
             ok
         }
         Check::Attack => {
@@ -79,7 +90,22 @@ pub(super) fn apply(
     } else {
         crate::magic::duration_rounds(&c.spell.duration)
     };
-    let until = c.round.saturating_add(rounds.max(1));
+    if c.spell.id == "divine-word" {
+        if !passed {
+            let effect = kinds::divine_word(w, edits, notes, pos, c.caster, target, c.round);
+            parts.push(effect);
+        }
+        return Ok(parts.join(" · "));
+    }
+    // Срок концентрации зависит от ячейки: эффект держится столько же.
+    let focus = w
+        .find_token(&c.caster.id)
+        .filter(|_| c.spell.concentration)
+        .and_then(|at| {
+            let t = edits.tokens.get(&at).or_else(|| w.token(&c.caster.id))?;
+            Some(t.concentration.as_ref()?.until_round)
+        });
+    let until = focus.unwrap_or_else(|| c.round.saturating_add(rounds.max(1)));
     // Концентрационные эффекты снимаются вместе с концентрацией; прочие
     // помнят заклинателя для повторных спасбросков.
     let effect = |condition: &str| TimedEffect {
@@ -166,6 +192,10 @@ pub(super) fn apply(
                     _ => id.clone(),
                 };
                 let id = &id;
+                if kinds::warded_from(w, c.caster, target, id) {
+                    parts.push(format!("{}: защита", condition_title(id)));
+                    continue;
+                }
                 let t = edits.token(w, pos);
                 if id == "prone" {
                     if !t.conditions.iter().any(|x| x == "prone") {

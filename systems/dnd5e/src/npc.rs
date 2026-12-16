@@ -44,6 +44,10 @@ pub struct NpcGood {
 pub struct NpcSheet {
     #[serde(default)]
     pub ac: u8,
+    /// Тип существа; пусто — как у существа бестиария, иначе гуманоид.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub creature: Option<crate::creature::CreatureType>,
     #[serde(default)]
     pub attacks: Vec<NpcAttack>,
     /// Заклинания (id SRD или мира) — мастер творит их карточкой.
@@ -81,7 +85,12 @@ impl NpcSheet {
     pub fn of(t: &TokenTemplate) -> Option<Self> {
         let raw = serde_json::Value::Object(t.system.npc.data.0.clone());
         let mut s: Self = serde_json::from_value(raw).ok()?;
-        if s.ac == 0 && s.attacks.is_empty() && s.spells.is_empty() && !s.merchant {
+        if s.ac == 0
+            && s.attacks.is_empty()
+            && s.spells.is_empty()
+            && !s.merchant
+            && s.creature.is_none()
+        {
             return None;
         }
         s.ac = if s.ac == 0 { 10 } else { s.ac.min(30) };

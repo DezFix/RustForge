@@ -124,6 +124,8 @@ fn place(
                 stat: None,
                 vision: None,
                 template: None,
+                aura: None,
+                facing: None,
             },
         },
     );

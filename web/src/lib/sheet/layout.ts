@@ -185,4 +185,6 @@ export interface SheetCtx {
   item?: SheetLayout
   acts: SheetAct[]
   onAct?: (a: SheetAct) => void
+  /** Кнопки карточки предмета от стола (лавка открыта рядом — «Продать»). */
+  itemActs?: (row: { id: string }) => { label: string; run: () => void }[]
 }

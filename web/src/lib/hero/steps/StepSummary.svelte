@@ -43,29 +43,29 @@
 
 <div class="acts">
   {#if c.draft}
-    <button class="b gold big" disabled={issues.length > 0} onclick={() => actions.link.send({ type: 'finishCharacter', id: c.id })}>
+    <button class="b primary big" disabled={issues.length > 0} onclick={() => actions.link.send({ type: 'finishCharacter', id: c.id })}>
       <Icon name="check" size={17} />Герой готов
     </button>
     <button class="b" onclick={() => actions.link.send({ type: 'rerollCharacter', id: c.id })} title="Собрать другого случайного героя">
       <Icon name="refresh" size={16} />Перегенерировать
     </button>
   {:else}
-    <button class="b gold big" onclick={onSheet}><Icon name="scroll" size={17} />Открыть лист</button>
+    <button class="b primary big" onclick={onSheet}><Icon name="scroll" size={17} />Открыть лист</button>
   {/if}
   <button class="b" onclick={() => actions.export(c)}><Icon name="download" size={16} />Экспорт JSON</button>
 </div>
 
 <style>
-  .todo ul { margin: 0; padding-left: 20px; font: 15px/1.7 var(--serif); }
+  .todo ul { margin: 0; padding-left: 20px; font: 14px/1.7 var(--sans); }
   .lnk { background: none; border: 0; padding: 0; color: var(--brass-hi); cursor: pointer; font: inherit; border-bottom: 1px dotted var(--brass-lo); }
-  .ready { display: flex; align-items: center; gap: 8px; color: #a8e0b0; font: 17px var(--serif); }
+  .ready { display: flex; align-items: center; gap: 8px; color: #a8e0b0; font: 16px var(--sans); }
   .sum { margin-top: 18px; }
   .abil { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; max-width: 620px; }
   .abil div { display: flex; flex-direction: column; align-items: center; padding: 8px 0; border: 1px solid var(--seam2); border-radius: 4px; background: #0f0e0d; }
-  .rub2 { font: 12px var(--serif); letter-spacing: .1em; color: var(--muted); }
+  .rub2 { font: 12px var(--sans); color: var(--muted); }
   .abil b { font: 26px var(--serif); font-weight: normal; }
   .m { color: var(--brass-hi); font: 14px var(--serif); }
-  dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 16px; font: 15px/1.5 var(--serif); margin: 18px 0 0; }
+  dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 16px; font: 14px/1.5 var(--sans); margin: 18px 0 0; }
   dt { color: var(--brass-hi); letter-spacing: .06em; }
   dd { margin: 0; }
   .acts { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }

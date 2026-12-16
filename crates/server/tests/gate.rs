@@ -142,6 +142,8 @@ async fn join_play_and_reconnect() {
         image: None,
         vision: None,
         template: None,
+        aura: None,
+        facing: None,
     };
     table.act(
         MASTER_ID,

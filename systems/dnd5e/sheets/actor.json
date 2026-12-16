@@ -59,7 +59,7 @@
   {
    "kind": "value",
    "label": "Спасброски от смерти",
-   "value": "✓ {sheet.hp.deathSuccesses}/3 · ✗ {sheet.hp.deathFailures}/3",
+   "value": "к20",
    "when": "!derived.hp",
    "click": {
     "type": "sheetRoll",
@@ -71,6 +71,24 @@
      "kind": "public"
     }
    }
+  },
+  {
+   "kind": "marks",
+   "label": "Успехи",
+   "path": "hp.deathSuccesses",
+   "max": 3,
+   "tone": "good",
+   "master": true,
+   "when": "!derived.hp"
+  },
+  {
+   "kind": "marks",
+   "label": "Провалы",
+   "path": "hp.deathFailures",
+   "max": 3,
+   "tone": "bad",
+   "master": true,
+   "when": "!derived.hp"
   },
   {
    "kind": "value",
@@ -434,7 +452,7 @@
        "when": "row.slot=cloak&row.equipped"
       }
      ],
-     "tally": "",
+     "tally": "Настройка {derived.attuned} / 3",
      "buttons": [
       {
        "label": "Использовать",
@@ -572,7 +590,7 @@
       "action": {
        "kind": "transfer",
        "item": "$row.id",
-       "quantity": 1,
+       "quantity": "$quantity",
        "to": "$to"
       }
      },

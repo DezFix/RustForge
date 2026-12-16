@@ -137,7 +137,7 @@
     {/if}
     <span class="sp"></span>
     <button class="b" onclick={onCancel}>Отмена</button>
-    <button class="b gold" disabled={!d.title.trim()} onclick={() => onSave({ ...d })}><Icon name="check" size={15} />Сохранить</button>
+    <button class="b primary" disabled={!d.title.trim()} onclick={() => onSave({ ...d })}><Icon name="check" size={15} />Сохранить</button>
   </div>
 </div>
 
@@ -147,11 +147,11 @@
   .row.end { align-items: center; }
   .grow { flex: 1; }
   .big { height: 40px; font: 20px var(--serif); }
-  .vis { display: flex; align-items: center; gap: 6px; font: 14px var(--serif); color: var(--text); height: 34px; white-space: nowrap; }
+  .vis { display: flex; align-items: center; gap: 6px; font: 13px var(--sans); color: var(--text); height: 34px; white-space: nowrap; }
   .tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
   .pick { width: auto; max-width: 220px; height: 30px; }
   .pages { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
-  .pages button:not(.b) { background: none; border: 0; border-bottom: 3px solid transparent; padding: 4px 10px; color: var(--muted); font: 14px var(--serif); cursor: pointer; }
+  .pages button:not(.b) { background: none; border: 0; border-bottom: 3px solid transparent; padding: 4px 10px; color: var(--muted); font: 13px var(--sans); cursor: pointer; }
   .pages button.on { color: var(--text); border-bottom-color: var(--brass); }
   .pages button.secret { font-style: italic; }
   .split { flex: 1; min-height: 120px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

@@ -18,6 +18,7 @@ pub mod hero;
 pub mod mechanism;
 pub mod media;
 pub mod progress;
+pub mod safety;
 pub mod settings;
 pub mod sheet;
 pub mod tables;
@@ -27,9 +28,6 @@ pub mod wiki;
 
 pub use actor::{Actor, ActorRecord, Item, ItemRecord, SystemData};
 pub use hero::{HeroSummary, Portrait};
-
-/// Версия протокола; меняется при несовместимых изменениях сообщений.
-pub const PROTOCOL_VERSION: u32 = 9;
 
 /// Максимальная длина имени игрока (в символах).
 pub const MAX_NAME_LEN: usize = 32;
@@ -205,6 +203,18 @@ pub enum ClientMsg {
     /// Пауза игры (мастер): игроки не двигают токены и не действуют.
     SetPaused {
         paused: bool,
+    },
+    /// Макрос: намерения по порядку до первого отказа. Каждое проверяется
+    /// как обычное нажатие.
+    Macro {
+        name: String,
+        steps: Vec<ClientMsg>,
+    },
+    /// X-карта: попросить остановить сцену. Мастер не узнает, кто просит.
+    XCard,
+    /// «Границы и вуали»: добавить тему может каждый, без имени.
+    Boundary {
+        action: safety::BoundaryAction,
     },
     ToggleDoor {
         id: String,
@@ -458,6 +468,17 @@ pub enum ClientMsg {
         condition: String,
         on: bool,
     },
+    /// Поднять или опустить токен. Кому это можно и чего стоит, решает система.
+    SetElevation {
+        id: String,
+        feet: u16,
+        flying: bool,
+    },
+    /// Повернуть токен (градусы от «вверх» по часовой стрелке). Только вид.
+    TurnToken {
+        id: String,
+        facing: u16,
+    },
     /// Кнопка под записью летописи: ядро проверяет, кому она доступна, и
     /// передаёт системе вместе с выбранными целями.
     ChatButton {
@@ -465,6 +486,11 @@ pub enum ClientMsg {
         button: String,
         #[serde(default)]
         tokens: Vec<String>,
+    },
+    /// Решить, использовать ли реакцию; `option` — id кнопки или `pass`.
+    AnswerPrompt {
+        id: String,
+        option: String,
     },
     /// Шаблон области заклинания на карте (видят все на сцене); `None` — убрать.
     AreaTemplate {
@@ -552,6 +578,11 @@ pub enum ServerMsg {
     /// Полное состояние стола глазами получателя (после входа).
     Snapshot {
         table: Box<TableView>,
+    },
+    /// Активная сцена глазами героя, в которого вселился мастер (только мастеру);
+    /// `None` — мастер вышел из героя или токена героя на сцене нет.
+    Eyes {
+        content: Option<Box<SceneContent>>,
     },
     /// Игроков перевели на другую сцену: её содержимое целиком.
     SceneSwitch {
@@ -690,6 +721,10 @@ pub enum ServerMsg {
     Movement {
         movement: Option<combat::MovementView>,
     },
+    /// Нужно решить, использовать ли реакцию (`None` — решение принято).
+    CombatPrompt {
+        prompt: Option<combat::CombatPrompt>,
+    },
     /// Шаблон области заклинания другого участника.
     AreaTemplate {
         by: String,
@@ -736,6 +771,12 @@ pub enum ServerMsg {
     /// Мастер поставил игру на паузу или снял её.
     Paused {
         paused: bool,
+    },
+    /// Кто-то из игроков просит остановить сцену (мастеру, без имени).
+    XCard,
+    /// «Границы и вуали» изменились.
+    Boundaries {
+        boundaries: Vec<safety::Boundary>,
     },
     /// Намерение отклонено (нет прав, ошибка в формуле…).
     Denied {
@@ -846,6 +887,10 @@ pub struct TableView {
     pub paused: bool,
     /// Сцена, которую показывает клиент (у игрока — всегда активная).
     pub content: SceneContent,
+    /// Активная сцена глазами героя, в которого вселился мастер (игрокам — `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub eyes: Option<Box<SceneContent>>,
     /// Заметки мастера на этой сцене (игрокам — всегда пусто).
     pub notes: Vec<Note>,
     /// Кампании и сцены (игрокам — `None`).
@@ -863,6 +908,10 @@ pub struct TableView {
     /// Бой на столе (игрокам — без скрытых токенов).
     pub combat: Option<combat::CombatView>,
     pub movement: Option<combat::MovementView>,
+    /// Реакция, которую сейчас решает получатель.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub prompt: Option<combat::CombatPrompt>,
     /// Иллюстрации монстров из медиатеки мира, по id существа.
     #[serde(default)]
     #[ts(type = "Record<string, string>")]
@@ -885,6 +934,9 @@ pub struct TableView {
     /// Параметры мира.
     #[serde(default)]
     pub settings: settings::SettingValues,
+    /// «Границы и вуали» стола.
+    #[serde(default)]
+    pub boundaries: Vec<safety::Boundary>,
     /// Медиатека мира (игрокам — `None`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -1056,6 +1108,17 @@ pub struct MapImage {
     pub asset: String,
     pub width: u32,
     pub height: u32,
+    /// Неподвижный кадр видеокарты: под туманом игроки видят его.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub still: Option<String>,
+}
+
+impl MapImage {
+    /// Картинка карты: у видео — его кадр.
+    pub fn picture(&self) -> &str {
+        self.still.as_deref().unwrap_or(&self.asset)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -1214,7 +1277,30 @@ pub struct Token {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub vision: Option<vision::TokenVision>,
+    /// Высота над полом, футы.
+    #[serde(default, skip_serializing_if = "is_ground")]
+    #[ts(optional, as = "Option<u16>")]
+    pub elevation: u16,
+    /// Держится в воздухе сам (а не стоит на крыше или балконе).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub flying: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub aura: Option<TokenAura>,
+    /// Куда смотрит токен, градусы по часовой стрелке от «вверх»;
+    /// `None` — направление не показывается.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub facing: Option<u16>,
 }
+
+fn is_ground(feet: &u16) -> bool {
+    *feet == 0
+}
+
+/// Самая большая высота токена, футы.
+pub const MAX_ELEVATION: u16 = 1000;
 
 impl Token {
     /// Значение ресурса системы на токене.
@@ -1233,6 +1319,18 @@ impl Token {
             }
         }
     }
+}
+
+/// Круг вокруг токена: аура, радиус света героя, зона угрозы.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TokenAura {
+    /// Радиус от края токена, футы.
+    pub feet: u16,
+    pub color: String,
+    /// Видят все; иначе только мастер, игрокам аура не отправляется.
+    pub public: bool,
 }
 
 /// Поля токена, которые задаёт мастер при создании и правке.
@@ -1270,6 +1368,12 @@ pub struct TokenDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub template: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub aura: Option<TokenAura>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub facing: Option<u16>,
 }
 
 /// Картинка-объект на сцене (мебель, декор); координаты — пиксели сцены.

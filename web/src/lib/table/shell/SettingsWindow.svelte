@@ -1,16 +1,18 @@
 <!-- «Параметры» (макет foundry.html): разделы ядра и системы.
      Меняет мастер; игрок видит значения. -->
 <script lang="ts">
+  import { confirmAction } from '../../ui/ask.svelte'
   import type { TableLink, TableState } from '../state.svelte'
 
-  let { table, link }: { table: TableState; link: TableLink } = $props()
+  let { table, link, onBoundaries }: { table: TableState; link: TableLink; onBoundaries: () => void } = $props()
 
   const isMaster = $derived(!!table.me?.isMaster)
   /** Параметр ядра: подпись, вид и границы (сервер проверяет их же). */
-  interface Def { key: string; label: string; type: 'bool' | 'number'; default: boolean | number; min?: number; max?: number }
+  interface Def { key: string; label: string; type: 'bool' | 'number'; default: boolean | number; min?: number; max?: number; step?: number }
   const TABLE: Def[] = [
     { key: 'tokenNames', label: 'Имена под токенами на карте', type: 'bool', default: true },
     { key: 'playerDrawing', label: 'Игроки могут рисовать на карте', type: 'bool', default: true },
+    { key: 'reactionSeconds', label: 'Время на реакцию, с (0 — ждать без таймера)', type: 'number', default: 20, min: 0, max: 300, step: 5 },
   ]
   const EFFECTS: Def[] = [
     { key: 'weatherDensity', label: 'Плотность осадков', type: 'number', default: 1, min: 0.25, max: 2 },
@@ -21,6 +23,10 @@
 
   function set(key: string, value: unknown) {
     link.send({ type: 'setSetting', scope: 'core', key, value })
+  }
+  async function clearPlayers() {
+    if (await confirmAction('Убрать из списка всех игроков не в сети? Их герои станут свободными.', 'Убрать'))
+      link.send({ type: 'clearPlayers' })
   }
   function setNumber(s: Def, raw: string) {
     const v = Number(raw)
@@ -34,7 +40,7 @@
   {#if s.type === 'bool'}
     <label class="row"><input type="checkbox" checked={!!v} disabled={!isMaster} onchange={(e) => set(s.key, e.currentTarget.checked)} />{s.label}</label>
   {:else}
-    <label class="row">{s.label}<input class="f num" type="number" step="0.25" min={s.min} max={s.max} value={v as number} disabled={!isMaster}
+    <label class="row">{s.label}<input class="f num" type="number" step={s.step ?? 0.25} min={s.min} max={s.max} value={v as number} disabled={!isMaster}
       onchange={(e) => setNumber(s, e.currentTarget.value)} /></label>
   {/if}
 {/snippet}
@@ -47,13 +53,16 @@
     {/each}
     {#if !table.roster.length}<p class="dim">Никто ещё не подключался.</p>{/if}
     <button class="b sm" disabled={!table.roster.some((p) => !p.online)}
-      onclick={() => { if (confirm('Убрать из списка всех игроков не в сети? Их герои станут свободными.')) link.send({ type: 'clearPlayers' }) }}>
+      onclick={clearPlayers}>
       Убрать игроков не в сети
     </button>
   {/if}
 
   <h4>Правила стола</h4>
   {#each TABLE as s (s.key)}{@render field(s)}{/each}
+
+  <h4>Безопасность</h4>
+  <div class="row"><button class="b sm" onclick={onBoundaries}>Границы и вуали</button>{#if table.boundaries.length}<span class="dim">тем: {table.boundaries.length}</span>{/if}</div>
 
   <h4>Эффекты на карте</h4>
   {#each EFFECTS as s (s.key)}{@render field(s)}{/each}

@@ -17,13 +17,13 @@
   import { AMBIENT_PREFIX, ambientTracks } from './ambient'
 
   let { scene, lights, walls, link, tab = $bindable('weather'), selectedSource = $bindable(''), only,
-    onClose, onLight, onWall, onChange, onAudio, onPlace, onPreview, previewId,
+    onLight, onWall, onChange, onAudio, onPlace, onPreview, previewId,
     roster, reports, media, onMedia, onUploaded }: {
     scene: Scene; lights: Light[]; walls: Wall[]; link: TableLink
     tab?: 'weather' | 'sound' | 'light'; selectedSource?: string
     /** `sound` — только звук (вкладка «Звук»), `scene` — погода, свет и двери (окно «Атмосфера»). */
     only?: 'sound' | 'scene'
-    onClose: () => void; onLight: (light: Light, patch: Partial<Light>) => void
+    onLight: (light: Light, patch: Partial<Light>) => void
     onWall: (wall: Wall, patch: Partial<Wall>) => void
     onChange: (change: Partial<Atmosphere>, darkness?: number) => void
     onAudio: (action: AudioAction) => void
@@ -286,10 +286,10 @@
   .atmo { display: grid; gap: 9px; padding: 10px 12px; }
   h4, .switch, .row, .line, .field { display: flex; align-items: center; gap: 7px; }
   h4, .field { justify-content: space-between; }
-  h4 { font: 16px var(--serif); color: var(--brass-hi); margin-top: 6px; }
+  h4 { font: 15px var(--sans); color: var(--brass-hi); margin-top: 6px; }
   .switch, .row { flex-wrap: wrap; }
   .switch .b { flex: 1; }
-  .line span { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 15px var(--serif); }
+  .line span { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 14px var(--sans); }
   .line i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
   .field, .row label { font-size: 13px; color: var(--muted); }
   .field select { width: min(190px, 55%); }
@@ -297,7 +297,7 @@
   .row input[type=range] { width: 78px; vertical-align: middle; }
   input[type=color] { background: none; border: 1px solid var(--seam2); cursor: pointer; }
   .num { width: 104px; }
-  .upload { display: grid; gap: 7px; font: 14px var(--serif); color: var(--brass-hi); }
+  .upload { display: grid; gap: 7px; font: 13px var(--sans); color: var(--brass-hi); }
   .more summary { cursor: pointer; color: var(--dim); font-size: 13px; }
   .more[open] { display: grid; gap: 6px; }
   .srcedit { display: grid; gap: 7px; border: 1px solid var(--brass); border-radius: 5px; padding: 8px; }

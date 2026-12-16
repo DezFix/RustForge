@@ -3,6 +3,7 @@
      и вкладки «Карта», «Лист», «Действия», «Чат», «Ещё». -->
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import { askStop } from './safety'
   import Icon, { type IconName } from '../../ui/Icon.svelte'
   import type { TableLink, TableState } from '../state.svelte'
   import type { Play } from './play.svelte'
@@ -45,6 +46,7 @@
 <div class="pbar">
   <b>{hero?.name || table.me?.name || 'Игрок'}</b>
   {#if hp}<span class="num">{hp.current} / {hp.max}</span>{/if}
+  <button class="x" onclick={() => askStop(table, link)} aria-label="X-карта: попросить остановить сцену">X</button>
 </div>
 {#if hp}<div class="hpwrap"><div class="hp"><i style:width="{Math.max(0, Math.min(100, (hp.current / hp.max) * 100))}%"></i></div></div>{/if}
 
@@ -78,6 +80,7 @@
 </nav>
 
 <style>
+  .x { flex: none; width: 26px; height: 22px; padding: 0; border: 1px solid #b0402e; border-radius: 5px; background: #5a1d14; color: #ffe0d6; font: 700 14px var(--serif); cursor: pointer; }
   .pbar { position: absolute; left: 0; right: 0; top: 0; z-index: 40; display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; background: #000c; border-bottom: 1px solid var(--line); }
   .pbar b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .num { font-size: 12px; color: var(--muted); }

@@ -42,6 +42,8 @@ export function clear(root: Container) {
 export interface BoardCtx {
   /** Сторона клетки в пикселях сцены. */
   cell(): number
+  /** Футов в клетке. */
+  feet(): number
   /** Масштаб мира (для толщины линий в экранных пикселях). */
   scale(): number
   editing(): boolean

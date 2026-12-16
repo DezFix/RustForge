@@ -2,13 +2,11 @@
    Визуальный язык — раскладка и вид Foundry (docs/mockup/foundry.html):
    тёмная нейтральная оболочка, оранжевый акцент, золотистые заголовки;
    «бумажные» сущности (лист, журнал) — светлая бумага.
-   Имена переменных остались с прошлых этапов (--leather, --brass…),
+   Имена переменных остались с прошлых этапов (--brass, --seam…),
    значения у них теперь нейтральные.
    ========================================================================== */
 :root {
   --ink: #0b0a09;
-  --leather: #1b1a19;
-  --leather2: #232120;
   --seam: #3a3633;
   --seam2: #4a4542;
   --brass: #c9aa71;
@@ -18,7 +16,6 @@
   --muted: #9d958d;
   --dim: #6f6862;
   --ember: #ff6400;
-  --blood: #a3291f;
   --blood-hi: #d24a3a;
   --life: #6fbf7a;
   --cyan: #5a8fd6;
@@ -38,8 +35,6 @@
   --serif: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
   --sans: 'Signika', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --mono: Consolas, 'SF Mono', monospace;
-  --noise: none;
-  --parchtex: none;
 
   color-scheme: dark;
   font: 14px/1.4 var(--sans);
@@ -68,8 +63,8 @@ button { font: inherit; color: inherit; }
 .b:hover:not(:disabled) { border-color: var(--line-hi); }
 .b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .b:disabled { opacity: .45; cursor: default; }
-.b.gold, .b.primary { border-color: var(--accent); color: #fff; }
-.b.gold:hover:not(:disabled), .b.primary:hover:not(:disabled) { background: #ff640022; border-color: var(--accent); }
+.b.primary { border-color: var(--accent); color: #fff; }
+.b.primary:hover:not(:disabled) { background: #ff640022; border-color: var(--accent); }
 .b.ember { background: #4a1c10; border-color: var(--bad); color: #ffe0d6; }
 .b.ghost { background: none; border-color: transparent; color: var(--muted); }
 .b.ghost:hover:not(:disabled) { color: var(--text); border-color: var(--line); }
@@ -123,12 +118,14 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
 .med.sm { width: 30px; height: 30px; font-size: 13px; }
 
 /* ---------- в сети ---------- */
-.candle, .online-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ok); box-shadow: 0 0 6px var(--ok); display: inline-block; }
+.online-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ok); box-shadow: 0 0 6px var(--ok); display: inline-block; }
+
+/* Сюда можно бросить предмет: передать герою, продать лавке. */
+.bag-over { outline: 2px dashed var(--accent); outline-offset: -2px; background: #ff640014; }
 
 /* ---------- бумага (лист, журнал, статья) ---------- */
 .parch { background: var(--paper); color: var(--pink); }
 .rule { height: 2px; margin: 8px 0; background: #b29a6e; }
-.rub { color: var(--rubric); font-family: var(--serif); letter-spacing: .04em; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -157,8 +154,8 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
 .chip:disabled { opacity: .4; cursor: default; }
 .hint { font: 13px/1.45 var(--sans); color: var(--muted); }
 .sect { font: 600 12px var(--sans); text-transform: uppercase; letter-spacing: .6px; color: var(--brass); margin: 18px 0 6px; }
-.clk { color: var(--rubric); cursor: pointer; border-bottom: 1px dotted var(--rubric); }
-.clk:hover { color: #c0281c; }
+.clk { color: var(--brass-hi); cursor: pointer; border-bottom: 1px dotted var(--brass); }
+.clk:hover { color: #fff; }
 
 /* ---------- стол (раскладка Foundry) ---------- */
 .vtt { background: var(--ink); color: var(--text); font: 14px/1.35 var(--sans); }

@@ -18,6 +18,17 @@ use crate::{ASSETS_DIR, DB_FILE, Store, is_safe_asset_name};
 const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
 pub const MAX_ARCHIVE_SIZE: u64 = MAX_UNPACKED + 64 * 1024 * 1024;
 const CAMPAIGN_ARCHIVE: &str = "campaign_archive";
+/// Подписи медиатеки: в архив кампании идут только подписи её файлов.
+const META_MEDIA: &str = "media";
+/// Настройки, которые относятся к миру целиком и в архив кампании не идут.
+const WORLD_ONLY: [&str; 6] = [
+    "name",
+    "active_scene",
+    "combat",
+    "world_picture",
+    META_MEDIA,
+    CAMPAIGN_ARCHIVE,
+];
 
 /// Собрать картинки и звуки, на которые ссылается запись: любая строка,
 /// совпадающая с именем файла в папке мира. Так архив не зависит от того,
@@ -71,8 +82,14 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
         .find(|campaign| campaign.id == id)
         .context("такой кампании нет")?;
     let tmp = tempfile::tempdir_in(parent(dest))?;
-    let copy = Store::open(tmp.path())?;
+    let copy = Store::open_briefly(tmp.path())?;
     let tx = copy.conn.unchecked_transaction()?;
+    // Система мира, параметры и домашние правила.
+    for (key, value) in store.metas()? {
+        if !WORLD_ONLY.contains(&key.as_str()) {
+            copy.set_meta(&key, &value)?;
+        }
+    }
     copy.set_meta("name", &campaign.name)?;
     copy.set_meta(CAMPAIGN_ARCHIVE, id)?;
     copy.save_campaign(&campaign)?;
@@ -88,6 +105,7 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
         }
         if let Some(map) = &scene.map {
             assets.insert(map.asset.clone());
+            assets.extend(map.still.clone());
         }
         if let Some(audio) = &scene.audio {
             assets.extend(
@@ -130,7 +148,11 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
         for drawing in store.drawings(&scene.id)? {
             copy.save_drawing(&scene.id, &drawing)?;
         }
+        for mechanism in store.mechanisms(&scene.id)? {
+            copy.save_mechanism(&scene.id, &mechanism)?;
+        }
         copy.save_fog(&scene.id, &store.fog(&scene.id)?)?;
+        copy.save_explored(&scene.id, &store.explored(&scene.id)?)?;
     }
     if let Some(scene) = chosen {
         copy.set_meta("active_scene", &scene)?;
@@ -175,8 +197,8 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
             copy.save_recipe(id, &recipe)?;
         }
     }
-    if let Some(active) = store.meta("economy_active")? {
-        copy.set_meta("economy_active", &active)?;
+    if let Some(media) = store.meta(META_MEDIA)? {
+        copy.set_meta(META_MEDIA, &media_of(&media, &assets))?;
     }
     tx.commit()?;
 
@@ -186,6 +208,18 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
         }
     }
     export_world(&copy, dest)
+}
+
+/// Подписи медиатеки только для файлов `assets`.
+fn media_of(json: &str, assets: &HashSet<String>) -> String {
+    let mut media: Value = serde_json::from_str(json).unwrap_or_default();
+    if let Some(files) = media.get_mut("files").and_then(Value::as_object_mut) {
+        files.retain(|asset, _| assets.contains(asset));
+    }
+    if let Some(removed) = media.get_mut("removed").and_then(Value::as_array_mut) {
+        removed.retain(|asset| asset.as_str().is_some_and(|a| assets.contains(a)));
+    }
+    media.to_string()
 }
 
 fn write_zip(db: &Path, assets: &Path, dest: &Path) -> Result<()> {
@@ -269,7 +303,7 @@ pub fn import_world(archive: &Path, dest: &Path) -> Result<()> {
         }
     }
     {
-        let store = Store::open(&dir).context("база мира в архиве повреждена")?;
+        let store = Store::open_briefly(&dir).context("база мира в архиве повреждена")?;
         if let Some(id) = store.meta(CAMPAIGN_ARCHIVE)? {
             let mut campaign = store
                 .campaigns()?
@@ -319,6 +353,7 @@ mod tests {
     use super::*;
     use crate::tests::{scene, token};
     use crate::{StoredPlayer, WorldArticle};
+    use rustforge_protocol::mechanism::{Mechanism, MechanismKind};
     use rustforge_protocol::wiki::{WikiDraft, WikiSection};
     use rustforge_protocol::{Campaign, MapImage, Note};
 
@@ -380,6 +415,7 @@ mod tests {
             asset: image.clone(),
             width: 50,
             height: 50,
+            still: None,
         });
         let mut mountains = scene("s2");
         mountains.campaign_id = "b".into();
@@ -387,11 +423,39 @@ mod tests {
             asset: unrelated.clone(),
             width: 60,
             height: 60,
+            still: None,
         });
         store.save_scene(&shore).unwrap();
         store.save_scene(&mountains).unwrap();
         store.set_meta("active_scene", "s2").unwrap();
         store.save_fog("s1", &[[1, 2]]).unwrap();
+        store.save_explored("s1", &[[3, 4]]).unwrap();
+        for (key, value) in [
+            ("system_id", "d6"),
+            ("level_after_long_rest", "1"),
+            ("combat", "{}"),
+        ] {
+            store.set_meta(key, value).unwrap();
+        }
+        let labels = serde_json::json!({
+            "folders": ["Карты"],
+            "files": {
+                (image.clone()): { "name": "Берег", "folder": "Карты" },
+                (unrelated.clone()): { "name": "Горы", "folder": "Карты" },
+            },
+        });
+        store.set_meta("media", &labels.to_string()).unwrap();
+        let lever = Mechanism {
+            id: "m1".into(),
+            kind: MechanismKind::Lever,
+            col: 1,
+            row: 2,
+            label: "Рычаг у ворот".into(),
+            on: false,
+            hidden: false,
+            links: Vec::new(),
+        };
+        store.save_mechanism("s1", &lever).unwrap();
         let mut owned = token("t1", 3);
         owned.owner = Some("p1".into());
         owned.character = Some("h1".into());
@@ -451,6 +515,17 @@ mod tests {
         assert_eq!(scenes[0].campaign_id, campaigns[0].id);
         assert_eq!(first.meta("active_scene").unwrap().as_deref(), Some("s1"));
         assert_eq!(first.fog("s1").unwrap(), [[1, 2]]);
+        assert_eq!(first.explored("s1").unwrap(), [[3, 4]]);
+        assert_eq!(first.mechanisms("s1").unwrap(), [lever]);
+        assert_eq!(first.meta("system_id").unwrap().as_deref(), Some("d6"));
+        assert_eq!(
+            first.meta("level_after_long_rest").unwrap().as_deref(),
+            Some("1")
+        );
+        assert_eq!(first.meta("combat").unwrap(), None);
+        let media: Value = serde_json::from_str(&first.meta("media").unwrap().unwrap()).unwrap();
+        let files = media["files"].as_object().unwrap();
+        assert_eq!(files.keys().collect::<Vec<_>>(), [&image]);
         assert_eq!(first.notes("s1").unwrap(), [note]);
         assert_eq!(first.articles().unwrap(), [article]);
         assert_eq!(

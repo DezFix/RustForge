@@ -6,6 +6,7 @@ import type { TableView } from '../protocol/TableView'
 import { MasterActions } from '../table/actions'
 import { History } from '../table/history.svelte'
 import { TableState, type TableLink } from '../table/state.svelte'
+import { isVideo, videoStill } from '../table/media/media'
 import type { MasterCtl } from '../table/TableScreen.svelte'
 
 /** Файлы карт Universal VTT: картинка, сетка, стены, двери и свет одним файлом. */
@@ -31,8 +32,15 @@ export function openMasterTable(): MasterTable {
       const cached = media.get(asset)
       if (cached) return cached
       const bytes = await backend.invoke<ArrayBuffer>('media', { name: asset })
-      const url = URL.createObjectURL(new Blob([bytes]))
+      const url = URL.createObjectURL(new Blob([bytes], isVideo(asset) ? { type: asset.endsWith('.mp4') ? 'video/mp4' : 'video/webm' } : undefined))
       media.set(asset, url)
+      // Карта под туманом (обзор глазами героя) меняется с каждым шагом:
+      // держим только последние, остальные картинки — навсегда.
+      const fog = [...media.keys()].filter((name) => name.startsWith('fog.'))
+      for (const old of fog.slice(0, -3)) {
+        URL.revokeObjectURL(media.get(old)!)
+        media.delete(old)
+      }
       return url
     },
     async uploadImage(blob, ext) {
@@ -89,11 +97,29 @@ export function openMasterTable(): MasterTable {
       viewing = sceneId
       void resync()
     },
-    resync() {
-      void resync()
-    },
     async upload(file, sceneId) {
       const ext = file.name.split('.').pop()?.toLowerCase() ?? 'png'
+      if (isVideo(file.name)) {
+        if (file.size > 100 * 1024 * 1024) {
+          table.flash('Видео больше 100 МБ.')
+          return null
+        }
+        const src = URL.createObjectURL(file)
+        try {
+          const still = await link.uploadImage?.(await videoStill(src), 'jpg')
+          if (!still) return null
+          const map = await backend.invoke<MapImage>('upload_video', new Uint8Array(await file.arrayBuffer()), { headers: { 'x-still': still } })
+          link.send({ type: 'media', action: { kind: 'still', asset: map.asset, still } })
+          if (sceneId) link.send({ type: 'media', action: { kind: 'useAsMap', asset: map.asset, scene: sceneId } })
+          history.touch()
+          return map
+        } catch (e) {
+          table.flash(e instanceof Error ? e.message : String(e))
+          return null
+        } finally {
+          URL.revokeObjectURL(src)
+        }
+      }
       const bytes = new Uint8Array(await file.arrayBuffer())
       const headers: Record<string, string> = { 'x-ext': ext }
       if (sceneId) headers['x-scene'] = sceneId

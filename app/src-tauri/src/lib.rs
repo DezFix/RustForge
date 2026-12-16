@@ -30,6 +30,7 @@ pub fn run() {
             table::upload_image,
             table::import_uvtt,
             table::upload_sound,
+            table::upload_video,
             table::media,
             worlds::worlds_list,
             worlds::storage_info,

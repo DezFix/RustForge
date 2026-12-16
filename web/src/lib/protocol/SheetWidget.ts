@@ -22,7 +22,23 @@ used: string,
 /**
  * Путь к наибольшему.
  */
-max: string, } | { "kind": "list", 
+max: string, } | { "kind": "marks", label: string, 
+/**
+ * Путь к числу отметок (от `data`).
+ */
+path: string, 
+/**
+ * Сколько отметок всего.
+ */
+max: number, 
+/**
+ * Цвет: `good` (зелёный) или `bad` (красный).
+ */
+tone: string, 
+/**
+ * Править может только мастер.
+ */
+master: boolean, when: string, } | { "kind": "list", 
 /**
  * Путь к массиву.
  */

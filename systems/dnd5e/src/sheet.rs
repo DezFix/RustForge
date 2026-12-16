@@ -97,6 +97,11 @@ pub struct Sheet {
     /// Опыта хватает, но уровень повышается только после долгого отдыха.
     #[serde(default)]
     pub level_ready: bool,
+    /// Уже брошенная кость хитов следующего уровня: перебросить или заменить
+    /// её средним нельзя, даже закрыв окно прокачки.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub level_hp: Option<u8>,
     pub resources_spent: std::collections::BTreeMap<String, u8>,
     pub details: Details,
     /// Шаг конструктора, на котором остановились (1–9).
@@ -140,6 +145,7 @@ impl Default for Sheet {
             inspiration: false,
             xp: 0,
             level_ready: false,
+            level_hp: None,
             resources_spent: Default::default(),
             details: Details::default(),
             step: 1,
@@ -374,6 +380,9 @@ pub struct Derived {
     /// Сумка для сетки инвентаря: те же предметы с разделом, местом и подписями.
     #[serde(default)]
     pub bag: Vec<BagItem>,
+    /// На сколько магических предметов герой настроен (не больше трёх).
+    #[serde(default)]
+    pub attuned: u8,
     pub saves: Vec<SaveLine>,
     pub skills: Vec<SkillLine>,
     pub attacks: Vec<Attack>,
@@ -424,6 +433,10 @@ pub struct Attack {
     /// «дальнобойное 150/600», «фехтовальное».
     pub note: String,
     pub ranged: bool,
+    /// Статья магического оружия, урон которого зависит от типа цели.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub arm: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

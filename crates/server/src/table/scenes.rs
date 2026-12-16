@@ -208,17 +208,69 @@ impl Table {
                 path,
             },
         ));
-        self.sync_players_locked(&mut inner, Some((id, &public_path)));
+        // Владельцу — полный маршрут, и раньше общей рассылки: в ней путь через
+        // неразведанное скрыт, и токен сначала прыгнул бы в конец.
         if let (Some(owner), Some(path)) = (owner, owner_path) {
             self.send(Outbound::to(
                 Visibility::Only(vec![owner]),
                 ServerMsg::TokenWalk {
                     scene_id,
-                    token,
+                    token: token.clone(),
                     path,
                 },
             ));
         }
+        self.sync_players_locked(&mut inner, Some((id, &public_path)));
+        Ok(())
+    }
+
+    /// Токен, которым участник управляет на своей сцене.
+    fn own_token(
+        &self,
+        inner: &super::Inner,
+        actor: &str,
+        id: &str,
+    ) -> Result<(usize, usize), String> {
+        let (si, ti) = inner.find_token(id).ok_or("Такого токена нет.")?;
+        let sd = &inner.scenes[si];
+        let t = &sd.tokens[ti];
+        if actor != MASTER_ID
+            && (sd.scene.id != inner.active || t.hidden || !inner.controls_token(actor, t))
+        {
+            return Err("Это не ваш токен.".into());
+        }
+        Ok((si, ti))
+    }
+
+    /// Высота токена: права проверяет ядро, остальное — правила системы.
+    pub(super) fn set_elevation(&self, actor: &str, id: &str, feet: u16, flying: bool) -> R {
+        let mut inner = self.lock();
+        self.own_token(&inner, actor, id)?;
+        if let Some(wait) = inner.awaiting() {
+            return Err(wait.reason.clone());
+        }
+        let feet = feet.min(rustforge_protocol::MAX_ELEVATION);
+        let system = inner.system.clone();
+        system.elevate(self, &mut inner.world, actor, id, feet, flying && feet > 0)
+    }
+
+    /// Поворот токена: только вид, на правила не влияет.
+    pub(super) fn turn_token(&self, actor: &str, id: &str, facing: u16) -> R {
+        let mut inner = self.lock();
+        let (si, ti) = self.own_token(&inner, actor, id)?;
+        let token = &mut inner.scenes[si].tokens[ti];
+        if token.facing.is_none() {
+            return Err("Направление взгляда включает мастер в настройках токена.".into());
+        }
+        token.facing = Some(facing % 360);
+        let token = token.clone();
+        let scene_id = inner.scenes[si].scene.id.clone();
+        inner.save_token(&scene_id, &token);
+        drop(inner);
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::TokenUpsert { scene_id, token },
+        ));
         Ok(())
     }
 
@@ -282,15 +334,19 @@ impl Table {
         token.system = inner.scenes[si].tokens[ti].system.clone();
         token.effects = inner.scenes[si].tokens[ti].effects.clone();
         token.concentration = inner.scenes[si].tokens[ti].concentration.clone();
+        token.elevation = inner.scenes[si].tokens[ti].elevation;
+        token.flying = inner.scenes[si].tokens[ti].flying;
         self.system.check_token(&token)?;
-        inner.scenes[si].tokens[ti] = token.clone();
+        let before = std::mem::replace(&mut inner.scenes[si].tokens[ti], token.clone());
         let scene_id = inner.scenes[si].scene.id.clone();
         inner.save_token(&scene_id, &token);
-        let to = Visibility::Master;
-        drop(inner);
         // Игрокам (если токен им виден) — через `sync_players`.
-        self.send(Outbound::to(to, ServerMsg::TokenUpsert { scene_id, token }));
-        Ok(())
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::TokenUpsert { scene_id, token },
+        ));
+        let system = inner.system.clone();
+        system.token_edited(self, &mut inner.world, &before)
     }
 
     fn delete_token(&self, id: &str) -> R {
@@ -725,19 +781,14 @@ impl Table {
         if inner.scenes.len() == 1 {
             return Err("Это последняя сцена мира — её нельзя удалить.".into());
         }
+        if inner.fight_on(|id| id == scene_id) {
+            return Err("Завершите бой, прежде чем удалить его сцену.".into());
+        }
         let was_active = inner.active == scene_id;
         let (campaign_index, mut campaign) = inner.campaign_clock(campaign_id)?;
         let detour = campaign
             .detour
             .take_if(|d| d.world == scene_id || d.tactical == scene_id);
-        if detour.is_some()
-            && inner
-                .combat
-                .as_ref()
-                .is_some_and(|c| c.scene_id == scene_id)
-        {
-            return Err("Завершите бой, прежде чем удалить сцену встречи.".into());
-        }
         let next = was_active.then(|| {
             detour
                 .as_ref()
@@ -910,6 +961,9 @@ impl Table {
             .filter(|s| s.scene.campaign_id == id)
             .map(|s| s.scene.id.clone())
             .collect();
+        if inner.fight_on(|id| doomed.iter().any(|d| d == id)) {
+            return Err("Завершите бой, прежде чем удалить его кампанию.".into());
+        }
         let active_doomed = doomed.contains(&inner.active);
         inner.campaigns.retain(|c| c.id != id);
         inner.scenes.retain(|s| s.scene.campaign_id != id);

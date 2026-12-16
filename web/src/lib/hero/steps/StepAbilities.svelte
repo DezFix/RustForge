@@ -114,7 +114,7 @@
 
 {#if s.method === 'roll' && s.rolled.length !== 6}
   <div class="pool">
-    <button class="b gold" onclick={() => link.send({ type: 'rollAbilities', id: c.id })}><Icon name="dice" size={16} />Бросить 4d6 ×6</button>
+    <button class="b primary" onclick={() => link.send({ type: 'rollAbilities', id: c.id })}><Icon name="dice" size={16} />Бросить 4d6 ×6</button>
     <span class="dim small">броски делает мастерский сервер и показывает в летописи</span>
   </div>
 {:else if pool.length}
@@ -165,7 +165,7 @@
           {/if}
         {/if}
         <span class="mod">{base ? signed(c.derived.mods[i]) : '·'}</span>
-        <span class="bon">{base && total !== base ? `${base} + ${total - base} ${s.bonus[i] ? 'предыстория' : 'черты'}` : ''}</span>
+        <span class="bon" title={s.bonus[i] ? 'Прибавка предыстории' : 'Прибавка черт'}>{base && total !== base ? `${base} + ${total - base}` : ''}</span>
       </div>
     </div>
   {/each}
@@ -202,11 +202,11 @@
 <style>
   .meth { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 0 0 22px; }
   .mc { padding: 14px 14px 12px; border-radius: 4px; background: #0004; border: 1px solid var(--seam); text-align: left; color: var(--muted); cursor: pointer; display: flex; flex-direction: column; }
-  .mc b { display: block; font: 16px var(--serif); font-weight: normal; color: var(--text); margin-top: 6px; }
+  .mc b { display: block; font: 15px var(--sans); font-weight: normal; color: var(--text); margin-top: 6px; }
   .mc small { color: var(--muted); }
   .mc.on { border-color: var(--brass); background: #ff640018;  color: var(--brass-hi); }
   .pool { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; min-height: 42px; }
-  .chipv { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; font: 18px var(--serif); background: radial-gradient(circle at 35% 30%, #4a4542, #1b1a19); box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--brass-lo); cursor: grab; }
+  .chipv { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; font: 17px var(--sans); background: radial-gradient(circle at 35% 30%, #4a4542, #1b1a19); box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--brass-lo); cursor: grab; }
   .chipv.used { opacity: .28; cursor: default; }
   .gold { color: var(--brass-hi); font-weight: normal; }
 
@@ -215,7 +215,7 @@
   .abw::before { content: ''; position: absolute; inset: -2px; background: var(--seam2); clip-path: polygon(50% 0, 100% 9%, 100% 66%, 50% 100%, 0 66%, 0 9%); }
   .abw.key::before { background: var(--accent); }
   .ab { position: relative; height: 210px; display: flex; flex-direction: column; align-items: center; padding-top: 22px; background: var(--panel-2); clip-path: polygon(50% 0, 100% 9%, 100% 66%, 50% 100%, 0 66%, 0 9%); }
-  .nm { font: 13px var(--serif); letter-spacing: .1em; color: var(--muted); }
+  .nm { font: 13px var(--sans); color: var(--muted); }
   .abw.key .nm { color: var(--brass-hi); }
   .val { font: 52px/1.05 var(--serif); margin: 4px 0 2px; }
   .num { width: 74px; text-align: center; background: transparent; border: 0; border-bottom: 1px solid var(--seam2); color: var(--text); font: 44px var(--serif); outline: none; appearance: textfield; -moz-appearance: textfield; }
@@ -228,13 +228,12 @@
   .bon { font-size: 10.5px; color: var(--life); margin-top: 9px; height: 14px; text-align: center; padding: 0 6px; }
 
   .lower { display: flex; gap: 16px; margin-top: 26px; flex-wrap: wrap; }
-  .glass { background: rgba(20, 15, 11, .78); border: 1px solid var(--seam2); border-radius: 5px; }
   .box { flex: 1; min-width: 280px; padding: 14px 16px; }
-  .bt { font: 16px var(--serif); color: var(--brass-hi); }
+  .bt { font: 15px var(--sans); color: var(--brass-hi); }
   .bonus { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-  .brow { display: flex; align-items: center; gap: 6px; font: 14px var(--serif); }
+  .brow { display: flex; align-items: center; gap: 6px; font: 13px var(--sans); }
   .brow span { width: 130px; }
-  .tip { display: flex; gap: 10px; color: var(--brass-hi); font: 14.5px/1.5 var(--serif); border-color: var(--brass-lo); }
+  .tip { display: flex; gap: 10px; color: var(--brass-hi); font: 13.5px/1.5 var(--sans); border-color: var(--brass-lo); }
   .tip div { color: var(--text); }
 
   @media (max-width: 1250px) {

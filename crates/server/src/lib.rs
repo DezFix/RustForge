@@ -115,6 +115,11 @@ pub async fn start(config: ServerConfig, table: Arc<Table>) -> std::io::Result<S
             axum::routing::post(dev::upload_sound)
                 .layer(axum::extract::DefaultBodyLimit::max(12 * 1024 * 1024)),
         )
+        .route(
+            "/dev/video",
+            axum::routing::post(dev::upload_video)
+                .layer(axum::extract::DefaultBodyLimit::max(101 * 1024 * 1024)),
+        )
         .route("/dev/sound/{name}", get(dev::sound));
     let app = app.fallback(web::serve).with_state(state);
 

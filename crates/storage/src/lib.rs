@@ -95,26 +95,37 @@ pub struct Store {
     conn: Connection,
     dir: PathBuf,
     assets: PathBuf,
+    /// Делать ли копии базы при открытии и закрытии.
+    backups: bool,
 }
 
 impl Drop for Store {
     /// Копия на выходе: сохраняем состояние сессии, даже если приложение закрыли.
     fn drop(&mut self) {
-        let _ = self.backup_rotate(5);
+        if self.backups {
+            let _ = self.backup_rotate(5);
+        }
     }
 }
 
 impl Store {
     /// Открыть (или создать) мир в папке `dir`.
     pub fn open(dir: &Path) -> Result<Self> {
+        let mut store = Self::open_briefly(dir)?;
+        store.backups = true;
+        // Копия на входе: даже если следующий запуск что-то испортит, есть куда вернуться.
+        let _ = store.backup_rotate(5);
+        Ok(store)
+    }
+
+    /// Открыть мир на минуту — для полки миров или архива. Копии базы не
+    /// делаются, иначе такие открытия вытеснили бы копии настоящих игр.
+    pub fn open_briefly(dir: &Path) -> Result<Self> {
         let assets = dir.join(ASSETS_DIR);
         std::fs::create_dir_all(&assets)
             .with_context(|| format!("не удалось создать {}", assets.display()))?;
         let conn = Connection::open(dir.join(DB_FILE))?;
-        let store = Self::init(conn, dir.to_owned(), assets)?;
-        // Копия на входе: даже если следующий запуск что-то испортит, есть куда вернуться.
-        let _ = store.backup_rotate(5);
-        Ok(store)
+        Self::init(conn, dir.to_owned(), assets)
     }
 
     /// Целостные копии базы в `backups/`; храним последние `keep` штук.
@@ -258,7 +269,12 @@ impl Store {
                  PRAGMA user_version = 11;",
             )?;
         }
-        Ok(Self { conn, dir, assets })
+        Ok(Self {
+            conn,
+            dir,
+            assets,
+            backups: false,
+        })
     }
 
     // --- настройки мира ---
@@ -509,20 +525,6 @@ impl Store {
         self.put(Kind::Tokens, &token.id, Some(scene_id), token)
     }
 
-    /// Положение токена и состояние боевого хода сохраняются вместе.
-    pub fn save_token_with_meta(
-        &self,
-        scene_id: &str,
-        token: &Token,
-        key: &str,
-        value: &str,
-    ) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        self.save_token(scene_id, token)?;
-        self.set_meta(key, value)?;
-        tx.commit()?;
-        Ok(())
-    }
     pub fn delete_token(&self, id: &str) -> Result<()> {
         self.remove(Kind::Tokens, id)
     }
@@ -656,6 +658,15 @@ impl Store {
         self.write_asset(bytes, &ext)
     }
 
+    /// Видео для анимированной карты: WebM или MP4.
+    pub fn put_video(&self, bytes: &[u8]) -> Result<String> {
+        if bytes.len() as u64 > MEDIA_MAX {
+            bail!("видео больше 100 МБ");
+        }
+        let ext = video_format(bytes).context("поддерживаются WebM и MP4")?;
+        self.write_asset(bytes, ext)
+    }
+
     pub fn put_sound(&self, bytes: &[u8]) -> Result<String> {
         if bytes.len() > 12 * 1024 * 1024 {
             bail!("звук больше 12 МБ");
@@ -677,9 +688,7 @@ impl Store {
     }
 
     fn write_asset(&self, bytes: &[u8], ext: &str) -> Result<String> {
-        let hash = Sha256::digest(bytes);
-        let hex: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
-        let name = format!("{hex}.{ext}");
+        let name = hashed_name(bytes, ext);
         let path = self.assets.join(&name);
         if !path.exists() {
             std::fs::write(&path, bytes)?;
@@ -707,6 +716,61 @@ impl Store {
         }
         names.sort();
         Ok(names)
+    }
+
+    /// Принять файлы, которые мастер положил в папку медиатеки сам: с именем
+    /// не из латиницы или во вложенной папке. Файл получает имя ассета, а
+    /// прежнее имя и папка возвращаются подписью. `false` — что-то ещё
+    /// копируется, стоит зайти позже.
+    pub fn adopt_files(&self) -> Result<(Vec<Adopted>, bool)> {
+        let mut out = Vec::new();
+        let mut done = true;
+        for rel in media_listing(&self.assets).into_keys() {
+            let ext = extension(&rel);
+            let sound = SOUND_EXT.contains(&ext.as_str());
+            let inner = rel.components().count() > 1;
+            let safe = rel.to_str().is_some_and(is_safe_asset_name) && ext != "oga";
+            if safe && !inner {
+                continue;
+            }
+            let from = self.assets.join(&rel);
+            let Ok(bytes) = std::fs::read(&from) else {
+                done = false;
+                continue;
+            };
+            if !(sound || looks_like_image(&bytes) || video_format(&bytes).is_some()) {
+                continue;
+            }
+            let ext = if ext == "oga" { "ogg".to_owned() } else { ext };
+            let asset = hashed_name(&bytes, &ext);
+            let to = self.assets.join(&asset);
+            // Тот же файл в медиатеке уже есть — лишняя копия не нужна.
+            let moved = if to.exists() {
+                std::fs::remove_file(&from)
+            } else {
+                std::fs::rename(&from, &to)
+            };
+            if moved.is_err() {
+                done = false;
+                continue;
+            }
+            let text = |s: Option<&std::ffi::OsStr>| {
+                s.map(|s| s.to_string_lossy().trim().to_owned())
+                    .unwrap_or_default()
+            };
+            out.push(Adopted {
+                asset,
+                name: text(rel.file_stem()),
+                folder: rel
+                    .parent()
+                    .into_iter()
+                    .flat_map(Path::components)
+                    .map(|c| c.as_os_str().to_string_lossy().trim().to_owned())
+                    .collect::<Vec<_>>()
+                    .join("/"),
+            });
+        }
+        Ok((out, done))
     }
 
     /// Целостная копия базы в файл (для архива), без журнала WAL.
@@ -779,6 +843,92 @@ impl Store {
     }
 }
 
+/// Файл, принятый из папки медиатеки.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Adopted {
+    pub asset: String,
+    /// Имя файла без расширения.
+    pub name: String,
+    /// Вложенная папка («Карты/Леса») или пусто.
+    pub folder: String,
+}
+
+const IMAGE_EXT: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
+const VIDEO_EXT: [&str; 2] = ["webm", "mp4"];
+const SOUND_EXT: [&str; 4] = ["wav", "mp3", "ogg", "oga"];
+/// Глубина вложенных папок и предел размера файла, который берёт медиатека.
+const MEDIA_DEPTH: usize = 6;
+const MEDIA_MAX: u64 = 100 * 1024 * 1024;
+
+fn extension(path: &Path) -> String {
+    path.extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+fn hashed_name(bytes: &[u8], ext: &str) -> String {
+    let hash = Sha256::digest(bytes);
+    let hex: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
+    format!("{hex}.{ext}")
+}
+
+fn looks_like_image(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG")
+        || bytes.starts_with(&[0xff, 0xd8, 0xff])
+        || bytes.starts_with(b"GIF8")
+        || bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
+}
+
+fn video_format(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+        Some("webm")
+    } else if bytes.get(4..8) == Some(b"ftyp") {
+        Some("mp4")
+    } else {
+        None
+    }
+}
+
+pub fn is_video_asset(name: &str) -> bool {
+    is_safe_asset_name(name) && VIDEO_EXT.contains(&extension(Path::new(name)).as_str())
+}
+
+/// Картинка, видео или звук по расширению: остальное в папке медиатеку не касается.
+pub fn is_media_file(name: &str) -> bool {
+    let ext = extension(Path::new(name));
+    IMAGE_EXT.contains(&ext.as_str())
+        || VIDEO_EXT.contains(&ext.as_str())
+        || SOUND_EXT.contains(&ext.as_str())
+}
+
+/// Содержимое папки медиатеки: путь внутри неё → размер и время правки.
+pub type MediaListing = std::collections::BTreeMap<PathBuf, (u64, Option<std::time::SystemTime>)>;
+
+/// Картинки, видео и звуки в папке медиатеки и её подпапках.
+pub fn media_listing(assets: &Path) -> MediaListing {
+    fn walk(dir: &Path, rel: &Path, depth: usize, out: &mut MediaListing) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let path = rel.join(&name);
+            if kind.is_dir() && depth < MEDIA_DEPTH {
+                walk(&entry.path(), &path, depth + 1, out);
+            } else if kind.is_file()
+                && is_media_file(&name.to_string_lossy())
+                && let Ok(meta) = entry.metadata()
+                && meta.len() <= MEDIA_MAX
+            {
+                out.insert(path, (meta.len(), meta.modified().ok()));
+            }
+        }
+    }
+    let mut out = MediaListing::new();
+    walk(assets, Path::new(""), 0, &mut out);
+    out
+}
+
 /// Имя ассета: только латиница, цифры и точка, без путей.
 pub fn is_safe_asset_name(name: &str) -> bool {
     !name.is_empty()
@@ -807,6 +957,37 @@ fn explored_key(scene_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_put_into_the_folder_are_adopted() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_briefly(dir.path()).unwrap();
+        let assets = dir.path().join(ASSETS_DIR);
+        let png = b"\x89PNG\r\n\x1a\n...";
+        std::fs::create_dir_all(assets.join("Карты/Леса")).unwrap();
+        std::fs::write(assets.join("Карты/Леса/Опушка.png"), png).unwrap();
+        std::fs::write(assets.join("tavern.png"), b"\x89PNG other").unwrap();
+        std::fs::write(assets.join("Заметки.txt"), b"text").unwrap();
+        std::fs::write(assets.join("Обман.png"), b"not an image").unwrap();
+
+        let (adopted, done) = store.adopt_files().unwrap();
+        assert!(done);
+        assert_eq!(adopted.len(), 1);
+        assert_eq!(adopted[0].name, "Опушка");
+        assert_eq!(adopted[0].folder, "Карты/Леса");
+        assert!(store.asset_path(&adopted[0].asset).is_some());
+        assert!(!assets.join("Карты/Леса/Опушка.png").exists());
+        // Простое имя остаётся как есть, чужие файлы не тронуты.
+        assert!(store.asset_path("tavern.png").is_some());
+        assert!(assets.join("Заметки.txt").exists());
+        assert!(assets.join("Обман.png").exists());
+
+        // Та же картинка ещё раз — второй копии не будет.
+        std::fs::write(assets.join("Ещё раз.png"), png).unwrap();
+        let (again, _) = store.adopt_files().unwrap();
+        assert_eq!(again[0].asset, adopted[0].asset);
+        assert!(!assets.join("Ещё раз.png").exists());
+    }
     use rustforge_protocol::{Audience, Author, ChatBody, Grid, Layers};
 
     pub(crate) fn token(id: &str, col: i32) -> Token {
@@ -826,6 +1007,10 @@ mod tests {
             conditions: Vec::new(),
             stat: None,
             template: None,
+            elevation: 0,
+            flying: false,
+            aura: None,
+            facing: None,
             health: None,
             system: Default::default(),
             effects: Vec::new(),
@@ -919,6 +1104,25 @@ mod tests {
             .collect();
         assert!(!files.is_empty(), "копии должны создаваться");
         assert!(files.len() <= 5, "храним не больше пяти копий");
+    }
+
+    #[test]
+    fn brief_opening_keeps_backups_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Store::open(dir.path()).unwrap());
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(dir.path().join("backups"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        for _ in 0..8 {
+            drop(Store::open_briefly(dir.path()).unwrap());
+        }
+        assert_eq!(names(), before);
     }
 
     #[test]

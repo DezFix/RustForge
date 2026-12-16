@@ -88,6 +88,11 @@ function dev(): Backend {
           if (!r.ok) throw await r.text()
           return (await r.arrayBuffer()) as T
         }
+        case 'upload_video': {
+          const r = await fetch('/dev/video', { method: 'POST', body: args as Uint8Array<ArrayBuffer>, headers: opts?.headers as Record<string, string> })
+          if (!r.ok) throw await r.text()
+          return (await r.json()) as T
+        }
         case 'upload_sound': {
           const r = await fetch('/dev/sound', { method: 'POST', body: args as Uint8Array<ArrayBuffer> })
           if (!r.ok) throw await r.text()
@@ -111,7 +116,8 @@ function dev(): Backend {
           const v = await this.invoke<TableView>('table_snapshot', {})
           const lib = v.library
           if (!lib) return [] as T
-          const picture = lib.worldPicture ?? lib.scenes.find((s) => s.map)?.map?.asset ?? null
+          const map = lib.scenes.find((s) => s.map)?.map
+          const picture = lib.worldPicture ?? map?.still ?? map?.asset ?? null
           const info: WorldInfo = {
             id: 'dev', name: lib.worldName, campaigns: lib.campaigns.length, scenes: lib.scenes.length, modified: Date.now(), open: true,
             systemId: v.gameSystem.id, system: v.gameSystem.title, picture,

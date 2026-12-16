@@ -8,4 +8,8 @@ damage: string, damageType: string,
 /**
  * «дальнобойное 150/600», «фехтовальное».
  */
-note: string, ranged: boolean, };
+note: string, ranged: boolean, 
+/**
+ * Статья магического оружия, урон которого зависит от типа цели.
+ */
+arm?: string, };

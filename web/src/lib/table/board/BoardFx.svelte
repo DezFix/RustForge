@@ -5,6 +5,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import type { ChatEntry } from '../../protocol/ChatEntry'
+  import { cellPath } from '../fogview'
   import { cellCenter } from '../grid'
   import { sceneSize } from './atmosphere'
   import type { TableState } from '../state.svelte'
@@ -109,8 +110,7 @@
     g.save()
     g.beginPath()
     if (revealed) {
-      const size = s.grid.size
-      for (const [col, row] of revealed) g.rect(col * size, row * size, size, size)
+      for (const [col, row] of revealed) cellPath(g, s.grid, col, row)
     } else {
       g.rect(0, 0, w, h)
     }

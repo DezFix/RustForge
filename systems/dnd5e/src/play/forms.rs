@@ -34,7 +34,8 @@ impl Ctx<'_> {
                 .tokens
                 .iter()
                 .filter(|t| t.character.as_deref() == Some(hero))
-                .find(|t| inner.controls_token(actor, t))
+                .filter(|t| inner.controls_token(actor, t))
+                .min_by_key(|t| t.hidden)
                 .map(|t| (t.id.clone(), t.hidden))
         };
         self.with_cost(actor, token.as_ref().map(|t| t.0.as_str()), BONUS, || {

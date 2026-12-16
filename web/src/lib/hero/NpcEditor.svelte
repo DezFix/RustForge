@@ -7,10 +7,12 @@
   import Medallion from './Medallion.svelte'
   import type { NpcAttack } from '../protocol/dnd5e/NpcAttack'
   import type { NpcGood } from '../protocol/dnd5e/NpcGood'
-  import { srd } from './srd'
+  import { findSpell, srd } from './srd'
   import type { NpcSheet } from '../protocol/dnd5e/NpcSheet'
   import type { TokenTemplate, TableLink, TableState } from '../table/state.svelte'
   import { npcPortrait } from './npc'
+  import { CREATURE_LIST } from './creature'
+  import type { CreatureType } from '../protocol/dnd5e/CreatureType'
 
   let { table, link, id, onSaved, onDeleted }: {
     table: TableState
@@ -36,6 +38,8 @@
   let ac = $state(10)
   let attacks = $state<NpcAttack[]>([])
   let notes = $state('')
+  /** Пусто — как у существа бестиария, иначе гуманоид. */
+  let creature = $state<CreatureType | ''>('')
   let spells = $state<string[]>([])
   let merchant = $state(false)
   let goods = $state<NpcGood[]>([])
@@ -52,6 +56,7 @@
     stat = t?.npc?.stat ?? null
     hp = t?.npc?.resources?.hp?.max ?? 10
     ac = sheet.ac || 10
+    creature = sheet.creature ?? ''
     attacks = (sheet.attacks ?? []).map((a) => ({ ...a }))
     spells = [...(sheet.spells ?? [])]
     merchant = !!sheet.merchant
@@ -134,7 +139,7 @@
   // ---------- заклинания ----------
   const allSpells = $derived([
     ...srd.spells.map((s) => ({ id: s.id, name: s.name, sub: s.level ? `${s.level} круг` : 'заговор' })),
-    ...(table.wikiCatalog ?? []).filter((a) => a.section === 'homebrew' && a.subtitle?.includes('круг')).map((a) => ({ id: a.id, name: a.title, sub: a.subtitle })),
+    ...(table.wikiCatalog ?? []).filter((a) => a.section === 'homebrew' && a.subtitle?.includes('круг') && !findSpell(a.id)).map((a) => ({ id: a.id, name: a.title, sub: a.subtitle })),
   ])
   const spellName = (id: string) => allSpells.find((s) => s.id === id)?.name ?? id
   let spellQuery = $state('')
@@ -160,6 +165,7 @@
     const max = clamp(hp, 1, 9999)
     const sheet: NpcSheet = {
       ac: clamp(ac, 1, 30),
+      creature: creature || undefined,
       attacks: attacks.filter((a) => a.name.trim()).map((a) => ({ ...a, bonus: clamp(a.bonus, -10, 30), range: clamp(a.range, 0, 1000) })),
       spells: [...spells],
       merchant,
@@ -212,7 +218,7 @@
     </div>
   </div>
 
-  <h4 class="sec">Из бестиария</h4>
+  <h4 class="sect">Из бестиария</h4>
   <div class="best">
     {#if stat}
       <div class="row">
@@ -233,8 +239,12 @@
     {/if}
   </div>
 
-  <h4 class="sec">Бой</h4>
+  <h4 class="sect">Бой</h4>
   <div class="nums">
+    <label>Тип существа <select class="f sel" bind:value={creature} title="От типа зависят заклинания, «Изгнание нежити» и магическое оружие">
+      <option value="">{stat ? 'как в бестиарии' : 'Гуманоид (обычно)'}</option>
+      {#each CREATURE_LIST as [id, title] (id)}<option value={id}>{title}</option>{/each}
+    </select></label>
     <label>КЗ <input class="f num" type="number" min="1" max="30" bind:value={ac} /></label>
     <label>Хиты <input class="f num" type="number" min="1" max="9999" bind:value={hp} /></label>
   </div>
@@ -262,7 +272,7 @@
     <datalist id="npc-attacks">{#each readyAttacks as a (a.from + a.name)}<option value={a.name}>{a.from} · {a.damage} {a.kind}</option>{/each}</datalist>
   </div>
 
-  <h4 class="sec">Заклинания</h4>
+  <h4 class="sect">Заклинания</h4>
   <div class="chipsrow">
     {#each spells as id, i (id)}
       <span class="chip">{spellName(id)}<button class="x" onclick={() => spells.splice(i, 1)} aria-label="Убрать {spellName(id)}">✕</button></span>
@@ -274,7 +284,7 @@
     onchange={addSpell} onkeydown={(ev) => ev.key === 'Enter' && (ev.preventDefault(), addSpell())} />
   <datalist id="npc-spells">{#each allSpells as s (s.id)}<option value={s.name}>{s.sub}</option>{/each}</datalist>
 
-  <h4 class="sec">Торговля</h4>
+  <h4 class="sect">Торговля</h4>
   <label class="check"><input type="checkbox" bind:checked={merchant} /> Торговец — на карте сразу стоит лавкой с этими товарами</label>
   {#if merchant}
     <div class="goods">
@@ -293,7 +303,7 @@
     </div>
   {/if}
 
-  <h4 class="sec">Заметки мастера</h4>
+  <h4 class="sect">Заметки мастера</h4>
   <textarea class="f notes" bind:value={notes} maxlength="4000" rows="5" placeholder="Кто это, что знает, чего хочет. Игроки этого не видят."></textarea>
 
   <div class="foot">
@@ -324,9 +334,8 @@
   .sel { width: auto; height: 28px; font-size: 12px; }
   .sw { width: 16px; height: 16px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: 0 0 0 1px #000; }
   .sw.on { box-shadow: 0 0 0 1px #000, 0 0 0 3px var(--accent); }
-  h4.sec { margin: 16px 0 6px; font: 600 12px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .6px; }
   .best { display: flex; flex-direction: column; gap: 6px; }
-  .search { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border-radius: 3px; background: #0006; border: 1px solid var(--seam); color: var(--muted); }
+  .search { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border-radius: 4px; background: #0008; border: 1px solid var(--line); color: var(--muted); }
   .search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: 13px var(--sans); }
   .found { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px; }
   .hit { text-align: left; background: #ffffff08; border: 1px solid var(--seam); border-radius: 3px; color: var(--text); padding: 4px 8px; cursor: pointer; font: inherit; }
@@ -341,7 +350,7 @@
   .ar .num { width: 100%; }
   .pick { flex: 1; min-width: 220px; height: 28px; font-size: 12px; }
   .chipsrow { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--seam); border-radius: 12px; font-size: 12px; }
+  .chip { cursor: default; }
   .x { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0; }
   .check { display: flex; align-items: center; gap: 6px; color: var(--muted); }
   .goods { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }

@@ -16,6 +16,8 @@ mod mechanism_tests;
 mod mechanisms;
 mod media;
 mod movement;
+mod prompts;
+mod safety;
 mod scenes;
 mod settings;
 #[cfg(test)]
@@ -76,6 +78,9 @@ pub struct Table {
     read_only: Option<String>,
     /// Игровая система мира (та же, что в `Inner`; доступна без замка).
     system: Arc<dyn GameSystem>,
+    /// Папка медиатеки и то, что в ней видели в последний раз.
+    media_dir: std::path::PathBuf,
+    media_seen: Mutex<media::Seen>,
     tx: broadcast::Sender<Arc<Outbound>>,
     online_tx: watch::Sender<Vec<PlayerInfo>>,
     /// Сам стол — для отложенных дел (плита под идущим токеном).
@@ -87,10 +92,14 @@ struct Inner {
     world: World,
     /// Активная сцена в том виде, в каком её уже получили игроки.
     shown: SceneContent,
+    /// Активная сцена глазами героя, в которого вселился мастер, — как её получил мастер.
+    shown_eyes: Option<SceneContent>,
     shown_sound: atmosphere::ShownSound,
     /// Бой в том виде, в каком его уже получили игроки.
     shown_combat: Option<rustforge_protocol::combat::CombatView>,
     shown_movement: movement::ShownMovement,
+    /// Реакция, которую сейчас решают.
+    shown_prompt: Option<prompts::ShownPrompt>,
     /// Токены, которые ещё идут по маршруту на экране, и когда дойдут:
     /// нажимные плиты их пока не чувствуют.
     walking: HashMap<String, std::time::Instant>,
@@ -271,9 +280,11 @@ impl Table {
             world,
             settings,
             shown,
+            shown_eyes: None,
             shown_sound: HashMap::new(),
             shown_combat: None,
             shown_movement: Default::default(),
+            shown_prompt: None,
             walking: Default::default(),
             shown_image: None,
             next_conn: 0,
@@ -291,9 +302,12 @@ impl Table {
             inner.combat = Some(c);
         }
         inner.shown = inner.content_for(inner.active_scene(), false, None);
+        inner.shown_eyes = inner.possessed_view();
         inner.shown_combat = inner.combat_view(false);
         Ok(Arc::new_cyclic(|me| Self {
             read_only,
+            media_dir: inner.store.dir().join(rustforge_storage::ASSETS_DIR),
+            media_seen: Default::default(),
             inner: Mutex::new(inner),
             system,
             tx: broadcast::Sender::new(1024),
@@ -355,6 +369,20 @@ impl Table {
 
     pub fn put_asset(&self, bytes: &[u8], ext: &str) -> anyhow::Result<String> {
         self.lock().store.put_asset(bytes, ext)
+    }
+
+    /// Видео и его неподвижный кадр (картинку уже загрузили).
+    pub fn put_video(
+        &self,
+        bytes: &[u8],
+        still: &str,
+    ) -> Result<rustforge_protocol::MapImage, String> {
+        let asset = self
+            .lock()
+            .store
+            .put_video(bytes)
+            .map_err(|e| e.to_string())?;
+        self.video_map(asset, still.to_owned())
     }
 
     pub fn put_sound(&self, bytes: &[u8]) -> anyhow::Result<String> {
@@ -530,12 +558,16 @@ impl Table {
             .filter_map(|e| view_entry(e, viewer))
             .collect();
         let skip = chat.len().saturating_sub(CHAT_ON_JOIN);
-        // Мастер может «вселиться» в героя: тогда сцену он видит его глазами.
-        let eye = is_master.then(|| inner.possessed_token(sd)).flatten();
         TableView {
             paused: inner.paused,
             me,
-            content: inner.content_for(sd, is_master && eye.is_none(), eye.as_deref()),
+            content: inner.content_for(sd, is_master, None),
+            // Вселившийся мастер получает и всю сцену, и вид глазами героя:
+            // обзор переключается у него на экране без запросов.
+            eyes: is_master
+                .then(|| inner.possessed_view())
+                .flatten()
+                .map(Box::new),
             notes: if is_master {
                 sd.notes.clone()
             } else {
@@ -557,8 +589,10 @@ impl Table {
             characters: inner.system.characters_for(&inner.world, viewer),
             combat: inner.combat_view(is_master),
             movement: inner.movement_for(viewer),
+            prompt: inner.prompt_for(viewer),
             monster_art: inner.wiki.monster_art(),
             shown_image: inner.shown_image.clone(),
+            boundaries: safety::load(&inner.store),
             sound_mix: if is_master {
                 Vec::new()
             } else {
@@ -593,8 +627,46 @@ impl Table {
             self.deny(actor, Err("Игра на паузе.".into()));
             return;
         }
-        let move_token = matches!(&msg, ClientMsg::MoveToken { .. });
+        // Переход рассылает видимое сам, отчёт о музыке ничего не меняет.
+        let quiet = matches!(
+            &msg,
+            ClientMsg::MoveToken { .. } | ClientMsg::PlaybackReport { .. }
+        );
         let result = match msg {
+            ClientMsg::Macro { name, steps } => self.run_macro(actor, &name, steps),
+            msg => self.perform(actor, msg),
+        };
+        // Что бы ни изменилось — игроки получают ровно то, что теперь видят.
+        if self.settle_prompt() || !quiet {
+            self.sync_players();
+        }
+        self.deny(actor, result);
+    }
+
+    /// Макрос: шаги по порядку, первый отказ останавливает остальные.
+    fn run_macro(&self, actor: &str, name: &str, steps: Vec<ClientMsg>) -> Result<(), String> {
+        const MAX_STEPS: usize = 10;
+        if steps.is_empty() || steps.len() > MAX_STEPS {
+            return Err(format!("В макросе от 1 до {MAX_STEPS} шагов."));
+        }
+        let name: String = name.trim().chars().take(40).collect();
+        for (i, step) in steps.into_iter().enumerate() {
+            let result = match step {
+                ClientMsg::Say { .. } | ClientMsg::Roll { .. } | ClientMsg::System(_) => {
+                    self.perform(actor, step)
+                }
+                _ => Err("Такого шага в макросе быть не может.".into()),
+            };
+            result.map_err(|e| format!("Макрос «{name}», шаг {}: {e}", i + 1))?;
+        }
+        Ok(())
+    }
+
+    /// Выполнить одно намерение.
+    fn perform(&self, actor: &str, msg: ClientMsg) -> Result<(), String> {
+        let is_master = actor == MASTER_ID;
+        match msg {
+            ClientMsg::Macro { .. } => Err("Макрос не запускает макросы.".into()),
             ClientMsg::Join { .. } | ClientMsg::Resume { .. } | ClientMsg::Pong { .. } => Ok(()),
             ClientMsg::MoveToken { id, col, row } => self.move_token(actor, &id, col, row),
             ClientMsg::PreviewPath { id, col, row } => self.preview_path(actor, &id, col, row),
@@ -633,6 +705,14 @@ impl Table {
             ClientMsg::ClearDrawings { scene_id, all } => {
                 self.clear_drawings(actor, &scene_id, all)
             }
+            ClientMsg::SetElevation { id, feet, flying } => {
+                self.set_elevation(actor, &id, feet, flying)
+            }
+            ClientMsg::AnswerPrompt { id, option } => self.answer_prompt(actor, &id, &option),
+            ClientMsg::TurnToken { id, facing } => self.turn_token(actor, &id, facing),
+            ClientMsg::XCard if is_master => Ok(()),
+            ClientMsg::XCard => self.x_card(),
+            ClientMsg::Boundary { action } => self.boundary_act(actor, action),
             ClientMsg::ToggleDoor { id } => self.toggle_door(actor, &id),
             ClientMsg::UseMechanism { id, token } => {
                 self.use_mechanism(actor, &id, token.as_deref())
@@ -658,7 +738,7 @@ impl Table {
                         },
                     ));
                 }
-                return;
+                Ok(())
             }
             ClientMsg::Travel { action } => self.travel_act(actor, *action),
             msg @ (ClientMsg::WikiCatalog
@@ -731,12 +811,7 @@ impl Table {
             | ClientMsg::DeleteRollTable { .. }
             | ClientMsg::RollOnTable { .. }) => self.tables_act(msg),
             msg => self.master_act(msg),
-        };
-        // Что бы ни изменилось — игроки получают ровно то, что теперь видят.
-        if !move_token {
-            self.sync_players();
         }
-        self.deny(actor, result);
     }
 
     /// Игра на паузе.
@@ -914,9 +989,10 @@ impl Table {
                 },
             ));
         }
+        // Игрокам токены уходят из `sync_players` — только те, что они видят.
         for (scene_id, token) in tokens {
             self.send(Outbound::to(
-                Visibility::All,
+                Visibility::Master,
                 ServerMsg::TokenUpsert { scene_id, token },
             ));
         }
@@ -970,6 +1046,7 @@ fn read_only_allows(msg: &ClientMsg) -> bool {
             | ClientMsg::Pong { .. }
             | ClientMsg::Ruler { .. }
             | ClientMsg::MapPing { .. }
+            | ClientMsg::XCard
             | ClientMsg::PlaybackReport { .. }
             | ClientMsg::WikiCatalog
             | ClientMsg::WikiSearch { .. }
@@ -1161,9 +1238,11 @@ fn paused_blocks(msg: &ClientMsg) -> bool {
         msg,
         ClientMsg::MoveToken { .. }
             | ClientMsg::PreviewPath { .. }
+            | ClientMsg::SetElevation { .. }
             | ClientMsg::ToggleDoor { .. }
             | ClientMsg::UseMechanism { .. }
             | ClientMsg::ChatButton { .. }
+            | ClientMsg::AnswerPrompt { .. }
             | ClientMsg::AreaTemplate { .. }
             | ClientMsg::JoinCombat { .. }
             | ClientMsg::Travel { .. }

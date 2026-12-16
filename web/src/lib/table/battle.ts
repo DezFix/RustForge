@@ -2,7 +2,7 @@ import type { Character } from '../hero/character'
 import type { Token } from '../protocol/Token'
 import type { TurnResource } from '../protocol/TurnResource'
 import { findSpecies, findSpell } from '../hero/srd'
-import { conditionInfo } from './conditions'
+import { TOKEN_STATES, conditionInfo } from './conditions'
 
 export const automatedAreas = new Set([
   'fireball', 'burning-hands', 'cone-of-cold', 'lightning-bolt', 'shatter', 'web', 'darkness', 'fog-cloud', 'silence', 'spike-growth', 'minor-illusion', 'silent-image', 'major-image',
@@ -36,12 +36,21 @@ export function tokenConditions(token: Token) {
   return [...new Set([...token.conditions, ...shownEffects(token).map((effect) => effect.condition)])]
 }
 
+/** Приказы одноимённого заклинания и отметка, что цель его исполняет. */
+const orders: Record<string, string> = {
+  'command:approach': 'Приказ: подойди', 'command:drop': 'Приказ: брось', 'command:flee': 'Приказ: беги',
+  'command:grovel': 'Приказ: падай', 'command:halt': 'Приказ: стой', commanded: 'Исполняет приказ',
+}
+
+/** Эффекты заклинаний, которые мастер может наложить сам. */
+const grantable = ['bless', 'bane', 'shield-of-faith', 'haste', 'slow', 'longstrider', 'barkskin', 'stoneskin', 'blur', 'darkvision', 'see-invisibility', 'protection-from-poison', 'divine-favor']
+
 const battleEffects: Record<string, string> = { shield: 'Щит (+5 к КЗ)', 'half-cover': 'Укрытие наполовину (+2 к КЗ и спасброскам Ловкости)', 'three-quarters-cover': 'Укрытие на три четверти (+5 к КЗ и спасброскам Ловкости)' }
 
 export function effectName(id: string) {
   if (id.startsWith('image:')) return 'Образ'
   if (id.startsWith('polymorph:')) return 'Превращение'
-  return battleEffects[id] ?? conditionInfo(id)?.name ?? findSpell(id)?.name ?? findSpell(id.split(':')[0])?.name ?? id
+  return battleEffects[id] ?? orders[id] ?? conditionInfo(id)?.name ?? findSpell(id)?.name ?? findSpell(id.split(':')[0])?.name ?? id
 }
 
 export function remainingTime(until: number, round = 1) {
@@ -51,7 +60,8 @@ export function remainingTime(until: number, round = 1) {
   return [hours && hours + ' ч', minutes && minutes + ' мин', n % 10 && (n % 10) * 6 + ' с'].filter(Boolean).join(' ') || '0 с'
 }
 
-export const armorEffects = Object.keys(battleEffects)
+/** Что мастер накладывает на несколько раундов. */
+export const timedEffects = [...new Set([...Object.keys(battleEffects), ...TOKEN_STATES.map((c) => c.id), ...grantable])]
 
 /** Значение ресурса полосы `index` (0 — первая); `null`, если полосы нет или ресурс скрыт. */
 export function barValue(t: Token, index = 0) {

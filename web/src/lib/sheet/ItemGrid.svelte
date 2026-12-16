@@ -1,7 +1,8 @@
 <!-- Сетка предметов листа: ряд надетого, ячейки с картинками и карточка
      выбранного. Что значат поля, знает система: здесь только строки по пути,
      условия отбора и её же намерения. Ячейку можно перетащить на токен
-     другого героя (передать) или на карту (положить на землю). -->
+     другого героя, его портрет или строку отряда (передать), на карту (положить
+     на землю) или в окно лавки (продать). -->
 <script lang="ts">
   import ItemArt from '../hero/ItemArt.svelte'
   import type { SheetWidget } from '../protocol/SheetWidget'
@@ -53,7 +54,7 @@
 
 <div class="inv">
   <div class="tools">
-    <input class="q" placeholder="Поиск предмета" bind:value={query} />
+    <input class="f q" placeholder="Поиск предмета" bind:value={query} />
     {#each w.filters as f, fi (fi)}
       <button class="chip" class:on={filter === fi} onclick={() => (filter = fi)}>{t(f.label)}</button>
     {/each}
@@ -106,6 +107,9 @@
             {#each shown(w.buttons, s) as b (b.label)}
               <SheetButton button={b} scope={s} heroes={ctx.heroes} disabled={ctx.readOnly} onSend={(input) => send(b.click, s, input)} />
             {/each}
+            {#each ctx.itemActs?.(selected) ?? [] as a (a.label)}
+              <button class="b sm" onclick={a.run}>{a.label}</button>
+            {/each}
           </div>
         {/if}
       {:else}
@@ -118,14 +122,12 @@
 <style>
   .inv { display: grid; gap: 8px; }
   .tools { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-  .q { flex: 0 1 170px; min-width: 100px; background: #0008; border: 1px solid var(--line); border-radius: 4px; color: var(--text); padding: 3px 8px; font: inherit; }
-  .chip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; color: var(--muted); padding: 2px 10px; font-size: 12px; cursor: pointer; }
-  .chip.on { border-color: var(--accent); color: #fff; }
+  .q { flex: 0 1 170px; min-width: 100px; height: 26px; }
   .worn { display: flex; gap: 6px; align-items: center; padding: 6px; background: #0004; border: 1px solid var(--line); border-radius: 6px; flex-wrap: wrap; }
   .slot { width: 54px; height: 58px; border: 1px dashed var(--line); border-radius: 6px; background: none; display: grid; justify-items: center; align-content: center; gap: 2px; padding: 0; color: var(--muted); }
   .slot.full { border-style: solid; border-color: var(--brass); background: #c9aa7114; cursor: pointer; }
   .slot small { font-size: 9.5px; }
-  .hint { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+  .hint { margin-left: auto; }
   .body { display: grid; grid-template-columns: 1fr minmax(170px, 220px); gap: 8px; align-items: start; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, 54px); gap: 5px; }
   .cell { position: relative; width: 54px; height: 54px; border: 1px solid var(--line); border-radius: 6px; background: radial-gradient(circle at 50% 40%, #3a3532, #1e1c1b); display: grid; place-items: center; padding: 0; cursor: grab; }

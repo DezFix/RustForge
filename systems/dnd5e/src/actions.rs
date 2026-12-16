@@ -88,6 +88,11 @@ pub enum BattleAction {
         target: String,
         attack: AttackChoice,
     },
+    /// Мастер объявляет заклинание чудовища: герои могут его сорвать.
+    Declare {
+        source: String,
+        spell: String,
+    },
     Area {
         source: String,
         spell: String,
@@ -105,6 +110,16 @@ pub enum BattleAction {
         placement: PlacedArea,
         request: u32,
     },
+    /// Способность существа с областью: дыхание, взгляд. С `preview` только
+    /// показывает, кого она заденет.
+    Ability {
+        source: String,
+        name: String,
+        placement: PlacedArea,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        preview: Option<u32>,
+    },
     ApplyHit {
         entry: u32,
     },
@@ -118,6 +133,10 @@ pub enum BattleAction {
     },
     /// «Рывок»: действие за дополнительное движение.
     Dash {
+        token: String,
+    },
+    /// «Отход»: до конца хода движение не вызывает атак по возможности.
+    Disengage {
         token: String,
     },
 }
@@ -155,6 +174,14 @@ pub struct TokenDefense {
     pub speed: u16,
     /// Почему скорость меньше обычной (пусто — обычная).
     pub speed_note: String,
+    /// Тип существа — только мастеру.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub creature: Option<crate::creature::CreatureType>,
+    /// Заклинания существа бестиария (id) — только мастеру.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub spells: Vec<String>,
 }
 
 /// Награды за бой, отдых и траты ресурсов героя.
@@ -322,6 +349,11 @@ pub enum InventoryAction {
     Attune {
         item: String,
         attuned: bool,
+    },
+    /// Каким обычным оружием является магическое («любое воинское»).
+    WeaponBase {
+        item: String,
+        base: String,
     },
     Image {
         item: String,

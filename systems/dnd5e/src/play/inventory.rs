@@ -168,6 +168,12 @@ impl Ctx<'_> {
                 }
                 slot.equipped = equipped;
                 if equipped {
+                    // У оружия, выданного раньше, вид ещё не выбран.
+                    if let Some(instance) = &mut slot.instance
+                        && instance.base.is_none()
+                    {
+                        instance.base = crate::arms::default_base(&slot.item);
+                    }
                     free_hands(bag, &item);
                 }
             }
@@ -188,6 +194,14 @@ impl Ctx<'_> {
                 if !attuned {
                     slot.equipped = false;
                 }
+            }
+            InventoryAction::WeaponBase { item, base } => {
+                let slot = get_mut(bag, &item)?;
+                let arm = crate::arms::arm(&slot.item).ok_or("У этого предмета нет выбора.")?;
+                if !crate::arms::bases(arm).iter().any(|i| i.id == base) {
+                    return Err("Этот предмет не может быть таким оружием.".into());
+                }
+                instance(slot)?.base = Some(base);
             }
             InventoryAction::Image { item, asset } => {
                 if let Some(asset) = &asset
@@ -423,6 +437,7 @@ impl InventoryWorld for World {
                 charges: template.max_charges,
                 attuned: false,
                 spell: None,
+                base: crate::arms::default_base(id),
                 description: clean(&article.body, MAX_ITEM_DESCRIPTION),
                 template,
             }),

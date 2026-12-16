@@ -3,4 +3,8 @@
 /**
  * Картинка: имя файла ассета (`/media/<asset>`) и размер в пикселях.
  */
-export type MapImage = { asset: string, width: number, height: number, };
+export type MapImage = { asset: string, width: number, height: number, 
+/**
+ * Неподвижный кадр видеокарты: под туманом игроки видят его.
+ */
+still?: string, };

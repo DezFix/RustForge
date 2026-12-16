@@ -8,7 +8,7 @@
   import { onMount } from 'svelte'
   import { migrateOldLibrary } from './migrate'
   import { storageInfo, storageMove, storageOpen, type StorageInfo } from '../../master/worlds'
-  import { IMAGE_EXT, MEDIA_MIME, type MediaPick, SOUND_EXT, UVTT_EXT, extOf, label, sizeText, uploadFile } from './media'
+  import { IMAGE_EXT, MEDIA_MIME, type MediaPick, SOUND_EXT, UVTT_EXT, VIDEO_EXT, extOf, label, sizeText, uploadFile, videoStill } from './media'
 
   let { table, link, master, pick, onClose, onBackground, onPlace, onShow, onPlaylist, onMapSound, onPreview, previewing }: {
     table: TableState; link: TableLink; master: MasterCtl
@@ -53,27 +53,44 @@
   const kind = $derived(pick?.accept ?? filter)
   const term = $derived(query.trim().toLowerCase())
   const results = $derived(lib.files.filter((f) => {
-    if (kind && f.kind !== kind) return false
+    if (kind && f.kind !== kind && !(kind === 'image' && f.kind === 'video' && (!pick || pick.video))) return false
     if (term) return [f.name, f.tags, f.folder].join(' ').toLowerCase().includes(term)
     return current === null || f.folder === current
   }))
   const file = $derived(lib.files.find((f) => f.asset === selected))
   const unfiled = $derived(lib.files.filter((f) => !f.folder && (!kind || f.kind === kind)).length)
   const accept = $derived(
-    (pick?.accept === 'sound' ? SOUND_EXT : pick ? [...IMAGE_EXT, ...(pick.uvttScene ? UVTT_EXT : [])] : [...IMAGE_EXT, ...SOUND_EXT])
+    (pick?.accept === 'sound' ? SOUND_EXT : pick ? [...IMAGE_EXT, ...(pick.video ? VIDEO_EXT : []), ...(pick.uvttScene ? UVTT_EXT : [])] : [...IMAGE_EXT, ...VIDEO_EXT, ...SOUND_EXT])
       .map((e) => '.' + e).join(','),
   )
+  /** Подходит ли файл; видео — когда для него снят кадр. */
+  const fits = (f: MediaFile) => (f.kind === 'video' ? (!pick || !!pick.video) && !!f.still : !pick || f.kind === pick.accept)
   const depth = (path: string) => path.split('/').length - 1
   const leaf = (path: string) => path.split('/').pop() ?? path
 
   // Миниатюры: картинки мира читаются по мере показа.
   $effect(() => {
     for (const f of results) {
-      if (f.kind !== 'image' || urls[f.asset] !== undefined) continue
+      const picture = f.kind === 'video' ? f.still : f.kind === 'image' ? f.asset : undefined
+      if (!picture && f.kind === 'video') void snap(f)
+      if (!picture || urls[f.asset] !== undefined) continue
       urls[f.asset] = ''
-      link.mediaUrl(f.asset).then((u) => (urls[f.asset] = u)).catch(() => {})
+      link.mediaUrl(picture).then((u) => (urls[f.asset] = u)).catch(() => {})
     }
   })
+
+  /** Видео положили в папку руками: кадр для него снимает это окно. */
+  const snapped = new Set<string>()
+  async function snap(f: MediaFile) {
+    if (snapped.has(f.asset)) return
+    snapped.add(f.asset)
+    try {
+      const still = await link.uploadImage?.(await videoStill(await link.mediaUrl(f.asset)), 'jpg')
+      if (still) link.send({ type: 'media', action: { kind: 'still', asset: f.asset, still } })
+    } catch (e) {
+      message = `«${f.name}»: ${e instanceof Error ? e.message : String(e)}`
+    }
+  }
 
   // Старая медиатека из браузера мастера переезжает в мир при первом открытии.
   onMount(() => {
@@ -222,9 +239,10 @@
       <div class="grid">
         {#each results as f (f.asset)}
           <button class="tile" class:on={selected === f.asset} draggable="true" ondragstart={(e) => drag(e, f)}
-            onclick={() => { selected = f.asset; confirm = '' }} ondblclick={() => pick && pick.onPick(f)} title={f.name}>
+            onclick={() => { selected = f.asset; confirm = '' }} ondblclick={() => pick && fits(f) && pick.onPick(f)} title={f.name}>
             <span class="thumb">
-              {#if f.kind === 'image' && urls[f.asset]}<img src={urls[f.asset]} alt="" loading="lazy" />{:else}<Icon name={f.kind === 'sound' ? 'music' : 'image'} size={30} />{/if}
+              {#if urls[f.asset]}<img src={urls[f.asset]} alt="" loading="lazy" />{:else}<Icon name={f.kind === 'sound' ? 'music' : 'image'} size={30} />{/if}
+              {#if f.kind === 'video'}<em class="vid">▶ видео</em>{/if}
             </span>
             <strong>{f.name}</strong><small>{term && f.folder ? f.folder : sizeText(f)}</small>
           </button>
@@ -232,20 +250,20 @@
           <p class="empty">{term || kind ? 'Подходящих файлов нет.' : 'Перетащите файлы с диска сюда или нажмите «Загрузить с диска».'}</p>
         {/each}
       </div>
-      {#if !pick}<p class="hint">Картинку можно перетащить прямо на доску, а файл — в папку слева.</p>{/if}
+      {#if !pick}<p class="hint">Картинку можно перетащить прямо на доску, а файл — в папку слева. Файлы, положенные в папку медиатеки на диске, появляются здесь сами.</p>{/if}
     </section>
 
     {#if !pick && file}
       {@const f = file}
       <aside aria-label="Выбранный файл">
-        {#if f.kind === 'image'}
+        {#if f.kind !== 'sound'}
           <div class="big">{#if urls[f.asset]}<img src={urls[f.asset]} alt={f.name} />{/if}</div>
         {/if}
         <small class="dim">{sizeText(f)}</small>
         <div class="acts">
-          {#if f.kind === 'image'}
-            {#if onBackground}<button class="b sm primary" onclick={() => onBackground(f)}>Фон сцены</button>{/if}
-            {#if onPlace}<button class="b sm" onclick={() => onPlace(f)}>На сцену картинкой</button>{/if}
+          {#if f.kind !== 'sound'}
+            {#if onBackground}<button class="b sm primary" disabled={!fits(f)} onclick={() => onBackground(f)}>Фон сцены</button>{/if}
+            {#if onPlace && f.kind === 'image'}<button class="b sm" onclick={() => onPlace(f)}>На сцену картинкой</button>{/if}
             {#if onShow}<button class="b sm" onclick={() => onShow(f)}>Показать всем</button>{/if}
           {:else}
             {#if onPreview}<button class="b sm" onclick={() => onPreview(previewing === f.asset ? undefined : f)}>{previewing === f.asset ? 'Стоп' : 'Прослушать'}</button>{/if}
@@ -261,8 +279,11 @@
           <label>Теги<input class="f" value={f.tags} maxlength="200" placeholder="через запятую" onchange={(e) => edit(f, { tags: e.currentTarget.value })} /></label>
         {/key}
         <button class="b sm ghost" class:ember={confirm === f.asset} onclick={() => remove(f)}>
-          <Icon name="trash" size={13} />{confirm === f.asset ? 'Убрать? Карты сцен останутся' : 'Убрать из медиатеки'}
+          <Icon name="trash" size={13} />{confirm === f.asset ? 'Точно удалить в корзину?' : 'Удалить'}
         </button>
+        {#if confirm === f.asset}
+          <small class="dim">{f.used?.length ? `Файл нужен: ${f.used.join(', ')}. Там он пропадёт. ` : ''}Файл уйдёт из папки мира в корзину; верните его из корзины — вернётся и сюда.</small>
+        {/if}
       </aside>
     {/if}
   </div>
@@ -272,7 +293,7 @@
       <Icon name="folder" size={14} />
       <span class="dim grow path" title={storage.media}>Хранится: {storage.media}{storage.pending ? ` · после перезапуска миры — в ${storage.pending}` : ''}</span>
       <button class="b sm" onclick={() => storageOpen('media').catch((e) => (message = String(e)))} title="Открыть папку медиатеки в проводнике">Открыть папку</button>
-      <button class="b sm ghost" onclick={moveStorage} title="Выбрать, где хранить миры вместе с медиатекой; миры скопируются, старые останутся">Место хранения…</button>
+      <button class="b sm ghost" onclick={moveStorage} title="Выбрать общую папку миров вместе с медиатеками; миры скопируются, старые останутся. Миры со своим местом не переносятся">Общая папка миров…</button>
     </div>
   {/if}
   {#if pick || busy || message}
@@ -280,7 +301,7 @@
       <span class="dim grow">{busy ? 'Загрузка…' : message || (pick ? (file ? `Выбрано: ${file.name}` : 'Выберите файл или загрузите с диска.') : '')}</span>
       {#if pick}
         <button class="b sm" onclick={onClose}>Отмена</button>
-        <button class="b sm primary" disabled={!file || file.kind !== pick.accept} onclick={() => file && pick.onPick(file)}>{pick.button}</button>
+        <button class="b sm primary" disabled={!file || !fits(file)} onclick={() => file && pick.onPick(file)}>{pick.button}</button>
       {/if}
     </div>
   {/if}
@@ -310,7 +331,8 @@
   .tile.on { box-shadow: 0 0 0 1px var(--brass); }
   .tile strong, .tile small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
   .tile small, .dim, .hint, .empty, aside label { color: var(--muted); }
-  .thumb { display: grid; place-items: center; height: 76px; background: #0005; color: var(--brass); border-radius: 3px; overflow: hidden; }
+  .vid { position: absolute; right: 3px; bottom: 3px; padding: 0 5px; border-radius: 3px; background: #000c; color: var(--brass-hi); font: 10.5px var(--sans); }
+  .thumb { position: relative; display: grid; place-items: center; height: 76px; background: #0005; color: var(--brass); border-radius: 3px; overflow: hidden; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; }
   .empty { grid-column: 1 / -1; padding: 30px 6px; text-align: center; }
   .hint { font-size: 12px; margin: 10px 0 0; }

@@ -77,7 +77,7 @@
 
 <style>
   .cards.small { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-  .traits { margin: 0; display: grid; grid-template-columns: 200px 1fr; gap: 6px 16px; font: 14.5px/1.5 var(--serif); }
+  .traits { margin: 0; display: grid; grid-template-columns: 200px 1fr; gap: 6px 16px; font: 13.5px/1.5 var(--sans); }
   dt { color: var(--brass-hi); }
   dd { margin: 0; color: var(--text); }
   @media (max-width: 760px) { .traits { grid-template-columns: 1fr; } dd { margin-bottom: 6px; } }

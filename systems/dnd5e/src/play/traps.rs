@@ -31,6 +31,10 @@ pub(crate) fn trap_of(note: &Note) -> Option<TrapRule> {
 
 /// Срабатывает ли ловушка на токен. Без правил — на всех, как в ядре.
 pub(crate) fn trap_fires(note: &Note, token: &Token) -> bool {
+    // Ловушка на полу: летящий её не задевает.
+    if token.flying {
+        return false;
+    }
     // Герой — токен игрока или токен листа героя.
     let hero = token.owner.is_some() || token.character.is_some();
     match trap_of(note).map(|r| r.trigger).unwrap_or_default() {
@@ -209,7 +213,7 @@ impl Ctx<'_> {
             .scene
             .surfaces
             .iter()
-            .filter(|s| s.kind == rustforge_protocol::SurfaceKind::Ice)
+            .filter(|s| !t.flying && s.kind == rustforge_protocol::SurfaceKind::Ice)
             .map(|s| [s.col, s.row])
             .collect();
         let mut slipped = false;
@@ -419,11 +423,7 @@ impl Ctx<'_> {
         if let Some(token) = saved_token {
             inner.scenes[si].tokens[ti] = token.clone();
             self.send(Outbound::to(
-                if token.hidden {
-                    Visibility::Master
-                } else {
-                    Visibility::All
-                },
+                Visibility::Master,
                 ServerMsg::TokenUpsert {
                     scene_id: scene_id.clone(),
                     token,

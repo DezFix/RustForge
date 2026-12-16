@@ -73,10 +73,6 @@ impl WikiSection {
             WikiSection::Homebrew => "homebrew",
         }
     }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.key() == key)
-    }
 }
 
 /// Статья в оглавлении и для превью ссылок `[[…]]`.
@@ -110,15 +106,16 @@ pub struct ArticleMeta {
 }
 
 impl ArticleMeta {
-    /// Что игрок видит в вики: весь компендиум системы (только чтение) и
-    /// открытые мастером статьи мира.
+    /// Что игрок видит в вики: компендиум системы (только чтение) без статей,
+    /// которые система оставила мастеру, и открытые мастером статьи мира.
     pub fn player_visible(&self) -> bool {
         matches!(self.section, WikiSection::Rules | WikiSection::Conditions)
-            || self
-                .pack
-                .as_deref()
-                .is_some_and(|p| p.starts_with("system-"))
-            || (self.section.is_world() && self.visible)
+            || (self.visible
+                && (self.section.is_world()
+                    || self
+                        .pack
+                        .as_deref()
+                        .is_some_and(|p| p.starts_with("system-"))))
     }
 }
 
@@ -277,6 +274,12 @@ pub struct MonsterAttack {
     pub damage: Option<String>,
     /// Спасбросок и Сл, если атака через спасбросок: «Лвк 12».
     pub save: Option<String>,
+    /// Область способности: её ставят шаблоном, а не выбором цели.
+    #[serde(default)]
+    pub area: Option<Area>,
+    /// Сервер сам считает попадание, спасброски и урон.
+    #[serde(default)]
+    pub auto: bool,
 }
 
 /// Статья целиком.

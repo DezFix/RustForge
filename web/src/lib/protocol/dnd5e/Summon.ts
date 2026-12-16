@@ -13,6 +13,14 @@ hero: string, heroName: string,
  */
 spell: string, spellName: string, 
 /**
+ * Круг ячейки: от него зависят КЗ и урон духа дракона.
+ */
+circle: number, 
+/**
+ * Стихия дыхания духа дракона (слово-тип урона).
+ */
+element?: string, 
+/**
  * Минута календаря кампании, когда существо исчезнет; `None` — пока не отпустят.
  */
 until: number | null, 

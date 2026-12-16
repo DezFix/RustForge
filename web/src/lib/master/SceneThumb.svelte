@@ -7,7 +7,7 @@
   let url = $state<string | null>(null)
 
   $effect(() => {
-    const asset = scene.map?.asset
+    const asset = scene.map?.still ?? scene.map?.asset
     let active = true
     url = null
     if (asset) void link.mediaUrl(asset).then((u) => { if (active) url = u }).catch(() => {})

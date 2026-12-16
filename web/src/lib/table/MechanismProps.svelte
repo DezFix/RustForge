@@ -132,8 +132,7 @@
   .chk input { accent-color: var(--accent); width: 15px; height: 15px; }
   .seg { display: flex; gap: 6px; }
   .seg .b { flex: 1; gap: 5px; }
-  .seg .b.on { box-shadow: 0 0 0 1px #000, 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
-  .hint { font: italic 13px var(--serif); color: var(--muted); margin: 6px 0; }
+  .hint { margin: 6px 0; }
   .wide { width: 100%; margin-top: 10px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .link { border: 1px solid var(--seam2); border-radius: 4px; padding: 6px 8px; margin-bottom: 6px; }

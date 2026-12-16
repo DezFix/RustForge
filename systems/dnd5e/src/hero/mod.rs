@@ -6,7 +6,7 @@
 //! недопустимое; [`random`] собирает готового героя; [`level_up`] повышает уровень.
 
 pub mod forms;
-mod progress;
+pub mod progress;
 mod random;
 mod roll;
 mod sanitize;
@@ -170,7 +170,10 @@ impl<'a> Ctx<'a> {
     }
 
     pub fn skill_picks(&self) -> u8 {
-        let mut n = self.class.map_or(0, |c| c.skills.count);
+        let mut n = self.class.map_or(0, |c| {
+            let bonus = c.skill_bonus.iter().filter(|b| b.level <= self.level);
+            c.skills.count + bonus.map(|b| b.value).sum::<u8>()
+        });
         n += self
             .species
             .and_then(|s| s.skill_choice.as_ref())
@@ -809,6 +812,11 @@ pub fn derive(sheet: &Sheet) -> Derived {
         passive_perception: (10 + perception).max(0) as u8,
         carried: carried_weight(sheet),
         bag: bag(sheet),
+        attuned: sheet
+            .inventory
+            .iter()
+            .filter(|i| i.instance.as_ref().is_some_and(|m| m.attuned))
+            .count() as u8,
         capacity: u16::from(scores[Ability::Str.index()]) * 15,
         saves,
         skills,
@@ -870,7 +878,15 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
     let monk = ctx.class.is_some_and(|c| c.id == "monk");
     let archery = ctx.has_feat("archery");
     let mut weapons: Vec<&Item> = ctx.equipped().filter(|i| i.weapon.is_some()).collect();
-    if weapons.is_empty() {
+    let arms: Vec<_> = ctx
+        .sheet
+        .inventory
+        .iter()
+        .filter(|i| i.equipped)
+        .filter_map(|i| Some((i, crate::arms::arm(&i.item)?, i.instance.as_ref()?)))
+        .filter(|(_, _, m)| m.attuned || !m.template.attunement)
+        .collect();
+    if weapons.is_empty() && arms.is_empty() {
         weapons = ctx
             .sheet
             .inventory
@@ -881,15 +897,10 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
     }
     let mut seen = Vec::new();
     let mut out = Vec::new();
-    for item in weapons {
-        if seen.contains(&item.id) {
-            continue;
-        }
-        seen.push(item.id.clone());
-        let Some(w) = &item.weapon else {
-            continue;
-        };
-        let finesse = w.properties.contains(&WeaponProperty::Finesse);
+    let strike = |name: &str, w: &crate::srd::Weapon, arm: Option<&crate::arms::Arm>| {
+        let sun = arm.is_some_and(|a| a.id == "sun-blade");
+        let plus = arm.map_or(0, |a| i32::from(a.plus));
+        let finesse = sun || w.properties.contains(&WeaponProperty::Finesse);
         let monk_weapon =
             monk && !w.ranged && (!w.martial || w.properties.contains(&WeaponProperty::Light));
         let ability = if w.ranged {
@@ -899,8 +910,13 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
         } else {
             str_m
         };
-        let proficient = weapon_proficient(ctx.class, w);
-        let mut to_hit = ability + if proficient { p } else { 0 };
+        // «Солнечным клинком» владеет и тот, кто владеет короткими мечами.
+        let proficient = weapon_proficient(ctx.class, w)
+            || sun
+                && rules::item("shortsword")
+                    .and_then(|i| i.weapon.as_ref())
+                    .is_some_and(|w| weapon_proficient(ctx.class, w));
+        let mut to_hit = ability + plus + if proficient { p } else { 0 };
         if archery && w.ranged {
             to_hit += 2;
         }
@@ -912,20 +928,54 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
             notes.push("досягаемость 10 фт".into());
         }
         if let Some(v) = &w.versatile {
-            notes.push(format!("двумя руками {}", with_mod(v, ability)));
+            notes.push(format!("двумя руками {}", with_mod(v, ability + plus)));
         }
         if !proficient {
             notes.push("без владения".into());
         }
         notes.push(format!("мастерство: {}", w.mastery.to_lowercase()));
-        out.push(Attack {
-            name: item.name.clone(),
+        Attack {
+            name: name.to_owned(),
             to_hit: to_hit as i8,
-            damage: with_mod(&w.damage, ability),
-            damage_type: w.damage_type.clone(),
+            damage: with_mod(&w.damage, ability + plus),
+            damage_type: if sun {
+                "излучение".into()
+            } else {
+                w.damage_type.clone()
+            },
             note: notes.join(", "),
             ranged: w.ranged,
+            arm: arm.map(|a| format!("magic/{}", a.id)),
+        }
+    };
+    for item in weapons {
+        if seen.contains(&item.id) {
+            continue;
+        }
+        seen.push(item.id.clone());
+        if let Some(w) = &item.weapon {
+            out.push(strike(&item.name, w, None));
+        }
+    }
+    for (item, arm, magic) in arms {
+        let bases = crate::arms::bases(arm);
+        let base = bases
+            .iter()
+            .find(|b| magic.base.as_deref() == Some(&b.id))
+            .or(bases.first());
+        let Some(w) = base.and_then(|b| b.weapon.as_ref()) else {
+            continue;
+        };
+        let melee = strike(&item.name, w, Some(arm));
+        // «Дварфийский метатель» бьёт и в руке, и в броске.
+        let thrown = (arm.id == "dwarven-thrower").then(|| Attack {
+            name: format!("{} · бросок", item.name),
+            note: "дист. 20/60, возвращается в руку".into(),
+            ranged: true,
+            ..melee.clone()
         });
+        out.push(melee);
+        out.extend(thrown);
     }
     // Безоружный удар есть у всех.
     let (dmg, ability) = if monk {
@@ -947,6 +997,7 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
         damage_type: "дробящий".into(),
         note: String::new(),
         ranged: false,
+        arm: None,
     });
     out
 }
@@ -1178,6 +1229,7 @@ pub fn level_up(sheet: &mut Sheet, gain: u8) -> Result<(), String> {
     sheet.hp_rolls.truncate(usize::from(sheet.level - 1));
     sheet.hp_rolls.push(gain);
     sheet.level += 1;
+    sheet.level_hp = None;
     Ok(())
 }
 

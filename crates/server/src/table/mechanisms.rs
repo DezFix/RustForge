@@ -65,7 +65,7 @@ impl Table {
                     .push(m.clone());
                 inner.persist(|s| s.save_mechanism(&scene_id, &m));
                 drop(inner);
-                self.to_master_msg(ServerMsg::MechanismUpsert {
+                self.to_master(ServerMsg::MechanismUpsert {
                     scene_id,
                     mechanism: m,
                 });
@@ -81,7 +81,7 @@ impl Table {
                 inner.scenes[si].mechanisms[mi] = m.clone();
                 inner.persist(|s| s.save_mechanism(&scene_id, &m));
                 drop(inner);
-                self.to_master_msg(ServerMsg::MechanismUpsert {
+                self.to_master(ServerMsg::MechanismUpsert {
                     scene_id,
                     mechanism: m,
                 });
@@ -94,7 +94,7 @@ impl Table {
                 let scene_id = inner.scenes[si].scene.id.clone();
                 inner.persist(|s| s.delete_mechanism(&id));
                 drop(inner);
-                self.to_master_msg(ServerMsg::MechanismRemove { scene_id, id });
+                self.to_master(ServerMsg::MechanismRemove { scene_id, id });
                 Ok(())
             }
             ClientMsg::CheckMechanism { id } => {
@@ -102,7 +102,7 @@ impl Table {
                 let (si, mi) = find(&inner, &id).ok_or("Такого механизма нет.")?;
                 let check = check(&inner.scenes[si], &inner.scenes[si].mechanisms[mi]);
                 drop(inner);
-                self.to_master_msg(ServerMsg::MechanismCheck { check });
+                self.to_master(ServerMsg::MechanismCheck { check });
                 Ok(())
             }
             _ => Ok(()),
@@ -197,10 +197,6 @@ impl Table {
         };
         self.post(actor, audience, ChatBody::Text { text })
     }
-
-    fn to_master_msg(&self, msg: ServerMsg) {
-        self.send(Outbound::to(Visibility::Master, msg));
-    }
 }
 
 impl Inner {
@@ -220,7 +216,10 @@ impl Inner {
                 let on_plate = sd
                     .tokens
                     .iter()
-                    .find(|t| !self.walking.contains_key(&t.id) && covers(t, m.col, m.row))
+                    // Летящий плиту не нажимает.
+                    .find(|t| {
+                        !t.flying && !self.walking.contains_key(&t.id) && covers(t, m.col, m.row)
+                    })
                     .map(|t| t.id.clone());
                 let pressed = on_plate.is_some();
                 if pressed != m.on {

@@ -130,7 +130,8 @@ impl Ctx<'_> {
             .active_scene()
             .tokens
             .iter()
-            .find(|t| t.character.as_deref() == Some(hero_id))
+            .filter(|t| t.character.as_deref() == Some(hero_id))
+            .min_by_key(|t| t.hidden)
             && let Some((adjusted, reason)) = super::battle::sheet_modifier(token, &roll, &formula)
         {
             formula = adjusted;

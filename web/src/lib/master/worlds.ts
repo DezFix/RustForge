@@ -1,14 +1,14 @@
 // Миры мастера (Rust: app/src-tauri/src/worlds.rs) и системные диалоги.
 import { backend } from './backend'
-import { ask, open, save } from '@tauri-apps/plugin-dialog'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import type { WorldInfo } from '../protocol/WorldInfo'
 import type { LanOffer } from '../protocol/LanOffer'
 import type { SystemEntry } from '../protocol/SystemEntry'
-import { isDevMaster } from '../env'
 
 export const worldsList = () => backend.invoke<WorldInfo[]>('worlds_list')
-export const worldCreate = (name: string, system: string, campaign: string) =>
-  backend.invoke<WorldInfo>('world_create', { name, system, campaign })
+/** `place` — папка, выбранная мастером; `null` — общая папка миров. */
+export const worldCreate = (name: string, system: string, campaign: string, place: string | null) =>
+  backend.invoke<WorldInfo>('world_create', { name, system, campaign, place })
 export const worldOpen = (id: string) => backend.invoke<WorldInfo>('world_open', { id })
 export const worldDelete = (id: string) => backend.invoke<void>('world_delete', { id })
 
@@ -61,13 +61,15 @@ export const shareStop = () => backend.invoke<void>('share_stop')
 export const shareDiscover = () => backend.invoke<LanOffer[]>('share_discover')
 export const shareImport = (offer: LanOffer) => backend.invoke<WorldInfo>('share_import', { offer })
 
-export const confirmDanger = async (message: string): Promise<boolean> =>
-  isDevMaster ? confirm(message) : ask(message, { title: 'Подтвердите', kind: 'warning', okLabel: 'Удалить', cancelLabel: 'Отмена' })
-
 /** Где лежат миры и медиатека открытого мира. */
 export type StorageInfo = { worlds: string; media: string; pending: string | null }
 export const storageInfo = () => backend.invoke<StorageInfo>('storage_info')
 export const storageOpen = (which: 'worlds' | 'media') => backend.invoke<void>('storage_open', { which })
+/** Выбрать папку для нового мира. `null` — передумал. */
+export async function pickWorldPlace(): Promise<string | null> {
+  const path = await open({ title: 'Где хранить новый мир и его медиатеку', directory: true, multiple: false })
+  return !path || Array.isArray(path) ? null : path
+}
 /** Выбрать новую папку миров: миры копируются туда. `null` — передумал. */
 export async function storageMove(): Promise<string | null> {
   const path = await open({ title: 'Где хранить миры', directory: true, multiple: false })

@@ -57,7 +57,12 @@ slotsUsed: [number, number, number, number, number, number, number, number, numb
 /**
  * Опыта хватает, но уровень повышается только после долгого отдыха.
  */
-levelReady: boolean, resourcesSpent: { [key in string]: number }, details: Details, 
+levelReady: boolean, 
+/**
+ * Уже брошенная кость хитов следующего уровня: перебросить или заменить
+ * её средним нельзя, даже закрыв окно прокачки.
+ */
+levelHp?: number, resourcesSpent: { [key in string]: number }, details: Details, 
 /**
  * Шаг конструктора, на котором остановились (1–9).
  */

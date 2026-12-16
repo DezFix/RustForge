@@ -76,11 +76,22 @@ impl Table {
                     Ok(())
                 })
             }
-            ClientMsg::LeaveCombat { token } => self.edit_combat(|c| {
-                c.order.retain(|x| x.token != token);
-                c.budgets.remove(&token);
-                Ok(())
-            }),
+            ClientMsg::LeaveCombat { token } => {
+                // Выбывает тот, чей сейчас ход, — ход переходит к следующему.
+                let passes = self
+                    .lock()
+                    .combat
+                    .as_ref()
+                    .is_some_and(|c| c.order.len() > 1 && c.current() == Some(token.as_str()));
+                if passes {
+                    self.next_turn(MASTER_ID)?;
+                }
+                self.edit_combat(|c| {
+                    c.order.retain(|x| x.token != token);
+                    c.budgets.remove(&token);
+                    Ok(())
+                })
+            }
             _ => Ok(()),
         }
     }
@@ -129,6 +140,8 @@ impl Table {
             death_saves: Default::default(),
             archived_foes: Default::default(),
             waiting: None,
+            queue: Vec::new(),
+            walk: None,
         };
         sort(&mut c, &inner);
         c.turn = c
@@ -249,10 +262,7 @@ impl Table {
         let Some(c) = &inner.combat else {
             return Err("Боя нет.".into());
         };
-        // Карточка, которой ждёт бой, могла исчезнуть из чата — тогда не ждём.
-        if let Some(wait) = &c.waiting
-            && inner.chat.iter().any(|e| e.id == wait.entry)
-        {
+        if let Some(wait) = inner.awaiting() {
             return Err(wait.reason.clone());
         }
         if actor != MASTER_ID {
@@ -262,6 +272,8 @@ impl Table {
             }
         }
         let mut c = inner.combat.take().expect("бой есть");
+        (c.waiting, c.walk) = (None, None);
+        c.queue.clear();
         let ended = c.order.get(c.turn).map(|x| x.token.clone());
         let mut new_round = false;
         // Пропускаем токены, которых уже нет на сцене.
@@ -322,8 +334,6 @@ impl Table {
         Ok(())
     }
 
-    /// Разослать бой мастеру; игрокам он уходит из `sync_players` —
-    /// без скрытых токенов и тех, что под туманом или вне зрения.
     /// Изменить хиты токена по правилам системы (для тестов).
     #[cfg(test)]
     pub(super) fn resolve_hp(&self, id: &str, c: HpChange) -> R {
@@ -332,6 +342,8 @@ impl Table {
         system.change_hp(self, &mut inner.world, id, c)
     }
 
+    /// Разослать бой мастеру; игрокам он уходит из `sync_players` —
+    /// без скрытых токенов и тех, что под туманом или вне зрения.
     pub(super) fn send_combat(&self) {
         let master = self.lock().combat_view(true);
         self.send(Outbound::to(
@@ -366,6 +378,7 @@ impl Table {
         let mut inner = self.lock();
         let (si, ti) = inner.find_token(id).ok_or("Такого токена нет.")?;
         let tok = &mut inner.scenes[si].tokens[ti];
+        let before = tok.clone();
         tok.conditions.retain(|c| c != condition);
         if on {
             tok.conditions.push(condition.to_owned());
@@ -373,10 +386,12 @@ impl Table {
         let token = tok.clone();
         let scene_id = inner.scenes[si].scene.id.clone();
         inner.save_token(&scene_id, &token);
-        let to = Visibility::Master;
-        drop(inner);
-        self.send(Outbound::to(to, ServerMsg::TokenUpsert { scene_id, token }));
-        Ok(())
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::TokenUpsert { scene_id, token },
+        ));
+        let system = inner.system.clone();
+        system.token_edited(self, &mut inner.world, &before)
     }
 
     /// Кнопка карточки летописи: запись должна быть видна нажавшему, кнопка —
@@ -428,6 +443,11 @@ impl Inner {
             .iter()
             .find(|s| s.tokens.iter().any(|t| t.id == id))
             .map(|s| s.scene.id.clone())
+    }
+
+    /// Идёт ли бой на одной из сцен, подходящих под `matches`.
+    pub(super) fn fight_on(&self, matches: impl Fn(&str) -> bool) -> bool {
+        self.combat.as_ref().is_some_and(|c| matches(&c.scene_id))
     }
 
     /// Ресурсы хода токена по правилам системы.

@@ -68,7 +68,7 @@
 
 <style>
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; margin-top: 12px; }
-  .sk { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 4px; border: 1px solid var(--seam); background: #0f0e0d; color: var(--muted); cursor: pointer; text-align: left; font: 15px var(--serif); }
+  .sk { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 4px; border: 1px solid var(--seam); background: #0f0e0d; color: var(--muted); cursor: pointer; text-align: left; font: 14px var(--sans); }
   .sk.class { color: var(--text); }
   .sk:disabled { cursor: default; opacity: .55; }
   .sk.fixed { opacity: 1; }
@@ -80,5 +80,5 @@
   .nm small { display: block; margin-top: 3px; color: var(--muted); font: 12px/1.35 var(--sans); }
   .a { font-size: 12px; color: var(--dim); }
   .val { font-size: 15px; }
-  .src { font: italic 11px var(--serif); color: var(--dim); }
+  .src { font: 11px var(--sans); color: var(--dim); }
 </style>

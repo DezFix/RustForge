@@ -1,19 +1,28 @@
 <!-- Хотбар внизу: 10 ячеек на страницу, 5 страниц. Действие перетаскивают с листа
      или из окна «Действия»; клавиши 1–0 — ячейки текущей страницы.
-     Содержимое запоминается для каждого пользователя у него в браузере. -->
+     Содержимое запоминается для каждого пользователя у него в браузере. Мастер,
+     вселившийся в героя, получает хотбар этого героя: пустой заполняется сам. -->
 <script lang="ts">
+  import { untrack } from 'svelte'
   import Icon, { type IconName } from '../../ui/Icon.svelte'
   import type { TableState } from '../state.svelte'
   import { ACTION_MIME, slotAction, type HotSlot, type Play } from './play.svelte'
   import { ACTOR_MIME, ITEM_MIME } from './catalog'
+  import type { MacroSlot } from './macro'
 
-  let { table, play, onSheet, onArticle }: {
+  let { table, play, hero = null, own = null, onSheet, onArticle, onMacro }: {
     table: TableState
     play: Play
+    /** Герой, в которого вселился мастер. */
+    hero?: string | null
+    /** Герой, для которого пишутся макросы; пусто — для выделенного токена. */
+    own?: string | null
     /** Ячейка персонажа из каталога открывает его лист. */
     onSheet: (hero: string) => void
     /** Ячейка предмета из каталога открывает его статью. */
     onArticle: (id: string) => void
+    /** Открыть окно макроса; сохранённый вернётся в ячейку. */
+    onMacro: (slot: MacroSlot, save: (s: MacroSlot) => void) => void
   } = $props()
 
   const MIMES = [ACTION_MIME, ACTOR_MIME, ITEM_MIME]
@@ -29,12 +38,15 @@
   // Свои ячейки у каждого пользователя.
   $effect(() => {
     const id = table.me?.id
-    const k = id ? `rustforge.hotbar.${id}` : ''
+    const k = id ? `rustforge.hotbar.${id}${hero ? `.${hero}` : ''}` : ''
     if (k === key) return
     key = k
     let saved: (HotSlot | null)[] = []
+    const own = hero
+    const start = own ? untrack(() => play.acts(own)).slice(0, SIZE).map((a): HotSlot => ({ kind: 'action', hero: own, action: a.id, name: a.name })) : []
     try {
-      saved = k ? JSON.parse(localStorage.getItem(k) ?? '[]') : []
+      const raw = k ? localStorage.getItem(k) : null
+      saved = raw ? JSON.parse(raw) : start
     } catch {
       saved = []
     }
@@ -60,16 +72,17 @@
   function icon(s: HotSlot): IconName {
     const a = actionOf(s)
     if (s.kind === 'sheet') return 'users'
+    if (s.kind === 'macro') return 'play'
     if (s.kind === 'article') return 'bag'
     if (a) return a.group === 'attack' ? (a.ranged ? 'bow' : 'sword') : a.group === 'spell' ? 'sparkle' : 'bag'
     return s.kind === 'roll' ? 'dice' : 'sword'
   }
 
   /** Почему ячейка сейчас не сработает. */
-  const blocked = (s: HotSlot) => (s.kind === 'roll' || s.kind === 'sheet' || s.kind === 'article' ? undefined : actionOf(s)?.unavailable ?? (actionOf(s) ? undefined : 'Действия больше нет'))
+  const blocked = (s: HotSlot) => (s.kind === 'roll' || s.kind === 'macro' || s.kind === 'sheet' || s.kind === 'article' ? undefined : actionOf(s)?.unavailable ?? (actionOf(s) ? undefined : 'Действия больше нет'))
 
   /** Ячейка, герой которой исчез, ещё видна, но тусклая. */
-  const alive = (s: HotSlot) => s.kind === 'article' || !!table.character(s.hero) || (s.kind === 'sheet' && table.heroes.some((h) => h.id === s.hero))
+  const alive = (s: HotSlot) => s.kind === 'article' || (s.kind === 'macro' && !s.hero) || !!table.character(s.hero) || (s.kind === 'sheet' && table.heroes.some((h) => h.id === s.hero))
 
   function fire(i: number) {
     const s = slots[page * SIZE + i]
@@ -90,7 +103,7 @@
       const slot: HotSlot = raw ? JSON.parse(raw) as HotSlot
         : actor ? { kind: 'sheet', hero: actor, name: table.heroes.find((h) => h.id === actor)?.name ?? 'Лист' }
         : { kind: 'article', hero: '', article: item!, name: table.wikiCatalog?.find((a) => a.id === item)?.title ?? 'Предмет' }
-      if (!slot?.kind || (!slot.hero && slot.kind !== 'article')) return
+      if (!slot?.kind || (!slot.hero && slot.kind !== 'article' && slot.kind !== 'macro')) return
       const from = e.dataTransfer?.getData('text/x-hotbar-from')
       const at = page * SIZE + i
       if (from) slots[Number(from)] = slots[at]
@@ -104,6 +117,25 @@
   function clear(i: number) {
     slots[page * SIZE + i] = null
     save()
+  }
+
+  // ---------- макросы ----------
+  /** Меню ячейки: пустой — «Новый макрос», макроса — правка. */
+  let menu = $state(-1)
+
+  function context(e: MouseEvent, i: number, s: HotSlot | null) {
+    e.preventDefault()
+    if (s && s.kind !== 'macro') return clear(i)
+    menu = menu === i ? -1 : i
+  }
+  function edit(i: number) {
+    menu = -1
+    const s = visible[i]
+    const at = page * SIZE + i
+    onMacro(s?.kind === 'macro' ? $state.snapshot(s) as MacroSlot : { kind: 'macro', hero: own ?? '', name: '', steps: [] }, (made) => {
+      slots[at] = made
+      save()
+    })
   }
 
   function turn(d: number) {
@@ -133,19 +165,19 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onpointerdown={(e) => { if (menu >= 0 && !(e.target as HTMLElement).closest('.menu')) menu = -1 }} />
 
 <div class="hotbar" role="toolbar" aria-label="Хотбар">
   {#each visible as s, i (i)}
     {@const at = page * SIZE + i}
     <button class="slot" class:empty={!s} class:dead={s && (!alive(s) || !!blocked(s))} class:over={over === i}
-      title={s ? `${s.name} (${i === 9 ? 0 : i + 1})${blocked(s) ? ` · ${blocked(s)}` : ''} · правый щелчок — убрать` : 'Перетащите сюда действие с листа, героя или предмет из каталога'}
+      title={s ? `${s.name} (${i === 9 ? 0 : i + 1})${blocked(s) ? ` · ${blocked(s)}` : ''} · правый щелчок — ${s.kind === 'macro' ? 'изменить или убрать' : 'убрать'}` : 'Перетащите сюда действие с листа, героя или предмет из каталога · правый щелчок — новый макрос'}
       draggable={!!s}
       ondragstart={(e) => { if (s) { e.dataTransfer?.setData(ACTION_MIME, JSON.stringify(s)); e.dataTransfer?.setData('text/x-hotbar-from', String(at)) } }}
       ondragover={(e) => { if (accepts(e)) { e.preventDefault(); over = i } }}
       ondragleave={() => (over = -1)}
       ondrop={(e) => drop(e, i)}
-      oncontextmenu={(e) => { e.preventDefault(); if (s) clear(i) }}
+      oncontextmenu={(e) => context(e, i, s)}
       onclick={() => fire(i)}>
       <span class="k">{i === 9 ? 0 : i + 1}</span>
       {#if s}
@@ -153,6 +185,16 @@
         <span class="nm">{s.name}</span>
       {/if}
     </button>
+    {#if menu === i}
+      <div class="menu" style:left="{(100 * i) / SIZE}%">
+        {#if s}
+          <button class="b sm" onclick={() => edit(i)}>Изменить макрос</button>
+          <button class="b sm" onclick={() => { menu = -1; clear(i) }}>Убрать</button>
+        {:else}
+          <button class="b sm" onclick={() => edit(i)}>Новый макрос</button>
+        {/if}
+      </div>
+    {/if}
   {/each}
   <div class="page">
     <button onclick={() => turn(-1)} aria-label="Предыдущая страница" title="Предыдущая страница"><Icon name="chev" size={12} /></button>
@@ -162,7 +204,8 @@
 </div>
 
 <style>
-  .hotbar { display: flex; gap: 3px; align-items: stretch; pointer-events: auto; }
+  .menu { position: absolute; bottom: calc(100% + 4px); display: grid; gap: 3px; padding: 4px; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 6px 20px #000a; white-space: nowrap; }
+  .hotbar { position: relative; display: flex; gap: 3px; align-items: stretch; pointer-events: auto; }
   .slot {
     width: 52px; height: 52px; position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 5px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 2px; color: var(--text);

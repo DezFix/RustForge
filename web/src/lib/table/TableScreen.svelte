@@ -17,8 +17,6 @@
     upload(file: File, sceneId?: string): Promise<MapImage | null>
     /** Показать у себя другую сцену. */
     view(sceneId: string): void
-    /** Перечитать состояние стола (например, после вселения в героя). */
-    resync(): void
   }
 </script>
 
@@ -26,6 +24,9 @@
   import { untrack, type Snippet } from 'svelte'
   import Icon from '../ui/Icon.svelte'
   import AppWindow from '../ui/AppWindow.svelte'
+  import { throughEyes } from './eyes'
+  import LevelUp from '../hero/LevelUp.svelte'
+  import Medallion from '../hero/Medallion.svelte'
   import Board, { type Cell, type ScreenRect, type Selection, type Tool } from './Board.svelte'
   import WallProps from './WallProps.svelte'
   import MechanismProps from './MechanismProps.svelte'
@@ -40,7 +41,7 @@
   import ItemProps from './ItemProps.svelte'
   import LayersPanel from './LayersPanel.svelte'
   import MediaWindow from './media/MediaWindow.svelte'
-  import type { MediaPick } from './media/media'
+  import { isVideo, type MediaPick } from './media/media'
   import type { MediaFile } from '../protocol/MediaFile'
   import ScenePanel from './ScenePanel.svelte'
   import AtmospherePanel from './AtmospherePanel.svelte'
@@ -69,6 +70,12 @@
   import SceneNav from './shell/SceneNav.svelte'
   import PlayersList from './shell/PlayersList.svelte'
   import Hotbar from './shell/Hotbar.svelte'
+  import MacroWindow from './shell/MacroWindow.svelte'
+  import type { MacroSlot } from './shell/macro'
+  import DiceStage from './dice3d/DiceStage.svelte'
+  import XCard from './shell/XCard.svelte'
+  import BoundariesWindow from './shell/BoundariesWindow.svelte'
+  import ReactionCard from './shell/ReactionCard.svelte'
   import Sidebar from './shell/Sidebar.svelte'
   import PhoneShell, { type PhoneTab } from './shell/PhoneShell.svelte'
   import BoardFx from './board/BoardFx.svelte'
@@ -78,6 +85,7 @@
   import RequestDialog from './shell/RequestDialog.svelte'
   import ActionsWindow from './shell/ActionsWindow.svelte'
   import FormsWindow from '../hero/FormsWindow.svelte'
+  import RandomNpcWindow from '../hero/RandomNpcWindow.svelte'
   import PartyWindow from '../hero/PartyWindow.svelte'
   import EncounterWindow from '../hero/EncounterWindow.svelte'
   import SheetWindow from './shell/SheetWindow.svelte'
@@ -116,23 +124,32 @@
   const ui = new TableUi()
   const play = $derived(new Play(table, link, ui))
   const isMaster = $derived(!!master && (table.me?.isMaster ?? false))
-  /** Герой, в которого вселился мастер: сцену показываем его глазами. */
-  let possessed = $state<string | null>(null)
-  let possessedSeen = false
-  $effect(() => {
-    const id = table.characters.find((c) => c.masterControlled)?.id ?? null
-    if (!possessedSeen) {
-      possessedSeen = true
-      possessed = id
-      return
-    }
-    if (id !== possessed) {
-      possessed = id
-      master?.resync()
-    }
-  })
   /** Слой правки сцены: доска в режиме чертежа (только мастер). */
   const editing = $derived(isMaster && !!ui.layerDef.edit)
+  /** Герой, в которого вселился мастер, и каким обзором он пользуется. */
+  const possessed = $derived(isMaster ? table.characters.find((c) => c.masterControlled && c.owner) : undefined)
+  let masterView = $state(false)
+  const eyesHero = $derived(possessed && !masterView && !editing && table.eyes?.scene.id === table.scene?.id ? possessed.id : null)
+  // svelte-ignore state_referenced_locally
+  const boardTable = throughEyes(table, () => eyesHero)
+  let possessedId: string | null | undefined
+  $effect(() => {
+    const id = possessed?.id ?? null
+    if (!table.me || id === possessedId) return
+    const first = possessedId === undefined
+    possessedId = id
+    if (!id || first) return
+    untrack(() => {
+      masterView = false
+      if (editing) setEditing(false)
+      const active = table.library?.activeSceneId
+      if (active && active !== table.scene?.id) master?.view(active)
+    })
+  })
+  /** Вселиться в героя игрока или вернуть его. */
+  function possess(hero: string, on = true) {
+    link.send({ type: 'setCharacterControl', id: hero, masterControlled: on })
+  }
   const tool = $derived<Tool>(ui.tool)
   const isWorld = $derived(table.scene?.mapKind === 'world')
   let board = $state<Board>()
@@ -147,6 +164,8 @@
   let pendingRadius = 30
   let selectedSource = $state('')
   let wikiOpen = $state(false)
+  /** Высота списка сцен: он переносится на строки, инструменты слева стоят под ним. */
+  let navHeight = $state(0)
   let shownImageUrl = $state<string | null>(null)
   let shownImageClosed = $state(false)
   $effect(() => {
@@ -161,6 +180,8 @@
     return () => { live = false }
   })
   let helpOpen = $state(false)
+  /** Окно макроса хотбара. */
+  let macro = $state<{ slot: MacroSlot; save: (s: MacroSlot) => void } | null>(null)
   /** Медиатека в режиме выбора (вместо проводника). */
   let mediaPick = $state<MediaPick | null>(null)
   let groupRest = $state(false)
@@ -315,7 +336,12 @@
   $effect(() => {
     const placement = table.placedArea
     table.areaPreview = null
-    if (areaSpell && placement && areaCaster) {
+    const ability = table.areaTemplate?.ability
+    if (ability && placement) {
+      const request = ++previewRequest
+      table.areaPreviewRequest = request
+      link.send({ type: 'battle', action: { kind: 'ability', ...ability, placement, preview: request } })
+    } else if (areaSpell && placement && areaCaster) {
       const request = ++previewRequest
       table.areaPreviewRequest = request
       link.send({ type: 'battle', action: { kind: 'previewArea', source: areaCaster.id, spell: areaSpell, placement, request } })
@@ -378,6 +404,13 @@
     clearArea()
   }
 
+  function useAbility() {
+    const ability = table.areaTemplate?.ability
+    if (!ability || !table.placedArea) return
+    link.send({ type: 'battle', action: { kind: 'ability', ...ability, placement: table.placedArea } })
+    clearArea()
+  }
+
   function castArea() {
     if (!areaSpell || !table.placedArea || !areaCaster || !table.areaPreview) return
     const placement = imageSpell ? { ...table.placedArea, label: imageLabel.trim() || 'Образ' } : table.placedArea
@@ -415,12 +448,16 @@
     ui.windows.open(`sheet:${hero}`, 'sheet', c.name || 'Герой', { hero }, { w: 880, h: 660 })
   }
 
+  function openBoundaries() {
+    ui.windows.open('boundaries', 'boundaries', 'Границы и вуали', undefined, { w: 440, h: 360 })
+  }
+
   function openEncounter() {
     ui.windows.open('encounter', 'encounter', 'Конструктор встречи', undefined, { w: 760, h: 440 })
   }
 
   function openParty() {
-    ui.windows.open('party', 'party', 'Сводка партии', undefined, { w: 780, h: 360 })
+    ui.windows.open('party', 'party', 'Сводка партии', undefined, { w: 900, h: 360 })
   }
 
   function openActions(token: Token) {
@@ -528,7 +565,8 @@
     if (!g || !table.me) return []
     const at = cellCenter(g, m.col, m.row)
     return table.tokens.filter((t) => {
-      if (t.hidden || t.owner !== table.me?.id || lifeStatus(t)) return false
+      const own = eyesHero ? t.character === eyesHero : t.owner === table.me?.id
+      if (t.hidden || !own || lifeStatus(t)) return false
       const c = cellCenter(g, t.col, t.row)
       return Math.hypot(c.x - at.x, c.y - at.y) <= g.size * 1.5
     })
@@ -536,7 +574,7 @@
 
   function useMechanism(m: Mechanism) {
     if (m.kind === 'plate') return
-    if (isMaster) {
+    if (isMaster && !eyesHero) {
       const near = heroesNear(m)
       mechanismAsk = { id: m.id, tokens: near }
       return
@@ -563,7 +601,10 @@
   }
 
   function toggleDoor(w: Wall) {
-    if (w.door) link.send({ type: 'toggleDoor', id: w.id })
+    if (!w.door) return
+    // Глазами героя запертую дверь не открыть: ключей мастера у героя нет.
+    if (eyesHero && table.walls.find((x) => x.id === w.id)?.door?.locked) return table.flash('Дверь заперта.')
+    link.send({ type: 'toggleDoor', id: w.id })
   }
 
   // ---------- медиатека ----------
@@ -581,7 +622,7 @@
     const s = table.scene
     if (!s) return
     pickMedia(`Медиатека · карта для сцены «${s.name}»`, {
-      accept: 'image', button: 'Сделать картой сцены', uvttScene: s.id,
+      accept: 'image', button: 'Сделать картой сцены', uvttScene: s.id, video: true,
       onPick: (f) => useAsMap(f, s.id),
     })
   }
@@ -825,6 +866,19 @@
     if (e.key === 'Delete' && isMaster && selected) deleteSelection(selected)
   }
 
+  // Долгий отдых позволил повысить уровень — окно прокачки открывается само.
+  let levelHero = $state<string | null>(null)
+  let wasReady: Record<string, boolean> | null = null
+  $effect(() => {
+    const mine = table.characters.filter((c) => !isMaster && c.owner === table.me?.id && !c.draft && !c.masterControlled)
+    const now = Object.fromEntries(mine.map((c) => [c.id, c.sheet.levelReady]))
+    const before = wasReady
+    if (!table.me) return
+    wasReady = now
+    if (before) levelHero = mine.find((c) => c.sheet.levelReady && before[c.id] === false)?.id ?? untrack(() => levelHero)
+  })
+  const levelling = $derived(table.character(levelHero))
+
   const myTurn = $derived(table.tokens.some((t) => t.id === table.turnToken && table.canMove(t) && !isMaster))
   const heroForBar = $derived(table.character(heroId))
   $effect(() => {
@@ -835,7 +889,7 @@
 <svelte:window onkeydown={onKey} onresize={onResize} onorientationchange={onResize} />
 <SoundEngine bind:this={sound} {table} {link} {isMaster} bind:ready={soundReady} bind:muted bind:preview bind:volume />
 
-<div class="screen vtt" class:edit={editing} class:phone style:--side={ui.collapsed ? '46px' : '320px'}>
+<div class="screen vtt" class:edit={editing} class:phone class:possessed={!!possessed} style:--side={ui.collapsed ? '46px' : '320px'}>
 
   <main class="stage">
     {#if isWorld && table.scene}
@@ -845,7 +899,7 @@
     {:else if table.scene}
       <Board
         bind:this={board}
-        {table}
+        table={boardTable}
         {link}
         tool={pendingSound ? 'sound' : tool}
         {editing}
@@ -880,7 +934,7 @@
         onEraseDrawing={(id) => link.send({ type: 'eraseDrawing', id })}
         onText={(at, screen) => (textAt = { at, screen, text: '' })}
       />
-      <BoardFx {table} view={() => board?.view() ?? null} />
+      <BoardFx table={boardTable} view={() => board?.view() ?? null} />
     {/if}
   </main>
 
@@ -896,7 +950,7 @@
       </div>
     {/if}
     {#if !isWorld}
-      <div class="tl">
+      <div class="tl" style:top="{Math.max(48, navHeight + 16)}px">
         <SceneControls {ui} {isMaster} onAction={layerAction} onArea={pickArea}>
           {#snippet extra()}
             {#if ui.layer === 'measure'}
@@ -916,7 +970,7 @@
         </SceneControls>
       </div>
     {/if}
-    <div class="nav-slot" class:world={isWorld}>
+    <div class="nav-slot" class:world={isWorld} bind:clientHeight={navHeight}>
       <SceneNav {table} {link} onView={master ? (id) => master.view(id) : undefined} />
       {#if isMaster && master && editing}
         <span class="saved">{master.history.savedAt ? 'сохранено' : 'сохраняется само'}
@@ -928,9 +982,23 @@
     </div>
 
     {@render banner?.()}
+    {#if possessed}
+      <div class="possess" role="status">
+        <Medallion portrait={possessed.sheet.portrait} color={possessed.sheet.color} name={possessed.sheet.name} {link} size={28} />
+        <span>Вы играете за героя <b>{possessed.sheet.name || possessed.name}</b></span>
+        {#if table.eyes}
+          <span class="seg">
+            <button class="b sm" class:on={!!eyesHero} aria-pressed={!!eyesHero} disabled={editing || table.eyes.scene.id !== table.scene?.id}
+              title={table.eyes.scene.id !== table.scene?.id ? 'Герой на другой сцене' : undefined} onclick={() => (masterView = false)}>Глазами героя</button>
+            <button class="b sm" class:on={!eyesHero} aria-pressed={!eyesHero} onclick={() => (masterView = true)}>Обзор мастера</button>
+          </span>
+        {:else}<small>токена героя нет на активной сцене</small>{/if}
+        <button class="b sm primary" onclick={() => possess(possessed.id, false)}>Выйти и вернуть игроку</button>
+      </div>
+    {/if}
     {#if table.notice}<div class="notice" role="status">{table.notice}</div>{/if}
     {#if heroForBar?.draft && !desk}
-      <div class="hint">Герой «{heroForBar.sheet?.name || heroForBar.name || 'без имени'}» ещё в конструкторе. <button class="b sm gold" onclick={() => heroForBar && (desk = { screen: 'builder', id: heroForBar.id })}>Продолжить</button></div>
+      <div class="hint">Герой «{heroForBar.sheet?.name || heroForBar.name || 'без имени'}» ещё в конструкторе. <button class="b sm primary" onclick={() => heroForBar && (desk = { screen: 'builder', id: heroForBar.id })}>Продолжить</button></div>
     {/if}
 
     {#if table.areaTemplate}
@@ -939,6 +1007,9 @@
           <span>Шаблон «{table.areaTemplate.label}»{#if (table.areaTemplate.area.count ?? 1) > 1} · областей {1 + (table.placedArea.more?.length ?? 0)} / {table.areaTemplate.area.count}, щелчок — ещё одна{/if}</span>
           {#if table.areaTemplate.moveImage}
             <button class="b sm primary" onclick={moveImage}>Переместить · действие</button>
+          {:else if table.areaTemplate.ability}
+            {#if table.areaPreview}<span>В области {impacted.length ? impacted.join(', ') : 'нет видимых целей'}</span>{/if}
+            <button class="b sm primary" disabled={!table.areaPreview} onclick={useAbility}>Применить</button>
           {:else if (castable || areaAction) && areaCaster}
             {#if !areaAction && casters.length > 1}
               <select class="f" aria-label="Заклинатель" value={areaCaster.id} onchange={(e) => (caster = e.currentTarget.value)}>
@@ -1006,7 +1077,7 @@
             {table.tokens.find((t) => t.id === id)?.name ?? 'Цель недоступна'}{count > 1 ? ' ×' + count : ''} ×
           </button>
         {/each}
-        <button class="b sm gold" disabled={!group.ids.length || (group.repeat && group.ids.length !== group.max)}
+        <button class="b sm primary" disabled={!group.ids.length || (group.repeat && group.ids.length !== group.max)}
           onclick={() => {
             link.send({ type: 'castTargets', hero: group.hero, spell: group.spell, circle: group.circle, targets: [...group.ids], center: group.center && [group.center[0], group.center[1]], variant: group.variant })
             table.attackPick = null
@@ -1015,16 +1086,6 @@
       </div>
     {:else if table.attackPick}
       <div class="hint" role="status">Выберите цель атаки — щёлкните по токену. <button class="b sm ghost" onclick={() => (table.attackPick = null)}>Отмена</button></div>
-    {:else if table.rebuke && !desk}
-      {@const reaction = table.rebuke}
-      <div class="hint" role="dialog" aria-label="Реакция на урон">
-        <span>Урон от «{reaction.name}»</span>
-        <button class="b sm gold" onclick={() => {
-          link.send({ type: 'useAction', hero: reaction.hero, action: 'spell:hellish-rebuke', target: reaction.target })
-          table.rebuke = null
-        }}>Адское возмездие</button>
-        <button class="b sm ghost" onclick={() => table.rebuke = null}>Пропустить</button>
-      </div>
     {:else if askedMechanism && mechanismAsk}
       {@const verb = askedMechanism.kind === 'lever' ? 'Потянуть рычаг' : 'Нажать кнопку'}
       <div class="hint" role="dialog" aria-label={askedMechanism.label || verb}>
@@ -1058,7 +1119,7 @@
       </form>
     {/if}
 
-    <div class="bl"><PlayersList {table} onPause={isMaster ? togglePause : undefined} /></div>
+    <div class="bl"><PlayersList {table} {link} onPause={isMaster ? togglePause : undefined} /></div>
     {#if table.paused}
       <div class="paused" role="status">
         <Icon name="hourglass" size={22} />
@@ -1066,8 +1127,11 @@
         {#if isMaster}<button class="b sm" onclick={togglePause}><Icon name="play" size={13} />Продолжить</button>{/if}
       </div>
     {/if}
+    <DiceStage {table} />
+    {#if isMaster}<div class="x-slot"><XCard {table} {link} /></div>{/if}
     {#if !isWorld}
-      <div class="bc"><Hotbar {table} {play} onSheet={openSheet} onArticle={(id) => openArticle(id, 'item')} /></div>
+      <div class="react-slot"><ReactionCard {table} {link} /></div>
+      <div class="bc"><Hotbar {table} {play} hero={possessed?.id ?? null} own={possessed?.id ?? (isMaster ? null : heroId)} onSheet={openSheet} onArticle={(id) => openArticle(id, 'item')} onMacro={(slot, save) => (macro = { slot, save })} /></div>
     {/if}
     {#if table.calendar && table.library?.campaigns.some((c) => c.detour?.tactical === table.scene?.id)}
       <div class="clock">{calendarLabel(table.calendar)}</div>
@@ -1086,11 +1150,11 @@
         place: (t, r) => { pendingRadius = r; pendingSound = t },
         preview: (t) => { if (t) void sound?.enable(); preview = t },
       }}
-      onSheet={openSheet} onArticle={openArticle} onHeroes={onPickHero ?? (() => (desk = { screen: 'list' }))} onParty={isMaster ? openParty : undefined} onNpc={isMaster ? () => (desk = { screen: 'npc', id: newId() }) : undefined} onEncounter={isMaster ? openEncounter : undefined} onWiki={() => (wikiOpen = true)}
+      onSheet={openSheet} onArticle={openArticle} onHeroes={onPickHero ?? (() => (desk = { screen: 'list' }))} onParty={isMaster ? openParty : undefined} onNpc={isMaster ? () => (desk = { screen: 'npc', id: newId() }) : undefined} onRandomNpc={isMaster ? () => ui.windows.open('randomnpc', 'randomnpc', 'Случайный НПЦ', undefined, { w: 500, h: 300 }) : undefined} onEncounter={isMaster ? openEncounter : undefined} onWiki={() => (wikiOpen = true)}
       onScene={() => ui.windows.open('scene', 'scene', 'Настройки сцены', undefined, { w: 340, h: 640 })}
       onTemplate={(id) => board && dropTemplate(id, board.center().cell)}
       onSelectToken={(id) => (ui.selected = { kind: 'token', id })}
-      onSettings={openSettings} onMedia={isMaster ? openMedia : undefined} onHelp={() => (helpOpen = true)}
+      onBoundaries={openBoundaries} onSettings={openSettings} onMedia={isMaster ? openMedia : undefined} onHelp={() => (helpOpen = true)}
       onRecipes={table.gameSystem?.id === 'dnd5e' ? () => ui.windows.open('recipes', 'recipes', 'Книга рецептов', undefined, { w: 420, h: 560 }) : undefined}>
       {#snippet settings()}
         {@render settingsExtra?.()}
@@ -1118,10 +1182,14 @@
 
   {#if hudToken && hudRect}
     <TokenHud token={hudToken} rect={hudRect} {table} {link} {ui} actions={isMaster ? master?.actions : undefined}
-      onSheet={openSheet} onSettings={openTokenSettings} onActions={openActions} onRequest={openRequest} onForms={openForms} />
+      onSheet={openSheet} onSettings={openTokenSettings} onActions={openActions} onRequest={openRequest} onForms={openForms} onPossess={possess} />
   {/if}
 
   {#snippet trapRules(n: Note)}<TrapEditor note={n} {link} />{/snippet}
+
+  {#if levelling && !levelling.masterControlled}
+    {#key levelling.id}<LevelUp c={levelling} {link} afterRest={table.levelAfterRest} onClose={() => (levelHero = null)} />{/key}
+  {/if}
 
   <div class="wins" hidden={pickingOnMap}>
   {#each ui.windows.list as win (win.id)}
@@ -1153,8 +1221,10 @@
           onToken={isMaster ? placeMonster : undefined} />
       {:else if win.kind === 'encounter' && isMaster}
         <EncounterWindow {table} {link} onPlace={placeGroup} />
+      {:else if win.kind === 'randomnpc' && isMaster}
+        <RandomNpcWindow {table} {link} onOpen={(id) => (desk = { screen: 'npc', id })} />
       {:else if win.kind === 'party' && isMaster}
-        <PartyWindow {table} {link} onSheet={openSheet} />
+        <PartyWindow {table} {link} onSheet={openSheet} onPossess={isMaster ? possess : undefined} />
       {:else if win.kind === 'forms' && isMaster}
         {@const c = table.character(win.data?.hero as string)}
         {#if c}<FormsWindow {c} {table} {link} />{:else}<p class="gone">Героя больше нет.</p>{/if}
@@ -1182,7 +1252,7 @@
       {:else if win.kind === 'atmo' && master && isMaster && table.scene}
         <AtmospherePanel only="scene" scene={table.scene} lights={table.lights} walls={table.walls} {link} tab={(win.data?.tab as 'weather' | 'sound' | 'light') ?? 'weather'} bind:selectedSource
           roster={table.roster} reports={table.playbackReports}
-          onClose={() => { preview = undefined; ui.windows.close(win.id) }} onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
+          onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
           onLight={(light, patch) => master.actions.updateLight(light, patch)} onWall={(wall, patch) => master.actions.updateWall(wall, patch)}
           onAudio={(a) => sound?.audioAction(a)} onPlace={(track, r) => { pendingRadius = r; pendingSound = track }}
           onPreview={(track) => { if (track) void sound?.enable(); preview = track }} previewId={preview?.id} />
@@ -1209,7 +1279,9 @@
       {:else if win.kind === 'recipes'}
         <RecipesWindow {table} {link} />
       {:else if win.kind === 'settings'}
-        <SettingsWindow {table} {link} />
+        <SettingsWindow {table} {link} onBoundaries={openBoundaries} />
+      {:else if win.kind === 'boundaries'}
+        <BoundariesWindow {table} {link} />
       {:else}
         <p class="gone">Окно недоступно.</p>
       {/if}
@@ -1222,19 +1294,7 @@
   {#if desk}
     <HeroDesk {table} {link} bind:view={desk} current={heroId} {onPickHero} {onChoose} {play} />
   {/if}
-  {#if table.shieldPrompt}
-    {@const prompt = table.shieldPrompt}
-    <div class="shown" role="dialog" aria-modal="true" aria-label="Реакция на попадание">
-      <div class="glass" style="padding:16px;max-width:380px">
-        <strong>{prompt.name} · попадание</strong>
-        <p>«Щит» даёт +5 к КЗ до начала следующего хода, включая эту атаку. Требуется реакция и доступное применение заклинания.</p>
-        {#if isMaster}<p>Мастер может принять решение за цель.</p>{/if}
-        {#each prompt.buttons as b}
-          <button class="b" class:gold={b.id.startsWith('react-shield:')} onclick={() => link.send({ type: 'chatButton', entry: prompt.id, button: b.id, tokens: [] })}>{b.label}</button>
-        {/each}
-      </div>
-    </div>
-  {:else if play.variantPick}
+  {#if play.variantPick}
     {@const pick = play.variantPick}
     <div class="shown" role="dialog" aria-modal="true" aria-label="Вариант заклинания">
       <div class="glass" style="padding:16px;max-width:360px">
@@ -1244,7 +1304,7 @@
             <button class="chip" class:on={pick.pick === o.id} onclick={() => (pick.pick = o.id)}>{o.name}</button>
           {/each}
         </div>
-        <button class="b gold" onclick={() => { const { choose, pick: id } = pick; play.variantPick = null; choose(id) }}>Продолжить</button>
+        <button class="b primary" onclick={() => { const { choose, pick: id } = pick; play.variantPick = null; choose(id) }}>Продолжить</button>
         <button class="b ghost" onclick={() => (play.variantPick = null)}>Отмена</button>
       </div>
     </div>
@@ -1259,7 +1319,7 @@
             <option value={beast.id.slice(8)}>{beast.title} · {beast.subtitle.split('·')[1]}</option>
           {/each}
         </select>
-        <button class="b gold" disabled={!pick.beast} onclick={() => { const {choose,beast} = pick; play.transformation=null; choose(beast) }}>Продолжить</button>
+        <button class="b primary" disabled={!pick.beast} onclick={() => { const {choose,beast} = pick; play.transformation=null; choose(beast) }}>Продолжить</button>
         <button class="b ghost" onclick={() => play.transformation=null}>Отмена</button>
       </div>
     </div>
@@ -1269,7 +1329,7 @@
       <div class="glass" style="padding:16px;max-width:380px">
         <strong>Сменить концентрацию?</strong>
         <p>Когда вы начнёте творить «{change.next}», заклинание «{change.old}» прекратит действовать.</p>
-        <button class="b gold" onclick={() => { const resume = change.resume; play.replacement = null; resume() }}>Продолжить</button>
+        <button class="b primary" onclick={() => { const resume = change.resume; play.replacement = null; resume() }}>Продолжить</button>
         <button class="b ghost" onclick={() => play.replacement = null}>Отмена</button>
       </div>
     </div>
@@ -1289,9 +1349,14 @@
   {#if helpOpen}
     <HotkeyHelp tools={helpTools} {isMaster} {editing} onClose={() => (helpOpen = false)} />
   {/if}
+  {#if macro}
+    {@const m = macro}
+    <MacroWindow {play} slot={m.slot} onSave={(s) => { m.save(s); macro = null }} onClose={() => (macro = null)} />
+  {/if}
   {#if table.shownImage && shownImageUrl && !shownImageClosed}
     <div class="image-show" role="dialog" aria-modal="true" aria-label="Показанная картинка">
-      <img src={shownImageUrl} alt="Картинка от мастера" />
+      {#if isVideo(table.shownImage.asset)}<video src={shownImageUrl} autoplay loop muted playsinline></video>
+      {:else}<img src={shownImageUrl} alt="Картинка от мастера" />{/if}
       <div class="image-acts">
         <button class="b sm" onclick={() => (shownImageClosed = true)}>Закрыть</button>
         {#if isMaster}<button class="b sm" onclick={() => link.send({ type: 'showImage', asset: null })}>Скрыть у всех</button>{/if}
@@ -1328,7 +1393,7 @@
   .wins > :global(*) { pointer-events: auto; }
   .over { position: absolute; inset: 0; z-index: 100; pointer-events: none; }
   .over > :global(*) { pointer-events: auto; }
-  .tl { position: absolute; left: 8px; top: 48px; z-index: 20; pointer-events: none; }
+  .tl { position: absolute; left: 8px; z-index: 20; pointer-events: none; }
   .nav-slot { position: absolute; left: 8px; top: 8px; right: calc(var(--side) + 10px); z-index: 20; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; pointer-events: none; }
   .nav-slot > :global(*) { pointer-events: auto; }
   .nav-slot.world { left: 8px; }
@@ -1351,6 +1416,16 @@
   .tl :global(.col .opt) { width: 40px; height: 32px; }
   .notice { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 6px 16px; background: #000d; border: 1px solid var(--brass); border-radius: 4px; color: var(--brass-hi); font-size: 14px; }
   .hint { position: absolute; left: calc(50% + 60px); top: 48px; transform: translateX(-50%); z-index: 18; padding: 5px 14px; background: #000d; border: 1px solid var(--accent); border-radius: 4px; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 520px); }
+  /* Мастер вселился в героя: полоса на месте подсказок, они — строкой ниже. */
+  .possess { position: absolute; left: calc((100% - var(--side)) / 2); top: 48px; transform: translateX(-50%); z-index: 19; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 8px; background: #000d; border: 1px solid var(--accent); border-radius: 4px; font-size: 13px; max-width: calc(100% - var(--side) - 120px); pointer-events: auto; }
+  .possess b { color: #ffb27a; font-weight: 600; }
+  .possess small { color: var(--muted); }
+  .seg { display: inline-flex; }
+  .seg .b { border-radius: 4px 0 0 4px; }
+  .seg .b + .b { border-radius: 0 4px 4px 0; margin-left: -1px; }
+  .possessed .hint:not(.tpl), .possessed .notice { top: 94px; }
+  .x-slot { position: absolute; left: calc((100% - var(--side)) / 2); top: 96px; transform: translateX(-50%); z-index: 26; pointer-events: none; }
+  .react-slot { position: absolute; left: calc((100% - var(--side)) / 2); bottom: 72px; transform: translateX(-50%); z-index: 22; pointer-events: none; }
   .hint b { color: #ffb27a; font-weight: 600; }
   .hint.tpl { top: auto; bottom: 72px; left: calc((100% - var(--side)) / 2); }
   .text-in { position: fixed; z-index: 70; transform: translate(-4px, -50%); }
@@ -1359,14 +1434,16 @@
   .sep { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
   .gone { color: var(--dim); text-align: center; margin: 24px 10px; }
   .image-show { position: absolute; inset: 0; z-index: 70; background: rgba(0, 0, 0, .88); display: grid; place-items: center; padding: 30px; }
-  .image-show img { max-width: 94%; max-height: 88%; object-fit: contain; border: 1px solid var(--brass); box-shadow: 0 14px 60px #000; }
+  .image-show img, .image-show video { max-width: 94%; max-height: 88%; object-fit: contain; border: 1px solid var(--brass); box-shadow: 0 14px 60px #000; }
   .image-acts { position: absolute; right: 18px; top: 18px; display: flex; gap: 6px; }
   .shown { position: absolute; inset: 0; z-index: 80; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 30px; }
   .shown-box { position: relative; width: min(860px, 100%); max-height: 100%; overflow-y: auto; border-radius: 4px; }
   .shown-box .close { position: absolute; right: 8px; top: 8px; z-index: 3; color: #4a2e16; }
-  .shown-tag { position: absolute; right: 52px; top: 14px; z-index: 3; font: italic 13px var(--serif); color: var(--rubric); }
+  .shown-tag { position: absolute; right: 52px; top: 14px; z-index: 3; font: 13px var(--sans); color: var(--rubric); }
   /* Телефон игрока: инструменты и хотбар прячутся, боковая панель — на весь экран. */
   .phone .tl, .phone .bl, .phone .bc, .phone .zoom { display: none; }
+  .phone .react-slot { left: 50%; top: 104px; bottom: auto; z-index: 55; }
+  .phone :global(canvas.dice3d) { width: 100%; }
   .phone .nav-slot { top: 58px; left: 8px; right: 8px; }
   .phone :global(.sidebar.collapsed) { display: none; }
   .phone :global(.sidebar:not(.collapsed)) { top: 41px; bottom: 56px; width: 100%; z-index: 45; }

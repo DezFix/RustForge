@@ -20,6 +20,18 @@ pub fn check_size_color(size: u8, color: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Аура черновика: радиус до 300 футов, цвет `#rrggbb`; нулевая — без ауры.
+fn check_aura(
+    aura: Option<rustforge_protocol::TokenAura>,
+) -> Result<Option<rustforge_protocol::TokenAura>, String> {
+    let Some(mut aura) = aura.filter(|a| a.feet > 0) else {
+        return Ok(None);
+    };
+    check_size_color(1, &aura.color)?;
+    aura.feet = aura.feet.min(300);
+    Ok(Some(aura))
+}
+
 /// Клетка токена в пределах сетки.
 pub fn clamp_cell(grid: &Grid, size: u8, col: i32, row: i32) -> (i32, i32) {
     let max_col = (grid.cols as i32 - i32::from(size)).max(0);
@@ -118,6 +130,10 @@ pub fn make_token(
             dim: v.dim.min(1000),
             flame: v.flame,
         }),
+        elevation: 0,
+        flying: false,
+        aura: check_aura(d.aura)?,
+        facing: d.facing.map(|a| a % 360),
     };
     system.new_token(world, &mut token);
     Ok(token)

@@ -14,7 +14,11 @@ export type Class = { id: string, name: string, summary: string, text: string, h
 /**
  * Основные характеристики (в конструкторе подсвечены латунью).
  */
-primary: Array<Ability>, saves: Array<Ability>, skills: SkillChoice, armor: Array<ArmorKind>, weapons: WeaponProf, 
+primary: Array<Ability>, saves: Array<Ability>, skills: SkillChoice, 
+/**
+ * Ещё навыки из списка класса по уровням (варвар 3: «Знание дикости»).
+ */
+skillBonus: Array<LevelValue>, armor: Array<ArmorKind>, weapons: WeaponProf, 
 /**
  * Владение оружием словами — для листа.
  */

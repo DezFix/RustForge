@@ -7,10 +7,16 @@ import type { Chest } from '../protocol/dnd5e/Chest'
 import type { Recipe } from '../protocol/dnd5e/Recipe'
 import type { Shop } from '../protocol/dnd5e/Shop'
 import type { Summon } from '../protocol/dnd5e/Summon'
+import { itemArticleId } from '../wiki/art'
 
 /** Магазин на токене. */
 export function shopOf(token: Token | null | undefined): Shop | undefined {
   return (token as { shop?: Shop | null } | null | undefined)?.shop ?? undefined
+}
+
+/** За сколько лавка выкупает предмет; `undefined` — не выкупает. */
+export function payoutFor(shop: Shop | undefined, item: string): number | undefined {
+  return shop?.offers.find((o) => o.stock.article === itemArticleId(item))?.payout ?? undefined
 }
 
 /** Кто и чем призвал существо на токене. */

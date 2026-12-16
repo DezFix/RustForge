@@ -80,7 +80,13 @@ pub enum Dnd5eMsg {
         id: String,
         master_controlled: bool,
     },
-    /// Повысить уровень; хиты — среднее или бросок кости хитов.
+    /// Бросить кость хитов следующего уровня. Бросок один: он запоминается
+    /// в листе и войдёт в повышение.
+    RollLevelHp {
+        id: String,
+    },
+    /// Повысить уровень; хиты — среднее или бросок кости хитов (брошенная
+    /// заранее кость важнее).
     LevelUp {
         id: String,
         roll_hp: bool,
@@ -99,13 +105,17 @@ pub enum Dnd5eMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         base: Option<[u8; 6]>,
-        /// Выбранные черты уровня.
+        /// Все черты героя вместе с новыми: черта уровня и боевой стиль.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         feats: Option<Vec<crate::sheet::FeatPick>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         expertise: Option<Vec<crate::srd::Skill>>,
+        /// Все навыки героя вместе с новыми.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        skills: Option<Vec<crate::srd::Skill>>,
     },
     /// Бросок с листа героя: формулу считает сервер.
     SheetRoll {
@@ -286,6 +296,7 @@ mod tests {
                 base: None,
                 feats: None,
                 expertise: None,
+                skills: None,
             }
         );
         assert_eq!(ClientMsg::from(msg), core);

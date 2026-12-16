@@ -92,13 +92,13 @@
 </div>
 
 <style>
-  .inv { width: 100%; border-collapse: collapse; font: 15px var(--serif); }
+  .inv { width: 100%; border-collapse: collapse; font: 14px var(--sans); }
   .inv td { padding: 5px 6px; border-bottom: 1px solid var(--seam); }
   .eq { width: 90px; }
   .q { width: 90px; }
   .qty { height: 28px; width: 76px; }
   .add { display: flex; gap: 8px; margin-top: 10px; max-width: 560px; }
   .coins { display: flex; gap: 12px; margin-top: 14px; }
-  .coins label { display: flex; align-items: center; gap: 6px; font: 14px var(--serif); color: var(--brass-hi); }
+  .coins label { display: flex; align-items: center; gap: 6px; font: 13px var(--sans); color: var(--brass-hi); }
   .coins input { width: 100px; }
 </style>

@@ -39,7 +39,7 @@
 {/if}
 
 <style>
-  .facts { margin: 22px 0 0; display: grid; grid-template-columns: 160px 1fr; gap: 8px 16px; font: 14.5px/1.5 var(--serif); }
+  .facts { margin: 22px 0 0; display: grid; grid-template-columns: 160px 1fr; gap: 8px 16px; font: 13.5px/1.5 var(--sans); }
   dt { color: var(--brass-hi); letter-spacing: .06em; }
   dd { margin: 0; }
   dd b { font-weight: normal; color: var(--brass-hi); }

@@ -153,7 +153,7 @@
     {/if}
   </div>
   <footer>
-    <button class="b gold" disabled={!!scene.worldMap?.pending || !!scene.worldMap?.encounter} onclick={save}>Сохранить карту мира</button>
+    <button class="b primary" disabled={!!scene.worldMap?.pending || !!scene.worldMap?.encounter} onclick={save}>Сохранить карту мира</button>
   </footer>
 </aside>
 

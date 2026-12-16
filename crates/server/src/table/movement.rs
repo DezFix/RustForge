@@ -277,6 +277,9 @@ impl Table {
         token_index: usize,
         dest: Cell,
     ) -> Result<(), String> {
+        if let Some(wait) = inner.awaiting() {
+            return Err(wait.reason.clone());
+        }
         let sd = &inner.scenes[scene_index];
         let token = &sd.tokens[token_index];
         if inner
@@ -328,15 +331,27 @@ impl Table {
 
         let mut public_path = public_path;
         let state = serde_json::to_string(&combat).map_err(|e| e.to_string())?;
-        let cut = self.save_walk(
+        // Система во время шага видит уже потраченное движение и может
+        // поставить бой на ожидание реакции — её правки боя не теряются.
+        let before = inner.combat.replace(combat);
+        let saved = self.save_walk(
             inner,
             (scene_index, token_index),
             &mut moved,
             &mut path,
             &traps,
             Some(&state),
-        )?;
-        if cut > 0 {
+        );
+        let cut = match saved {
+            Ok(cut) => cut,
+            Err(e) => {
+                inner.combat = before;
+                return Err(e);
+            }
+        };
+        if cut > 0
+            && let Some(mut combat) = inner.combat.clone()
+        {
             // Остановился раньше — несделанные шаги остаются в запасе хода.
             if let Some(m) = combat
                 .budgets
@@ -354,8 +369,8 @@ impl Table {
                 .set_meta(META_COMBAT, &state)
                 .map_err(|e| format!("Не удалось сохранить ход: {e}"))?;
             public_path.truncate(path.len());
+            inner.combat = Some(combat);
         }
-        inner.combat = Some(combat);
         self.hold_plates(inner, &moved.id, path.len().saturating_sub(1));
         let owner_path = (public_path != path && !moved.hidden).then(|| path.clone());
         self.send(Outbound::to(
@@ -366,7 +381,8 @@ impl Table {
                 path,
             },
         ));
-        self.sync_players_locked(inner, Some((&moved.id, &public_path)));
+        // Владельцу — полный маршрут, и раньше общей рассылки: в ней путь через
+        // неразведанное скрыт, и токен сначала прыгнул бы в конец.
         if let (Some(owner), Some(path)) = (owner, owner_path) {
             self.send(Outbound::to(
                 Visibility::Only(vec![owner]),
@@ -377,6 +393,7 @@ impl Table {
                 },
             ));
         }
+        self.sync_players_locked(inner, Some((&moved.id, &public_path)));
         Ok(())
     }
 }
@@ -540,7 +557,8 @@ impl MovementPlan {
         let occupied: HashSet<Cell> = sd
             .tokens
             .iter()
-            .filter(|other| other.id != token.id)
+            // Над чужой головой (или под ногами) пройти можно.
+            .filter(|other| other.id != token.id && same_height(grid, token, other))
             .flat_map(|other| footprint([other.col, other.row], footprint_width(grid.kind, other)))
             .collect();
         let view = (viewer != MASTER_ID).then(|| View::new(sd, inner));
@@ -575,6 +593,7 @@ impl MovementPlan {
             .scene
             .surfaces
             .iter()
+            .filter(|_| !token.flying)
             // Лёд — тоже труднопроходимая местность.
             .filter(|s| {
                 matches!(
@@ -655,6 +674,12 @@ impl MovementPlan {
         path.reverse();
         Some(path)
     }
+}
+
+/// Занимают ли токены одну высоту (рост существа равен его ширине).
+fn same_height(grid: &rustforge_protocol::Grid, a: &Token, b: &Token) -> bool {
+    let top = |t: &Token| u32::from(t.elevation) + u32::from(t.size.max(1)) * grid.feet.max(1);
+    u32::from(a.elevation) < top(b) && u32::from(b.elevation) < top(a)
 }
 
 fn footprint_width(kind: GridKind, token: &Token) -> i32 {

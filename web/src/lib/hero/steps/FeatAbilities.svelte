@@ -30,7 +30,7 @@
 
 <style>
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-  .ab { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border: 1px solid var(--seam2); border-radius: 12px; font: 13px var(--serif); color: var(--muted); }
+  .ab { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border: 1px solid var(--seam2); border-radius: 12px; font: 13px var(--sans); color: var(--muted); }
   .ab.on { border-color: var(--brass); color: var(--brass-hi); }
   .pm { width: 20px; height: 20px; border-radius: 50%; border: 0; background: #2c2a28; color: var(--text); cursor: pointer; line-height: 1; }
   .pm:disabled { opacity: .3; cursor: default; }

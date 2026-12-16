@@ -189,6 +189,8 @@ pub fn view_entry(entry: &ChatEntry, viewer: &str) -> Option<ChatEntry> {
 /// игроков. У остальных система оставляет подпись словом (`health`).
 pub fn mask_token(mut t: Token, system: &dyn GameSystem) -> Token {
     system.mask_token(&mut t);
+    // Ауру «только мастер» игроки не получают вообще.
+    t.aura = t.aura.filter(|a| a.public);
     if t.owner.is_none() && t.character.is_none() {
         t.resources.clear();
     }
@@ -267,17 +269,48 @@ pub struct CombatState {
     /// пока она не решена, ход не передаётся.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<CombatWait>,
+    /// Следующие решения по той же причине (уход сразу от двух врагов).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queue: Vec<CombatWait>,
+    /// Прерванный реакцией переход: ядро продолжит его, когда все решат.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walk: Option<CombatWalk>,
     #[serde(default)]
     pub archived_foes: BTreeMap<String, rustforge_protocol::progress::DefeatedFoe>,
 }
 
-/// Ожидание решения по карточке чата.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Ожидание решения участника.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CombatWait {
-    /// Карточка, по которой ждут решения.
+    /// Карточка чата, по которой ждут решения; 0 — карточки нет.
+    #[serde(default)]
     pub entry: u32,
     /// Что сказать тому, кто пытается передать ход.
     pub reason: String,
+    #[serde(default)]
+    pub id: String,
+    /// Чей токен решает.
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub who: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub options: Vec<rustforge_protocol::combat::PromptOption>,
+    /// Что система сделает по решению; ядро внутрь не смотрит.
+    #[serde(default)]
+    pub data: serde_json::Value,
+}
+
+/// Недойденный переход токена.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CombatWalk {
+    pub token: String,
+    pub to: [i32; 2],
+    /// Кто на этот уход уже ответил.
+    #[serde(default)]
+    pub passed: Vec<String>,
 }
 
 impl CombatState {
@@ -372,6 +405,8 @@ mod combat_tests {
             starting_defeated: Vec::new(),
             death_saves: HashSet::new(),
             waiting: None,
+            queue: Vec::new(),
+            walk: None,
             archived_foes: BTreeMap::new(),
         };
         for t in ["a", "b"] {
@@ -567,6 +602,15 @@ impl World {
             .find(|t| t.id == id)
     }
 
+    /// Решение, которого сейчас ждёт бой. Карточка могла исчезнуть из чата, а
+    /// токен — со сцены: тогда ждать нечего.
+    pub fn awaiting(&self) -> Option<&CombatWait> {
+        self.combat.as_ref()?.waiting.as_ref().filter(|w| {
+            (w.entry == 0 || self.chat.iter().any(|e| e.id == w.entry))
+                && (w.token.is_empty() || self.token(&w.token).is_some())
+        })
+    }
+
     pub fn combat_view(&self, master: bool) -> Option<CombatView> {
         let c = self.combat.as_ref()?;
         // Игрокам — только бой на активной сцене и без скрытых токенов.
@@ -602,6 +646,7 @@ impl World {
                 })
                 .map(|id| c.resources(id).to_vec())
                 .unwrap_or_default(),
+            waiting: self.awaiting().is_some_and(|w| visible(&w.token)),
             turn: current.filter(|id| visible(id)),
             order: c
                 .order

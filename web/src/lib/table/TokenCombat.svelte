@@ -3,13 +3,15 @@
      инициатива и — у монстра — атаки одной кнопкой (попадание и урон). -->
 <script lang="ts">
   import { summonOf } from '../economy/data'
+  import { CREATURE_TYPES } from '../hero/creature'
   import Icon from '../ui/Icon.svelte'
   import type { HpChange } from '../protocol/HpChange'
   import type { Token } from '../protocol/Token'
+  import type { MonsterAttack } from '../protocol/MonsterAttack'
   import type { AttackChoice } from '../protocol/dnd5e/AttackChoice'
   import type { TableLink, TableState } from './state.svelte'
-  import { CONDITIONS, hex } from './conditions'
-  import { armorEffects, effectName, remainingTime, shownEffects } from './battle'
+  import { TOKEN_STATES, hex } from './conditions'
+  import { timedEffects, effectName, remainingTime, shownEffects } from './battle'
   import type { NpcSheet } from '../protocol/dnd5e/NpcSheet'
 
   let { token, table, link, isMaster }: { token: Token; table: TableState; link: TableLink; isMaster: boolean } = $props()
@@ -22,13 +24,13 @@
   const beast = $derived(token.effects?.find(e => e.condition.startsWith('polymorph:'))?.condition.slice(10))
   const stat = $derived(beast || token.stat)
   const monster = $derived(stat ? table.wikiCache[`monster/${stat}`]?.use.token : undefined)
+  const defense = $derived(table.defense[token.id])
   /** Атаки НПЦ мастера — из его заготовки (игрокам заготовки не приходят). */
-  const npcSpells = $derived(beast ? [] : ((table.templates.find((x) => x.id === token.template)?.npc?.data as Partial<NpcSheet> | undefined)?.spells ?? []))
+  const npcSpells = $derived(beast ? [] : [...new Set([...((table.templates.find((x) => x.id === token.template)?.npc?.data as Partial<NpcSheet> | undefined)?.spells ?? []), ...(defense?.spells ?? [])])])
   const spellTitle = (id: string) => table.wikiCatalog?.find((a) => a.id === `spell/${id}` || a.id === id)?.title ?? id
   const npcAttacks = $derived(beast ? [] : ((table.templates.find((x) => x.id === token.template)?.npc?.data as Partial<NpcSheet> | undefined)?.attacks ?? []))
   const hero = $derived(table.character(token.character))
   // КЗ и скорость считает сервер: спрашиваем при каждом изменении токена.
-  const defense = $derived(table.defense[token.id])
   $effect(() => {
     void [token.conditions.join(), (token.effects ?? []).map((e) => e.condition).join(), hero?.derived.ac]
     // Игроку сервер скажет КЗ только своих токенов и героев.
@@ -57,8 +59,14 @@
   }
   const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`)
 
-  function attack(a: { name: string; bonus: number | null; damage: string | null; save: string | null }) {
-    if (a.bonus !== null && a.damage) {
+  function attack(a: MonsterAttack) {
+    if (a.auto && a.area) {
+      table.attackPick = null
+      table.placedArea = null
+      table.areaTemplate = { area: a.area, label: a.name, ability: { source: token.id, name: a.name } }
+      return
+    }
+    if (a.auto || (a.bonus !== null && a.damage)) {
       pick({ kind: 'monster', id: a.name })
       return
     }
@@ -97,7 +105,7 @@
 
   <span class="lab">Состояния</span>
   <div class="conds">
-    {#each CONDITIONS as c (c.id)}
+    {#each TOKEN_STATES as c (c.id)}
       {@const on = token.conditions.includes(c.id)}
       <button class="cond" class:on style="--c:{hex(c.color)}" disabled={!isMaster} onclick={() => link.send({ type: 'setCondition', id: token.id, condition: c.id, on: !on })} title={c.name}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={c.path} /></svg>
@@ -105,7 +113,7 @@
     {/each}
   </div>
   {#if token.conditions.length}
-    <div class="names">{token.conditions.map((id) => CONDITIONS.find((c) => c.id === id)?.name).join(', ')}</div>
+    <div class="names">{token.conditions.map((id) => effectName(id)).join(', ')}</div>
   {/if}
   {#if shownEffects(token).length || token.concentration}
     <div class="atks">
@@ -126,13 +134,16 @@
   {#if defense && hp && hp.max > 0}
     <span class="names">КЗ {defense.ac}: {defense.acNote}</span>
   {/if}
+  {#if defense?.creature}
+    <span class="names" title="Видит только мастер">Тип: {CREATURE_TYPES[defense.creature].toLowerCase()}</span>
+  {/if}
   {#if defense?.speedNote}
     <span class="names">Скорость {defense.speed} фт · {defense.speedNote}</span>
   {/if}
   {#if isMaster && table.inCombat}
     <form class="initrow effects" onsubmit={(e) => { e.preventDefault(); if (rounds > 0) timedEffect(condition, rounds) }}>
       <select class="f" aria-label="Эффект" bind:value={condition}>
-        {#each [...armorEffects, ...CONDITIONS.map((c) => c.id)] as id (id)}<option value={id}>{effectName(id)}</option>{/each}
+        {#each timedEffects as id (id)}<option value={id}>{effectName(id)}</option>{/each}
       </select>
       <input class="f num mini" type="number" min="1" max="600" required bind:value={rounds} aria-label="Раунды" />
       <button class="b ghost" type="submit">Наложить</button>
@@ -140,6 +151,9 @@
   {/if}
 
   {#if isMaster && table.combat && table.combat.sceneId === table.scene?.id}
+    {#if !token.character && table.turnToken === token.id}
+      <button class="b" title="Действие: до конца хода уход не вызывает атак по возможности" onclick={() => link.send({ type: 'battle', action: { kind: 'disengage', token: token.id } })}>Отход</button>
+    {/if}
     <div class="initrow">
       {#if inCombat}
         <span class="lab">Инициатива</span>
@@ -161,7 +175,7 @@
         </button>
       {/each}
       {#each (monster?.attacks ?? []).filter((m) => !npcAttacks.some((n) => n.name === m.name)) as a (a.name)}
-        <button class="atk" onclick={() => attack(a)} title={a.bonus !== null && a.damage ? 'Выбрать цель' : 'Бросить попадание и урон'}>
+        <button class="atk" onclick={() => attack(a)} title={a.auto && a.area ? 'Поставить область' : a.auto || (a.bonus !== null && a.damage) ? 'Выбрать цель' : 'Бросить попадание и урон'}>
           <span class="an">{a.name}</span>
           <span class="dim small">{a.bonus !== null ? sign(a.bonus) : a.save ?? ''}{a.damage ? ` · ${a.damage}` : ''}</span>
         </button>
@@ -172,10 +186,13 @@
     <div class="orn"></div>
     <div class="atks">
       {#each npcSpells as id (id)}
-        <button class="atk" onclick={() => (table.wikiTarget = id.includes('/') ? id : `spell/${id}`)} title="Открыть заклинание">
+        <div class="spell"><button class="atk" onclick={() => (table.wikiTarget = id.includes('/') ? id : `spell/${id}`)} title="Открыть заклинание">
           <span class="an">{spellTitle(id)}</span>
           <span class="dim small">заклинание</span>
         </button>
+        {#if table.inCombat && !id.includes('/')}
+          <button class="b ghost" title="Объявить сотворение: герои рядом смогут ответить «Контрзаклинанием»" onclick={() => link.send({ type: 'battle', action: { kind: 'declare', source: token.id, spell: id } })}>Сотворить</button>
+        {/if}</div>
       {/each}
     </div>
   {/if}
@@ -183,7 +200,7 @@
 
 <style>
   .cb { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
-  .hprow { display: flex; align-items: baseline; gap: 6px; font-family: var(--serif); }
+  .hprow { display: flex; align-items: baseline; gap: 6px; }
   .hprow .lab { margin: 0 4px 0 0; }
   .cur { font-size: 20px; font-weight: normal; color: #ffb0a0; }
   .tmp { font-size: 12px; color: #8fb7ef; }
@@ -201,12 +218,14 @@
   .cond { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--seam2); background: #0006; display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--dim); }
   .cond svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .cond.on { border-color: var(--c); color: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 50%, transparent); }
-  .names { font: italic 12.5px var(--serif); color: var(--muted); }
+  .names { font: 12.5px var(--sans); color: var(--muted); }
   .initrow { display: flex; align-items: center; gap: 8px; }
   .effects select { flex: 1; min-width: 0; }
   .orn { height: 1px; background: var(--line); margin: 4px 0; }
   .atks { display: flex; flex-direction: column; gap: 2px; }
   .atk { display: flex; align-items: baseline; gap: 8px; background: none; border: 0; padding: 3px 0; cursor: pointer; text-align: left; color: var(--text); }
-  .an { font: 14px var(--serif); color: var(--brass-hi); border-bottom: 1px dotted var(--brass); }
+  .an { font: 13px var(--sans); color: var(--brass-hi); border-bottom: 1px dotted var(--brass); }
+  .spell { display: flex; align-items: center; gap: 8px; }
+  .spell .atk { flex: 1; min-width: 0; }
   .atk:hover .an { color: #fff3c8; }
 </style>

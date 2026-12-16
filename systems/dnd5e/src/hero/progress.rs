@@ -4,6 +4,20 @@ pub fn next_level_xp(level: u8) -> Option<u32> {
     crate::rules::srd().meta.xp.get(usize::from(level)).copied()
 }
 
+/// Драконьи крылья: раз до долгого отдыха.
+pub const WINGS: &str = "dragon-wings";
+
+/// Черта «Драконий полёт» драконорождённого с 5 уровня или «Драконьи
+/// крылья» чародея с 14.
+pub fn has_wings(sheet: &Sheet) -> bool {
+    (sheet.species == "dragonborn" && sheet.level >= 5) || sorcerer_wings(sheet)
+}
+
+/// Крылья чародея: 60 футов на час, а не скорость ходьбы на 10 минут.
+pub fn sorcerer_wings(sheet: &Sheet) -> bool {
+    sheet.class == "sorcerer" && sheet.subclass == "draconic" && sheet.level >= 14
+}
+
 /// Ресурсы классов, которые учитывает лист. В последнем числе — восстановление за короткий отдых.
 pub(super) fn resources(sheet: &Sheet, charisma: i8) -> Vec<ResourcePool> {
     let level = sheet.level;
@@ -110,6 +124,9 @@ pub(super) fn resources(sheet: &Sheet, charisma: i8) -> Vec<ResourcePool> {
         }
         "sorcerer" if level >= 2 => add("sorcery", "Единицы чародейства", level, 0),
         _ => {}
+    }
+    if has_wings(sheet) {
+        add(WINGS, "Драконьи крылья", 1, 0);
     }
     pools
 }

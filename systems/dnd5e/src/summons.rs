@@ -119,6 +119,19 @@ pub fn permitted(rule: &SummonRule, m: &content::Monster) -> bool {
 
 /// Существа на выбор с русскими именами из бестиария.
 pub fn choices(rule: &SummonRule) -> Vec<ActionChoice> {
+    if rule.spell == "summon-dragon" {
+        return rule
+            .creatures
+            .iter()
+            .filter_map(|id| creature(id))
+            .flat_map(|m| {
+                ELEMENTS.iter().map(|(id, name)| ActionChoice {
+                    id: format!("{}|{id}", m.id),
+                    name: format!("{} · {name}", m.name),
+                })
+            })
+            .collect();
+    }
     rule.creatures
         .iter()
         .filter_map(|id| creature(id))
@@ -138,6 +151,38 @@ pub fn creature(id: &str) -> Option<&'static content::Monster> {
     content::monsters().iter().find(|m| m.id == id)
 }
 
+/// Призывы старых миров круг не помнят: у духа дракона он не ниже пятого.
+fn dragon_circle() -> u8 {
+    5
+}
+
+/// Стихии духа дракона на выбор при призыве.
+const ELEMENTS: [(&str, &str); 5] = [
+    ("огн", "огонь"),
+    ("холод", "холод"),
+    ("электр", "электричество"),
+    ("кислот", "кислота"),
+    ("яд", "яд"),
+];
+
+/// Выбор при призыве: существо и, у духа дракона, стихия («существо|огн»).
+pub fn parse_choice<'a>(spell: &str, choice: &'a str) -> (&'a str, Option<&'static str>) {
+    let (creature, picked) = choice.split_once('|').unwrap_or((choice, ""));
+    let element = (spell == "summon-dragon").then(|| {
+        ELEMENTS
+            .iter()
+            .find(|(id, _)| *id == picked)
+            .unwrap_or(&ELEMENTS[0])
+            .0
+    });
+    (creature, element)
+}
+
+/// Разделяет ли существо инициативу призывателя, действуя сразу после него.
+pub fn shares_initiative(spell: &str) -> bool {
+    matches!(spell, "summon-dragon" | "find-steed" | "giant-insect")
+}
+
 /// Ключ данных призыва в токене.
 pub const SUMMON: &str = "summon";
 
@@ -152,6 +197,13 @@ pub struct Summon {
     /// id заклинания.
     pub spell: String,
     pub spell_name: String,
+    /// Круг ячейки: от него зависят КЗ и урон духа дракона.
+    #[serde(default = "dragon_circle")]
+    pub circle: u8,
+    /// Стихия дыхания духа дракона (слово-тип урона).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub element: Option<String>,
     /// Минута календаря кампании, когда существо исчезнет; `None` — пока не отпустят.
     #[serde(default)]
     pub until: Option<u32>,
@@ -187,11 +239,13 @@ mod tests {
             assert!(
                 options
                     .iter()
-                    .all(|c| permitted(r, creature(&c.id).unwrap()))
+                    .all(|c| permitted(r, creature(parse_choice(r.spell, &c.id).0).unwrap()))
             );
             if r.spell == "find-familiar" {
                 assert!(options.iter().any(|m| m.id == "badger"));
                 assert!(!options.iter().any(|m| m.id == "wolf"));
+            } else if r.spell == "summon-dragon" {
+                assert_eq!(options.len(), ELEMENTS.len());
             } else {
                 assert_eq!(options.len(), r.creatures.len());
             }

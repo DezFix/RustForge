@@ -26,6 +26,17 @@ export const CONDITIONS: ConditionInfo[] = [
   { id: 'unconscious', name: 'Без сознания', path: 'M6 6h6l-6 6h6M13 13h5l-5 5h5', color: 0x8aa0c9 },
 ]
 
+/** Не состояния SRD, но тоже отметки на токене, которые учитывает сервер. */
+const MARKS: ConditionInfo[] = [
+  { id: 'half-cover', name: 'Укрытие наполовину', path: 'M12 2l9 4v7l-9 9-9-9V6zM3 13h18', color: 0x8fb7ef },
+  { id: 'three-quarters-cover', name: 'Укрытие на три четверти', path: 'M12 2l9 4v7l-9 9-9-9V6zM3 8h18M3 13h18', color: 0x8fb7ef },
+  { id: 'dodging', name: 'Уклоняется', path: 'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5', color: 0x6fbf5a },
+  { id: 'burning', name: 'Горит', path: 'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 3-7 1 1 2 2 2 4 1-2 1-5 1-9z', color: 0xf07a2a },
+]
+
+/** Всё, что мастер включает на токене. */
+export const TOKEN_STATES: ConditionInfo[] = [...CONDITIONS, ...MARKS]
+
 const spellEffects: ConditionInfo[] = [
   ['bless', 'Благословение', 'M12 2v20M2 12h20M5 5l14 14M5 19L19 5'],
   ['bane', 'Порча', 'M3 5l9 7 9-7M3 12l9 7 9-7'],
@@ -48,8 +59,11 @@ const spellEffects: ConditionInfo[] = [
   ['hex', 'Сглаз', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
   ['protection-from-poison', 'Защита от яда', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
   ['barkskin', 'Дубовая кора', 'M12 22V4M3 12l9-9 9 9M3 19l9-9 9 9'],
+  ['fly', 'Полёт', 'M12 20V5M6 11l6-6 6 6M5 21h14'],
+  ['dragon-wings', 'Драконьи крылья', 'M12 20V9M12 9C9 4 5 4 2 6c1 5 4 7 10 7M12 9c3-5 7-5 10-3-1 5-4 7-10 7'],
+  ['disengaged', 'Отход', 'M19 5l-9 9M10 8v6h6M5 20h14'],
   ['power-word-stop', 'Скорость 0', 'M4 4l16 16M20 4L4 20'],
 ].map(([id, name, path]) => ({ id, name, path, color: ['bane','power-word-stop','slow','haste-fatigue'].includes(id) ? 0xe78c98 : 0xf1c16e }))
-export const conditionInfo = (id: string) => CONDITIONS.find((c) => c.id === id) ?? spellEffects.find((c) => c.id === id)
+export const conditionInfo = (id: string) => TOKEN_STATES.find((c) => c.id === id) ?? spellEffects.find((c) => c.id === id)
 
 export const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`

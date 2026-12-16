@@ -17,6 +17,9 @@ import type { WikiHit } from '../protocol/WikiHit'
 import type { CombatView } from '../protocol/CombatView'
 import type { CombatReward } from '../protocol/dnd5e/CombatReward'
 import type { Calendar } from '../protocol/Calendar'
+import type { RollResult } from '../protocol/RollResult'
+import type { Boundary } from '../protocol/Boundary'
+import type { CombatPrompt } from '../protocol/CombatPrompt'
 import type { MovementView } from '../protocol/MovementView'
 import type { PlacedArea } from '../protocol/PlacedArea'
 import type { Incoming, Intent } from '../intent'
@@ -93,6 +96,8 @@ export class TableState {
   drawings = $state<Drawing[]>([])
   /** Туман и зрение: что видят игроки (у мастера — для предпросмотра). */
   vision = $state<VisionView>({ revealed: [], eyes: [], lights: [], doors: [], explored: [] })
+  /** Активная сцена глазами героя, в которого вселился мастер. */
+  eyes = $state<SceneContent | null>(null)
   library = $state<Library | null>(null)
   templates = $state<TokenTemplate[]>([])
   /** Таблицы случайных результатов (только у мастера). */
@@ -103,7 +108,14 @@ export class TableState {
   /** Герои целиком: игроку — свои, мастеру — все. */
   characters = $state<Character[]>([])
   chat = $state<ChatEntry[]>([])
-  rebuke = $state<{ hero: string; target: string; name: string } | null>(null)
+  /** Новый бросок, который видит этот участник: катятся 3D-кубики. */
+  onRoll: ((roll: RollResult) => void) | null = null
+  /** Кто-то попросил остановить сцену (только у мастера). */
+  xCard = $state(false)
+  /** «Границы и вуали» стола. */
+  boundaries = $state<Boundary[]>([])
+  /** Реакция, которую сейчас решает этот участник. */
+  prompt = $state<CombatPrompt | null>(null)
   whisperSound = $state(localStorage.getItem('rustforge.whisperSound') !== 'off')
   whisperCount = $state(0)
   /** Линейки других участников (своя рисуется локально). */
@@ -141,7 +153,8 @@ export class TableState {
   wikiCache = $state<Record<string, Article>>({})
   /** Шаблон области заклинания, который ставят на карту (только у себя). */
   /** `action` — действие героя из списка системы (сотворить по шаблону). */
-  areaTemplate = $state<{ moveImage?: { source: string; key: string }; area: Area; label: string; spell?: string; hero?: string; run?: unknown } | null>(null)
+  /** `ability` — способность существа с областью (дыхание). */
+  areaTemplate = $state<{ ability?: { source: string; name: string }; moveImage?: { source: string; key: string }; area: Area; label: string; spell?: string; hero?: string; run?: unknown } | null>(null)
   placedArea = $state<PlacedArea | null>(null)
   areaPreviewRequest = $state(0)
   areaPreview = $state<{ request: number; area: PlacedArea; targets: string[] } | null>(null)
@@ -209,6 +222,7 @@ export class TableState {
         this.me = msg.table.me
         this.paused = msg.table.paused ?? false
         this.#show(msg.table.content)
+        this.eyes = msg.table.eyes ?? null
         this.notes = msg.table.notes
         this.library = msg.table.library
         this.templates = msg.table.templates
@@ -217,9 +231,10 @@ export class TableState {
         this.heroes = msg.table.heroes
         this.characters = msg.table.characters.map(asHero)
         this.chat = msg.table.chat
-        this.rebuke = null
         this.combat = msg.table.combat
         this.movement = msg.table.movement
+        this.prompt = msg.table.prompt ?? null
+        this.boundaries = msg.table.boundaries
         this.monsterArt = msg.table.monsterArt ?? {}
         this.soundMix = msg.table.soundMix ?? []
         this.gameSystem = msg.table.gameSystem
@@ -234,6 +249,9 @@ export class TableState {
         break
       case 'trapTriggered':
         this.flash(`Ловушка остановила движение: ${msg.token}`)
+        break
+      case 'eyes':
+        this.eyes = msg.content
         break
       case 'sceneSwitch':
         this.#show(msg.content)
@@ -259,6 +277,13 @@ export class TableState {
         break
       case 'tokenWalk':
         if (this.#here(msg.sceneId)) {
+          // Владелец уже получил полный маршрут: та же клетка без пути (его
+          // часть скрыта от остальных) не должна оборвать шаги.
+          const now = this.tokens.find((t) => t.id === msg.token.id)
+          if (!msg.path.length && now?.col === msg.token.col && now.row === msg.token.row) {
+            upsert(this.tokens, msg.token)
+            break
+          }
           const previous = this.#walks.get(msg.token.id)
           const end = previous?.at(-1)
           const start = msg.path[0]
@@ -348,20 +373,16 @@ export class TableState {
         this.characters = this.characters.filter((c) => c.id !== msg.id)
         break
       case 'chat':
-        if (msg.entry.body.kind === 'strike' && this.inCombat && !this.chat.some(e => e.id === msg.entry.id && e.body.kind === 'strike' && e.body.outcome.applied)) {
-          const hit = msg.entry.body.outcome
-          const victim = this.tokens.find(t => t.id === hit.target)
-          const attacker = this.tokens.find(t => t.id === hit.source)
-          const hero = this.characters.find(h => h.id === victim?.character)
-          if (attacker && victim && this.canMove(victim) && hit.source !== hit.target && hit.applied && hit.damage && hero?.derived.hp &&
-              hero.derived.actions.some(a => a.id === 'spell:hellish-rebuke' && !a.unavailable)) {
-            this.rebuke = { hero: hero.id, target: attacker.id, name: attacker.name }
-          }
-        }
         if (this.me && msg.entry.body.kind === 'text' && msg.entry.author.id !== this.me.id
-          && msg.entry.audience.kind === 'whisper' && msg.entry.audience.to.includes(this.me.id)
+          && ((msg.entry.audience.kind === 'whisper' && msg.entry.audience.to.includes(this.me.id))
+            || (msg.entry.audience.kind === 'master' && this.me.isMaster))
           && !this.chat.some((entry) => entry.id === msg.entry.id)) {
           this.whisperCount++
+        }
+        if (this.onRoll && !this.chat.some((entry) => entry.id === msg.entry.id)) {
+          const body = msg.entry.body
+          if (body.kind === 'roll') this.onRoll(body.roll)
+          else if (body.kind === 'strike') this.onRoll(body.outcome.roll)
         }
         upsert(this.chat, msg.entry)
         if (this.chat.length > CHAT_LIMIT) this.chat.splice(0, this.chat.length - CHAT_LIMIT)
@@ -411,12 +432,20 @@ export class TableState {
         this.wikiCache[msg.article.meta.id] = msg.article
         break
       case 'combat':
-        if (!msg.combat || this.combat?.turn !== msg.combat.turn || this.combat?.round !== msg.combat.round) this.rebuke = null
         this.combat = msg.combat
         break
       case 'paused':
         this.paused = msg.paused
         if (!this.me?.isMaster) this.flash(msg.paused ? 'Мастер поставил игру на паузу.' : 'Игра продолжается.')
+        break
+      case 'xCard':
+        this.xCard = true
+        break
+      case 'boundaries':
+        this.boundaries = msg.boundaries
+        break
+      case 'combatPrompt':
+        this.prompt = msg.prompt
         break
       case 'movement':
         this.movement = msg.movement
@@ -427,7 +456,8 @@ export class TableState {
         else delete this.areas[msg.by]
         break
       case 'wikiChanged': {
-        if (this.wikiCatalog) upsert(this.wikiCatalog, msg.meta)
+        // Игроку о закрытой статье существа приходит только картинка для токена.
+        if (this.wikiCatalog && (this.me?.isMaster || msg.meta.visible)) upsert(this.wikiCatalog, msg.meta)
         const hit = this.wikiHits?.hits.find((h) => h.meta.id === msg.meta.id)
         if (hit) hit.meta = msg.meta
         if (this.wikiShown?.meta.id === msg.meta.id) this.wikiShown.meta = msg.meta
@@ -528,17 +558,6 @@ export class TableState {
   /** Токен, чей сейчас ход. */
   get turnToken(): string | null {
     return this.combat && this.combat.sceneId === this.scene?.id ? this.combat.turn : null
-  }
-
-  get shieldPrompt() {
-    if (!this.combat) return null
-    for (const e of this.chat) {
-      if (e.body.kind !== 'strike' || !e.buttons?.some(b => b.id === 'react-pass:' + this.combat?.id)) continue
-      const hit = e.body.outcome
-      const victim = this.tokens.find(t => t.id === hit.target)
-      if (victim && (this.me?.isMaster || this.canMove(victim))) return { id: e.id, name: victim.name, buttons: e.buttons }
-    }
-    return null
   }
 
   get inCombat(): boolean {

@@ -83,6 +83,7 @@ pub fn from_beast(id: String, m: &Monster) -> HeroForm {
                     reach(&a.text).map_or_else(String::new, |r| format!("досягаемость {r} фт"))
                 },
                 ranged: a.text.contains("Дальнобойная"),
+                arm: None,
             })
         })
         .take(MAX_ATTACKS)
@@ -265,6 +266,7 @@ mod tests {
                     damage_type: "рубящий".into(),
                     note: String::new(),
                     ranged: false,
+                    arm: None,
                 },
                 Attack {
                     name: "Плохая".into(),
@@ -273,6 +275,7 @@ mod tests {
                     damage_type: String::new(),
                     note: String::new(),
                     ranged: false,
+                    arm: None,
                 },
             ],
             ..Default::default()

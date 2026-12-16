@@ -236,6 +236,22 @@ pub enum SheetWidget {
         /// Путь к наибольшему.
         max: String,
     },
+    /// Набранные отметки: щелчок ставит или снимает (спасброски от смерти).
+    Marks {
+        label: String,
+        /// Путь к числу отметок (от `data`).
+        path: String,
+        /// Сколько отметок всего.
+        max: u8,
+        /// Цвет: `good` (зелёный) или `bad` (красный).
+        #[serde(default)]
+        tone: String,
+        /// Править может только мастер.
+        #[serde(default)]
+        master: bool,
+        #[serde(default)]
+        when: String,
+    },
     /// Список строк из массива в данных.
     List {
         /// Путь к массиву.

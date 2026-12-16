@@ -90,6 +90,10 @@ pub async fn media(
     let Some(path) = state.table.asset_path(&name) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    if rustforge_storage::is_video_asset(&name) {
+        let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+        return video_response(&path, range).await;
+    }
     match tokio::fs::read(&path).await {
         Ok(bytes) => {
             let mime = mime_guess::from_path(&path).first_or_octet_stream();
@@ -108,6 +112,68 @@ pub async fn media(
         }
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// Сколько видео отдаётся за один запрос: браузер просит дальше сам.
+const VIDEO_CHUNK: u64 = 4 * 1024 * 1024;
+
+/// Видео отдаётся кусками (`Range`): без этого его нельзя крутить по кругу.
+async fn video_response(path: &std::path::Path, range: Option<&str>) -> Response {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let Ok(mut file) = tokio::fs::File::open(path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(total) = file.metadata().await.map(|m| m.len()) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let asked = range
+        .and_then(|r| r.strip_prefix("bytes="))
+        .and_then(|r| r.split_once('-'))
+        .and_then(|(from, to)| Some((from.parse::<u64>().ok()?, to.parse::<u64>().ok())));
+    let (from, to) = match asked {
+        Some((from, to)) => (
+            from,
+            to.unwrap_or(u64::MAX)
+                .min(from.saturating_add(VIDEO_CHUNK - 1))
+                .min(total.saturating_sub(1)),
+        ),
+        None => (0, total.saturating_sub(1)),
+    };
+    if from > to || from >= total {
+        return (
+            StatusCode::RANGE_NOT_SATISFIABLE,
+            [(header::CONTENT_RANGE, format!("bytes */{total}"))],
+        )
+            .into_response();
+    }
+    let mut bytes = Vec::new();
+    let read = async {
+        file.seek(std::io::SeekFrom::Start(from)).await?;
+        file.take(to - from + 1).read_to_end(&mut bytes).await
+    };
+    if read.await.is_err() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    let mut response = (
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (header::ACCEPT_RANGES, "bytes".to_owned()),
+            (
+                header::CACHE_CONTROL,
+                "public, max-age=31536000, immutable".to_owned(),
+            ),
+        ],
+        bytes,
+    )
+        .into_response();
+    if asked.is_some() {
+        *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+        if let Ok(v) = format!("bytes {from}-{to}/{total}").parse() {
+            response.headers_mut().insert(header::CONTENT_RANGE, v);
+        }
+    }
+    response
 }
 
 pub(crate) async fn sound_response(path: Option<std::path::PathBuf>) -> Response {

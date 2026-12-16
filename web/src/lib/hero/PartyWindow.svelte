@@ -1,14 +1,20 @@
 <!-- Сводка партии для мастера: все готовые герои одной таблицей — хиты, КЗ,
      пассивная Внимательность, спасброски, состояния и концентрация с токена
-     героя на активной сцене. Щелчок по строке открывает лист. -->
+     героя на активной сцене. Щелчок по строке открывает лист, предмет из сумки,
+     брошенный на строку, переходит этому герою. -->
 <script lang="ts">
   import type { TableLink, TableState } from '../table/state.svelte'
   import type { Character } from './character'
   import Medallion from './Medallion.svelte'
   import { ABILITIES, abilityShort, findSpell, signed } from './srd'
   import { effectName, tokenConditions } from '../table/battle'
+  import { bagTarget } from '../table/shell/catalog'
 
-  let { table, link, onSheet }: { table: TableState; link: TableLink; onSheet: (hero: string) => void } = $props()
+  let { table, link, onSheet, onPossess }: {
+    table: TableState; link: TableLink; onSheet: (hero: string) => void
+    /** Вселиться в героя игрока или вернуть его (мастер). */
+    onPossess?: (hero: string, on: boolean) => void
+  } = $props()
 
   const party = $derived(
     table.characters
@@ -42,7 +48,7 @@
         <tr>
           <th class="l">Герой</th><th>Хиты</th><th>КЗ</th><th title="Пассивная Внимательность">Вним.</th>
           {#each ABILITIES as a (a)}<th title="Спасбросок">{abilityShort(a)}</th>{/each}
-          <th class="l">Состояния</th>
+          <th class="l">Состояния</th>{#if onPossess}<th></th>{/if}
         </tr>
       </thead>
       <tbody>
@@ -50,7 +56,7 @@
           {@const d = c.derived}
           {@const t = tokenOf(c)}
           {@const down = life(c)}
-          <tr onclick={() => onSheet(c.id)} title="Открыть лист">
+          <tr onclick={() => onSheet(c.id)} title="Открыть лист" use:bagTarget={{ to: c.id, link }}>
             <td class="l who">
               <Medallion portrait={c.sheet.portrait} color={c.sheet.color} name={c.name} {link} size={30} />
               <span><b>{c.sheet.name || c.name}</b><small>{table.playerName(c.owner)} · {d.line}</small></span>
@@ -63,11 +69,15 @@
               <td class:prof={s?.proficient}>{signed(s?.bonus ?? d.mods[i])}</td>
             {/each}
             <td class="l st">
-              {#if down}<span class="tag bad">{down}</span>{/if}
+              {#if down}<span class="tag no">{down}</span>{/if}
               {#if t?.concentration}<span class="tag conc" title="Концентрация">◉ {findSpell(t.concentration.spell)?.name ?? t.concentration.spell}</span>{/if}
               {#each t ? tokenConditions(t) : [] as id (id)}<span class="tag">{effectName(id)}</span>{/each}
               {#if !t}<small class="dim">нет на сцене</small>{/if}
             </td>
+            {#if onPossess}
+              <td>{#if c.owner && c.approved}<button class="b sm" class:on={c.masterControlled}
+                onclick={(e) => { e.stopPropagation(); onPossess(c.id, !c.masterControlled) }}>{c.masterControlled ? 'Вернуть игроку' : 'Вселиться'}</button>{/if}</td>
+            {/if}
           </tr>
         {/each}
       </tbody>
@@ -93,8 +103,6 @@
   .hp small { color: #7ab0e0; }
   td.prof { color: var(--brass-hi, #e8c070); font-weight: 600; }
   .st { white-space: normal; min-width: 150px; }
-  .tag { display: inline-block; margin: 1px 3px 1px 0; padding: 0 6px; border-radius: 9px; border: 1px solid var(--line); font-size: 11.5px; }
-  .tag.bad { border-color: #e05a4a; color: #e05a4a; }
+  .tag { margin: 1px 3px 1px 0; }
   .tag.conc { border-color: #9b7fe0; color: #c0a8ff; }
-  .dim { color: var(--dim); }
 </style>

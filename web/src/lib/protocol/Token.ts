@@ -2,6 +2,7 @@
 import type { Concentration } from "./Concentration";
 import type { ResourceValue } from "./ResourceValue";
 import type { TimedEffect } from "./TimedEffect";
+import type { TokenAura } from "./TokenAura";
 import type { TokenVision } from "./TokenVision";
 
 export type Token = { image?: string, id: string, name: string, 
@@ -54,4 +55,17 @@ health: string | null, effects: Array<TimedEffect>, concentration?: Concentratio
 /**
  * Тёмное зрение и свет, который несёт токен.
  */
-vision?: TokenVision, };
+vision?: TokenVision, 
+/**
+ * Высота над полом, футы.
+ */
+elevation?: number, 
+/**
+ * Держится в воздухе сам (а не стоит на крыше или балконе).
+ */
+flying?: boolean, aura?: TokenAura, 
+/**
+ * Куда смотрит токен, градусы по часовой стрелке от «вверх»;
+ * `None` — направление не показывается.
+ */
+facing?: number, };

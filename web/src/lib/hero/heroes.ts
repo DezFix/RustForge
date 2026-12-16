@@ -129,8 +129,3 @@ function encodeImage(blob: Blob): Promise<string> {
     reader.readAsDataURL(blob)
   })
 }
-
-/** Свободен ли герой для игрока `me` (свой или ничей). */
-export function canTake(owner: string | null, me: string | undefined): boolean {
-  return !owner || owner === me
-}

@@ -142,7 +142,7 @@
     {#if isMaster}<button class="b sm" onclick={() => (view = { screen: 'npc', id: newId() })} title="Персонаж мастера без класса и уровней: из бестиария, сюжетный или неполный лист"><Icon name="user" size={14} />Новый НПЦ</button>{/if}
   </div>
 
-  <div class="cols">
+  <div class="cols" class:picked={!!open || !!npcId}>
     <div class="heroes">
       {#each table.heroes as h (h.id)}
         {@const full = table.character(h.id)}
@@ -194,7 +194,7 @@
 
     <div class="side">
       {#if open}
-        <HeroCard c={open} line={summary?.line} {link} onPortrait={open.sheet && !readOnly ? () => (portrait = true) : undefined} />
+        <div class="card"><HeroCard c={open} line={summary?.line} {link} onPortrait={open.sheet && !readOnly ? () => (portrait = true) : undefined} /></div>
         <h4 class="sec">Действия с героем</h4>
         <div class="acts">
           {#if view?.screen === 'builder' && canBuild}
@@ -210,7 +210,7 @@
           {/if}
           {#if open.sheet}<button class="b sm" onclick={() => actions.export(open)}><Icon name="download" size={14} />Экспорт</button>{/if}
           {#if !open.approved && !open.draft && isMaster}
-            <button class="b sm gold" onclick={() => link.send({ type: 'approveCharacter', id: open.id })}>Подтвердить героя</button>
+            <button class="b sm primary" onclick={() => link.send({ type: 'approveCharacter', id: open.id })}>Подтвердить героя</button>
           {/if}
           {#if !open.approved && !open.draft && !isMaster}
             <span class="tag">Ждёт подтверждения мастера</span>
@@ -291,12 +291,20 @@
   .acts { display: flex; flex-direction: column; gap: 4px; }
   .lbl { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); margin-top: 4px; }
   @media (max-width: 1100px) {
-    .cols { grid-template-columns: 220px 1fr; }
-    .side { display: none; }
+    /* Карточка и действия героя — полосой под листом. */
+    .cols { grid-template-columns: 220px 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+    .heroes { grid-row: 1 / 3; }
+    .side { grid-column: 2; display: flex; flex-direction: column; max-height: 38vh; border-left: 0; border-top: 1px solid var(--line); }
+    .acts { flex-flow: row wrap; align-items: flex-end; }
+    .side .sec { margin-top: 0; }
+    .side .card { order: 1; margin-top: 12px; }
+    .cols:not(.picked) .side { display: none; }
   }
   @media (max-width: 760px) {
+    /* Либо список, либо герой; назад к списку — «Герои» вверху. */
     .cols { grid-template-columns: 1fr; }
-    .heroes { display: none; }
+    .side { grid-column: 1; }
+    .cols.picked .heroes, .cols:not(.picked) .stage { display: none; }
     .topbar .b:not(:first-child) { display: none; }
   }
 </style>

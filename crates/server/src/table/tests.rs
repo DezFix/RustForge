@@ -15,6 +15,14 @@ use rustforge_dnd5e::{Dnd5eEvent, Dnd5eMsg};
 use super::movement::TrapScene;
 use super::{Outbound, Table};
 
+mod automation_tests;
+mod flight_tests;
+mod kinds_tests;
+mod level_tests;
+mod macro_tests;
+mod reaction_tests;
+mod review_tests;
+mod safety_tests;
 mod spell_catalog_tests;
 
 /// Герои мира — JSON ядра; тесты разбирают их в лист D&D.
@@ -70,6 +78,8 @@ fn draft(name: &str, owner: Option<&str>, hidden: bool) -> TokenDraft {
         image: None,
         vision: None,
         template: None,
+        aura: None,
+        facing: None,
     }
 }
 
@@ -191,6 +201,8 @@ fn master_sees_scene_through_controlled_hero_eyes() {
         },
     );
     assert!(!t.snapshot(MASTER_ID, None).content.walls.is_empty());
+    let mut rx = t.subscribe();
+    let mut others = t.subscribe();
     t.act(
         MASTER_ID,
         Dnd5eMsg::SetCharacterControl {
@@ -198,7 +210,43 @@ fn master_sees_scene_through_controlled_hero_eyes() {
             master_controlled: true,
         },
     );
-    assert!(t.snapshot(MASTER_ID, None).content.walls.is_empty());
+    // Мастер получает и всю сцену, и вид глазами героя: без стен, с его зрением.
+    let eyes_of = |msgs: &[ServerMsg]| {
+        msgs.iter().rev().find_map(|m| match m {
+            ServerMsg::Eyes { content } => Some(content.clone()),
+            _ => None,
+        })
+    };
+    let sent = eyes_of(&seen(&mut rx, MASTER_ID)).expect("вид не отправлен");
+    let sent = sent.expect("вид пуст");
+    assert!(sent.walls.is_empty());
+    assert!(eyes_of(&seen(&mut others, &player)).is_none());
+    let view = t.snapshot(MASTER_ID, None);
+    assert!(!view.content.walls.is_empty());
+    assert_eq!(view.eyes.as_deref(), Some(&*sent));
+    assert!(t.snapshot(&player, None).eyes.is_none());
+    // Движение героя обновляет вид сразу, без запроса снимка.
+    let token = sent
+        .tokens
+        .iter()
+        .find(|x| x.character.as_deref() == Some(hero.id.as_str()))
+        .unwrap()
+        .clone();
+    t.act(
+        MASTER_ID,
+        ClientMsg::MoveToken {
+            id: token.id.clone(),
+            col: token.col,
+            row: token.row + 1,
+        },
+    );
+    let moved = eyes_of(&seen(&mut rx, MASTER_ID)).flatten().unwrap();
+    assert!(
+        moved
+            .tokens
+            .iter()
+            .any(|x| x.id == token.id && x.row == token.row + 1)
+    );
     t.act(
         MASTER_ID,
         Dnd5eMsg::SetCharacterControl {
@@ -206,7 +254,8 @@ fn master_sees_scene_through_controlled_hero_eyes() {
             master_controlled: false,
         },
     );
-    assert!(!t.snapshot(MASTER_ID, None).content.walls.is_empty());
+    assert_eq!(eyes_of(&seen(&mut rx, MASTER_ID)), Some(None));
+    assert!(t.snapshot(MASTER_ID, None).eyes.is_none());
 }
 
 #[test]
@@ -237,6 +286,7 @@ fn level_up_after_long_rest_is_a_house_rule() {
         base: None,
         feats: None,
         expertise: None,
+        skills: None,
     };
     let mut rx = t.subscribe();
     // По SRD 5.2.1 хватает опыта: правило выключено по умолчанию.
@@ -1049,6 +1099,7 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
         base: None,
         feats: None,
         expertise: None,
+        skills: None,
     };
     let mut owner_events = t.subscribe();
     t.act(&player, level_up());
@@ -2740,6 +2791,7 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
             base: None,
             feats: None,
             expertise: None,
+            skills: None,
         },
     );
     let before = t.snapshot(MASTER_ID, None).characters.hero(0).clone();
@@ -3186,11 +3238,13 @@ fn inventory_consumption_transfer_and_sheet_updates_use_server_state() {
             token,
         },
     );
+    // Ровно до нуля: вдвое больший урон убил бы героя на месте.
+    let hp_max = owner(&t).derived.hp_max;
     t.act(
         MASTER_ID,
         ClientMsg::ChangeHp {
             id: "healing-target".into(),
-            change: HpChange::Damage(999),
+            change: HpChange::Damage(hp_max),
         },
     );
     assert_eq!(owner(&t).derived.hp, 0);
@@ -3698,6 +3752,15 @@ fn combat_flow_hp_words_and_apply_damage() {
     // Герой Ани и его токен; тролль и скрытый шаман мастера.
     new_hero(&t, &anya, "h", CharacterStart::Random);
     t.act(&anya, Dnd5eMsg::FinishCharacter { id: "h".into() });
+    {
+        // Запас хитов, чтобы 20 урона не убили героя 1 уровня на месте.
+        let mut w = t.lock();
+        let mut hero = w.characters.hero(0);
+        hero.sheet.level = 9;
+        hero.sheet.hp_rolls = vec![8; 8];
+        hero.derived = rustforge_dnd5e::hero::derive(&hero.sheet);
+        w.characters[0] = hero.to_record().unwrap();
+    }
     let mut hero_tok = draft("Герой", None, false);
     hero_tok.character = Some("h".into());
     create(&t, &scene, hero_tok);
@@ -3796,7 +3859,7 @@ fn combat_flow_hp_words_and_apply_damage() {
 
     // Половина урона по герою уходит в лист героя: временные хиты — первыми.
     t.act(
-        &anya,
+        MASTER_ID,
         ClientMsg::ChangeHp {
             id: hero.clone(),
             change: HpChange::SetTemp(5),
@@ -4466,7 +4529,7 @@ fn compendium_packs_search_and_import() {
     );
     {
         let inner = t.lock();
-        let packs = inner.wiki.packs();
+        let packs = inner.wiki.packs(false);
         let src = |s| packs.iter().filter(|p| p.source == s).count();
         assert!(
             src(PackSource::System) >= 3,

@@ -233,7 +233,7 @@ impl Table {
         Ok(())
     }
 
-    fn to_master(&self, msg: ServerMsg) {
+    pub(super) fn to_master(&self, msg: ServerMsg) {
         self.send(Outbound::to(Visibility::Master, msg));
     }
 
@@ -266,6 +266,18 @@ impl Table {
                 ServerMsg::Vision {
                     scene_id: sd.scene.id.clone(),
                     vision,
+                },
+            ));
+        }
+
+        // Вселившемуся мастеру: активная сцена глазами героя.
+        let eyes = inner.possessed_view();
+        if eyes != inner.shown_eyes {
+            inner.shown_eyes = eyes.clone();
+            out.push(Outbound::to(
+                Visibility::Master,
+                ServerMsg::Eyes {
+                    content: eyes.map(Box::new),
                 },
             ));
         }
@@ -387,7 +399,6 @@ impl Table {
         }
     }
 
-    /// Мешают ли стены игроку провести токен из клетки в клетку.
     /// Карта под туманом для игроков: закрытые клетки залиты чёрным.
     /// `name` — имя из [`fog_asset`]; `None`, если оно устарело.
     pub fn fog_map(&self, name: &str) -> Option<Vec<u8>> {
@@ -403,7 +414,7 @@ impl Table {
         {
             return Some(bytes.clone());
         }
-        let path = inner.store.asset_path(&sd.scene.map.as_ref()?.asset)?;
+        let path = inner.store.asset_path(sd.scene.map.as_ref()?.picture())?;
         let grid = sd.scene.grid.clone();
         let revealed = sd.effective_fog();
         let cache = sd.fog_cache.clone();
@@ -437,16 +448,25 @@ fn diff<T: PartialEq + Clone>(
 
 impl Inner {
     /// Токен героя, в которого вселился мастер (если он взял управление).
-    pub(super) fn possessed_token(&self, sd: &SceneData) -> Option<String> {
+    fn possessed_token(&self, sd: &SceneData) -> Option<String> {
         self.characters
             .iter()
             .find(|c| c.master_controlled && c.owner.is_some())
             .and_then(|c| {
                 sd.tokens
                     .iter()
-                    .find(|t| t.character.as_deref() == Some(c.id.as_str()))
+                    .filter(|t| t.character.as_deref() == Some(c.id.as_str()))
+                    .min_by_key(|t| t.hidden)
                     .map(|t| t.id.clone())
             })
+    }
+
+    /// Активная сцена глазами героя, в которого вселился мастер; `None`, если
+    /// мастер ни в кого не вселился или токена героя на сцене нет.
+    pub(super) fn possessed_view(&self) -> Option<SceneContent> {
+        let sd = self.active_scene();
+        let eye = self.possessed_token(sd)?;
+        Some(self.content_for(sd, false, Some(&eye)))
     }
 
     /// Содержимое сцены глазами мастера (всё) или игроков (что видно).
@@ -499,6 +519,7 @@ impl Inner {
         scene.surfaces.retain(|s| view.knows_cell([s.col, s.row]));
         if let (Some(map), Some(name)) = (scene.map.as_mut(), fog_asset(sd)) {
             map.asset = name;
+            map.still = None;
         }
         SceneContent {
             scene,
@@ -531,7 +552,7 @@ impl Inner {
         }
     }
 
-    /// Видят ли игроки токен (он на активной сцене, не скрыт, не под туманом, в зрении).
+    /// Что видно на сцене: мастеру — всё, игрокам — глазами их токенов.
     fn vision(&self, sd: &SceneData, is_master: bool) -> VisionView {
         View::new(sd, self).vision(is_master)
     }
@@ -708,6 +729,8 @@ pub(super) struct View<'a> {
     bounds: Bounds,
     /// Глаза: точка и тёмное зрение в пикселях.
     eyes: Vec<(Pt, f32, f32)>,
+    /// Токены глаз — в том же порядке, что `eyes`.
+    eye_tokens: Vec<&'a str>,
     /// Чьими глазами смотрим (мастер «вселился» в героя).
     eye: Option<String>,
     /// Свет: точка, яркий и внешний радиус в пикселях, цвет.
@@ -731,10 +754,13 @@ impl<'a> View<'a> {
             Some(m) => (w.max(m.width as f32), h.max(m.height as f32)),
             None => (w, h),
         };
-        let eyes = sd
+        let seeing: Vec<_> = sd
             .tokens
             .iter()
             .filter(|t| !t.hidden && t.owner.is_some() && eye.is_none_or(|id| t.id == id))
+            .collect();
+        let eyes = seeing
+            .iter()
             .map(|t| {
                 (
                     cell_center(g, t.col, t.row, t.size),
@@ -785,6 +811,7 @@ impl<'a> View<'a> {
                 y1: h,
             },
             eyes,
+            eye_tokens: seeing.iter().map(|t| t.id.as_str()).collect(),
             eye: eye.map(str::to_owned),
             lights,
             open: if sd.scene.lighting.fog {
@@ -993,12 +1020,14 @@ impl<'a> View<'a> {
         let eyes = if self.lighting.vision {
             self.eyes
                 .iter()
-                .map(|(p, dv, tv)| Eye {
+                .zip(&self.eye_tokens)
+                .map(|((p, dv, tv), token)| Eye {
                     x: p.0,
                     y: p.1,
                     darkvision: *dv,
                     truesight: *tv,
                     poly: geo::visibility_polygon(*p, &self.sight_walls, self.bounds, None),
+                    token: Some((*token).to_owned()),
                 })
                 .collect()
         } else {

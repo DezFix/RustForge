@@ -22,6 +22,7 @@ impl Ctx<'_> {
         source: &str,
         ritual: bool,
     ) -> R {
+        let (creature, element) = crate::summons::parse_choice(rule.spell, creature);
         let mut inner = self.lock();
         let i = inner.editable(actor, hero)?;
         let c = inner.hero(i);
@@ -112,6 +113,10 @@ impl Ctx<'_> {
                 }
             }
         }
+        let caster = inner.scenes[si].tokens[ti].clone();
+        if self.countered(&inner, actor, &caster, spell)? {
+            return Ok(());
+        }
         // Новое существо того же заклинания заменяет прежнее.
         let previous: Vec<(String, String)> = inner
             .scenes
@@ -142,6 +147,8 @@ impl Ctx<'_> {
             hero_name: hero_name.clone(),
             spell: rule.spell.to_owned(),
             spell_name: spell.name.clone(),
+            circle: slot.unwrap_or(spell.level),
+            element: element.map(str::to_owned),
             until,
             term: crate::summons::term(until),
         };
@@ -178,6 +185,8 @@ impl Ctx<'_> {
                 image: None,
                 vision: None,
                 template: None,
+                aura: None,
+                facing: None,
             };
             let id = inner.fresh_id(None)?;
             let mut token = self.host.make_token(&inner, id, draft, &grid)?;
@@ -213,6 +222,30 @@ impl Ctx<'_> {
             spend_cast_slot(&inner, &mut edits, slot.map(|l| (i, l)));
         }
         start_concentration(&inner, &mut edits, source, spell, slot);
+        // «Общее сопротивление»: заклинатель защищён от стихии духа.
+        if let Some(element) = element
+            && let Some(pos) = inner.find_token(source)
+        {
+            let round = inner.combat.as_ref().map_or(1, |c| c.round);
+            edits
+                .token(&inner, pos)
+                .effects
+                .push(rustforge_protocol::combat::TimedEffect {
+                    condition: format!("{}:{element}", rule.spell),
+                    until_round: round.saturating_add(600),
+                    source: Some(source.to_owned()),
+                    drops_temp_hp: false,
+                    spell: Some(rule.spell.to_owned()),
+                    circle: 0,
+                });
+        }
+        // Призванные посреди боя вступают в него сразу.
+        if let Some(mut combat) = inner.combat.clone().filter(|c| c.scene_id == scene_id) {
+            for token in &tokens {
+                join(&mut inner, &mut combat, token, source, rule.spell)?;
+            }
+            edits.combat = Some(combat);
+        }
         let how = if ritual {
             " ритуалом".to_owned()
         } else {
@@ -291,6 +324,48 @@ impl Ctx<'_> {
         ));
         Ok(())
     }
+}
+
+/// Поставить призванное существо в порядок ходов: сразу после хозяина или
+/// по своему броску инициативы.
+fn join(
+    w: &mut World,
+    combat: &mut rustforge_system_api::CombatState,
+    token: &Token,
+    master: &str,
+    spell: &str,
+) -> R {
+    use rustforge_protocol::combat::Combatant;
+    use rustforge_system_api::GameSystem as _;
+    let lord = combat.order.iter().position(|x| x.token == master);
+    let (at, initiative) = match lord.filter(|_| crate::summons::shares_initiative(spell)) {
+        Some(i) => (i + 1, combat.order[i].initiative),
+        None => {
+            let formula = crate::Dnd5e.initiative_formula(w, token);
+            let value = rustforge_core::dice::Formula::parse(&formula)?
+                .roll(&mut w.rng)
+                .total;
+            let at = combat
+                .order
+                .iter()
+                .position(|x| x.initiative < value)
+                .unwrap_or(combat.order.len());
+            (at, value)
+        }
+    };
+    combat.order.insert(
+        at,
+        Combatant {
+            token: token.id.clone(),
+            initiative,
+        },
+    );
+    if at <= combat.turn {
+        combat.turn += 1;
+    }
+    let resources = crate::Dnd5e.turn_resources(w, token);
+    combat.reset(&token.id, resources);
+    Ok(())
 }
 
 /// Существа заклинаний с концентрацией исчезают, когда призыватель её теряет.

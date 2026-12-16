@@ -75,7 +75,7 @@
   .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
   .pt { position: relative; padding: 0; border: 2px solid #0006; border-radius: 4px; overflow: hidden; cursor: pointer; background: #0006; aspect-ratio: 1; box-shadow: 0 0 0 1px var(--seam2); }
   .pt img { width: 100%; height: 100%; display: block; }
-  .pt .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 4px; font: 11px var(--serif); color: #e8dcc0; background: linear-gradient(transparent, rgba(0, 0, 0, .85)); text-align: center; }
+  .pt .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 4px; font: 11px var(--sans); color: #e8dcc0; background: linear-gradient(transparent, rgba(0, 0, 0, .85)); text-align: center; }
   .pt:hover { box-shadow: 0 0 0 1px var(--brass); }
   .pt.on { border-color: var(--brass-hi); box-shadow: 0 0 0 1px var(--brass), 0 0 16px rgba(240, 200, 120, .4); }
   .pt.taken { cursor: not-allowed; }

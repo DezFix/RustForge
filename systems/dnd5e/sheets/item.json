@@ -29,6 +29,12 @@
     },
     {
      "kind": "value",
+     "label": "Вид оружия",
+     "value": "{instance.base|list:weapons}",
+     "when": "instance.base"
+    },
+    {
+     "kind": "value",
      "label": "Заряды",
      "value": "{instance.charges} / {instance.template.maxCharges}",
      "when": "instance.template.maxCharges"
@@ -120,6 +126,24 @@
         "action": {
          "kind": "recharge",
          "item": "$id"
+        }
+       }
+      },
+      {
+       "label": "Вид оружия",
+       "when": "instance.base",
+       "input": {
+        "kind": "choice",
+        "label": "Каким оружием является предмет",
+        "options": "list:weapons"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "weaponBase",
+         "item": "$id",
+         "base": "$input"
         }
        }
       },

@@ -96,6 +96,6 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
   .chk { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
   .chk input { accent-color: var(--accent); width: 15px; height: 15px; }
-  .hint { font: italic 13px var(--serif); color: var(--muted); margin: 6px 0; }
+  .hint { margin: 6px 0; }
   .wide { width: 100%; }
 </style>

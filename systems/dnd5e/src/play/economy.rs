@@ -265,7 +265,8 @@ impl Ctx<'_> {
             let token = sd
                 .tokens
                 .iter()
-                .find(|t| t.character.as_deref() == Some(hero.id.as_str()))
+                .filter(|t| t.character.as_deref() == Some(hero.id.as_str()))
+                .min_by_key(|t| t.hidden)
                 .ok_or("Героя нет на текущей сцене: поставьте его токен на карту.")?;
             let g = &sd.scene.grid;
             let cell = g.size as f32;

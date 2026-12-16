@@ -126,6 +126,7 @@ impl Table {
                     asset: store.put_asset(png, "png")?,
                     width: *width,
                     height: *height,
+                    still: None,
                 });
                 store.save_scene(&scene)?;
                 for wall in &walls {

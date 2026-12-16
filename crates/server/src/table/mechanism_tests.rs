@@ -31,6 +31,8 @@ fn token(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
         image: None,
         vision: None,
         template: None,
+        aura: None,
+        facing: None,
     }
 }
 

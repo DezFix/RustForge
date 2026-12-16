@@ -62,9 +62,10 @@
     {#if c.deathSaveAvailable && currentHero && (isMaster || myTurn)}
       <div class="foot"><button class="b ember" onclick={() => currentHero && link.send({ type: 'sheetRoll', id: currentHero, roll: { kind: 'deathSave' }, audience: { kind: 'public' } })}>Спасбросок от смерти · d20</button></div>
     {/if}
+    {#if c.waiting && !table.prompt}<div class="mv">Решается реакция…</div>{/if}
     <div class="foot">
       {#if isMaster}
-        <button class="b primary" onclick={() => link.send({ type: 'nextTurn' })}>Следующий ход<Icon name="chevr" size={14} /></button>
+        <button class="b primary" disabled={c.waiting} onclick={() => link.send({ type: 'nextTurn' })}>Следующий ход<Icon name="chevr" size={14} /></button>
       {:else if myTurn}
         <button class="b ember" onclick={() => link.send({ type: 'nextTurn' })}>Конец хода</button>
       {:else}

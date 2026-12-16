@@ -6,7 +6,8 @@
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
   import SceneThumb from '../../master/SceneThumb.svelte'
-  import { confirmDanger, exportWorld, shareStart } from '../../master/worlds'
+  import { exportWorld, shareStart } from '../../master/worlds'
+  import { confirmAction } from '../../ui/ask.svelte'
   import { isDevMaster } from '../../env'
   import type { Library } from '../../protocol/Library'
   import type { SceneSummary } from '../../protocol/SceneSummary'
@@ -131,10 +132,10 @@
   })
   async function deleteCampaign(c: { id: string; name: string }) {
     menu = null
-    if (await confirmDanger(`Удалить кампанию «${c.name}» и все её сцены?`)) link.send({ type: 'deleteCampaign', id: c.id })
+    if (await confirmAction(`Удалить кампанию «${c.name}» и все её сцены?`)) link.send({ type: 'deleteCampaign', id: c.id })
   }
   async function deleteScene(id: string, name: string) {
-    if (await confirmDanger(`Удалить сцену «${name}» со всеми токенами и заметками?`)) link.send({ type: 'deleteScene', sceneId: id })
+    if (await confirmAction(`Удалить сцену «${name}» со всеми токенами и заметками?`)) link.send({ type: 'deleteScene', sceneId: id })
   }
 
 </script>

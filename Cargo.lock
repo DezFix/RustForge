@@ -3837,7 +3837,7 @@ dependencies = [
 
 [[package]]
 name = "rustforge-app"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "imagesize",
@@ -3867,8 +3867,6 @@ version = "0.1.0"
 dependencies = [
  "fastrand",
  "rustforge-protocol",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -3879,7 +3877,6 @@ dependencies = [
  "fastrand",
  "rustforge-core",
  "rustforge-protocol",
- "rustforge-storage",
  "rustforge-system-api",
  "rustforge-wiki",
  "serde",
@@ -3933,6 +3930,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tracing",
+ "trash",
  "url",
  "uuid",
 ]
@@ -4010,7 +4008,6 @@ version = "0.1.0"
 dependencies = [
  "rustforge-protocol",
  "serde",
- "serde_json",
  "tantivy",
 ]
 
@@ -5618,6 +5615,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "trash"
+version = "5.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e1720ba5e47e99caccf9c4ffa27fff6721ef3739be724bca9f1cff22e6a4e79"
+dependencies = [
+ "jiff 1.1.0",
+ "libc",
+ "log",
+ "objc2",
+ "objc2-foundation",
+ "urlencoding",
+ "windows",
+]
+
+[[package]]
 name = "tray-icon"
 version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5788,6 +5800,12 @@ dependencies = [
  "serde",
  "serde_derive",
 ]
+
+[[package]]
+name = "urlencoding"
+version = "2.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
 
 [[package]]
 name = "urlpattern"

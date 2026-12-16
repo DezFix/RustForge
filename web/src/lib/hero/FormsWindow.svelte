@@ -126,7 +126,7 @@
 
 <style>
   .pad { padding: 10px 12px; }
-  .hint { font: italic 13px var(--serif); color: var(--muted); margin: 4px 0 10px; }
+  .hint { margin: 4px 0 10px; }
   .form { border: 1px solid var(--seam2); border-radius: 4px; margin-bottom: 6px; }
   .form.cur { border-color: var(--accent); }
   .row { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; padding: 6px 8px; color: var(--text); cursor: pointer; text-align: left; }

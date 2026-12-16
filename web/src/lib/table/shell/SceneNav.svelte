@@ -49,7 +49,7 @@
 </nav>
 
 <style>
-  .nav { display: flex; gap: 4px; flex-wrap: wrap; align-items: stretch; pointer-events: auto; max-width: 100%; }
+  .nav { display: flex; gap: 4px; flex-wrap: wrap; align-items: stretch; pointer-events: auto; max-width: 100%; max-height: 96px; overflow-y: auto; }
   .toggle { width: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; color: var(--dim); display: grid; place-items: center; cursor: pointer; }
   .scene { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; white-space: nowrap; }
   .scene.active { border-color: var(--accent); }

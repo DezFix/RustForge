@@ -55,6 +55,7 @@ pub fn upload_image(worlds: State<'_, Worlds>, request: Request<'_>) -> Result<M
         asset,
         width: size.width as u32,
         height: size.height as u32,
+        still: None,
     };
     if let Some(scene) = header("x-scene") {
         table.set_map(&scene, image.clone())?;
@@ -81,6 +82,21 @@ pub fn import_uvtt(worlds: State<'_, Worlds>, request: Request<'_>) -> Result<St
     Ok(done.summary())
 }
 
+/// Видео анимированной карты; его кадр окно мастера уже загрузило картинкой
+/// и назвало в заголовке `x-still`.
+#[tauri::command]
+pub fn upload_video(worlds: State<'_, Worlds>, request: Request<'_>) -> Result<MapImage, String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Ожидались байты видео.".into());
+    };
+    let still = request
+        .headers()
+        .get("x-still")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("Не указан кадр видео.")?;
+    worlds.current().put_video(bytes, still)
+}
+
 #[tauri::command]
 pub fn upload_sound(worlds: State<'_, Worlds>, request: Request<'_>) -> Result<String, String> {
     let InvokeBody::Raw(bytes) = request.body() else {
@@ -92,10 +108,12 @@ pub fn upload_sound(worlds: State<'_, Worlds>, request: Request<'_>) -> Result<S
 /// Байты ассета мира (окно мастера не ходит за ними по HTTP).
 #[tauri::command]
 pub fn media(worlds: State<'_, Worlds>, name: String) -> Result<Response, String> {
-    let path = worlds
-        .current()
-        .asset_path(&name)
-        .ok_or("Файл не найден.")?;
+    let table = worlds.current();
+    // Карта под туманом: мастер смотрит глазами героя.
+    if let Some(bytes) = table.fog_map(&name) {
+        return Ok(Response::new(bytes));
+    }
+    let path = table.asset_path(&name).ok_or("Файл не найден.")?;
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     Ok(Response::new(bytes))
 }

@@ -28,7 +28,7 @@ pub fn targeted(sp: &crate::srd::Spell) -> bool {
     }
     if matches!(
         sp.id.as_str(),
-        "power-word-heal" | "power-word-kill" | "spare-the-dying" | "heat-metal"
+        "power-word-heal" | "power-word-kill" | "spare-the-dying" | "heat-metal" | "divine-smite"
     ) {
         return true;
     }
@@ -113,6 +113,8 @@ pub fn target_range(sp: &crate::srd::Spell, level: u8) -> Option<u16> {
         }),
         // «Святая аура» — эманация 30 фт вокруг заклинателя.
         "holy-aura" => Some(30),
+        // Досягаемость длинного оружия; само попадание проверяется отдельно.
+        "divine-smite" => Some(10),
         _ if sp.range == "Касание" || sp.range == "На себя" => Some(5),
         _ => None,
     }
@@ -882,6 +884,53 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         targets: 0,
         per_circle: 0,
     });
+    let quick = matches!(s.class.as_str(), "rogue" | "monk") && s.level >= 2;
+    out.push(HeroAction {
+        id: "disengage:".into(),
+        group: ActionGroup::Attack,
+        name: "Отход".into(),
+        detail: "до конца хода враги не бьют вслед".into(),
+        aim: ActionAim::None,
+        area: None,
+        ranged: false,
+        level: 0,
+        unavailable: None,
+        cost: if quick { BONUS } else { ACTION }.into(),
+        choices: Vec::new(),
+        verb: Some("Выполнить".into()),
+        variants: Vec::new(),
+        targets: 0,
+        per_circle: 0,
+    });
+    if let Some(wings) = d
+        .resources
+        .iter()
+        .find(|r| r.id == crate::hero::progress::WINGS)
+    {
+        let hour = crate::hero::progress::sorcerer_wings(s);
+        out.push(HeroAction {
+            id: "wings:".into(),
+            group: ActionGroup::Attack,
+            name: wings.name.clone(),
+            detail: if hour {
+                "полёт 60 фт на час".into()
+            } else {
+                format!("полёт {} фт на 10 минут", d.speed)
+            },
+            aim: ActionAim::None,
+            area: None,
+            ranged: false,
+            level: 0,
+            unavailable: (wings.remaining == 0)
+                .then(|| "Крылья уже были: нужен долгий отдых.".into()),
+            cost: BONUS.into(),
+            choices: Vec::new(),
+            verb: Some("Расправить".into()),
+            variants: Vec::new(),
+            targets: 0,
+            per_circle: 0,
+        });
+    }
     out.push(HeroAction {
         id: "wake:".into(),
         group: ActionGroup::Attack,
@@ -899,6 +948,33 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         targets: 0,
         per_circle: 0,
     });
+    if let Some(channel) = (s.class == "cleric")
+        .then(|| d.resources.iter().find(|r| r.id == "channel-divinity"))
+        .flatten()
+    {
+        let dc = d.spellcasting.as_ref().map_or(0, |c| c.dc);
+        out.push(HeroAction {
+            id: "turn:".into(),
+            group: ActionGroup::Attack,
+            name: "Изгнание нежити".into(),
+            detail: format!(
+                "нежить в 30 фт · Мудрость СЛ {dc} · канал {}/{}",
+                channel.remaining, channel.max
+            ),
+            aim: ActionAim::None,
+            area: None,
+            ranged: false,
+            level: 0,
+            unavailable: (channel.remaining == 0)
+                .then(|| "«Божественный канал» исчерпан: нужен отдых.".into()),
+            cost: ACTION.into(),
+            choices: Vec::new(),
+            verb: Some("Изгнать".into()),
+            variants: Vec::new(),
+            targets: 0,
+            per_circle: 0,
+        });
+    }
     let mut spells: Vec<_> = known_spells(s)
         .iter()
         .filter_map(|id| rules::spell(id))

@@ -2,7 +2,6 @@ import type { Incoming, Intent } from '../intent'
 import type { PlayerInfo } from '../protocol/PlayerInfo'
 import type { RejectReason } from '../protocol/RejectReason'
 import type { RoomInfo } from '../protocol/RoomInfo'
-import type { ServerMsg } from '../protocol/ServerMsg'
 import { TableState, type TableLink } from '../table/state.svelte'
 
 const TOKEN_KEY = 'rustforge.token'

@@ -9,6 +9,7 @@ import type { SheetRoll } from '../../protocol/dnd5e/SheetRoll'
 import type { HeroAction } from '../../protocol/dnd5e/HeroAction'
 import type { Token } from '../../protocol/Token'
 import type { TableLink, TableState } from '../state.svelte'
+import { runMacro, type MacroStep } from './macro'
 import type { TableUi } from '../ui.svelte'
 import type { Intent } from '../../intent'
 import { fill, get, toAct, type SheetAct } from '../../sheet/layout'
@@ -24,6 +25,8 @@ export type HotSlot =
   | { kind: 'sheet'; hero: string; name: string }
   /** Предмет из каталога: открыть его статью. */
   | { kind: 'article'; hero: ''; article: string; name: string }
+  /** Макрос: шаги по порядку. Без героя — для токена, выделенного мастером. */
+  | { kind: 'macro'; hero: string; name: string; steps: MacroStep[] }
 
 /** Тип данных при перетаскивании действия с листа в хотбар. */
 export const ACTION_MIME = 'application/x-rustforge-action'
@@ -95,6 +98,7 @@ export class Play {
   }
 
   run(slot: HotSlot) {
+    if (slot.kind === 'macro') return runMacro(this, slot)
     const c = this.table.character(slot.hero)
     if (!c || c.draft) return this.table.flash('Этот герой сейчас недоступен.')
     if (slot.kind === 'roll') return this.heroes.roll(c, slot.roll)
@@ -102,6 +106,63 @@ export class Play {
     const a = this.acts(c.id).find((x) => x.id === id)
     if (!a) return this.table.flash(`«${slot.name}» у героя больше нет.`)
     this.act(c.id, a)
+  }
+
+  /** Заклинание, на котором герой сосредоточен и которое это действие прервёт. */
+  #breaks(actor: string, a: SheetAct): string | null {
+    if (!a.id.startsWith('spell:') || this.table.gameSystem?.id !== 'dnd5e') return null
+    const current = this.tokenOf(actor)?.concentration?.spell
+    const next = findSpell(a.id.slice(6))
+    const circle = Number(a.slot?.split('|')[0] || a.choices[0]?.id || next?.level)
+    const sustained = next?.concentration && !(next.id === 'bestow-curse' && circle >= 5 || next.id === 'major-image' && circle >= 4)
+    // Повтор того же заклинания («Духовное оружие» бьёт снова) концентрацию не меняет.
+    return current && current !== a.name && sustained ? current : null
+  }
+
+  /** Сколько целей у заклинания на выбранном круге (1 — одна цель). */
+  #targets(actor: string, a: SheetAct): { max: number; circle: number | null } {
+    const selected = (a.slot ?? '').split('|')[0] || a.choices[0]?.id
+    const circle = selected === undefined ? null : Number(selected)
+    const record = this.table.characters.find((c) => c.id === actor)
+    if (!record || !a.id.startsWith('spell:') || this.table.gameSystem?.id !== 'dnd5e') return { max: 1, circle }
+    const level = record.sheet.level
+    // Без ячейки (дар, бесплатное сотворение) — круг самого заклинания, как на сервере.
+    const n = circle || Number(/(\d+) круг/.exec(a.detail)?.[1] ?? 1)
+    const limits: Record<string, number> = {
+      'magic-missile': n + 2, 'scorching-ray': n + 1,
+      'eldritch-blast': 1 + [5, 11, 17].filter((v) => level >= v).length,
+      bless: n + 2, bane: n + 2, 'mass-healing-word': 6, 'chain-lightning': n - 2,
+      'hold-person': n - 1, 'hold-monster': n - 4, invisibility: n - 1,
+      heroism: n, longstrider: n,
+      'mass-cure-wounds': 6, slow: 6, sleep: 9, 'prayer-of-healing': 5,
+    }
+    // Конструктор магии: сколько существ даёт рецепт на этом круге.
+    return { max: limits[a.id.slice(6)] ?? (a.pick ? a.pick.count + a.pick.perCircle * Math.max(0, n - a.pick.level) : 1), circle }
+  }
+
+  /** Действие без вопросов: ни области, ни вариантов, ни нескольких целей. */
+  direct(actor: string, a: SheetAct): boolean {
+    return (a.aim === 'none' || a.aim === 'token') && !a.variants?.length && a.id !== 'spell:polymorph' && this.#targets(actor, a).max <= 1
+  }
+
+  /** Намерение действия для макроса: цель — выбранная. Ничего не отправляет. */
+  intent(actor: string, id: string, name: string): { msg: Intent } | { error: string } {
+    const record = this.table.characters.find((c) => c.id === actor)
+    const template = this.layout?.actions?.use
+    if (!record || template === undefined) return { error: 'Этот герой сейчас недоступен.' }
+    if (record.masterControlled && !this.table.me?.isMaster) return { error: 'Героем управляет мастер.' }
+    const a = this.acts(actor).find((x) => x.id === id)
+    if (!a) return { error: `«${name}» у героя больше нет.` }
+    if (!this.direct(actor, a)) return { error: `«${name}» требует выбора на карте — запустите отдельно.` }
+    const current = this.#breaks(actor, a)
+    if (current) return { error: `«${name}» прервёт концентрацию на «${current}» — сотворите отдельно.` }
+    const lang = this.table.gameSystem?.sheets?.lang ?? {}
+    if (a.aim === 'none') return { msg: fill(template, { record, lang, vars: { actor, action: a.id, choice: a.slot } }) as Intent }
+    const source = this.tokenOf(actor)
+    if (!source) return { error: NO_TOKEN }
+    const target = this.target(source)
+    if (!target) return { error: 'Отметьте цель: значок прицела у токена или клавиша Y.' }
+    return { msg: fill(template, { record, lang, vars: { actor, action: a.id, target: target.id, choice: a.slot } }) as Intent }
   }
 
   /** Сделать действие из списка D&D. */
@@ -118,16 +179,10 @@ export class Play {
     if (!record || template === undefined) return this.table.flash('Система не умеет выполнять действия.')
     if (record.masterControlled && !this.table.me?.isMaster) return this.table.flash('Героем управляет мастер.')
     if (a.unavailable) return this.table.flash(a.unavailable)
-    if (a.id.startsWith('spell:') && this.table.gameSystem?.id === 'dnd5e') {
-      const current = this.tokenOf(actor)?.concentration?.spell
-      const next = findSpell(a.id.slice(6))
-      const circle = Number(a.slot?.split('|')[0] || a.choices[0]?.id || next?.level)
-      const sustained = next?.concentration && !(next.id === 'bestow-curse' && circle >= 5 || next.id === 'major-image' && circle >= 4)
-      // Повтор того же заклинания («Духовное оружие» бьёт снова) концентрацию не меняет.
-      if (current && current !== accepted && current !== a.name && sustained) {
-        this.replacement = { old: current, next: a.name, resume: () => this.act(actor, a, current) }
-        return
-      }
+    const current = this.#breaks(actor, a)
+    if (current && current !== accepted) {
+      this.replacement = { old: current, next: a.name, resume: () => this.act(actor, a, current) }
+      return
     }
     if (a.id === 'spell:polymorph' && !a.slot?.includes('|')) {
       if (!this.table.wikiCatalog) this.link.send({type:'wikiCatalog'})
@@ -178,22 +233,8 @@ export class Play {
     }
     if (a.id.startsWith('spell:') && this.table.gameSystem?.id === 'dnd5e') {
       const spell = a.id.slice(6)
-      const [slotPart, variant] = (a.slot ?? '').split('|')
-      const selected = slotPart || a.choices[0]?.id
-      const circle = selected === undefined ? null : Number(selected)
-      const level = record.sheet.level
-      // Без ячейки (дар, бесплатное сотворение) — круг самого заклинания, как на сервере.
-      const n = circle || Number(/(\d+) круг/.exec(a.detail)?.[1] ?? 1)
-      const limits: Record<string, number> = {
-        'magic-missile': n + 2, 'scorching-ray': n + 1,
-        'eldritch-blast': 1 + [5, 11, 17].filter((v) => level >= v).length,
-        bless: n + 2, bane: n + 2, 'mass-healing-word': 6, 'chain-lightning': n - 2,
-        'hold-person': n - 1, 'hold-monster': n - 4, invisibility: n - 1,
-        heroism: n, longstrider: n,
-        'mass-cure-wounds': 6, slow: 6, sleep: 9, 'prayer-of-healing': 5,
-      }
-      // Конструктор магии: сколько существ даёт рецепт на этом круге.
-      const max = limits[spell] ?? (a.pick ? a.pick.count + a.pick.perCircle * Math.max(0, n - a.pick.level) : undefined)
+      const variant = (a.slot ?? '').split('|')[1]
+      const { max, circle } = this.#targets(actor, a)
       if (max > 1) {
         this.table.areaTemplate = this.table.placedArea = this.table.summonPick = null
         const repeat = ['magic-missile', 'scorching-ray', 'eldritch-blast'].includes(spell)

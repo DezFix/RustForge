@@ -20,6 +20,8 @@ pub struct MediaLibrary {
 #[ts(export)]
 pub enum MediaKind {
     Image,
+    /// Анимированная карта (WebM, MP4); звук не проигрывается.
+    Video,
     Sound,
 }
 
@@ -34,10 +36,18 @@ pub struct MediaFile {
     /// Путь папки; пусто — «Без папки».
     pub folder: String,
     pub tags: String,
-    /// Размер картинки в пикселях (у звука — нет).
+    /// Размер картинки или кадра видео в пикселях (у звука — нет).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub size: Option<[u32; 2]>,
+    /// Кадр видео: миниатюра и карта под туманом.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub still: Option<String>,
+    /// Где используется: сцены, герои, предметы (первые несколько).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub used: Vec<String>,
     /// Байт в файле.
     #[ts(type = "number")]
     pub bytes: u64,
@@ -55,12 +65,14 @@ pub enum MediaAction {
         folder: String,
         tags: String,
     },
-    /// Убрать файл из медиатеки. Сам файл остаётся в мире, если где-то нужен.
+    /// Удалить файл: он уходит из папки мира в корзину системы.
     Remove { asset: String },
     /// Создать папку (путь целиком).
     NewFolder { path: String },
     /// Удалить папку; файлы и подпапки поднимаются на уровень выше.
     DeleteFolder { path: String },
+    /// Кадр для видео, которое положили в папку: его снимает окно мастера.
+    Still { asset: String, still: String },
     /// Сделать картинку картой сцены.
     UseAsMap { asset: String, scene: String },
 }

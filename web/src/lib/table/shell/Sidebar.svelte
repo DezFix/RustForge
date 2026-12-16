@@ -7,6 +7,7 @@
   import Medallion from '../../hero/Medallion.svelte'
   import Chronicle from '../Chronicle.svelte'
   import DiceTray from '../DiceTray.svelte'
+  import { dice3d } from '../dice3d/dice.svelte'
   import AtmospherePanel from '../AtmospherePanel.svelte'
   import { SOUND_FOLDER, label } from '../media/media'
   import type { AudienceChoice } from '../audience'
@@ -41,6 +42,8 @@
     onHeroes,
     onParty,
     onNpc,
+    onRandomNpc,
+    onBoundaries,
     onEncounter,
     onWiki,
     onScene,
@@ -79,6 +82,8 @@
     onParty?: () => void
     /** Новый НПЦ мастера: открыть редактор. */
     onNpc?: () => void
+    onRandomNpc?: () => void
+    onBoundaries?: () => void
     /** Конструктор встречи (мастер). */
     onEncounter?: () => void
     /** Полная вики (поиск, правка). */
@@ -238,6 +243,7 @@
           {#snippet tools()}
             <button class="b sm" onclick={onHeroes} >{isMaster ? 'Герои' : 'Выбрать героя'}</button>
             {#if isMaster && onNpc}<button class="b sm" onclick={onNpc} title="Новый НПЦ: из бестиария, торговец, сюжетный персонаж">НПЦ</button>{/if}
+            {#if isMaster && onRandomNpc}<button class="b sm" onclick={onRandomNpc} title="Имя, внешность и черта одним нажатием">Случайный НПЦ</button>{/if}
             {#if isMaster && onParty}<button class="b sm" onclick={onParty} title="Все герои: хиты, КЗ, спасброски, состояния">Партия</button>{/if}
             {#if isMaster && onEncounter}<button class="b sm" onclick={onEncounter} title="Набрать существ и увидеть сложность встречи">Встречи</button>{/if}
           {/snippet}
@@ -313,7 +319,7 @@
           {#if isMaster && master && table.scene}
             <AtmospherePanel only="sound" scene={table.scene} lights={table.lights} walls={table.walls} {link} tab="sound" bind:selectedSource
               roster={table.roster} reports={table.playbackReports}
-              onClose={() => (ui.tab = 'chat')} onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
+              onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
               onLight={(light, patch) => master.actions.updateLight(light, patch)} onWall={(wall, patch) => master.actions.updateWall(wall, patch)}
               onAudio={sound.audio} onPlace={sound.place} onPreview={sound.preview} previewId={sound.previewId}
               media={table.media} onMedia={onMedia} onUploaded={(asset, name) => label(table, link, asset, name, SOUND_FOLDER)} />
@@ -339,6 +345,7 @@
           <div class="sect">Звук и экран</div>
           <div class="col">
             {@render volumeControls()}
+            <label class="check"><input type="checkbox" checked={dice3d.on} onchange={(e) => dice3d.set(e.currentTarget.checked)} />Показывать 3D-кубики</label>
             <button class="b sm" onclick={() => { ui.windows.forget(); table.flash('Положения окон сброшены.') }}><Icon name="window" size={14} />Сбросить положения окон</button>
             <button class="b sm" onclick={onHelp}>Горячие клавиши (?)</button>
           </div>
@@ -347,6 +354,10 @@
             <div class="col">
               <button class="b sm" onclick={onSettings}><Icon name="gear" size={14} />Настроить параметры</button>
             </div>
+          {/if}
+          {#if !isMaster && onBoundaries}
+            <div class="sect">Безопасность</div>
+            <div class="col"><button class="b sm" onclick={onBoundaries} title="Темы, которых не будет в игре или которые останутся за кадром">Границы и вуали</button></div>
           {/if}
           {#if footer}<div class="col exit">{@render footer()}</div>{/if}
         </div>
@@ -388,6 +399,7 @@
   .hint { color: var(--dim); font-size: 12px; margin: 4px 2px; }
   .hint.pad { padding: 0 10px 6px; margin: 0; }
   .tpl { color: #f3e5c8; font: 700 15px var(--serif); border-radius: 50%; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
   .vol { display: grid; gap: 3px; font-size: 12.5px; color: var(--dim); }
   .vol input { width: 100%; accent-color: var(--brass); }
   .jrow { display: flex; align-items: center; gap: 4px; }

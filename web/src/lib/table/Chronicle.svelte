@@ -32,7 +32,7 @@
       const key = b.id.slice(b.id.indexOf('image:'))
       if (!table.tokens.some(t => t.effects?.some(e => e.condition === key))) return false
     }
-    if (b.id.startsWith('react-')) return table.shieldPrompt?.id === e.id
+    if (b.id.startsWith('react-')) return !!table.prompt && b.id.endsWith(`:${table.prompt.id}`)
     return meIsMaster || b.who === 'everyone' || (b.who === 'author' && e.author.id === table.me?.id)
   }
 
@@ -210,8 +210,8 @@
 
   <form class="say" onsubmit={submit}>
     <div class="aud">
-      <button type="button" class="b sq" aria-label="Звук шёпота" aria-pressed={table.whisperSound}
-        title={table.whisperSound ? 'Отключить звук шёпота' : 'Включить звук шёпота'}
+      <button type="button" class="b sq" aria-label="Звук личных сообщений" aria-pressed={table.whisperSound}
+        title={table.whisperSound ? 'Отключить звук личных сообщений' : 'Включить звук личных сообщений'}
         onclick={() => {
           table.whisperSound = !table.whisperSound
           localStorage.setItem('rustforge.whisperSound', table.whisperSound ? 'on' : 'off')
@@ -229,7 +229,7 @@
     </div>
     <div class="row">
       <input class="f" bind:value={text} maxlength="2000" placeholder="Сообщение или /r 1d20+3 # подпись" />
-      <button class="b gold sq" title="Отправить"><Icon name="send" size={16} /></button>
+      <button class="b primary sq" title="Отправить"><Icon name="send" size={16} /></button>
     </div>
   </form>
 </div>
@@ -247,14 +247,14 @@
   .out { font-weight: 700; }
   .out.ok { color: #7fd18b; }
   .out.no { color: #ef7a6a; }
-  .txt { font-family: var(--serif); font-size: 15px; color: #e0d3ba; padding-left: 27px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .txt { font-size: 14px; color: #e0d3ba; padding-left: 27px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .roll {
     margin-left: 27px; position: relative; border-radius: 5px; padding: 8px 56px 8px 52px; min-height: 52px;
     background: var(--panel-2); border: 1px solid var(--seam2); 
   }
   .roll .dz { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); display: flex; }
   .roll .lbl { font-size: 12px; color: var(--muted); padding-top: 8px; }
-  .roll .fx { font: 12px var(--mono); color: var(--muted); }
+  .roll .fx { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
   .roll .dice { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
   .dc { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 4px; border-radius: 3px; background: #0006; border: 1px solid var(--seam2); font-size: 12px; }
   .dc.max { border-color: var(--brass); color: var(--brass-hi); }
@@ -267,17 +267,17 @@
   .roll.fumble { border-color: #6a2a24; }
   .roll.secret { border: 1px dashed #5a4a8a; background: #5a8fd614; }
   .roll.secret .tot { color: #cbb8ff; text-shadow: 0 0 12px rgba(155, 127, 224, .5); }
-  .ref { background: none; border: 0; padding: 0; font: inherit; color: var(--rubric, var(--brass-hi)); cursor: pointer; border-bottom: 1px dotted currentColor; text-align: inherit; }
-  .ref:hover { color: var(--brass-hi); }
-  .empty { font-family: var(--serif); font-style: italic; color: var(--muted); text-align: center; margin-top: 30px; }
+  .ref { background: none; border: 0; padding: 0; font: inherit; color: var(--brass-hi); cursor: pointer; border-bottom: 1px dotted var(--brass); text-align: inherit; }
+  .ref:hover { color: #fff; }
+  .empty { color: var(--muted); text-align: center; margin-top: 30px; }
   .say { padding: 10px 12px 12px; border-top: 1px solid var(--seam); display: flex; flex-direction: column; gap: 6px; }
   .aud { display: flex; gap: 6px; }
   .aud .f { height: 30px; font-size: 13px; }
   .row { display: flex; gap: 8px; }
   .acts { display: flex; align-items: center; gap: 6px; margin: 4px 0 0 27px; flex-wrap: wrap; }
-  .acts button { padding: 2px 10px; border-radius: 3px; border: 1px solid var(--brass-lo); background: var(--panel-2); color: var(--brass-hi); font: 13px var(--serif); cursor: pointer; }
+  .acts button { padding: 2px 10px; border-radius: 3px; border: 1px solid var(--brass-lo); background: var(--panel-2); color: var(--brass-hi); font: 13px var(--sans); cursor: pointer; }
   .acts button:hover { background: #2c2a28; }
-  .tgt { font: italic 12px var(--serif); color: var(--muted); }
+  .tgt { font: 12px var(--sans); color: var(--muted); }
   .req { margin-top: 4px; border: 1px solid var(--line, #4a4542); border-radius: 4px; padding: 4px 6px; background: #0003; }
   .rq-h { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin-bottom: 2px; }
   .rq-a { display: flex; gap: 6px; align-items: center; padding: 2px 0; border-top: 1px solid #ffffff10; }

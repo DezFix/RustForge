@@ -60,6 +60,6 @@
   .sp { flex: 1; }
   .notes { white-space: pre-wrap; max-height: 220px; overflow: auto; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 4px; background: #0006; font-size: 13px; }
   .row { display: flex; gap: 8px; margin-top: 12px; }
-  .err { color: var(--danger, #e06060); }
+  .err { color: var(--bad); }
   code { font-size: 12px; }
 </style>

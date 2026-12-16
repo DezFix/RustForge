@@ -7,6 +7,8 @@
   import { newId, type TableLink, type TableState } from '../table/state.svelte'
   import type { Ability } from '../protocol/dnd5e/Ability'
   import { uploadItemImage } from '../hero/items'
+  import { CREATURE_LIST, CREATURE_TYPES } from '../hero/creature'
+  import type { CreatureType } from '../protocol/dnd5e/CreatureType'
   import Icon from '../ui/Icon.svelte'
   import homebrewArt from './images/homebrew.webp'
 
@@ -60,7 +62,7 @@
   // svelte-ignore state_referenced_locally
   const start = edit?.homebrew
   type RecipeArea = { shape: string; feet: number; count?: number; ring?: number; wall?: { movement?: boolean; sight?: boolean } | null; zone?: { enter?: boolean; start?: boolean; end?: boolean } | null; difficult?: boolean; obscures?: boolean }
-  const r = (start?.recipe ?? {}) as { target?: string; count?: number; perCircle?: number; check?: { kind: string; ability?: Ability | null; half?: boolean }; effects?: Record<string, unknown>[]; area?: RecipeArea | null; repeat?: boolean }
+  const r = (start?.recipe ?? {}) as { target?: string; count?: number; perCircle?: number; check?: { kind: string; ability?: Ability | null; half?: boolean }; effects?: Record<string, unknown>[]; area?: RecipeArea | null; repeat?: boolean; only?: CreatureType[] }
   /** Фигуры области; «стена» — линия, которая стоит на карте и задерживает. */
   const SHAPES: [string, string][] = [['none', 'Нет'], ['sphere', 'Сфера'], ['cone', 'Конус'], ['line', 'Линия'], ['cube', 'Куб'], ['cylinder', 'Цилиндр'], ['wall', 'Стена']]
   const FEET = [5, 10, 15, 20, 30, 40, 60, 100, 120]
@@ -72,6 +74,8 @@
     difficult: !!ra?.difficult, obscures: !!ra?.obscures,
   })
   let repeat = $state(!!r.repeat)
+  /** На какие типы существ действует; пусто — на всех. */
+  let only = $state(new Set<CreatureType>(r.only ?? []))
   const directional = $derived(['cone', 'line', 'wall'].includes(area.shape))
   let title = $state(start?.spell.name ?? '')
   let level = $state(start?.spell.level ?? 1)
@@ -210,6 +214,7 @@
         difficult: area.shape !== 'wall' && area.difficult, obscures: area.shape !== 'wall' && area.obscures,
       },
       repeat: repeat && concentration && area.shape === 'none' && !summoning,
+      only: summoning ? [] : [...only],
     }
   }
 
@@ -224,6 +229,7 @@
     !summoning && area.shape === 'none' && perCircle ? `+${perCircle} за круг` : '', !summoning && check === 'save' ? `спасбросок: ${ABILITIES.find(([a]) => a === saveAbility)?.[1]}` : !summoning && check === 'attack' ? 'атака заклинанием' : '',
     area.shape !== 'none' && (area.enter || area.start || area.end) ? `зона: ${[area.enter && 'при входе', area.start && 'в начале хода', area.end && 'в конце хода'].filter(Boolean).join(', ')}` : '',
     repeat && concentration && area.shape === 'none' ? 'повтор бонусным действием' : '',
+    !summoning && only.size ? `только: ${[...only].map((k) => CREATURE_TYPES[k].toLowerCase()).join(', ')}` : '',
     ...effects.map(describe), durationText.toLowerCase(),
   ].filter(Boolean).join(' · '))
 
@@ -355,6 +361,16 @@
       </div>
     </section>
     {/if}
+    <section>
+      <h4>Действует на типы</h4>
+      <div class="chips">
+        <button class="chip" class:on={!only.size} onclick={() => (only = new Set())}>Все существа</button>
+        {#each CREATURE_LIST as [id, name] (id)}
+          <button class="chip" class:on={only.has(id)} onclick={() => (only = toggle(only, id))}>{name}</button>
+        {/each}
+      </div>
+    </section>
+    {/if}
 
     {#if summoning}
       <p class="note">Призыв: заклинатель выбирает одно существо из списка и клетку на карте; остальные встают рядом.</p>
@@ -373,7 +389,6 @@
         {/if}
       </div>
     </section>
-    {/if}
     {/if}
 
     <section>
@@ -481,7 +496,7 @@
 </div>
 <div class="foot">
   <button class="b" onclick={onDone}>Отмена</button>
-  <button class="b gold" disabled={busy} onclick={save}>Сохранить в вики мира</button>
+  <button class="b primary" disabled={busy} onclick={save}>Сохранить в вики мира</button>
 </div>
 
 <style>

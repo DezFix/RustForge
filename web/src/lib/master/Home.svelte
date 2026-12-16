@@ -14,9 +14,10 @@
   import UpdateBar from './UpdateBar.svelte'
   import { gate } from './gate.svelte'
   import {
-    confirmDanger, exportWorld, importWorld, installSystem, shareDiscover, shareImport, shareStart, shareStop,
-    systemRemove, systemsList, worldCreate, worldDelete, worldOpen, worldPicture, worldsList,
+    exportWorld, importWorld, installSystem, shareDiscover, shareImport, shareStart, shareStop,
+    pickWorldPlace, storageInfo, systemRemove, systemsList, worldCreate, worldDelete, worldOpen, worldPicture, worldsList,
   } from './worlds'
+  import { confirmAction } from '../ui/ask.svelte'
 
   let { master, onPlay }: { master: MasterTable; onPlay: () => void } = $props()
 
@@ -32,7 +33,9 @@
   let busy = $state(false)
 
   // Окна.
-  let newWorld = $state<{ name: string; campaign: string; system: string; picture: File | null } | null>(null)
+  let newWorld = $state<{ name: string; campaign: string; system: string; picture: File | null; place: string | null } | null>(null)
+  /** Общая папка миров (в отладке её нет — и места не выбрать). */
+  let sharedPlace = $state<string | null>(null)
   let editing = $state<{ name: string } | null>(null)
   let lan = $state(false)
   let published = $state<LanOffer | null>(null)
@@ -88,7 +91,7 @@
     onPlay()
   })
   async function remove(w: WorldInfo) {
-    if (await confirmDanger(`Удалить мир «${w.name}» со всеми сценами и картинками? Это нельзя отменить. Сохраните архив, если сомневаетесь.`))
+    if (await confirmAction(`Удалить мир «${w.name}» со всеми сценами и картинками? Это нельзя отменить. Сохраните архив, если сомневаетесь.`))
       await run(() => worldDelete(w.id))
   }
   const archive = (w: WorldInfo) => run(async () => {
@@ -106,17 +109,23 @@
   })
 
   function openNewWorld() {
-    newWorld = { name: 'Новый мир', campaign: 'Первая кампания', system: usable[0]?.id ?? '', picture: null }
+    newWorld = { name: 'Новый мир', campaign: 'Первая кампания', system: usable[0]?.id ?? '', picture: null, place: null }
+    storageInfo().then((s) => (sharedPlace = s.worlds)).catch(() => (sharedPlace = null))
   }
   const create = () => {
     const form = newWorld
     if (!form || !form.system) return
     newWorld = null
     run(async () => {
-      const w = await worldCreate(form.name.trim() || 'Новый мир', form.system, form.campaign)
+      const w = await worldCreate(form.name.trim() || 'Новый мир', form.system, form.campaign, form.place)
       await worldOpen(w.id)
       if (form.picture) await setPicture(form.picture)
     })
+  }
+
+  async function choosePlace() {
+    const place = await pickWorldPlace()
+    if (place && newWorld) newWorld.place = place
   }
 
   async function setPicture(file: File) {
@@ -158,7 +167,7 @@
     if (s) table.flash(`Система «${s.title}» установлена.`)
   })
   async function uninstall(s: SystemEntry) {
-    if (await confirmDanger(`Удалить систему «${s.title}»?`)) await run(() => systemRemove(s.id))
+    if (await confirmAction(`Удалить систему «${s.title}»?`)) await run(() => systemRemove(s.id))
   }
 
   const used = (id: string) => worlds.filter((w) => w.systemId === id).length
@@ -284,6 +293,16 @@
         <label class="b sm file">Выбрать<input type="file" accept=".png,.jpg,.jpeg,.webp,.gif" onchange={(e) => pickFile(e, (f) => newWorld && (newWorld.picture = f))} /></label>
       </span>
     </div>
+    {#if sharedPlace}
+      <div class="lbl">Место хранения — мир и его медиатека
+        <span class="pick">
+          <input class="f" value={newWorld.place ?? sharedPlace} title={newWorld.place ?? sharedPlace} readonly />
+          <button class="b sm" onclick={choosePlace}>Выбрать</button>
+          {#if newWorld.place}<button class="b sm ghost" onclick={() => newWorld && (newWorld.place = null)} title="Хранить в общей папке миров">Общая папка</button>{/if}
+        </span>
+        <small class="note">{newWorld.place ? 'В этой папке появится папка мира; картинки и звуки лежат внутри неё, в «assets».' : 'Общая папка миров. Можно выбрать другую: мир и медиатека будут лежать там.'}</small>
+      </div>
+    {/if}
     {#snippet foot()}
       <button class="b" onclick={() => (newWorld = null)}>Отмена</button>
       <button class="b primary" onclick={create} disabled={!newWorld?.system}>Создать мир</button>
@@ -300,7 +319,7 @@
         <span>Карта первой сцены</span>
       </button>
       {#each lib.scenes.filter((s) => s.map) as s (s.id)}
-        {@const asset = s.map!.asset}
+        {@const asset = s.map!.still ?? s.map!.asset}
         <button class="pic" class:on={lib.worldPicture === asset} onclick={() => master.link.send({ type: 'setWorldPicture', asset })} title={s.name}>
           {#await master.link.mediaUrl(asset) then url}<img src={url} alt="" />{/await}
           <span>{s.name}</span>

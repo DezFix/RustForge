@@ -1,0 +1,1316 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustForge — макет: лист героя, инвентарь и экономика</title>
+<style>
+:root {
+  --ink: #0b0a09;
+  --seam: #3a3633;
+  --brass: #c9aa71;
+  --brass-hi: #e6cf9c;
+  --text: #e8e2da;
+  --muted: #9d958d;
+  --dim: #6f6862;
+  --accent: #ff6400;
+  --accent-lo: #8a3a0a;
+  --panel: #1b1a19ee;
+  --panel-solid: #232120;
+  --panel-2: #2c2a28;
+  --line: #4a4542;
+  --line-hi: #7a6f68;
+  --ok: #5fae5f;
+  --bad: #c9473b;
+  --cyan: #5a8fd6;
+  --life: #6fbf7a;
+  --mana: #9b7fe0;
+  --serif: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --sans: "Signika", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: Consolas, "SF Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: radial-gradient(circle at 38% 45%, #1d1a17, #080706 75%);
+  color: var(--text); font: 14px/1.35 var(--sans);
+}
+button, input, select { font: inherit; color: inherit; }
+h1, h2, h3, h4, h5 { font-family: var(--serif); font-weight: 600; margin: 0; }
+
+/* ---------- фон стола и сетка ---------- */
+#table-bg {
+  position: fixed; inset: 0; pointer-events: none; opacity: .28;
+  background-image:
+    linear-gradient(to right, #ffffff10 1px, transparent 1px),
+    linear-gradient(to bottom, #ffffff10 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+/* ---------- верхняя панель макета ---------- */
+#demo {
+  position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 400;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: calc(100vw - 24px);
+  padding: 5px 10px; background: #000d; border: 1px dashed #ff640088; border-radius: 6px;
+  font-size: 12px; box-shadow: 0 6px 20px #000a;
+}
+#demo b { color: var(--accent); margin-right: 2px; }
+#demo .sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+
+/* ---------- базовые элементы app.css ---------- */
+.b {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 29px; padding: 0 10px; border-radius: 4px; cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+  font: 12.5px var(--sans); white-space: nowrap; transition: border-color .12s, background .12s;
+}
+.b:hover:not(:disabled) { border-color: var(--line-hi); }
+.b:disabled { opacity: .45; cursor: default; }
+.b.primary { border-color: var(--accent); color: #fff; }
+.b.primary:hover:not(:disabled) { background: #ff640024; }
+.b.on { border-color: var(--accent); color: #fff; background: #ff640022; }
+.b.ghost { background: none; border-color: transparent; color: var(--muted); }
+.b.ghost:hover:not(:disabled) { color: var(--text); border-color: var(--line); }
+.b.sm { height: 23px; padding: 0 7px; font-size: 12px; }
+.b.sq { width: 26px; padding: 0; }
+.b.ember { background: #4a1c10; border-color: var(--bad); color: #ffe0d6; }
+.f {
+  width: 100%; height: 28px; padding: 0 8px;
+  background: #0008; border: 1px solid var(--line); border-radius: 4px;
+  color: var(--text); font: 13px var(--sans);
+}
+.f:focus { outline: none; border-color: var(--accent); }
+select.f option { background: var(--panel-solid); }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 12px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); font-size: 12px; cursor: pointer;
+}
+.chip.on { border-color: var(--accent); color: #fff; background: #ff640022; }
+.chip.conc { border-color: var(--mana); color: #d5c5ff; background: #9b7fe022; cursor: default; }
+.chip.cond { border-color: #c96e3b; color: #f6c4a4; background: #c9473b22; cursor: default; }
+.chip .x { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 2px; opacity: .75; font-size: 13px; line-height: 1; }
+.chip .x:hover { opacity: 1; color: #fff; }
+.tag {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 7px;
+  border-radius: 9px; background: #ffffff14; border: 1px solid transparent; color: var(--muted); white-space: nowrap;
+}
+.tag.ok { background: #5fae5f26; color: #a8e0a8; }
+.tag.no { background: #c9473b26; color: #f0a8a0; }
+.tag.sys { background: #ff640022; color: #ffb27a; }
+.tag.att { background: #c9aa7122; border-color: #c9aa7166; color: var(--brass-hi); }
+.muted { color: var(--muted); }
+.dim { color: var(--dim); }
+.sp { flex: 1; }
+.sect { font: 600 11.5px var(--sans); text-transform: uppercase; letter-spacing: .6px; color: var(--brass); margin: 10px 0 6px; }
+
+/* ---------- плавающие окна ---------- */
+.win {
+  position: fixed; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 12px 34px #000c; overflow: hidden; backdrop-filter: blur(8px);
+}
+.win.active { border-color: var(--line-hi); }
+.win-h {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  background: #0007; border-bottom: 1px solid var(--line); cursor: move; user-select: none;
+}
+.win-h .title { flex: 1; font: 600 13.5px var(--sans); color: var(--brass-hi); }
+.win-b { flex: 1; min-height: 0; overflow: auto; }
+.hidden { display: none !important; }
+
+/* ---------- окно листа героя ---------- */
+#win-sheet { left: 16px; top: 52px; width: 820px; height: calc(100vh - 140px); max-height: 760px; z-index: 30; }
+.sheet-bar {
+  display: flex; align-items: center; gap: 5px; padding: 5px 8px;
+  border-bottom: 1px solid var(--line); background: #0004; flex-wrap: wrap;
+}
+.sheet-wrap { display: flex; height: calc(100% - 37px); min-height: 0; }
+.side {
+  width: 228px; flex: none; padding: 10px; border-right: 1px solid var(--line);
+  background: #0003; display: flex; flex-direction: column; gap: 8px; overflow: auto;
+}
+.face { display: flex; flex-direction: column; align-items: center; position: relative; }
+.medallion {
+  width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 30%, #4b6e4e, #1d2d20);
+  border: 2px solid var(--brass); box-shadow: 0 4px 14px #0009;
+  font: 700 34px var(--serif); color: #fff;
+}
+.lvl-badge {
+  position: absolute; bottom: -4px; right: 54px; min-width: 24px; height: 24px; padding: 0 6px;
+  border-radius: 12px; background: var(--panel-solid); border: 1px solid var(--brass);
+  font: 700 12px var(--sans); color: var(--brass-hi); display: grid; place-items: center;
+}
+.side h1 { font-size: 18px; text-align: center; color: #fff; margin-top: 4px; }
+.side .sub { font-size: 12px; text-align: center; color: var(--muted); }
+.stats4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.stat {
+  background: #0006; border: 1px solid var(--line); border-radius: 4px;
+  padding: 4px 2px; text-align: center;
+}
+.stat .v { display: block; font: 700 15px var(--sans); color: #fff; }
+.stat small { display: block; font-size: 10.5px; color: var(--muted); }
+.hp-box { background: #0005; border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+.hp-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+.bar-track { height: 10px; background: #000a; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.bar-fill { height: 100%; background: linear-gradient(90deg, #438a4c, var(--life)); transition: width .2s; }
+.bar-fill.zero { background: var(--bad); }
+.bar-fill.load { background: linear-gradient(90deg, #6b8048, var(--brass)); }
+
+/* спасброски от смерти кружками */
+.death-box {
+  background: #2a141288; border: 1px solid #c9473b88; border-radius: 5px; padding: 7px 8px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.death-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+.pips { display: flex; gap: 5px; align-items: center; }
+.pip {
+  width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--line-hi);
+  background: #0008; cursor: pointer; padding: 0; transition: transform .1s;
+}
+.pip:hover { transform: scale(1.12); }
+.pip.ok.on { background: var(--ok); border-color: #a8e0a8; box-shadow: 0 0 6px #5fae5f88; }
+.pip.fail.on { background: var(--bad); border-color: #f3a49b; box-shadow: 0 0 6px #c9473b88; }
+
+/* чипы состояний и концентрации в колонке */
+.side-block { border-top: 1px solid #ffffff12; padding-top: 6px; display: flex; flex-direction: column; gap: 5px; }
+.side-lbl { display: flex; align-items: center; justify-content: space-between; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--brass); }
+.side-kv { display: flex; justify-content: space-between; font-size: 12.5px; padding: 2px 0; }
+.side-kv span { color: var(--muted); }
+
+/* основная часть листа */
+.main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tabs { display: flex; border-bottom: 1px solid var(--line); background: #0004; padding: 0 8px; }
+.tabs button {
+  background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px;
+  color: var(--dim); font: 600 13px var(--sans); cursor: pointer;
+}
+.tabs button:hover { color: var(--text); }
+.tabs button.on { color: #fff; border-bottom-color: var(--accent); }
+.pane { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+
+/* ---------- вкладка Инвентарь ---------- */
+.inv-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.subtabs { display: inline-flex; background: #0006; border: 1px solid var(--line); border-radius: 5px; padding: 2px; gap: 2px; }
+.subtabs button { background: none; border: 0; border-radius: 3px; padding: 3px 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.subtabs button.on { background: var(--panel-2); color: #fff; border: 1px solid var(--accent); }
+.wallet {
+  margin-left: auto; display: flex; align-items: center; gap: 8px;
+  background: #0005; border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font-size: 12.5px;
+}
+.wallet b { font-weight: 700; }
+.coin-gp { color: #e6c35c; }
+.coin-sp { color: #c8ccd4; }
+.coin-cp { color: #c98a5a; }
+.wallet input.coin-in {
+  width: 54px; height: 22px; padding: 0 4px; text-align: right;
+  background: #0009; border: 1px solid var(--line); border-radius: 3px; color: #fff; font-size: 12px;
+}
+.wallet input.coin-in:focus { border-color: var(--accent); outline: none; }
+
+/* слоты экипировки (8 слотов + счётчик настройки) */
+.worn-wrap {
+  background: #0004; border: 1px solid var(--line); border-radius: 5px; padding: 8px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.worn-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+.attune-tally { display: inline-flex; align-items: center; gap: 6px; color: var(--brass-hi); }
+.attune-pips { display: inline-flex; gap: 3px; }
+.attune-pips i { width: 8px; height: 8px; border-radius: 2px; transform: rotate(45deg); border: 1px solid var(--brass); display: inline-block; }
+.attune-pips i.on { background: var(--brass); box-shadow: 0 0 5px #c9aa7188; }
+.worn-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.eq-slot {
+  display: flex; align-items: center; gap: 7px; padding: 5px 7px; min-height: 44px;
+  background: #0006; border: 1px dashed var(--line); border-radius: 4px;
+  text-align: left; cursor: pointer; transition: border-color .12s, background .12s;
+}
+.eq-slot.full { border-style: solid; border-color: #7a6f68; background: #2c2722aa; }
+.eq-slot.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.eq-slot .ico { width: 26px; height: 26px; border-radius: 4px; display: grid; place-items: center; background: #0006; font-size: 15px; flex: none; }
+.eq-slot .meta { min-width: 0; flex: 1; }
+.eq-slot small { display: block; font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .3px; }
+.eq-slot b { display: block; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* сетка инвентаря + карточка */
+.inv-body { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 10px; min-height: 250px; }
+.bag-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tools { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.tools .f { flex: 1; min-width: 120px; height: 26px; font-size: 12px; }
+.grid-drop {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px;
+  padding: 6px; border-radius: 5px; background: #0004; border: 1px solid var(--line);
+  transition: border-color .12s, background .12s;
+}
+.grid-drop.drag-over { border: 2px dashed var(--accent); background: #ff640014; }
+.cell {
+  position: relative; aspect-ratio: 1; border-radius: 4px; border: 1px solid var(--line);
+  background: var(--panel-2); display: grid; place-items: center; cursor: grab; padding: 4px;
+  transition: border-color .1s, transform .08s;
+}
+.cell:hover { border-color: var(--line-hi); }
+.cell.sel { border-color: var(--accent); box-shadow: 0 0 8px #ff640044 inset; }
+.cell.eq { border-color: var(--brass); background: #362e23; }
+.cell.empty { cursor: default; background: #0004; border-style: dashed; border-color: #35312e; }
+.cell .art { font-size: 22px; line-height: 1; }
+.cell .nm { font-size: 9.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.cell .qty {
+  position: absolute; right: 3px; bottom: 2px; padding: 0 4px; border-radius: 3px;
+  background: #000c; font-size: 10.5px; color: #fff;
+}
+.cell .eq-dot {
+  position: absolute; left: 3px; top: 3px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--brass); box-shadow: 0 0 4px #000;
+}
+.cell .att-dot {
+  position: absolute; right: 3px; top: 3px; font-size: 10px; color: var(--brass-hi);
+}
+.card {
+  background: #0005; border: 1px solid var(--line); border-radius: 5px; padding: 9px;
+  display: flex; flex-direction: column; gap: 7px;
+}
+.card-head { display: flex; gap: 8px; align-items: center; }
+.card-art { width: 40px; height: 40px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel-2); display: grid; place-items: center; font-size: 22px; flex: none; }
+.card-head b { display: block; font-size: 13.5px; color: #fff; }
+.card-head small { display: block; font-size: 11.5px; color: var(--muted); }
+.card p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.card-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.card-acts { display: flex; flex-direction: column; gap: 5px; margin-top: auto; }
+.load-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.load-row .bar-track { flex: 1; height: 8px; }
+
+/* ---------- ремесло в инвентаре ---------- */
+.craft-grid { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 10px; }
+.recipe-list { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
+.rec-btn {
+  text-align: left; padding: 6px 8px; border-radius: 4px; border: 1px solid var(--line);
+  background: #0005; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+}
+.rec-btn:hover { border-color: var(--line-hi); }
+.rec-btn.on { border-color: var(--accent); background: #ff640018; }
+.rec-btn b { font-size: 12.5px; color: #fff; }
+.rec-btn small { font-size: 11px; color: var(--muted); }
+.craft-card { background: #0005; border: 1px solid var(--line); border-radius: 5px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.ing-row { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; padding: 3px 0; border-bottom: 1px solid #ffffff10; }
+
+/* ---------- вкладка Действия (выбор стрел!) ---------- */
+.act-row {
+  display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 5px;
+  background: #0005; border: 1px solid var(--line); flex-wrap: wrap;
+}
+.act-row .info { flex: 1; min-width: 170px; }
+.act-row b { display: block; font-size: 13.5px; color: #fff; }
+.act-row small { color: var(--muted); font-size: 12px; }
+.ammo-sel { width: auto; min-width: 190px; height: 26px; font-size: 12px; }
+
+/* ---------- окно Лавки и Сундука ---------- */
+#win-eco { right: 16px; top: 52px; width: 350px; max-height: calc(100vh - 220px); z-index: 28; }
+.eco-pad { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.drop-zone {
+  padding: 10px; border: 1.5px dashed var(--line-hi); border-radius: 5px; text-align: center;
+  font-size: 12px; color: var(--muted); background: #0004; transition: border-color .12s, background .12s;
+}
+.drop-zone.drag-over { border-color: var(--accent); background: #ff640022; color: #fff; }
+.offer {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  padding: 6px; border-radius: 4px; background: #0005; border: 1px solid var(--line); cursor: grab;
+}
+.offer:hover { border-color: var(--line-hi); }
+.offer .art { width: 34px; height: 34px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line); display: grid; place-items: center; font-size: 18px; }
+.offer b { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.offer small { display: block; font-size: 11px; color: var(--muted); }
+.lock-box { background: #0006; border: 1px solid var(--line); border-radius: 5px; padding: 9px; display: flex; flex-direction: column; gap: 7px; }
+
+/* ---------- нижняя левая панель Игроки (drop на портрет) ---------- */
+#players-hud {
+  position: fixed; left: 16px; bottom: 12px; z-index: 35; width: 290px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px;
+  box-shadow: 0 6px 20px #000b;
+}
+#players-hud .hd { font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: .6px; color: var(--dim); margin-bottom: 4px; display: flex; justify-content: space-between; }
+.p-row {
+  display: flex; align-items: center; gap: 7px; padding: 4px 6px; border-radius: 4px;
+  border: 1px solid transparent; transition: border-color .12s, background .12s;
+}
+.p-row.drag-over { border: 1.5px dashed var(--accent); background: #ff640022; }
+.p-ava {
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  font: 700 12px var(--serif); color: #fff; border: 1.5px solid var(--brass); flex: none;
+}
+
+/* ---------- окно Отряд ---------- */
+#win-party { right: 16px; bottom: 12px; width: 480px; z-index: 26; }
+.party-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.party-tbl th { color: var(--dim); font: 600 11px var(--sans); text-transform: uppercase; padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.party-tbl td { padding: 6px; border-bottom: 1px solid #ffffff10; }
+.party-row { transition: background .12s; }
+.party-row.drag-over { background: #ff640028; outline: 1.5px dashed var(--accent); }
+
+/* ---------- модальные окна (Добыча после боя, Конструктор ремесла) ---------- */
+.modal-back { position: fixed; inset: 0; z-index: 500; background: #000a; display: grid; place-items: center; }
+.modal {
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 36px); display: flex; flex-direction: column;
+  background: var(--panel-solid); border: 1px solid var(--line-hi); border-radius: 6px; box-shadow: 0 18px 46px #000e;
+}
+.modal-b { padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 9px; }
+.modal-f { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); background: #0004; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.lbl { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+
+/* ---------- лог проверки действий (внизу по центру) ---------- */
+#toast-log {
+  position: fixed; left: 320px; bottom: 12px; z-index: 38; width: 420px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 6px 9px;
+  font-size: 12px; max-height: 110px; overflow: auto;
+}
+#toast-log .entry { padding: 2px 0; border-bottom: 1px solid #ffffff10; color: var(--muted); }
+#toast-log .entry b { color: var(--brass-hi); }
+
+body.player .gm-only { display: none !important; }
+</style>
+</head>
+<body class="master">
+<div id="table-bg"></div>
+
+<!-- Панель управления макетом -->
+<div id="demo">
+  <b>Макет</b>
+  <button class="b sm on" id="btn-role-m" onclick="setRole('master')">Мастер</button>
+  <button class="b sm" id="btn-role-p" onclick="setRole('player')">Игрок</button>
+  <span class="sep"></span>
+  <button class="b sm on" id="btn-win-sheet" onclick="toggleWin('win-sheet', this)">Лист героя</button>
+  <button class="b sm on" id="btn-win-eco" onclick="toggleWin('win-eco', this)">Лавка / Сундук</button>
+  <button class="b sm on" id="btn-win-party" onclick="toggleWin('win-party', this)">Отряд</button>
+  <span class="sep"></span>
+  <button class="b sm" id="btn-zero" onclick="toggleZeroHp(this)">0 хитов (спасы)</button>
+  <button class="b sm primary" onclick="openModal('modal-loot')">Добыча после боя</button>
+  <button class="b sm" onclick="openModal('modal-forge')">Конструктор ремесла</button>
+</div>
+
+<!-- 1. ОКНО ЛИСТА ГЕРОЯ -->
+<section class="win active" id="win-sheet">
+  <div class="win-h" onmousedown="dragWin(event, 'win-sheet')">
+    <span class="title">Лист героя — Эларион (Следопыт 5)</span>
+    <button class="b sm">Отдых</button>
+    <button class="b sm">Прокачать</button>
+    <button class="b sm sq ghost" onclick="toggleWin('win-sheet', document.getElementById('btn-win-sheet'))">✕</button>
+  </div>
+  <div class="sheet-wrap">
+    <!-- Левая колонка: медальон, статы, хиты, спасброски от смерти, ЧИПЫ состояний и концентрации -->
+    <aside class="side">
+      <div class="face">
+        <div class="medallion">Э</div>
+        <span class="lvl-badge">5</span>
+      </div>
+      <h1>Эларион</h1>
+      <div class="sub">Эльф · Следопыт 5</div>
+
+      <div class="stats4">
+        <div class="stat" title="Пересчитывается от надетого доспеха, кольца и плаща"><b class="v" id="stat-ac">16</b><small>КЗ</small></div>
+        <div class="stat"><b class="v">+4</b><small>Иниц.</small></div>
+        <div class="stat"><b class="v">35</b><small>Скор.</small></div>
+        <div class="stat"><b class="v">+3</b><small>Маст.</small></div>
+      </div>
+
+      <div class="hp-box">
+        <div class="hp-top"><span>Хиты</span><b id="hp-text">38 / 44 <span style="color:#8fb7ef">+5</span></b></div>
+        <div class="bar-track"><div class="bar-fill" id="hp-bar" style="width:86%"></div></div>
+      </div>
+
+      <!-- Спасброски от смерти кружками (показываются при 0 хитов) -->
+      <div class="death-box hidden" id="death-box">
+        <div class="death-row">
+          <span style="color:#a8e0a8">Успехи</span>
+          <div class="pips" id="ds-ok"></div>
+        </div>
+        <div class="death-row">
+          <span style="color:#f3a49b">Провалы</span>
+          <div class="pips" id="ds-fail"></div>
+        </div>
+        <button class="b sm primary" onclick="rollDeathSave()">Бросить спасбросок от смерти</button>
+      </div>
+
+      <!-- Концентрация и состояния чипами в колонке -->
+      <div class="side-block">
+        <div class="side-lbl">
+          <span>Состояния и фокус</span>
+          <button class="b sm ghost gm-only" style="height:18px;font-size:11px" onclick="addSampleCondition()">+ Сост.</button>
+        </div>
+        <div id="side-chips" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+      </div>
+
+      <div class="side-block">
+        <div class="side-kv"><span>Кости хитов</span><b>3 / 5 · к10</b></div>
+        <div class="side-kv"><span>Пасс. Вним.</span><b>16</b></div>
+        <div class="side-kv"><span>Тёмное зрение</span><b>60 фт</b></div>
+        <div class="side-kv"><span>Стрелы наготове</span><b id="side-ammo">Обычные ×20</b></div>
+      </div>
+    </aside>
+
+    <!-- Правая основная колонка -->
+    <div class="main-col">
+      <nav class="tabs">
+        <button onclick="switchTab('actions', this)">Действия</button>
+        <button class="on" onclick="switchTab('inventory', this)">Инвентарь</button>
+        <button onclick="switchTab('skills', this)">Навыки</button>
+        <button onclick="switchTab('spells', this)">Заклинания</button>
+      </nav>
+
+      <!-- Вкладка: ИНВЕНТАРЬ -->
+      <div class="pane" id="tab-inventory">
+        <div class="inv-head">
+          <div class="subtabs">
+            <button class="on" id="sub-bag-btn" onclick="switchInvSub('bag')">Сумка и экипировка</button>
+            <button id="sub-craft-btn" onclick="switchInvSub('craft')">Ремесло <span class="tag sys" style="margin-left:3px">SRD 5.2.1</span></button>
+          </div>
+          <!-- Кошелёк: мастер правит прямо здесь, игрок только видит -->
+          <div class="wallet" id="wallet-box"></div>
+        </div>
+
+        <!-- Подвкладка: СУМКА -->
+        <div id="inv-sub-bag" style="display:flex;flex-direction:column;gap:8px">
+          <!-- 8 слотов экипировки + счётчик настройки 1/3 -->
+          <div class="worn-wrap">
+            <div class="worn-top">
+              <span class="muted">Экипировка (перетащите или дважды кликните предмет)</span>
+              <span class="attune-tally" id="attune-tally"></span>
+            </div>
+            <div class="worn-grid" id="worn-grid"></div>
+          </div>
+
+          <div class="inv-body">
+            <div class="bag-col">
+              <div class="tools">
+                <input class="f" id="bag-search" placeholder="Поиск предмета..." oninput="renderBag()">
+                <button class="chip on" onclick="setFilter('all', this)">Всё</button>
+                <button class="chip" onclick="setFilter('weapon', this)">Оружие</button>
+                <button class="chip" onclick="setFilter('armor', this)">Броня</button>
+                <button class="chip" onclick="setFilter('ammo', this)">Боеприпасы</button>
+                <button class="chip" onclick="setFilter('craft', this)">Ремесло</button>
+              </div>
+              <div class="grid-drop" id="bag-grid"
+                   ondragover="onBagOver(event)"
+                   ondragleave="this.classList.remove('drag-over')"
+                   ondrop="onBagDrop(event)"></div>
+              <div class="load-row">
+                <span>Нагрузка</span>
+                <div class="bar-track"><div class="bar-fill load" id="load-bar" style="width:42%"></div></div>
+                <b id="load-text">68 / 165 фнт</b>
+              </div>
+            </div>
+
+            <!-- Карточка выбранного предмета -->
+            <aside class="card" id="item-card"></aside>
+          </div>
+        </div>
+
+        <!-- Подвкладка: РЕМЕСЛО -->
+        <div id="inv-sub-craft" class="hidden">
+          <div class="craft-grid">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <span class="sect" style="margin:0">Рецепты мира</span>
+                <button class="b sm gm-only" onclick="openModal('modal-forge')">+ Рецепт</button>
+              </div>
+              <div class="recipe-list" id="recipe-list"></div>
+            </div>
+            <div class="craft-card" id="craft-detail"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Вкладка: ДЕЙСТВИЯ (выбор типа боеприпасов при выстреле) -->
+      <div class="pane hidden" id="tab-actions">
+        <div class="sect" style="margin-top:0">Атаки оружием</div>
+        <div id="actions-list" style="display:flex;flex-direction:column;gap:6px"></div>
+      </div>
+
+      <!-- Заглушки остальных вкладок для целостности -->
+      <div class="pane hidden" id="tab-skills">
+        <p class="muted">Характеристики, спасброски и 18 навыков — по текущей разметке <code style="color:var(--brass-hi)">systems/dnd5e/sheets/actor.json</code>.</p>
+      </div>
+      <div class="pane hidden" id="tab-spells">
+        <p class="muted">Ячейки кругов 1–9 и подготовленные заклинания Следопыта 5 уровня.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. ОКНО ЛАВКИ / СУНДУКА -->
+<section class="win active" id="win-eco">
+  <div class="win-h" onmousedown="dragWin(event, 'win-eco')">
+    <span class="title" id="eco-title">Лавка «Наковальня Торина»</span>
+    <button class="b sm" onclick="switchEcoMode('shop')">Лавка</button>
+    <button class="b sm" onclick="switchEcoMode('chest')">Сундук</button>
+    <button class="b sm sq ghost" onclick="toggleWin('win-eco', document.getElementById('btn-win-eco'))">✕</button>
+  </div>
+  <div class="win-b eco-pad" id="eco-body"></div>
+</section>
+
+<!-- 3. ПАНЕЛЬ ИГРОКОВ ВНИЗУ СЛЕВА (drop на портрет) -->
+<aside id="players-hud">
+  <div class="hd"><span>Игроки (перетащите предмет на портрет)</span><span>3 / 3</span></div>
+  <div id="players-list"></div>
+</aside>
+
+<!-- 4. ОКНО ОТРЯДА (drop на строку героя) -->
+<section class="win active" id="win-party">
+  <div class="win-h" onmousedown="dragWin(event, 'win-party')">
+    <span class="title">Отряд (передача предметов на портрет)</span>
+    <button class="b sm sq ghost" onclick="toggleWin('win-party', document.getElementById('btn-win-party'))">✕</button>
+  </div>
+  <div class="win-b">
+    <table class="party-tbl">
+      <thead><tr><th>Герой</th><th>Хиты</th><th>КЗ</th><th>Состояния</th></tr></thead>
+      <tbody id="party-tbody"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 5. ЛОГ ДЕЙСТВИЙ -->
+<div id="toast-log"></div>
+
+<!-- 6. МОДАЛ: ДОБЫЧА ПОСЛЕ БОЯ -->
+<div class="modal-back hidden" id="modal-loot">
+  <div class="modal">
+    <div class="win-h" style="cursor:default">
+      <span class="title">Награда за бой</span>
+      <button class="b sm sq ghost" onclick="closeModal('modal-loot')">✕</button>
+    </div>
+    <div class="modal-b">
+      <div class="sect" style="margin-top:0">Опыт за победу (450 опыта)</div>
+      <div class="grid2">
+        <div class="lbl">Эларион <input class="f" type="number" value="225"></div>
+        <div class="lbl">Торин <input class="f" type="number" value="225"></div>
+      </div>
+
+      <div class="sect">Добыча после боя (поиск по вики)</div>
+      <div style="display:flex;gap:6px;align-items:flex-end">
+        <label class="lbl" style="flex:2">Предмет из вики
+          <input class="f" list="wiki-loot-list" id="loot-item-input" placeholder="Например: Огненные стрелы" value="Огненные стрелы">
+          <datalist id="wiki-loot-list">
+            <option value="Огненные стрелы"></option>
+            <option value="Зелье лечения"></option>
+            <option value="Кинжал +1"></option>
+            <option value="Кольцо защиты"></option>
+            <option value="Древко"></option>
+            <option value="Наконечник"></option>
+          </datalist>
+        </label>
+        <label class="lbl" style="width:65px">Кол-во<input class="f" type="number" id="loot-qty" value="5" min="1"></label>
+        <label class="lbl" style="flex:1.4">Кому
+          <select class="f" id="loot-target">
+            <option value="chest">В общую добычу (сундук)</option>
+            <option value="hero">Элариону</option>
+            <option value="torin">Торину</option>
+          </select>
+        </label>
+        <button class="b primary" onclick="addLootRow()">Добавить</button>
+      </div>
+      <div id="loot-rows" style="display:flex;flex-direction:column;gap:4px"></div>
+    </div>
+    <div class="modal-f">
+      <button class="b" onclick="closeModal('modal-loot')">Отмена</button>
+      <button class="b primary" onclick="finishCombatLoot()">Завершить бой и выдать</button>
+    </div>
+  </div>
+</div>
+
+<!-- 7. МОДАЛ: КОНСТРУКТОР РЕМЕСЛА (как конструктор магии) -->
+<div class="modal-back hidden" id="modal-forge">
+  <div class="modal">
+    <div class="win-h" style="cursor:default">
+      <span class="title">Конструктор ремесла</span>
+      <button class="b sm sq ghost" onclick="closeModal('modal-forge')">✕</button>
+    </div>
+    <div class="modal-b">
+      <div class="grid2">
+        <label class="lbl">Название рецепта<input class="f" id="fg-name" value="Стрелы с ядом"></label>
+        <label class="lbl">Результат (предмет)<input class="f" id="fg-out" value="Стрелы с ядом"></label>
+      </div>
+      <div class="grid3">
+        <label class="lbl">Количество<input class="f" type="number" id="fg-qty" value="5" min="1"></label>
+        <label class="lbl">Инструмент
+          <select class="f" id="fg-tool">
+            <option value="tools-fletcher">Инструменты плотника</option>
+            <option value="tools-poisoner">Набор отравителя</option>
+            <option value="tools-smith">Инструменты кузнеца</option>
+          </select>
+        </label>
+        <label class="lbl">СЛ (Ловкость)<input class="f" type="number" id="fg-dc" value="13" min="5" max="30"></label>
+      </div>
+      <div class="grid2">
+        <label class="lbl">Время работы (SRD 5.2.1)<input class="f" id="fg-time" value="1 час"></label>
+        <label class="lbl">Доплата за расходники, мм<input class="f" type="number" id="fg-cost" value="500"></label>
+      </div>
+      <div class="sect" style="margin:4px 0 0">Материалы с тегом «ремесло»</div>
+      <div id="fg-mats" style="display:flex;flex-wrap:wrap;gap:5px">
+        <span class="tag sys">Древко ×5</span>
+        <span class="tag sys">Наконечник ×5</span>
+        <span class="tag sys">Перья ×5</span>
+        <span class="tag sys">Флакон яда ×1</span>
+      </div>
+      <p class="muted" style="margin:0;font-size:12px">По правилам SRD 5.2.1: стоимость сырья составляет половину рыночной цены результата (или компенсируется деталями из сумки).</p>
+    </div>
+    <div class="modal-f">
+      <button class="b" onclick="closeModal('modal-forge')">Отмена</button>
+      <button class="b primary" onclick="saveForgeRecipe()">Сохранить рецепт в мир</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const state = {
+  role: 'master',
+  ecoMode: 'shop',
+  invSub: 'bag',
+  filter: 'all',
+  selectedId: 'longbow',
+  selectedAmmoId: 'arrow-std',
+  zeroHp: false,
+  deathOk: 1,
+  deathFail: 1,
+  coins: { gp: 42, sp: 15, cp: 8 },
+  concentration: { spell: 'Благословение', rounds: 8 },
+  conditions: ['Отравлен'],
+  chest: {
+    name: 'Кованый сундук стражи',
+    locked: true,
+    opened: false,
+    dc: 15,
+    trap: 'Ядовитая игла (2к10 ядом, СЛ 13)',
+    houseRuleBreak: true,
+    loot: [
+      { id: 'l1', name: 'Серебряные стрелы', icon: '🏹', kind: 'Боеприпасы', qty: 10, stack: true, group: 'ammo', slot: 'ammo', weight: 0.05, priceCp: 500, desc: 'Считаются серебряным оружием для преодоления сопротивлений.' },
+      { id: 'l2', name: 'Амулет здоровья', icon: '📿', kind: 'Чудесный предмет', qty: 1, stack: false, group: 'armor', slot: 'amulet', attunement: true, attuned: false, weight: 0.5, priceCp: 40000, desc: 'Телосложение становится равным 19, пока надет и настроен.' },
+    ]
+  },
+  shop: [
+    { id: 's1', name: 'Кольчужная рубаха', icon: '🦺', kind: 'Средний доспех', qty: 1, stack: false, group: 'armor', slot: 'armor', acBase: 13, acDexMax: 2, weight: 20, priceCp: 5000, payoutCp: 2500, desc: 'КЗ 13 + мод. Ловкости (макс. +2).' },
+    { id: 's2', name: 'Стрелы (20)', icon: '🏹', kind: 'Боеприпасы', qty: 20, stack: true, group: 'ammo', slot: 'ammo', weight: 0.05, priceCp: 10, payoutCp: 5, desc: 'Обычные стрелы для лука.' },
+    { id: 's3', name: 'Огненные стрелы', icon: '🔥', kind: 'Боеприпасы', qty: 6, stack: true, group: 'ammo', slot: 'ammo', bonusDmg: '+1d6 огнём', weight: 0.05, priceCp: 800, payoutCp: 400, desc: 'При попадании наносит +1d6 урона огнём.' },
+    { id: 's4', name: 'Древко', icon: '🪵', kind: 'Ремесло', craftTag: true, qty: 15, stack: true, group: 'craft', weight: 0.1, priceCp: 5, payoutCp: 2, desc: 'Заготовка для изготовления стрел и болтов.' },
+    { id: 's5', name: 'Алхимический огонь', icon: '🧪', kind: 'Ремесло / Расходник', craftTag: true, qty: 2, stack: true, group: 'craft', weight: 1, priceCp: 5000, payoutCp: 2500, desc: 'Используется как метательное оружие или компонент огненных стрел.' },
+  ],
+  bag: [
+    { id: 'armor-leather', name: 'Клёпаная кожа', icon: '🥋', kind: 'Лёгкий доспех', qty: 1, stack: false, group: 'armor', slot: 'armor', equipped: true, acBase: 12, acDexMax: 99, weight: 13, payoutCp: 2250, desc: 'КЗ 12 + мод. Ловкости.' },
+    { id: 'longbow', name: 'Длинный лук', icon: '🏹', kind: 'Воинское оружие', qty: 1, stack: false, group: 'weapon', slot: 'hand', twoHand: true, equipped: true, weight: 2, payoutCp: 2500, desc: 'Дальность 150/600 фт, урон 1d8 колющий. Требует боеприпасы.' },
+    { id: 'dagger-1', name: 'Кинжал', icon: '🗡️', kind: 'Простое оружие', qty: 1, stack: false, group: 'weapon', slot: 'hand', equipped: false, weight: 1, payoutCp: 100, desc: 'Не складывается в стопку — отдельный экземпляр оружия.' },
+    { id: 'dagger-2', name: 'Кинжал', icon: '🗡️', kind: 'Простое оружие', qty: 1, stack: false, group: 'weapon', slot: 'hand', equipped: false, weight: 1, payoutCp: 100, desc: 'Второй кинжал в отдельной ячейке сумки.' },
+    { id: 'ring-prot', name: 'Кольцо защиты', icon: '💍', kind: 'Кольцо', qty: 1, stack: false, group: 'armor', slot: 'ring', equipped: true, attunement: true, attuned: true, acBonus: 1, weight: 0.1, payoutCp: 15000, desc: '+1 к КЗ и всем спасброскам (требует настройки).' },
+    { id: 'cloak-elf', name: 'Плащ эльфийского рода', icon: '🧣', kind: 'Плащ', qty: 1, stack: false, group: 'armor', slot: 'cloak', equipped: false, attunement: true, attuned: false, weight: 1, payoutCp: 12000, desc: 'Преимущество на проверки Скрытности (требует настройки).' },
+    { id: 'arrow-std', name: 'Обычные стрелы', icon: '🏹', kind: 'Боеприпасы', qty: 20, stack: true, group: 'ammo', slot: 'ammo', equipped: true, weight: 0.05, payoutCp: 2, desc: 'Стандартные стрелы. Складываются в стопку и тратятся при выстреле.' },
+    { id: 'arrow-fire', name: 'Огненные стрелы', icon: '🔥', kind: 'Боеприпасы', qty: 6, stack: true, group: 'ammo', slot: 'ammo', equipped: false, bonusDmg: '+1d6 огнём', weight: 0.05, payoutCp: 400, desc: 'При попадании добавляют +1d6 урона огнём.' },
+    { id: 'tools-thief', name: 'Воровские инструменты', icon: '🗝️', kind: 'Инструмент', qty: 1, stack: false, group: 'other', weight: 1, payoutCp: 1250, desc: 'Позволяют вскрывать запертые сундуки и двери.' },
+    { id: 'tools-fletcher', name: 'Инструменты плотника', icon: '🪚', kind: 'Инструмент', qty: 1, stack: false, group: 'craft', craftTag: true, weight: 6, payoutCp: 400, desc: 'Нужны для изготовления древков и стрел.' },
+    { id: 'mat-shaft', name: 'Древко', icon: '🪵', kind: 'Ремесло', qty: 8, stack: true, group: 'craft', craftTag: true, weight: 0.1, payoutCp: 2, desc: 'Материал с тегом «ремесло».' },
+    { id: 'mat-tip', name: 'Наконечник', icon: '🔺', kind: 'Ремесло', qty: 6, stack: true, group: 'craft', craftTag: true, weight: 0.1, payoutCp: 5, desc: 'Материал с тегом «ремесло».' },
+    { id: 'mat-feather', name: 'Перья', icon: '🪶', kind: 'Ремесло', qty: 10, stack: true, group: 'craft', craftTag: true, weight: 0.02, payoutCp: 1, desc: 'Оперение для стрел и болтов.' },
+    { id: 'mat-fire', name: 'Алхимический огонь', icon: '🧪', kind: 'Ремесло / Расходник', qty: 1, stack: true, group: 'craft', craftTag: true, weight: 1, payoutCp: 2500, desc: 'Компонент для огненных стрел.' },
+  ],
+  recipes: [
+    {
+      id: 'rec-fire-arrows', name: 'Огненные стрелы ×5', output: 'Огненные стрелы', outIcon: '🔥', outQty: 5,
+      toolId: 'tools-fletcher', toolName: 'Инструменты плотника', time: '1 час', dc: 12, ability: 'Ловкость', costCp: 500,
+      mats: [{ id: 'mat-shaft', name: 'Древко', qty: 5 }, { id: 'mat-tip', name: 'Наконечник', qty: 5 }, { id: 'mat-feather', name: 'Перья', qty: 5 }, { id: 'mat-fire', name: 'Алхимический огонь', qty: 1 }]
+    },
+    {
+      id: 'rec-std-arrows', name: 'Обычные стрелы ×10', output: 'Обычные стрелы', outIcon: '🏹', outQty: 10,
+      toolId: 'tools-fletcher', toolName: 'Инструменты плотника', time: '30 мин', dc: 10, ability: 'Ловкость', costCp: 50,
+      mats: [{ id: 'mat-shaft', name: 'Древко', qty: 10 }, { id: 'mat-tip', name: 'Наконечник', qty: 10 }, { id: 'mat-feather', name: 'Перья', qty: 10 }]
+    }
+  ],
+  selectedRecipe: 'rec-fire-arrows',
+  party: [
+    { id: 'h-elarion', name: 'Эларион', player: 'Антон', color: '#3b6a42', hp: '38/44', ac: 16, cond: ['◉ Благословение', 'Отравлен'] },
+    { id: 'h-torin', name: 'Торин', player: 'Сергей', color: '#7a5228', hp: '52/52', ac: 18, cond: [] },
+    { id: 'h-lira', name: 'Лира', player: 'Ольга', color: '#45598a', hp: '29/31', ac: 14, cond: ['Невидимость'] },
+  ],
+  pendingLoot: [
+    { name: 'Зелье лечения', qty: 2, target: 'chest', label: 'В общую добычу (сундук)' },
+  ]
+};
+
+const SLOTS = [
+  { key: 'armor', label: 'Доспех', icon: '🛡️' },
+  { key: 'hand1', label: 'Правая рука', icon: '⚔️' },
+  { key: 'hand2', label: 'Левая рука', icon: '🗡️' },
+  { key: 'ring1', label: 'Кольцо 1', icon: '💍' },
+  { key: 'ring2', label: 'Кольцо 2', icon: '💍' },
+  { key: 'amulet', label: 'Амулет', icon: '📿' },
+  { key: 'cloak', label: 'Плащ', icon: '🧣' },
+  { key: 'ammo', label: 'Боеприпасы', icon: '🏹' },
+];
+
+function moneyStr(cp) {
+  const gp = Math.floor(cp / 100);
+  const sp = Math.floor((cp % 100) / 10);
+  const c = cp % 10;
+  return [gp ? gp + ' зм' : '', sp ? sp + ' см' : '', c ? c + ' мм' : ''].filter(Boolean).join(' ') || '0 мм';
+}
+function totalCp() { return state.coins.gp * 100 + state.coins.sp * 10 + state.coins.cp; }
+function setTotalCp(cp) {
+  cp = Math.max(0, cp);
+  state.coins.gp = Math.floor(cp / 100);
+  state.coins.sp = Math.floor((cp % 100) / 10);
+  state.coins.cp = cp % 10;
+}
+function log(html) {
+  const el = document.getElementById('toast-log');
+  el.insertAdjacentHTML('afterbegin', `<div class="entry">${html}</div>`);
+}
+
+function setRole(r) {
+  state.role = r;
+  document.body.className = r;
+  document.getElementById('btn-role-m').classList.toggle('on', r === 'master');
+  document.getElementById('btn-role-p').classList.toggle('on', r === 'player');
+  renderAll();
+}
+
+function toggleWin(id, btn) {
+  const el = document.getElementById(id);
+  const vis = !el.classList.contains('hidden');
+  el.classList.toggle('hidden', vis);
+  if (btn) btn.classList.toggle('on', !vis);
+  renderCard();
+}
+
+function toggleZeroHp(btn) {
+  state.zeroHp = !state.zeroHp;
+  btn.classList.toggle('on', state.zeroHp);
+  document.getElementById('death-box').classList.toggle('hidden', !state.zeroHp);
+  document.getElementById('hp-text').innerHTML = state.zeroHp ? '0 / 44' : '38 / 44 <span style="color:#8fb7ef">+5</span>';
+  const fill = document.getElementById('hp-bar');
+  fill.style.width = state.zeroHp ? '0%' : '86%';
+  fill.classList.toggle('zero', state.zeroHp);
+  renderDeathSaves();
+}
+
+function renderDeathSaves() {
+  const mk = (id, count, cls, prop) => {
+    const root = document.getElementById(id);
+    root.innerHTML = '';
+    for (let i = 1; i <= 3; i++) {
+      const b = document.createElement('button');
+      b.className = `pip ${cls} ${i <= count ? 'on' : ''}`;
+      b.onclick = () => { state[prop] = state[prop] === i ? i - 1 : i; renderDeathSaves(); };
+      root.appendChild(b);
+    }
+  };
+  mk('ds-ok', state.deathOk, 'ok', 'deathOk');
+  mk('ds-fail', state.deathFail, 'fail', 'deathFail');
+}
+
+function rollDeathSave() {
+  const d20 = 1 + Math.floor(Math.random() * 20);
+  if (d20 === 20) { state.deathOk = 0; state.deathFail = 0; toggleZeroHp(document.getElementById('btn-zero')); log(`<b>Спасбросок от смерти:</b> 20 (крит!) — герой пришёл в себя с 1 хитом.`); return; }
+  if (d20 >= 10) state.deathOk = Math.min(3, state.deathOk + 1);
+  else state.deathFail = Math.min(3, state.deathFail + (d20 === 1 ? 2 : 1));
+  renderDeathSaves();
+  log(`<b>Спасбросок от смерти:</b> выпало ${d20} → успехи ${state.deathOk}/3, провалы ${state.deathFail}/3.`);
+}
+
+function renderSideChips() {
+  const box = document.getElementById('side-chips');
+  let html = '';
+  if (state.concentration) {
+    html += `<span class="chip conc" title="Концентрация">◉ ${state.concentration.spell} · ${state.concentration.rounds} р.<button class="x" onclick="state.concentration=null;renderSideChips();log('<b>Концентрация</b> завершена.')">×</button></span>`;
+  }
+  state.conditions.forEach((c, idx) => {
+    html += `<span class="chip cond">${c}<button class="x gm-only" onclick="state.conditions.splice(${idx},1);renderSideChips()">×</button></span>`;
+  });
+  if (!html) html = '<span class="dim" style="font-size:12px">Нет активных состояний</span>';
+  box.innerHTML = html;
+}
+function addSampleCondition() {
+  const pool = ['Ослеплён', 'Опутан', 'Испуган', 'Отравлен'];
+  const next = pool.find(c => !state.conditions.includes(c));
+  if (next) { state.conditions.push(next); renderSideChips(); }
+}
+
+function renderWallet() {
+  const box = document.getElementById('wallet-box');
+  if (state.role === 'master') {
+    box.innerHTML = `<span class="muted">Кошелёк:</span>
+      <label class="coin-gp"><input class="coin-in" type="number" min="0" value="${state.coins.gp}" onchange="state.coins.gp=+this.value||0;renderEco()"> зм</label>
+      <label class="coin-sp"><input class="coin-in" type="number" min="0" value="${state.coins.sp}" onchange="state.coins.sp=+this.value||0;renderEco()"> см</label>
+      <label class="coin-cp"><input class="coin-in" type="number" min="0" value="${state.coins.cp}" onchange="state.coins.cp=+this.value||0;renderEco()"> мм</label>`;
+  } else {
+    box.innerHTML = `<span class="muted">Кошелёк:</span>
+      <b class="coin-gp">${state.coins.gp} зм</b>
+      <b class="coin-sp">${state.coins.sp} см</b>
+      <b class="coin-cp">${state.coins.cp} мм</b>`;
+  }
+}
+
+function calcDerived() {
+  const armor = state.bag.find(x => x.equipped && x.slot === 'armor');
+  const ringBonus = state.bag.filter(x => x.equipped && (!x.attunement || x.attuned) && x.acBonus).reduce((s, x) => s + x.acBonus, 0);
+  const dex = 3;
+  const ac = (armor ? armor.acBase + Math.min(dex, armor.acDexMax ?? 99) : 10 + dex) + ringBonus;
+  document.getElementById('stat-ac').textContent = ac;
+  const attunedCount = state.bag.filter(x => x.attuned).length;
+  const tally = document.getElementById('attune-tally');
+  tally.innerHTML = `Настройка: <b>${attunedCount} / 3</b> <span class="attune-pips">${[0,1,2].map(i => `<i class="${i < attunedCount ? 'on' : ''}"></i>`).join('')}</span>`;
+  const w = state.bag.reduce((s, x) => s + (x.weight || 0) * x.qty, 0);
+  document.getElementById('load-text').textContent = `${w.toFixed(1)} / 165 фнт`;
+  document.getElementById('load-bar').style.width = Math.min(100, (w / 165) * 100) + '%';
+  const curAmmo = state.bag.find(x => x.id === state.selectedAmmoId) || state.bag.find(x => x.group === 'ammo');
+  document.getElementById('side-ammo').textContent = curAmmo ? `${curAmmo.name} ×${curAmmo.qty}` : 'Нет';
+}
+
+function renderSlots() {
+  const eq = state.bag.filter(x => x.equipped);
+  const rings = eq.filter(x => x.slot === 'ring');
+  const hands = eq.filter(x => x.slot === 'hand');
+  const map = {
+    armor: eq.find(x => x.slot === 'armor'),
+    hand1: hands[0],
+    hand2: hands[0]?.twoHand ? hands[0] : hands[1],
+    ring1: rings[0],
+    ring2: rings[1],
+    amulet: eq.find(x => x.slot === 'amulet'),
+    cloak: eq.find(x => x.slot === 'cloak'),
+    ammo: state.bag.find(x => x.id === state.selectedAmmoId && x.qty > 0) || eq.find(x => x.slot === 'ammo'),
+  };
+  const root = document.getElementById('worn-grid');
+  root.innerHTML = SLOTS.map(s => {
+    const item = map[s.key];
+    return `<button class="eq-slot ${item ? 'full' : ''} ${item && item.id === state.selectedId ? 'sel' : ''}"
+      onclick="${item ? `selectItem('${item.id}')` : ''}" ondblclick="${item ? `toggleEquip('${item.id}')` : ''}">
+      <span class="ico">${item ? item.icon : s.icon}</span>
+      <span class="meta"><small>${s.label}</small><b>${item ? item.name + (item.qty > 1 ? ` ×${item.qty}` : '') : 'Пусто'}</b></span>
+    </button>`;
+  }).join('');
+}
+
+function setFilter(f, btn) {
+  state.filter = f;
+  btn.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
+  btn.classList.add('on');
+  renderBag();
+}
+
+function renderBag() {
+  const q = document.getElementById('bag-search').value.trim().toLowerCase();
+  const visible = state.bag.filter(x => {
+    if (state.filter !== 'all' && x.group !== state.filter && !(state.filter === 'craft' && x.craftTag)) return false;
+    return !q || x.name.toLowerCase().includes(q);
+  });
+  const cells = Math.max(18, Math.ceil((visible.length + 1) / 6) * 6);
+  const grid = document.getElementById('bag-grid');
+  grid.innerHTML = visible.map(x => `
+    <button class="cell ${x.id === state.selectedId ? 'sel' : ''} ${x.equipped ? 'eq' : ''}"
+      draggable="true" title="${x.name}"
+      ondragstart="startDragBag(event, '${x.id}')"
+      onclick="selectItem('${x.id}')" ondblclick="toggleEquip('${x.id}')">
+      ${x.equipped ? '<i class="eq-dot" title="Надето"></i>' : ''}
+      ${x.attuned ? '<i class="att-dot" title="Настроено">✦</i>' : ''}
+      <span class="art">${x.icon}</span>
+      <span class="nm">${x.name}</span>
+      ${x.qty > 1 ? `<b class="qty">×${x.qty}</b>` : ''}
+    </button>`).join('') +
+    Array.from({ length: Math.max(0, cells - visible.length) }, () => '<span class="cell empty"></span>').join('');
+}
+
+function selectItem(id) { state.selectedId = id; renderSlots(); renderBag(); renderCard(); }
+
+function toggleEquip(id) {
+  const x = state.bag.find(i => i.id === id);
+  if (!x || !x.slot) return;
+  if (x.slot === 'ammo') { state.selectedAmmoId = x.id; renderAll(); log(`Выбран боеприпас: <b>${x.name}</b>.`); return; }
+  if (!x.equipped && x.slot === 'armor') state.bag.forEach(i => { if (i.slot === 'armor') i.equipped = false; });
+  x.equipped = !x.equipped;
+  renderAll();
+  log(`${x.equipped ? 'Надето' : 'Снято'}: <b>${x.name}</b>.`);
+}
+
+function toggleAttune(id) {
+  const x = state.bag.find(i => i.id === id);
+  if (!x) return;
+  if (!x.attuned && state.bag.filter(i => i.attuned).length >= 3) {
+    log(`<span style="color:#f0a8a0">Нельзя настроиться на <b>${x.name}</b>: уже занято 3 из 3 слотов настройки.</span>`);
+    return;
+  }
+  x.attuned = !x.attuned;
+  renderAll();
+  log(`${x.attuned ? 'Настроено' : 'Настройка снята'}: <b>${x.name}</b>.`);
+}
+
+function renderCard() {
+  const card = document.getElementById('item-card');
+  const x = state.bag.find(i => i.id === state.selectedId) || state.bag[0];
+  if (!x) { card.innerHTML = '<span class="muted">Выберите предмет в сумке.</span>'; return; }
+  const shopOpen = !document.getElementById('win-eco').classList.contains('hidden') && state.ecoMode === 'shop';
+  card.innerHTML = `
+    <div class="card-head">
+      <div class="card-art">${x.icon}</div>
+      <div><b>${x.name}${x.qty > 1 ? ` ×${x.qty}` : ''}</b><small>${x.kind}</small></div>
+    </div>
+    <p>${x.desc}</p>
+    <div class="card-tags">
+      ${!x.stack ? '<span class="tag">Не складывается</span>' : '<span class="tag ok">В стопке</span>'}
+      ${x.craftTag ? '<span class="tag sys">ремесло</span>' : ''}
+      ${x.attunement ? `<span class="tag att">${x.attuned ? '✦ Настроен' : 'Нужна настройка'}</span>` : ''}
+    </div>
+    <div class="card-acts">
+      ${x.slot ? `<button class="b sm primary" onclick="toggleEquip('${x.id}')">${x.slot === 'ammo' ? 'Выбрать для выстрела' : x.equipped ? 'Снять' : 'Надеть'}</button>` : ''}
+      ${x.attunement ? `<button class="b sm" onclick="toggleAttune('${x.id}')">${x.attuned ? 'Разорвать настройку' : 'Настроиться'}</button>` : ''}
+      ${shopOpen && x.payoutCp ? `<button class="b sm" onclick="sellItem('${x.id}')">Продать (+${moneyStr(x.payoutCp)})</button>` : ''}
+    </div>`;
+}
+
+/* ---------- Drag & Drop: Сумка <-> Лавка / Сундук / Портреты ---------- */
+function startDragBag(e, id) {
+  e.dataTransfer.setData('text/bag-item', id);
+  e.dataTransfer.effectAllowed = 'move';
+}
+function startDragEco(e, kind, id) {
+  e.dataTransfer.setData('text/eco-kind', kind);
+  e.dataTransfer.setData('text/eco-id', id);
+  e.dataTransfer.effectAllowed = 'copy';
+}
+function onBagOver(e) {
+  if (e.dataTransfer.types.includes('text/eco-id')) {
+    e.preventDefault();
+    document.getElementById('bag-grid').classList.add('drag-over');
+  }
+}
+function onBagDrop(e) {
+  e.preventDefault();
+  document.getElementById('bag-grid').classList.remove('drag-over');
+  const kind = e.dataTransfer.getData('text/eco-kind');
+  const id = e.dataTransfer.getData('text/eco-id');
+  if (kind === 'shop') buyItem(id);
+  if (kind === 'chest') takeChestItem(id);
+}
+
+function addItemToBag(src) {
+  if (src.stack) {
+    const existing = state.bag.find(x => x.name === src.name);
+    if (existing) { existing.qty += 1; return; }
+  }
+  state.bag.push({ ...src, id: 'b-' + Math.random().toString(36).slice(2, 7), qty: 1, equipped: false, attuned: false });
+}
+
+function buyItem(shopId) {
+  const offer = state.shop.find(s => s.id === shopId);
+  if (!offer || offer.qty <= 0) return;
+  if (totalCp() < offer.priceCp) { log(`<span style="color:#f0a8a0">Не хватает монет на <b>${offer.name}</b> (${moneyStr(offer.priceCp)}).</span>`); return; }
+  setTotalCp(totalCp() - offer.priceCp);
+  offer.qty -= 1;
+  addItemToBag(offer);
+  renderAll();
+  log(`Куплено перетаскиванием: <b>${offer.name}</b> за ${moneyStr(offer.priceCp)}.`);
+}
+
+function sellItem(bagId) {
+  const idx = state.bag.findIndex(x => x.id === bagId);
+  if (idx < 0) return;
+  const item = state.bag[idx];
+  const payout = item.payoutCp || 10;
+  setTotalCp(totalCp() + payout);
+  if (item.qty > 1) item.qty -= 1;
+  else state.bag.splice(idx, 1);
+  const existingOffer = state.shop.find(s => s.name === item.name);
+  if (existingOffer) existingOffer.qty += 1;
+  else state.shop.push({ ...item, id: 's-' + Date.now(), qty: 1, priceCp: payout * 2, payoutCp: payout });
+  renderAll();
+  log(`Продано в лавку: <b>${item.name}</b> (+${moneyStr(payout)}).`);
+}
+
+function takeChestItem(lootId) {
+  const idx = state.chest.loot.findIndex(l => l.id === lootId);
+  if (idx < 0) return;
+  const item = state.chest.loot[idx];
+  if (item.qty > 1) item.qty -= 1;
+  else state.chest.loot.splice(idx, 1);
+  addItemToBag(item);
+  renderAll();
+  log(`Взято из сундука: <b>${item.name}</b>.`);
+}
+
+function onShopOver(e) {
+  if (e.dataTransfer.types.includes('text/bag-item')) {
+    e.preventDefault();
+    e.currentTarget.classList.add('drag-over');
+  }
+}
+function onShopDrop(e) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag-over');
+  const id = e.dataTransfer.getData('text/bag-item');
+  if (id) sellItem(id);
+}
+
+/* ---------- Лавка и Запертый сундук ---------- */
+function switchEcoMode(m) {
+  state.ecoMode = m;
+  document.getElementById('eco-title').textContent = m === 'shop' ? 'Лавка «Наковальня Торина»' : state.chest.name;
+  renderEco(); renderCard();
+}
+
+function pickLock() {
+  const hasTools = state.bag.some(x => x.id === 'tools-thief' && x.qty > 0);
+  if (!hasTools) return;
+  const d20 = 1 + Math.floor(Math.random() * 20);
+  const total = d20 + 5;
+  const ok = total >= state.chest.dc;
+  const critFail = state.chest.houseRuleBreak && total <= state.chest.dc - 5;
+  if (ok) {
+    state.chest.locked = false;
+    state.chest.opened = true;
+    log(`<b>Взлом замка:</b> успех!${state.role === 'master' ? ` (бросок ${d20}+5=${total} ≥ СЛ ${state.chest.dc})` : ' Замок поддался.'}`);
+  } else {
+    log(`<span style="color:#f0a8a0"><b>Взлом замка:</b> неудача.${state.role === 'master' ? ` (${d20}+5=${total} &lt; СЛ ${state.chest.dc})` : ''}${critFail ? ' Сработала ловушка / сломалась отмычка (домашнее правило)!' : ''}</span>`);
+  }
+  renderEco();
+}
+
+function renderEco() {
+  const body = document.getElementById('eco-body');
+  if (state.ecoMode === 'shop') {
+    body.innerHTML = `
+      <div style="display:flex;justify-content:space-between;font-size:12.5px">
+        <span class="muted">Баланс Элариона</span><b style="color:var(--brass-hi)">${moneyStr(totalCp())}</b>
+      </div>
+      <div class="drop-zone" ondragover="onShopOver(event)" ondragleave="this.classList.remove('drag-over')" ondrop="onShopDrop(event)">
+        Перетащите предмет из сумки сюда, чтобы продать
+      </div>
+      ${state.shop.map(s => `
+        <div class="offer" draggable="${s.qty > 0}" ondragstart="startDragEco(event, 'shop', '${s.id}')">
+          <div class="art">${s.icon}</div>
+          <div><b>${s.name}</b><small>${s.qty ? `${s.qty} шт. · ${moneyStr(s.priceCp)}` : 'Закончился'}</small></div>
+          <button class="b sm" ${s.qty <= 0 || totalCp() < s.priceCp ? 'disabled' : ''} onclick="buyItem('${s.id}')">Купить</button>
+        </div>`).join('')}`;
+  } else {
+    const c = state.chest;
+    if (c.locked) {
+      body.innerHTML = `
+        <div class="lock-box">
+          <b>🔒 Сундук заперт</b>
+          <span class="muted" style="font-size:12px">Нужны воровские инструменты (отмычки) и проверка Ловкости с владением (+5).</span>
+          <div class="gm-only" style="display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--line);padding-top:6px">
+            <label class="lbl">СЛ замка (видит только мастер)<input class="f" type="number" value="${c.dc}" onchange="state.chest.dc=+this.value||15"></label>
+            <div style="font-size:11.5px;color:#f0a8a0">Ловушка: ${c.trap}</div>
+            <label style="font-size:11.5px;display:flex;gap:6px;align-items:center"><input type="checkbox" ${c.houseRuleBreak ? 'checked' : ''} onchange="state.chest.houseRuleBreak=this.checked"> Домашнее правило: поломка отмычки при провале ≥5</label>
+          </div>
+          <button class="b primary" onclick="pickLock()">🗝️ Вскрыть замок (Ловкость +5)</button>
+        </div>`;
+    } else if (!c.opened) {
+      body.innerHTML = `<button class="b primary" onclick="state.chest.opened=true;renderEco()">Открыть сундук</button>`;
+    } else {
+      body.innerHTML = `<div class="muted" style="font-size:12px">Перетащите добычу в сетку сумки:</div>` +
+        (c.loot.length ? c.loot.map(l => `
+          <div class="offer" draggable="true" ondragstart="startDragEco(event, 'chest', '${l.id}')">
+            <div class="art">${l.icon}</div>
+            <div><b>${l.name}</b><small>${l.qty} шт.</small></div>
+            <button class="b sm" onclick="takeChestItem('${l.id}')">Взять</button>
+          </div>`).join('') : '<span class="dim">Сундук пуст.</span>');
+    }
+  }
+}
+
+/* ---------- Действия + стрельба с выбором боеприпасов ---------- */
+function renderActions() {
+  const ammos = state.bag.filter(x => x.group === 'ammo' && x.qty > 0);
+  const cur = ammos.find(a => a.id === state.selectedAmmoId) || ammos[0];
+  if (cur) state.selectedAmmoId = cur.id;
+  document.getElementById('actions-list').innerHTML = `
+    <div class="act-row">
+      <div class="info">
+        <b>Длинный лук</b>
+        <small>+7 к попаданию · 1к8+4 колющий${cur?.bonusDmg ? ` · ${cur.bonusDmg}` : ''} · 150/600 фт</small>
+      </div>
+      <select class="f ammo-sel" onchange="state.selectedAmmoId=this.value;renderAll()">
+        ${ammos.length ? ammos.map(a => `<option value="${a.id}" ${a.id === state.selectedAmmoId ? 'selected' : ''}>${a.name} (${a.qty})${a.bonusDmg ? ' ' + a.bonusDmg : ''}</option>`).join('') : '<option value="">Нет стрел</option>'}
+      </select>
+      <button class="b primary" ${!cur ? 'disabled' : ''} onclick="shootBow()">Выстрел</button>
+    </div>
+    <div class="act-row">
+      <div class="info"><b>Кинжал</b><small>+7 к попаданию · 1к4+4 колющий · фехтовальное, лёгкое</small></div>
+      <button class="b" onclick="log('<b>Кинжал:</b> бросок атаки ${10+Math.floor(Math.random()*11)} (+7).')">Атака</button>
+    </div>`;
+}
+function shootBow() {
+  const cur = state.bag.find(x => x.id === state.selectedAmmoId);
+  if (!cur || cur.qty <= 0) return;
+  cur.qty -= 1;
+  if (cur.qty === 0) state.bag = state.bag.filter(x => x.id !== cur.id);
+  const hit = 1 + Math.floor(Math.random() * 20) + 7;
+  const dmg = 1 + Math.floor(Math.random() * 8) + 4;
+  log(`<b>Выстрел (${cur.name}):</b> попадание ${hit}, урон ${dmg}${cur.bonusDmg ? ` (${cur.bonusDmg})` : ''}. Осталось: ${cur.qty}.`);
+  renderAll();
+}
+
+/* ---------- Ремесло ---------- */
+function haveQty(itemId) { return state.bag.filter(x => x.id === itemId).reduce((s, x) => s + x.qty, 0); }
+function renderCraft() {
+  document.getElementById('recipe-list').innerHTML = state.recipes.map(r => `
+    <button class="rec-btn ${r.id === state.selectedRecipe ? 'on' : ''}" onclick="state.selectedRecipe='${r.id}';renderCraft()">
+      <b>${r.outIcon} ${r.name}</b>
+      <small>${r.toolName} · ${r.time} · СЛ ${r.dc}</small>
+    </button>`).join('');
+  const r = state.recipes.find(x => x.id === state.selectedRecipe) || state.recipes[0];
+  const hasTool = haveQty(r.toolId) > 0;
+  const missingMat = r.mats.some(m => haveQty(m.id) < m.qty);
+  const lowMoney = totalCp() < r.costCp;
+  const canCraft = hasTool && !missingMat && !lowMoney;
+  document.getElementById('craft-detail').innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px">
+      <span style="font-size:24px">${r.outIcon}</span>
+      <div><b>${r.name}</b><div class="muted" style="font-size:12px">Время: ${r.time} · Проверка: ${r.ability} СЛ ${r.dc}</div></div>
+    </div>
+    <div>
+      <div class="ing-row"><span>Инструмент: ${r.toolName}</span><span class="tag ${hasTool ? 'ok' : 'no'}">${hasTool ? 'Есть' : 'Нет'}</span></div>
+      ${r.costCp ? `<div class="ing-row"><span>Сырьё (SRD 5.2.1)</span><span class="tag ${!lowMoney ? 'ok' : 'no'}">${moneyStr(r.costCp)}</span></div>` : ''}
+      ${r.mats.map(m => { const have = haveQty(m.id); return `<div class="ing-row"><span>${m.name}</span><span class="tag ${have >= m.qty ? 'ok' : 'no'}">${have} / ${m.qty}</span></div>`; }).join('')}
+    </div>
+    <button class="b primary" ${!canCraft ? 'disabled' : ''} onclick="craftNow('${r.id}')">Создать (бросок СЛ ${r.dc})</button>`;
+}
+
+function craftNow(id) {
+  const r = state.recipes.find(x => x.id === id);
+  if (!r) return;
+  setTotalCp(totalCp() - r.costCp);
+  r.mats.forEach(m => {
+    const item = state.bag.find(x => x.id === m.id);
+    if (item) item.qty = Math.max(0, item.qty - m.qty);
+  });
+  state.bag = state.bag.filter(x => x.qty > 0);
+  const d20 = 1 + Math.floor(Math.random() * 20);
+  const total = d20 + 6;
+  if (total >= r.dc) {
+    const existing = state.bag.find(x => x.name === r.output);
+    if (existing) existing.qty += r.outQty;
+    else state.bag.push({ id: 'c-' + Date.now(), name: r.output, icon: r.outIcon, kind: 'Боеприпасы', qty: r.outQty, stack: true, group: 'ammo', slot: 'ammo', bonusDmg: '+1d6 огнём', weight: 0.05, payoutCp: 400, desc: 'Изготовлено в ремесле.' });
+    log(`<b>Ремесло (${r.name}):</b> успех (${d20}+6=${total} ≥ СЛ ${r.dc})! Создано и добавлено в сумку.`);
+  } else {
+    log(`<span style="color:#f0a8a0"><b>Ремесло (${r.name}):</b> провал (${d20}+6=${total} &lt; СЛ ${r.dc}). Материалы потрачены.</span>`);
+  }
+  renderAll();
+}
+
+/* ---------- Портреты в Игроках и Отряде (drop предмета = передача) ---------- */
+function renderPartyAndPlayers() {
+  document.getElementById('players-list').innerHTML = state.party.map(p => `
+    <div class="p-row" ondragover="onHeroDropOver(event)" ondragleave="this.classList.remove('drag-over')" ondrop="onHeroDrop(event, '${p.name}')">
+      <div class="p-ava" style="background:${p.color}">${p.name[0]}</div>
+      <div style="flex:1;min-width:0"><b style="font-size:12.5px">${p.player}</b> <span class="muted" style="font-size:12px">[${p.name}]</span></div>
+    </div>`).join('');
+  document.getElementById('party-tbody').innerHTML = state.party.map(p => `
+    <tr class="party-row" ondragover="onHeroDropOver(event)" ondragleave="this.classList.remove('drag-over')" ondrop="onHeroDrop(event, '${p.name}')">
+      <td><div style="display:flex;align-items:center;gap:7px"><div class="p-ava" style="background:${p.color}">${p.name[0]}</div><b>${p.name}</b></div></td>
+      <td>${p.hp}</td><td><b>${p.ac}</b></td>
+      <td>${p.cond.map(c => `<span class="tag">${c}</span>`).join(' ') || '<span class="dim">—</span>'}</td>
+    </tr>`).join('');
+}
+function onHeroDropOver(e) {
+  if (e.dataTransfer.types.includes('text/bag-item')) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+}
+function onHeroDrop(e, heroName) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag-over');
+  const id = e.dataTransfer.getData('text/bag-item');
+  const idx = state.bag.findIndex(x => x.id === id);
+  if (idx < 0) return;
+  const item = state.bag[idx];
+  if (heroName === 'Эларион') return;
+  if (item.qty > 1) item.qty -= 1; else state.bag.splice(idx, 1);
+  renderAll();
+  log(`Передано перетаскиванием на портрет: <b>${item.name}</b> → <b>${heroName}</b>.`);
+}
+
+/* ---------- Модальные окна (Добыча и Конструктор ремесла) ---------- */
+function openModal(id) { document.getElementById(id).classList.remove('hidden'); if (id === 'modal-loot') renderLootRows(); }
+function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+function addLootRow() {
+  const name = document.getElementById('loot-item-input').value.trim();
+  const qty = Math.max(1, +document.getElementById('loot-qty').value || 1);
+  const sel = document.getElementById('loot-target');
+  if (!name) return;
+  state.pendingLoot.push({ name, qty, target: sel.value, label: sel.options[sel.selectedIndex].text });
+  renderLootRows();
+}
+function renderLootRows() {
+  document.getElementById('loot-rows').innerHTML = state.pendingLoot.map((l, i) => `
+    <div class="ing-row"><span><b>${l.name}</b> ×${l.qty} <span class="muted">→ ${l.label}</span></span>
+      <button class="b sm ghost" onclick="state.pendingLoot.splice(${i},1);renderLootRows()">Убрать</button></div>`).join('');
+}
+function finishCombatLoot() {
+  state.pendingLoot.forEach(l => {
+    if (l.target === 'chest') {
+      state.chest.loot.push({ id: 'l-' + Date.now() + Math.random(), name: l.name, icon: '🎁', kind: 'Добыча', qty: l.qty, stack: true, group: 'other', weight: 0.5, desc: 'Добыча после боя.' });
+    } else if (l.target === 'hero') {
+      for (let i = 0; i < l.qty; i++) addItemToBag({ name: l.name, icon: '🔥', kind: 'Боеприпасы', stack: true, group: 'ammo', slot: 'ammo', bonusDmg: '+1d6 огнём', weight: 0.05, payoutCp: 400, desc: 'Выдано в награду за бой.' });
+    }
+  });
+  log(`<b>Бой завершён:</b> начислен опыт и выдана добыча (${state.pendingLoot.length} поз.).`);
+  state.pendingLoot = [];
+  closeModal('modal-loot');
+  renderAll();
+}
+function saveForgeRecipe() {
+  const name = document.getElementById('fg-name').value.trim() || 'Новый рецепт';
+  const out = document.getElementById('fg-out').value.trim() || name;
+  const qty = +document.getElementById('fg-qty').value || 1;
+  const dc = +document.getElementById('fg-dc').value || 12;
+  const time = document.getElementById('fg-time').value.trim() || '1 час';
+  const costCp = +document.getElementById('fg-cost').value || 0;
+  const id = 'rec-' + Date.now();
+  state.recipes.push({
+    id, name: `${name} ×${qty}`, output: out, outIcon: '☠️', outQty: qty,
+    toolId: 'tools-fletcher', toolName: 'Инструменты плотника', time, dc, ability: 'Ловкость', costCp,
+    mats: [{ id: 'mat-shaft', name: 'Древко', qty: 5 }, { id: 'mat-tip', name: 'Наконечник', qty: 5 }]
+  });
+  state.selectedRecipe = id;
+  closeModal('modal-forge');
+  switchTab('inventory', document.querySelectorAll('.tabs button')[1]);
+  switchInvSub('craft');
+  renderAll();
+  log(`Мастер добавил рецепт: <b>${name} ×${qty}</b>.`);
+}
+
+/* ---------- Переключение вкладок и перетаскивание окон ---------- */
+function switchTab(id, btn) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+  ['actions', 'inventory', 'skills', 'spells'].forEach(t => document.getElementById('tab-' + t).classList.toggle('hidden', t !== id));
+}
+function switchInvSub(sub) {
+  state.invSub = sub;
+  document.getElementById('sub-bag-btn').classList.toggle('on', sub === 'bag');
+  document.getElementById('sub-craft-btn').classList.toggle('on', sub === 'craft');
+  document.getElementById('inv-sub-bag').classList.toggle('hidden', sub !== 'bag');
+  document.getElementById('inv-sub-craft').classList.toggle('hidden', sub !== 'craft');
+}
+function dragWin(e, id) {
+  if (e.target.closest('button')) return;
+  const w = document.getElementById(id);
+  const r = w.getBoundingClientRect();
+  const dx = e.clientX - r.left, dy = e.clientY - r.top;
+  w.style.right = 'auto'; w.style.bottom = 'auto';
+  const move = ev => { w.style.left = Math.max(0, ev.clientX - dx) + 'px'; w.style.top = Math.max(44, ev.clientY - dy) + 'px'; };
+  const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+  window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+}
+
+function renderAll() {
+  renderDeathSaves();
+  renderSideChips();
+  renderWallet();
+  calcDerived();
+  renderSlots();
+  renderBag();
+  renderCard();
+  renderActions();
+  renderCraft();
+  renderEco();
+  renderPartyAndPlayers();
+}
+renderAll();
+log('Макет готов: попробуйте перетащить товары из <b>Лавки</b> в <b>Сумку</b>, предмет из <b>Сумки</b> на <b>портрет героя</b> или в <b>Лавку</b>, а также выстрелить из лука.');
+</script>
+</body>
+</html>

@@ -13,7 +13,8 @@ mod requests;
 mod summons;
 mod traps;
 
-pub(crate) use battle::{BattleChanges, walking_speed};
+pub(crate) use battle::BattleChanges;
+pub(crate) use battle::flight::move_speed;
 pub(crate) use economy::{EconomyWorld, META_ECONOMY, merchant_shop};
 pub(crate) use heroes::HeroWorld;
 pub(crate) use inventory::InventoryWorld;
@@ -276,6 +277,20 @@ impl TokenHpExt for rustforge_protocol::Token {
 /// Обработчик одного вызова: ссылка на ядро.
 pub(crate) struct Ctx<'h> {
     pub(crate) host: &'h dyn Host,
+    /// Решено ли уже, сорвут ли заклинание этого вызова.
+    pub(crate) counter: std::cell::Cell<battle::Counter>,
+    /// Кого спросить о заклинании, которое пришлось приостановить.
+    pub(crate) interrupted: std::cell::RefCell<Vec<rustforge_system_api::CombatWait>>,
+}
+
+impl<'h> Ctx<'h> {
+    pub(crate) fn new(host: &'h dyn Host) -> Self {
+        Self {
+            host,
+            counter: Default::default(),
+            interrupted: Default::default(),
+        }
+    }
 }
 
 impl Ctx<'_> {

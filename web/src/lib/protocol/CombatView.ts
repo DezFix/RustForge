@@ -18,4 +18,8 @@ order: Array<Combatant>,
  * Что осталось на ход у текущего участника (мастеру — всегда, игрокам —
  * у героев и своих токенов).
  */
-resources: Array<TurnResource>, };
+resources: Array<TurnResource>, 
+/**
+ * Кто-то решает, использовать ли реакцию: ход пока не идёт дальше.
+ */
+waiting: boolean, };

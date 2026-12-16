@@ -54,8 +54,8 @@ pub(super) fn sync_budgets(w: &World, edits: &mut Changes) {
                 circle: 0,
             });
         }
-        let before = walking_speed(w, old);
-        let after = walking_speed(w, t);
+        let before = super::flight::move_speed(w, old);
+        let after = super::flight::move_speed(w, t);
         let c = edits.combat.get_or_insert_with(|| combat.clone());
         if let Some(budget) = c.budgets.get_mut(&t.id) {
             if gained && !budget.iter().any(|r| r.id == "haste") {
@@ -103,32 +103,44 @@ fn condition(id: &str) -> &str {
     }
 }
 
-pub(super) fn managed(id: &str) -> bool {
+/// Эффекты заклинаний, которые мастер может наложить сам на время.
+pub(super) fn grantable(id: &str) -> bool {
     matches!(
         id,
-        "darkvision"
-            | "stoneskin"
-            | "protection-from-poison"
-            | "blur"
-            | "see-invisibility"
-            | "mage-hand"
-            | "divine-favor"
-            | "mirror-image-1"
-            | "mirror-image-2"
-            | "mirror-image-3"
-            | "hunters-mark"
-            | "hex"
-            | "bless"
+        "bless"
             | "bane"
             | "shield-of-faith"
             | "haste"
+            | "slow"
             | "longstrider"
             | "barkskin"
-            | "heroism"
-            | "power-word-stop"
-            | "slow"
-            | "haste-fatigue"
+            | "stoneskin"
+            | "blur"
+            | "darkvision"
+            | "see-invisibility"
+            | "protection-from-poison"
+            | "divine-favor"
     )
+}
+
+/// Запись о повторном спасброске в конце хода.
+fn repeated(w: &World, t: &Token, roll: Option<i32>, dc: u8, ok: bool, n: u32) -> ChatEntry {
+    let audience = if w.player_sees(&t.id) {
+        Audience::Public
+    } else {
+        Audience::Master
+    };
+    let text = format!(
+        "{} · повторный спасбросок {} против СЛ {dc} · {}",
+        t.name,
+        roll.map_or_else(|| "автопровал".into(), |v| v.to_string()),
+        if ok {
+            "эффект снят"
+        } else {
+            "провал"
+        }
+    );
+    entry(w, MASTER_ID, audience, ChatBody::Text { text }, n)
 }
 
 impl Ctx<'_> {
@@ -178,6 +190,9 @@ impl Ctx<'_> {
                 && row < t.row + i32::from(t.size)
         }) {
             return Err("Для телепортации нужна свободная клетка.".into());
+        }
+        if self.countered(&w, actor, &caster, spell)? {
+            return Ok(());
         }
         let mut edits = Changes::default();
         let t = edits.token(&w, w.find_token(source).ok_or(NO_TOKEN)?);
@@ -290,11 +305,6 @@ impl Ctx<'_> {
                 *count += 1;
                 continue;
             }
-            if id == "hold-person"
-                && monster(t).is_some_and(|m| !m.kind.to_lowercase().contains("гуманоид"))
-            {
-                return Err("Нужен гуманоид.".into());
-            }
             let reach = if n > 0 && id == "chain-lightning" {
                 30
             } else {
@@ -303,6 +313,13 @@ impl Ctx<'_> {
                     .ok_or("Не задана дистанция.")?
             };
             let to = center(grid, t);
+            // Высота считается от заклинателя; цепь и облака — от точки на карте.
+            if area.is_none()
+                && n == 0
+                && super::flight::height_gap(grid, &caster, t) > f32::from(reach)
+            {
+                return Err(format!("{} слишком высоко.", t.name));
+            }
             let d = if (area.is_none() && matches!(grid.kind, rustforge_protocol::GridKind::Square))
                 || id == "slow"
             {
@@ -475,7 +492,9 @@ impl Ctx<'_> {
                         "hold-person" | "hold-monster" | "slow" | "sleep" => Some(Ability::Wis),
                         _ => None,
                     };
-                    let saved = if let Some(a) = save_ability {
+                    let saved = if !kinds::reaches(&w, &mut notes, &t, sp) {
+                        true
+                    } else if let Some(a) = save_ability {
                         save(&mut w, &t, a, stats.dc)?.0
                     } else {
                         false
@@ -558,7 +577,16 @@ impl Ctx<'_> {
         if let Some((si, _)) = w.find_token(source) {
             super::zones::auras(&w, &mut edits, si);
         }
-        self.commit_battle(&mut w, edits, &records, None)
+        self.commit_battle(&mut w, edits, &records, None)?;
+        if id == "command" {
+            // Вне боя следующего хода не будет: приказ исполняется сразу.
+            for target in ids {
+                if !w.combat.as_ref().is_some_and(|c| c.in_order(target)) {
+                    self.obey(&mut w, target)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn spell_turn(
@@ -578,7 +606,28 @@ impl Ctx<'_> {
                     .effects
                     .retain(|e| e.condition != "haste-fatigue" || e.until_round > round + 1);
             }
+            if has(&t, super::flight::DISENGAGED) {
+                edits
+                    .token(w, pos)
+                    .effects
+                    .retain(|e| e.condition != super::flight::DISENGAGED);
+            }
+            if has(&t, command::OBEYS) {
+                edits
+                    .token(w, pos)
+                    .effects
+                    .retain(|e| e.condition != command::OBEYS);
+            }
             for e in &t.effects {
+                if let Some((ability, dc)) = super::ability::repeat_save(e) {
+                    let (ok, n) = save(w, &t, ability, dc)?;
+                    if ok {
+                        edits.token(w, pos).effects.retain(|eff| eff != e);
+                    }
+                    let record = repeated(w, &t, n, dc, ok, records.len() as u32);
+                    records.push(record);
+                    continue;
+                }
                 let Some(caster) = e.source.as_deref().and_then(|s| w.token(s)) else {
                     continue;
                 };
@@ -606,30 +655,8 @@ impl Ctx<'_> {
                 {
                     active.condition = "unconscious".into();
                 }
-                let audience = if w.player_sees(&t.id) {
-                    Audience::Public
-                } else {
-                    Audience::Master
-                };
-                records.push(entry(
-                    w,
-                    MASTER_ID,
-                    audience,
-                    ChatBody::Text {
-                        text: format!(
-                            "{} · повторный спасбросок {} против СЛ {} · {}",
-                            t.name,
-                            n.unwrap_or_default(),
-                            stats.dc,
-                            if ok {
-                                "эффект снят"
-                            } else {
-                                "провал"
-                            }
-                        ),
-                    },
-                    records.len() as u32,
-                ));
+                let record = repeated(w, &t, n, stats.dc, ok, records.len() as u32);
+                records.push(record);
             }
         }
         super::zones::turn_changed(w, &mut edits, &mut records, ended, started)?;
@@ -637,12 +664,16 @@ impl Ctx<'_> {
             self.cross_fields(w, id, &[], true)?;
         }
         if let Some(pos) = started.and_then(|t| w.find_token(t)) {
-            let token = &w.scenes[pos.0].tokens[pos.1];
-            if token.effects.iter().any(|e| e.condition == "shield") {
-                edits
-                    .token(w, pos)
-                    .effects
-                    .retain(|e| e.condition != "shield");
+            let token = w.scenes[pos.0].tokens[pos.1].clone();
+            // «Щит» и «Уклонение» держатся до начала своего хода.
+            let over = ["shield", "dodging"];
+            if has_any(&token, &over) {
+                let t = edits.token(w, pos);
+                t.effects.retain(|e| !over.contains(&e.condition.as_str()));
+                t.conditions.retain(|c| !over.contains(&c.as_str()));
+            }
+            if has(&token, "burning") && token.hp().is_some_and(|hp| hp.current > 0) {
+                burn(w, &mut edits, &mut records, pos, &token)?;
             }
             let temp = token
                 .effects
@@ -666,6 +697,43 @@ impl Ctx<'_> {
         if !edits.tokens.is_empty() || !records.is_empty() {
             self.commit_battle(w, edits, &records, None)?;
         }
+        if let Some(id) = started {
+            self.obey(w, id)?;
+        }
         Ok(())
     }
+}
+
+/// Горение (SRD 5.2.1): 1d4 урона огнём в начале хода горящего.
+fn burn(
+    w: &mut World,
+    edits: &mut Changes,
+    records: &mut Vec<ChatEntry>,
+    pos: (usize, usize),
+    t: &Token,
+) -> R {
+    let roll = Formula::parse("1d4")?.roll(&mut w.rng).total as u16;
+    let fire = adjust_damage(w, t, roll, "огн");
+    let audience = if w.player_sees(&t.id) {
+        Audience::Public
+    } else {
+        Audience::Master
+    };
+    let text = format!("{} горит · {fire} урона", t.name);
+    records.push(entry(
+        w,
+        MASTER_ID,
+        audience,
+        ChatBody::Text { text },
+        records.len() as u32,
+    ));
+    if fire > 0 {
+        let mut notes = vec![];
+        edits.apply_hp(w, pos, HpChange::Damage(fire), false, &mut notes)?;
+        for mut note in notes {
+            note.id = w.next_chat.saturating_add(records.len() as u32);
+            records.push(note);
+        }
+    }
+    Ok(())
 }

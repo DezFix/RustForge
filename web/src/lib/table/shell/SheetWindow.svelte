@@ -3,6 +3,8 @@
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
   import { effectName, remainingTime, shownEffects } from '../battle'
+  import { payoutFor, shopOf } from '../../economy/data'
+  import { money } from '../../economy/money'
   import type { Character } from '../../hero/character'
   import { HeroActions } from '../../hero/heroes'
   import LevelUp from '../../hero/LevelUp.svelte'
@@ -41,8 +43,30 @@
     if (beast && !form) link.send({type:'wikiOpen',id:'monster/'+beast})
   })
   const focus = $derived(table.tokens.find(t => t.character === c.id && t.concentration))
-  const activeEffects = $derived([...new Set(table.tokens.filter(t => t.character === c.id)
-    .flatMap(t => shownEffects(t).filter(e => !e.condition.startsWith("image:") && effectName(e.condition) !== t.concentration?.spell).map(e => effectName(e.condition) + " · " + remainingTime(e.untilRound, table.combat?.round))))])
+  /** Состояния и эффекты с токена чипами: у состояния на срок — сколько осталось. */
+  const marks = $derived.by(() => {
+    const out = new Map<string, { name: string; left: string; drop?: () => void }>()
+    for (const t of table.tokens.filter((t) => t.character === c.id)) {
+      for (const id of t.conditions) {
+        out.set(id, { name: effectName(id), left: '', drop: () => link.send({ type: 'setCondition', id: t.id, condition: id, on: false }) })
+      }
+      for (const e of shownEffects(t)) {
+        if (e.condition.startsWith('image:') || effectName(e.condition) === t.concentration?.spell) continue
+        out.set(e.condition, { ...out.get(e.condition), name: effectName(e.condition), left: remainingTime(e.untilRound, table.combat?.round) })
+      }
+    }
+    return [...out.entries()]
+  })
+  /** Рядом открыта лавка — в карточке предмета появляется «Продать». */
+  const shopToken = $derived(play.ui.windows.list.some((w) => w.kind === 'economy' && !w.min) && play.ui.selected?.kind === 'token'
+    ? table.tokens.find((t) => t.id === play.ui.selected?.id) : undefined)
+  function itemActs(row: { id: string }) {
+    const token = shopToken
+    const item = c.sheet.inventory.find((i) => i.id === row.id)
+    const payout = item && payoutFor(shopOf(token), item.item)
+    if (!token || payout == null) return []
+    return [{ label: `Продать · ${money(payout)}`, run: () => link.send({ type: 'economy', action: { kind: 'sell', token: token.id, hero: c.id, item: row.id } }) }]
+  }
   const readOnly = $derived(!isMaster && c.masterControlled)
   const nextXp = $derived(srd.meta.xp[c.sheet.level])
   // По SRD хватает опыта; домашнее правило мира требует ещё и долгого отдыха.
@@ -58,11 +82,28 @@
   })
 </script>
 
+{#snippet status()}
+  {#if focus?.concentration || marks.length}
+    <div class="chips marks" aria-label="Состояния и концентрация">
+      {#if focus?.concentration}
+        {@const token = focus.id}
+        <span class="chip on" title="Концентрация · осталось {remainingTime(focus.concentration.untilRound, table.combat?.round)}">◉ {findSpell(focus.concentration.spell)?.name ?? focus.concentration.spell}
+          {#if !readOnly}<button class="x" title="Завершить концентрацию" aria-label="Завершить концентрацию"
+            onclick={() => link.send({ type: 'battle', action: { kind: 'endConcentration', token } })}>×</button>{/if}</span>
+      {/if}
+      {#each marks as [id, m] (id)}
+        <span class="chip" title={m.left ? `Осталось ${m.left}` : undefined}>{m.name}{#if m.left}<small>{m.left}</small>{/if}
+          {#if isMaster && m.drop}<button class="x" title="Снять состояние" aria-label="Снять: {m.name}" onclick={m.drop}>×</button>{/if}</span>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 <div class="sw">
   {#if dnd}
   <div class="bar">
     {#if !c.draft && !readOnly}
-      <button class="b sm gold" onclick={() => (levelUp = true)} title={!isMaster && !levelReady && nextXp !== undefined && c.sheet.xp >= nextXp ? 'Доступно после долгого отдыха' : 'Повышение уровня'} disabled={c.sheet.level >= 20 || (!isMaster && !levelReady)}>
+      <button class="b sm primary" onclick={() => (levelUp = true)} title={!isMaster && !levelReady && nextXp !== undefined && c.sheet.xp >= nextXp ? 'Доступно после долгого отдыха' : 'Повышение уровня'} disabled={c.sheet.level >= 20 || (!isMaster && !levelReady)}>
         <Icon name="star" size={14} />{levelReady ? 'Прокачать' : 'Уровень'}
       </button>
       <button class="b sm" onclick={() => (resting = true)} disabled={c.derived.hp === 0 || table.inCombat}>Отдых</button>
@@ -74,7 +115,7 @@
       <button class="b sm primary" onclick={() => link.send({ type: 'approveCharacter', id: c.id })}>Подтвердить героя</button>
     {:else if isMaster && c.owner && !c.draft}
       <button class="b sm" onclick={() => link.send({ type: 'setCharacterControl', id: c.id, masterControlled: !c.masterControlled })}>
-        {c.masterControlled ? 'Вернуть игроку' : 'Взять управление'}
+        {c.masterControlled ? 'Выйти и вернуть игроку' : 'Вселиться'}
       </button>
     {:else if c.masterControlled}
       <span class="tag">Героем управляет мастер</span>
@@ -82,15 +123,7 @@
   </div>
   {/if}
   <div class="main">
-    {#if focus?.concentration}
-      {@const token = focus.id}
-      <div class="active-effects">◉ Концентрация · {focus.concentration.spell} · {remainingTime(focus.concentration.untilRound, table.combat?.round)}
-        {#if !readOnly}<button class="b sm ghost" onclick={() => link.send({ type: 'battle', action: { kind: 'endConcentration', token } })}>Завершить</button>{/if}
-      </div>
-    {/if}
-    {#if activeEffects.length}
-      <div class="active-effects">{activeEffects.join(' · ')}</div>
-    {/if}
+    {#if transformed && beast && (focus?.concentration || marks.length)}<div class="active-effects">{@render status()}</div>{/if}
     {#if c.sheet.granted?.length}
       <div class="active-effects" title="Дар мастера: одно применение без ячейки, потом заклинание пропадает">Дар мастера:
         {#each c.sheet.granted as id (id)}
@@ -105,13 +138,16 @@
         <strong>{form?.meta.title ?? 'Форма зверя'}</strong> · временные хиты {token.resources.hp?.temp ?? 0}
         <button class="b sm" onclick={() => table.wikiTarget='monster/'+beast}>Характеристики формы</button>
         {#each form?.use.token?.attacks ?? [] as attack}
-          {#if attack.damage && attack.bonus != null}
-            <button class="b sm" disabled={readOnly} onclick={() => table.attackPick={source:token.id,attack:{kind:'monster',id:attack.name}}}>{attack.name} · {attack.damage}</button>
+          {#if attack.auto || (attack.damage && attack.bonus != null)}
+            <button class="b sm" disabled={readOnly} onclick={() => {
+              if (attack.auto && attack.area) table.areaTemplate = { area: attack.area, label: attack.name, ability: { source: token.id, name: attack.name } }
+              else table.attackPick = { source: token.id, attack: { kind: 'monster', id: attack.name } }
+            }}>{attack.name} · {attack.damage ?? attack.save}</button>
           {/if}
         {/each}
       </div>
     {:else if sheets}
-      <SystemSheet record={c as unknown as SheetRecord} {sheets} {link} {acts} {readOnly} {isMaster} heroes={table.heroes} onAct={(a) => play.act(c.id, a)} />
+      <SystemSheet record={c as unknown as SheetRecord} {sheets} {link} {acts} {readOnly} {isMaster} heroes={table.heroes} onAct={(a) => play.act(c.id, a)} {itemActs} {status} />
     {:else}
       <p class="none">Система мира не прислала разметку листа.</p>
     {/if}
@@ -128,7 +164,10 @@
   .sp { flex: 1; }
   .none { padding: 16px; color: var(--dim); }
   .main { flex: 1; min-height: 0; position: relative; overflow: auto; }
+  .marks { margin: 2px 0; }
+  .marks .chip { cursor: default; color: var(--text); }
+  .marks small { color: var(--muted); font-size: 11px; }
   .gift { margin-left: 6px; color: var(--brass); }
-  .gift .x { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0 2px; }
-  .gift .x:hover { color: var(--ember, #e0763a); }
+  .x { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0 2px; }
+  .x:hover { color: var(--ember, #e0763a); }
 </style>

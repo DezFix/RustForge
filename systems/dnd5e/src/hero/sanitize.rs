@@ -171,6 +171,7 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     new.level = prev.level.clamp(1, super::MAX_LEVEL);
     new.hp_rolls = prev.hp_rolls.clone();
     new.rolled = prev.rolled.clone();
+    new.level_hp = prev.level_hp.filter(|_| new.class == prev.class);
 
     new.name = cut(&new.name, MAX_NAME);
     if !is_color(&new.color) {

@@ -67,8 +67,52 @@ export function drawPiece(ctx: BoardCtx, root: Container, t: Pick<Token, 'size' 
   return { r, cell, plate }
 }
 
+/** Аура: круг от края токена; щелчки сквозь неё проходят. */
+function drawAura(ctx: BoardCtx, root: Container, t: Token) {
+  if (!t.aura) return
+  const cell = ctx.cell()
+  const radius = (t.size / 2 + t.aura.feet / Math.max(1, ctx.feet())) * cell
+  const g = new Graphics()
+  g.eventMode = 'none'
+  g.circle(0, 0, radius).fill({ color: t.aura.color, alpha: 0.13 })
+  // Своего пунктира у Pixi нет: короткие дуги через одну.
+  const n = Math.max(24, Math.round((radius * Math.PI) / 9))
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2
+    g.moveTo(Math.cos(a) * radius, Math.sin(a) * radius).arc(0, 0, radius, a, a + (Math.PI / n) * 1.15)
+  }
+  g.stroke({ width: 2, color: t.aura.color, alpha: 0.9 })
+  root.addChildAt(g, 0)
+}
+
+/** Куда смотрит токен: клин у края фишки. */
+function drawFacing(root: Container, r: number, degrees: number) {
+  const k = Math.max(6, r * 0.26)
+  const g = new Graphics().poly([0, -r - k * 1.5, k, -r - 1, -k, -r - 1]).fill({ color: ACCENT }).stroke({ width: 1.5, color: 0x000000, alpha: 0.7 })
+  g.eventMode = 'none'
+  g.rotation = (degrees * Math.PI) / 180
+  root.addChild(g)
+}
+
+/** «▲ 30 фт» — высота над полом, видна всем, кто видит токен. */
+function drawHeight(root: Container, r: number, cell: number, feet: number) {
+  const tag = new Container({ eventMode: 'none' })
+  const text = new Text({
+    text: `▲ ${feet} фт`,
+    style: { fontFamily: SANS, fontSize: Math.max(11, cell * 0.2), fontWeight: '600', fill: 0xd9ecff },
+  })
+  text.anchor.set(0.5)
+  const w = text.width + 12
+  const h = text.height + 4
+  tag.addChild(new Graphics().roundRect(-w / 2, -h / 2, w, h, h / 2).fill({ color: 0x16202c, alpha: 0.94 }).stroke({ width: 1.5, color: 0x7fb2e5 }), text)
+  tag.position.set(r * 0.75, -r * 0.95)
+  root.addChild(tag)
+}
+
 export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenLook, art: Promise<Texture | null> | null) {
   const { r, cell } = drawPiece(ctx, root, t, look, art)
+  drawAura(ctx, root, t)
+  if (t.facing !== undefined) drawFacing(root, r, t.facing)
   if (shopOf(t)) {
     const coin = new Graphics()
       .circle(0, 0, r * 0.34).fill(0x342612)
@@ -124,6 +168,7 @@ export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenL
     badge.position.set(0, r * 0.8)
     root.addChild(badge)
   }
+  if (t.elevation) drawHeight(root, r, cell, t.elevation)
   if (look.targeted) {
     // Прицел: четыре уголка снаружи фишки.
     const tg = new Graphics()

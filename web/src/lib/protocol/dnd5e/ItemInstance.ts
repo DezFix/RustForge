@@ -8,4 +8,8 @@ export type ItemInstance = { template: ItemTemplate, description: string, charge
 /**
  * Заклинание, вписанное в свиток (id SRD).
  */
-spell?: string, };
+spell?: string, 
+/**
+ * Каким обычным оружием является это магическое (id SRD).
+ */
+base?: string, };

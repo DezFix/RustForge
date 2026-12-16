@@ -49,12 +49,12 @@
     <div class="ask" role="dialog" aria-label={tr(input.label, scope.lang)}>
       <span class="l">{tr(input.label, scope.lang)}</span>
       {#if input.kind === 'number'}
-        <input type="number" min="1" max={max} bind:value onkeydown={(e) => e.key === 'Enter' && ok()} />
+        <input class="f" type="number" min="1" max={max} bind:value onkeydown={(e) => e.key === 'Enter' && ok()} />
       {:else if input.kind === 'text'}
-        <input type="text" maxlength="64" bind:value onkeydown={(e) => e.key === 'Enter' && ok()} />
+        <input class="f" type="text" maxlength="64" bind:value onkeydown={(e) => e.key === 'Enter' && ok()} />
       {:else}
-        {#if input.options !== 'heroes'}<input type="search" placeholder="Поиск…" bind:value={filter} />{/if}
-        <select bind:value size={Math.min(8, Math.max(2, options.length))}>
+        {#if input.options !== 'heroes'}<input class="f" type="search" placeholder="Поиск…" bind:value={filter} />{/if}
+        <select class="f" bind:value size={Math.min(8, Math.max(2, options.length))}>
           {#each options as o (o.id)}<option value={o.id}>{o.name}{o.hint ? ` · ${o.hint}` : ''}</option>{/each}
         </select>
         {#if !options.length}<span class="l">Выбирать не из чего.</span>{/if}
@@ -72,5 +72,5 @@
   .ask { flex-basis: 100%; order: 10; display: flex; flex-direction: column; gap: 4px; padding: 8px; margin-top: 4px; background: #0006; border: 1px solid var(--line); border-radius: 5px; }
   .l { font-size: 12px; color: var(--muted); }
   .row { display: flex; gap: 4px; justify-content: flex-end; }
-  input, select { width: 100%; font: 13px var(--sans); background: #0008; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 3px 5px; }
+  select { height: auto; padding: 3px 5px; background-image: none; }
 </style>

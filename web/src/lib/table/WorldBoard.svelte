@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isVideo } from './media/media'
   import Icon from '../ui/Icon.svelte'
   import RestDialog from '../hero/RestDialog.svelte'
   import type { Scene } from '../protocol/Scene'
@@ -98,7 +99,8 @@
   <div class="layout" class:edit={editing && isMaster}>
     <div class="canvas">
       <div class="map" style:--ratio={scene.map ? scene.map.width / scene.map.height : 1.6}>
-        {#if image}<img class="map-image" src={image} alt="" draggable="false" />{/if}
+        {#if image && scene.map && isVideo(scene.map.asset)}<video class="map-image" src={image} autoplay loop muted playsinline></video>
+        {:else if image}<img class="map-image" src={image} alt="" draggable="false" />{/if}
         {#if editing && isMaster && placing}<button class="place" aria-label="Поставить точку на карте" onclick={addPoint}></button>{/if}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           {#each config?.routes ?? [] as route (route.id)}
@@ -144,12 +146,12 @@
           <p class="encounter">{world.encounter.entry.name} · {world.encounter.region}</p>
           <small>d100 = {world.encounter.roll} · результат {world.encounter.entryRoll}</small>
           <div class="actions">
-            <button class="b gold" disabled={!canAct || !world.encounter.entry.tactical} onclick={() => send({ kind: 'resolveEncounter', scene: scene.id, open: true })}>Открыть сцену встречи</button>
+            <button class="b primary" disabled={!canAct || !world.encounter.entry.tactical} onclick={() => send({ kind: 'resolveEncounter', scene: scene.id, open: true })}>Открыть сцену встречи</button>
             <button class="b" disabled={!canAct} onclick={() => send({ kind: 'resolveEncounter', scene: scene.id, open: false })}>Завершить встречу на карте</button>
           </div>
         {:else if pending && isMaster}
           <div class="actions">
-            <button class="b gold" disabled={!canAct} onclick={() => send({ kind: 'resume', scene: scene.id })}>{pending.job.kind === 'rest' ? 'Продолжить отдых' : 'Продолжить путь'}</button>
+            <button class="b primary" disabled={!canAct} onclick={() => send({ kind: 'resume', scene: scene.id })}>{pending.job.kind === 'rest' ? 'Продолжить отдых' : 'Продолжить путь'}</button>
             <button class="b" disabled={!canAct} onclick={() => send({ kind: 'cancel', scene: scene.id })}>{pending.job.kind === 'rest' ? 'Прервать отдых' : 'Вернуться к началу пути'}</button>
           </div>
         {:else if !blocked}

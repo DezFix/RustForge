@@ -117,7 +117,7 @@
       <button type="button" class="b cy grow" class:on={calibrating} onclick={onCalibrate} title="Обведите на карте одну клетку">
         <Icon name="grid" size={16} />{calibrating ? 'Обведите клетку…' : 'Калибровать'}
       </button>
-      <button class="b gold" disabled={!dirty}>Применить</button>
+      <button class="b primary" disabled={!dirty}>Применить</button>
     </div>
     {#if calibrating}<p class="hint">Растяните рамку ровно по одной клетке карты — размер и смещение сетки подстроятся.</p>{/if}
   </form>
@@ -164,13 +164,11 @@
   .unit span { color: var(--muted); }
   .row { display: flex; gap: 8px; }
   .grow { flex: 1; }
-  .b.on { box-shadow: 0 0 0 1px #000, 0 0 14px rgba(102, 198, 221, .5); }
-  .hint { font: italic 13px var(--serif); color: #9fe6f7; margin: 8px 0 0; }
+  .hint { margin: 8px 0 0; }
   .chk { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
   .chk input { accent-color: var(--accent); width: 15px; height: 15px; }
   .slider { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
   .fogrow { margin-top: 8px; }
   .times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
   .times .b { height: 28px; padding: 0 4px; font-size: 11.5px; }
-  .times .b.on { box-shadow: 0 0 0 1px #000, 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
 </style>

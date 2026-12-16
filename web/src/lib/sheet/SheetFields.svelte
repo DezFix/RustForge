@@ -163,6 +163,19 @@
         </span>
       </div>
     {/if}
+  {:else if w.kind === 'marks'}
+    {#if when(w.when, scope)}
+      {@const got = num(w.path)}
+      <div class="r">
+        <span class="n">{t(w.label)}</span>
+        <span class="pips {w.tone}">
+          {#each Array.from({ length: w.max }, (_, i) => i) as i (i)}
+            <button class="pip" class:f={i < got} disabled={locked || (w.master && !ctx.isMaster)} aria-label={`${t(w.label)}: ${i + 1}`} aria-pressed={i < got}
+              onclick={() => edit?.(w.path, i < got ? i : i + 1)}></button>
+          {/each}
+        </span>
+      </div>
+    {/if}
   {:else if w.kind === 'buttons'}
     {@const list = shown(w.buttons, scope)}
     {#if list.length}
@@ -288,16 +301,18 @@
   h5 { margin: 12px 0 4px; font: 600 12px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; display: flex; justify-content: space-between; gap: 8px; }
   h5 small { color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 400; }
   .txt { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; font-size: 12px; color: var(--muted); }
-  textarea { width: 100%; resize: vertical; font: 14px var(--serif); background: #0006; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+  textarea { width: 100%; resize: vertical; font: 13px var(--sans); background: #0006; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
   .pips { display: flex; gap: 3px; flex-wrap: wrap; }
   .pip { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--accent); background: transparent; padding: 0; cursor: pointer; }
   .pip.f { background: var(--accent); }
   .pip:disabled { cursor: default; }
+  .good .pip { border-color: #6fbf5a; } .good .pip.f { background: #6fbf5a; }
+  .bad .pip { border-color: #c9473b; } .bad .pip.f { background: #c9473b; }
   .btns { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0 4px; }
   .item { margin: 0 0 6px 12px; padding: 4px 8px 6px; border-left: 3px solid var(--accent); background: #ffffff08; }
-  .sub { color: var(--muted); font-size: 12px; font-style: italic; }
+  .sub { color: var(--muted); font-size: 12px; }
   .dim { color: var(--muted); font-size: 12.5px; }
-  .long { padding: 4px 2px 6px; font: 14px/1.5 var(--serif); border-bottom: 1px solid #ffffff12; }
+  .long { padding: 4px 2px 6px; font: 13px/1.5 var(--sans); border-bottom: 1px solid #ffffff12; }
   .long small { display: block; font: 11px var(--sans); color: var(--muted); text-transform: uppercase; }
   .compact { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 3px; }
   .sk { display: flex; align-items: center; gap: 6px; background: #ffffff08; border: 1px solid transparent; border-radius: 4px; color: var(--text); padding: 3px 6px; text-align: left; font: inherit; cursor: pointer; }

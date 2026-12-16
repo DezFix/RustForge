@@ -80,7 +80,8 @@ fn marked(t: &Token, z: &Active) -> bool {
 pub(super) fn inside(w: &World, si: usize, area: &PlacedArea, t: &Token) -> bool {
     let grid = &w.scenes[si].scene.grid;
     let px = grid.size as f32 / grid.feet.max(1) as f32;
-    includes(area, px, center(grid, t))
+    // Область стоит на земле: выше её размера воздух чист.
+    t.elevation <= area.feet && includes(area, px, center(grid, t))
 }
 
 /// Спасбросок одного существа от зоны: урон, состояние, отметка хода.
@@ -126,7 +127,9 @@ pub(super) fn resolve(
     target.effects.push(TimedEffect {
         condition: MARK.into(),
         source: Some(z.caster.clone()),
-        until_round: round.saturating_add(1),
+        // Снимает отметку смена хода. Срок — с запасом: у последнего в раунде
+        // новый раунд начинается раньше, чем обработан конец его хода.
+        until_round: round.saturating_add(2),
         drops_temp_hp: false,
         spell: None,
         circle: 0,

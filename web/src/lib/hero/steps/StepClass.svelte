@@ -107,7 +107,7 @@
 
 <style>
   .sel { max-width: 340px; }
-  .feats { margin: 0; display: grid; grid-template-columns: 260px 1fr; gap: 6px 16px; font: 14.5px/1.5 var(--serif); }
+  .feats { margin: 0; display: grid; grid-template-columns: 260px 1fr; gap: 6px 16px; font: 13.5px/1.5 var(--sans); }
   dt { color: var(--brass-hi); }
   dd { margin: 0; }
   @media (max-width: 760px) { .feats { grid-template-columns: 1fr; } dd { margin-bottom: 6px; } }

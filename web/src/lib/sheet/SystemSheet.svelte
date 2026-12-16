@@ -3,6 +3,7 @@
      полей знает только она, здесь лишь чтение по путям и её же намерения.
      Щелчок по значению с броском шлёт бросок системе. -->
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import Medallion from '../hero/Medallion.svelte'
   import type { Portrait } from '../protocol/Portrait'
   import type { SheetCell } from '../protocol/SheetCell'
@@ -11,10 +12,10 @@
   import type { TableLink } from '../table/state.svelte'
   import ActionList from './ActionList.svelte'
   import SheetFields from './SheetFields.svelte'
-  import { BAG_MIME, ITEM_MIME, readBag } from '../table/shell/catalog'
+  import { BAG_MIME, ITEM_MIME, TRADE_MIME, giveBag, readBag, readTrade } from '../table/shell/catalog'
   import { fill, get, render, set, toAct, tr, when, type Scope, type SheetAct, type SheetCtx } from './layout'
 
-  let { record, sheets, link, readOnly = false, isMaster = false, heroes = [], acts: given, onAct }: {
+  let { record, sheets, link, readOnly = false, isMaster = false, heroes = [], acts: given, onAct, itemActs, status }: {
     /** Запись персонажа целиком (поля ядра и данные системы). */
     record: { id: string; name: string; img?: string | null } & Record<string, unknown>
     sheets: SystemSheets
@@ -26,6 +27,10 @@
     /** Действия, если система присылает их отдельно от записи. */
     acts?: SheetAct[]
     onAct?: (a: SheetAct) => void
+    /** Кнопки карточки предмета от стола. */
+    itemActs?: SheetCtx['itemActs']
+    /** Состояния с токена: под именем в колонке листа. */
+    status?: Snippet
   } = $props()
 
   const layout = $derived(sheets.actor!)
@@ -41,7 +46,7 @@
   const portrait = $derived(layout.header.portrait ? get(record, layout.header.portrait) : record.img)
   const ctx = $derived<SheetCtx>({
     link, actor: record.id, readOnly, isMaster, heroes: heroes.filter((h) => h.id !== record.id),
-    layout, item: sheets.item, acts, onAct,
+    layout, item: sheets.item, acts, onAct, itemActs,
   })
 
   const t = (text: string) => tr(text, sheets.lang)
@@ -57,7 +62,7 @@
   /** Предмет из каталога брошен на лист: система получает свой шаблон `drop`. */
   let taking = $state(false)
   const takes = (e: DragEvent) => !readOnly && ((layout.drop !== undefined && !!e.dataTransfer?.types.includes(ITEM_MIME))
-    || !!e.dataTransfer?.types.includes(BAG_MIME))
+    || !!e.dataTransfer?.types.includes(BAG_MIME) || !!e.dataTransfer?.types.includes(TRADE_MIME))
   function over(e: DragEvent) {
     if (!takes(e)) return
     e.preventDefault()
@@ -70,8 +75,14 @@
     if (bag) {
       // Предмет из сумки другого героя — передать этому.
       e.preventDefault()
-      if (bag.actor !== record.id && bag.give !== undefined)
-        link.send(fill(bag.give, { record: null, row: bag.row, lang: {}, vars: { actor: bag.actor, to: record.id } }) as Intent)
+      void giveBag(bag, record.id, link)
+      return
+    }
+    const trade = readTrade(e)
+    if (trade && !readOnly) {
+      // Товар лавки или вещь из сундука — купить или взять этому герою.
+      e.preventDefault()
+      link.send(fill(trade, { ...scope, vars: { to: record.id } }) as Intent)
       return
     }
     const item = e.dataTransfer?.getData(ITEM_MIME)
@@ -113,6 +124,7 @@
       <h1>{record.name || 'Безымянный'}</h1>
       {#if layout.header.subtitle}<div class="sub">{r(layout.header.subtitle)}</div>{/if}
       <SheetFields fields={layout.side ?? []} {scope} {data} {ctx} edit={layout.edit ? edit : undefined} />
+      {@render status?.()}
       {@render stats(layout.header.stats)}
     </aside>
   {:else}
@@ -122,6 +134,7 @@
         <h1>{record.name || 'Безымянный'}</h1>
         {#if layout.header.subtitle}<div class="sub">{r(layout.header.subtitle)}</div>{/if}
         {@render stats(layout.header.stats)}
+        {@render status?.()}
       </div>
     </header>
   {/if}

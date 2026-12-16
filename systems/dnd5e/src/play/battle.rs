@@ -2,11 +2,16 @@
 //! сервер проверяет цели, делает броски и сохраняет результат.
 
 use std::collections::HashSet;
+mod ability;
+mod command;
 mod fields;
+pub(crate) mod flight;
 mod hand;
 mod illusions;
+mod kinds;
 mod locks;
 mod reaction;
+pub(crate) use reaction::{Counter, Resume, provoked};
 mod recipe;
 mod spell_targets;
 mod walls;
@@ -36,8 +41,12 @@ pub(crate) struct AttackRule {
     bonus: i32,
     damage: String,
     kind: String,
+    /// Добавочный урон другого вида: «плюс 7 (2d6) урона Ядом».
+    extra: Vec<(String, String)>,
     ranged: bool,
     range: Option<(u16, u16)>,
+    /// Магическое оружие, которое учитывает тип цели.
+    arm: Option<&'static crate::arms::Arm>,
 }
 
 impl Ctx<'_> {
@@ -56,9 +65,7 @@ impl Ctx<'_> {
                 drop(inner);
                 return run();
             };
-            if let Some(wait) = &combat.waiting
-                && inner.chat.iter().any(|e| e.id == wait.entry)
-            {
+            if let Some(wait) = inner.awaiting() {
                 return Err(wait.reason.clone());
             }
             // Герой тратит ресурсы хода, даже когда за него действует мастер;
@@ -154,7 +161,11 @@ impl Ctx<'_> {
             crate::casting::ACTION
         };
         combat.spend(actor == MASTER_ID, token, resource, 1)?;
-        combat.grant(token, crate::casting::MOVEMENT, walking_speed(&inner, &t));
+        combat.grant(
+            token,
+            crate::casting::MOVEMENT,
+            flight::move_speed(&inner, &t),
+        );
         let edits = Changes {
             combat: Some(combat),
             ..Default::default()
@@ -198,15 +209,7 @@ impl Ctx<'_> {
             return Err("Цель не спит от «Сна».".into());
         }
         let grid = inner.scenes[si].scene.grid.clone();
-        let px = grid.size as f32 / grid.feet.max(1) as f32;
-        let (from, to) = (center(&grid, &t), center(&grid, &goal));
-        // Соседняя клетка (с запасом на диагональ и крупные токены).
-        let reach = 5.0
-            + f32::from(grid.feet as u16) * 0.5
-            + (f32::from(t.size.max(1) as u16) + f32::from(goal.size.max(1) as u16) - 2.0)
-                * f32::from(grid.feet as u16)
-                * 0.5;
-        if geo::dist(from, to) > reach * px {
+        if !within(&grid, &t, &goal, 5) {
             return Err("Чтобы растолкать, нужно стоять рядом (5 фт).".into());
         }
         let mut edits = Changes::default();
@@ -263,7 +266,12 @@ impl Ctx<'_> {
             .tokens
             .iter()
             .find(|t| t.id == source)
-            .is_some_and(|t| t.character.is_some());
+            .is_some_and(|t| {
+                t.character.is_some()
+                    || t.system
+                        .get::<crate::summons::Summon>(crate::summons::SUMMON)
+                        .is_some()
+            });
         let npc = target.is_some_and(|id| inner.token(id).is_some_and(|t| t.character.is_none()));
         let active = inner.combat.is_none();
         drop(inner);
@@ -274,6 +282,50 @@ impl Ctx<'_> {
 
     fn battle_action(&self, actor: &str, action: BattleAction, requested: Option<u8>) -> R {
         match action {
+            BattleAction::Attack {
+                source,
+                target,
+                attack: AttackChoice::Monster(name),
+            } => {
+                let cost = self.creature_cost(&source);
+                self.with_cost(actor, Some(&source), cost, || {
+                    let save = {
+                        let w = self.lock();
+                        w.token(&source)
+                            .is_some_and(|t| ability::save_rule(&w, t, &name).is_some())
+                    };
+                    if save {
+                        let aim = ability::Aim::Target(&target);
+                        self.creature_ability(actor, &source, &name, aim)
+                    } else {
+                        let attack = AttackChoice::Monster(name);
+                        self.strike(actor, &source, &target, attack, None, None)
+                    }
+                })?;
+                if cost == crate::casting::ACTION {
+                    self.open_multiattack(&source);
+                }
+                Ok(())
+            }
+            BattleAction::Ability {
+                source,
+                name,
+                placement,
+                preview,
+            } => {
+                let aim = ability::Aim::Area { placement, preview };
+                if preview.is_some() {
+                    return self.creature_ability(actor, &source, &name, aim);
+                }
+                let cost = self.creature_cost(&source);
+                self.with_cost(actor, Some(&source), cost, || {
+                    self.creature_ability(actor, &source, &name, aim)
+                })?;
+                if cost == crate::casting::ACTION {
+                    self.open_multiattack(&source);
+                }
+                Ok(())
+            }
             BattleAction::Attack {
                 source,
                 target,
@@ -305,8 +357,12 @@ impl Ctx<'_> {
                     self.strike(actor, &source, &target, attack, requested, None)
                 })
             }
+            BattleAction::Declare { source, spell } if actor == MASTER_ID => {
+                self.declare(actor, &source, &spell)
+            }
             BattleAction::ApplyHit { entry } => self.apply_strike(actor, entry),
             BattleAction::Dash { token } => self.dash(actor, &token),
+            BattleAction::Disengage { token } => self.disengage(actor, &token),
             BattleAction::Area {
                 source,
                 spell,
@@ -342,13 +398,16 @@ impl Ctx<'_> {
                 condition,
                 rounds,
             } if actor == MASTER_ID => {
-                if !(rounds == 0 && spell_targets::managed(&condition))
-                    && !crate::articles::condition_ids().any(|c| c == condition)
-                    && !matches!(
-                        condition.as_str(),
-                        "shield" | "half-cover" | "three-quarters-cover"
-                    )
-                {
+                // Снять можно любой эффект, кроме образов и превращений:
+                // их держит заклинание.
+                let known = if rounds == 0 {
+                    !condition.starts_with("image:") && !condition.starts_with("polymorph:")
+                } else {
+                    is_state(&condition)
+                        || condition == "shield"
+                        || spell_targets::grantable(&condition)
+                };
+                if !known {
                     return Err("Неизвестный эффект.".into());
                 }
                 let mut inner = self.lock();
@@ -457,21 +516,9 @@ impl Ctx<'_> {
         let grid = sd.scene.grid.clone();
         let from = center(&grid, &caster);
         let to = center(&grid, &t);
-        let distance = |point: geo::Pt| {
-            let (x, y) = ((point.0 - from.0).abs(), (point.1 - from.1).abs());
-            let units = if matches!(
-                grid.kind,
-                rustforge_protocol::GridKind::Square | rustforge_protocol::GridKind::None
-            ) {
-                x.max(y)
-            } else {
-                x.hypot(y)
-            };
-            units * grid.feet as f32 / grid.size as f32
-        };
         if rule
             .range
-            .is_some_and(|(_, max)| distance(to) > f32::from(max) + 0.01)
+            .is_some_and(|(_, max)| !within(&grid, &caster, &t, max))
         {
             return Err("Цель вне досягаемости этой атаки.".into());
         }
@@ -540,7 +587,7 @@ impl Ctx<'_> {
                 let point = center(&grid, goal);
                 if rule
                     .range
-                    .is_some_and(|(_, max)| distance(point) > f32::from(max) + 0.01)
+                    .is_some_and(|(_, max)| !within(&grid, &caster, goal, max))
                     || geo::blocked(from, point, &segs(&sd.walls, |b| b.sight || b.movement))
                 {
                     return Err("Одна из целей недоступна.".into());
@@ -563,6 +610,7 @@ impl Ctx<'_> {
         }
         let mut visuals = Vec::new();
         let mut heroes_hit = HashSet::new();
+        let own_kind = kinds::creature_type(&inner, &caster);
         for (_, t) in targets {
             if rays == 1
                 && t.character
@@ -591,25 +639,34 @@ impl Ctx<'_> {
                 }
             }
             let ac = inner.armor(&t);
-            let near = geo::dist(from, to) <= grid.size as f32 * 1.45;
-            let (adv, dis) = attack_edges(&caster, &t, near, rule.ranged);
+            let foe = kinds::creature_type(&inner, &t);
+            // «Булава крушения»: против конструкта бонус +3 вместо +1.
+            let smiting = if rule.arm.is_some_and(|a| a.id == "mace-of-smiting")
+                && foe == Some(crate::creature::CreatureType::Construct)
+            {
+                2
+            } else {
+                0
+            };
+            let near = within(&grid, &caster, &t, 5);
+            let (adv, dis) = attack_edges(&caster, own_kind, &t, near, rule.ranged);
             let special_sight = monster(&caster).is_some_and(|m| {
                 let senses = m.senses.to_lowercase();
                 ["слепое зрение", "истинное зрение"].iter().any(|sense| {
                     senses
                         .split_once(sense)
                         .and_then(|(_, rest)| range_in(rest))
-                        .is_some_and(|(feet, _)| distance(to) <= f32::from(feet))
+                        .is_some_and(|(feet, _)| within(&grid, &caster, &t, feet))
                 })
             });
             let dis = dis
                 || (has(&t, "blur") && !special_sight)
                 || rule
                     .range
-                    .is_some_and(|(normal, _)| distance(to) > f32::from(normal) + 0.01);
+                    .is_some_and(|(normal, _)| !within(&grid, &caster, &t, normal));
             let roll = roll_d20(
                 &mut inner,
-                rule.bonus - exhaustion(&caster),
+                rule.bonus + smiting - exhaustion(&caster),
                 adv,
                 dis,
                 &caster,
@@ -659,7 +716,7 @@ impl Ctx<'_> {
             let acid_miss = !hit && !duplicate && spell.is_some_and(|s| s.id == "acid-arrow");
             let mut damage = if hit || acid_miss {
                 let formula = Formula::parse(&rule.damage)?;
-                let base = formula.roll(&mut inner.rng).total;
+                let base = formula.roll(&mut inner.rng).total + smiting;
                 let extra = if critical {
                     dice_total(&formula.roll(&mut inner.rng))
                 } else {
@@ -684,7 +741,23 @@ impl Ctx<'_> {
                 Audience::Master
             };
             let mut reports = Vec::new();
+            let mut drained = 0;
             if hit && let Some(amount) = &mut damage {
+                let bane = rule.arm.map_or_else(Vec::new, |arm| {
+                    kinds::arm_damage(arm, foe, natural, rule.ranged, &rule.kind)
+                });
+                for (formula, kind) in rule.extra.iter().chain(&bane) {
+                    let formula = Formula::parse(formula)?;
+                    let mut extra = formula.roll(&mut inner.rng).total;
+                    if critical {
+                        extra += dice_total(&formula.roll(&mut inner.rng));
+                    }
+                    let dealt = adjust_damage(&inner, &t, extra.max(0) as u16, kind);
+                    if rule.arm.is_some_and(|a| a.id == "sword-of-life-stealing") {
+                        drained += dealt;
+                    }
+                    *amount = amount.saturating_add(dealt);
+                }
                 if favor && rule.name != "Безоружный удар" {
                     let extra = Formula::parse(if critical { "2d4" } else { "1d4" })?
                         .roll(&mut inner.rng)
@@ -724,12 +797,16 @@ impl Ctx<'_> {
                     }
                 }
             }
-            let pending = public
+            let asked = public
                 && hit
                 && rays == 1
                 && t.id != source
-                && !matches!(spell.map(|s| s.id.as_str()), Some("vampiric-touch"))
-                && reaction::can_shield(&inner, &t);
+                && !matches!(spell.map(|s| s.id.as_str()), Some("vampiric-touch"));
+            let shield = asked && reaction::can_shield(&inner, &t);
+            let dodge = asked
+                && damage.is_some_and(|n| n > 0)
+                && reaction::can_dodge(&inner, si, &t, &caster);
+            let pending = shield || dodge;
             let applied = !pending && damage.is_some() && t.hp().is_some_and(|hp| hp.max > 0);
             if let Some(amount) = damage.filter(|amount| applied && *amount > 0) {
                 let pos = inner
@@ -742,6 +819,40 @@ impl Ctx<'_> {
                     critical,
                     &mut reports,
                 )?;
+            }
+            if applied
+                && hit
+                && let Some(arm) = rule.arm
+            {
+                kinds::arm_after(
+                    &mut inner,
+                    &mut edits,
+                    &mut reports,
+                    arm,
+                    &caster,
+                    &t,
+                    natural,
+                    &audience,
+                )?;
+            }
+            // «Меч похищения жизни»: временные хиты, равные этому урону.
+            if drained > 0
+                && let Some(pos) = inner.find_token(source)
+                && edits
+                    .token(&inner, pos)
+                    .hp()
+                    .is_some_and(|hp| hp.temp < drained)
+            {
+                edits.apply_hp(
+                    &mut inner,
+                    pos,
+                    HpChange::SetTemp(drained),
+                    false,
+                    &mut reports,
+                )?;
+            }
+            if hit && !rule.ranged {
+                kinds::aura_blinds(&mut inner, &mut edits, &mut reports, &caster, &t, &audience)?;
             }
             if spell.is_some_and(|s| s.id == "vampiric-touch")
                 && let Some(n) = damage.filter(|n| *n >= 2)
@@ -783,12 +894,8 @@ impl Ctx<'_> {
                 records.len() as u32,
             );
             if pending && let Some(c) = &inner.combat {
-                reaction::ask(&mut entry, &c.id);
-                edits.combat.get_or_insert_with(|| c.clone()).waiting =
-                    Some(rustforge_system_api::CombatWait {
-                        entry: entry.id,
-                        reason: "Сначала цель решает, использовать ли реакцию.".into(),
-                    });
+                let wait = reaction::ask(&mut entry, &t, &caster.name, shield, dodge);
+                edits.combat.get_or_insert_with(|| c.clone()).waiting = Some(wait);
             }
             records.push(entry);
             for mut report in reports {
@@ -882,12 +989,17 @@ impl Ctx<'_> {
         entry: &ChatEntry,
         button: &str,
         tokens: &[String],
-    ) -> R {
+    ) -> R<Option<Resume>> {
+        if button.starts_with("react-") {
+            return self.react_button(actor, entry.id, button);
+        }
+        self.card_button(actor, entry, button, tokens)
+            .map(|()| None)
+    }
+
+    fn card_button(&self, actor: &str, entry: &ChatEntry, button: &str, tokens: &[String]) -> R {
         if button.starts_with("study:") || button.starts_with("dispel:") {
             return self.image_button(actor, entry, button, tokens);
-        }
-        if button.starts_with("react-") {
-            return self.respond_shield(actor, entry.id, button);
         }
         if button.starts_with("spell-") {
             if actor != MASTER_ID {
@@ -1057,27 +1169,13 @@ impl Ctx<'_> {
         {
             return Err("Неверное положение шаблона.".into());
         }
-        if rule.range == 0 {
-            let direction = (area.tx - area.x, area.ty - area.y);
-            let length = direction.0.hypot(direction.1);
-            if !length.is_finite() || length < f32::EPSILON {
-                return Err("Укажите направление заклинания.".into());
-            }
-            area.x = from.0;
-            area.y = from.1;
-            let scale = grid.size as f32 / length;
-            area.tx = from.0 + direction.0 * scale;
-            area.ty = from.1 + direction.1 * scale;
-            // Куб «исходит от вас»: примыкает к заклинателю в выбранную сторону.
-            if rule.shape == rustforge_protocol::wiki::AreaShape::Cube {
-                let px = grid.size as f32 / grid.feet.max(1) as f32;
-                let reach = f32::from(rule.feet) * px / 2.0
-                    + grid.size as f32 * f32::from(caster.size.max(1)) / 2.0;
-                area.x = from.0 + direction.0 / length * reach;
-                area.y = from.1 + direction.1 / length * reach;
-            }
+        let own = rule.range == 0;
+        if own {
+            ability::aim_from(&grid, &caster, &mut area, rule.shape, rule.feet)?;
         }
-        if area.x < 0.0 || area.y < 0.0 || area.x > width || area.y > height {
+        // Центр куба «от себя» может оказаться за краем карты или за стеной:
+        // заклинание исходит от самого заклинателя.
+        if !own && (area.x < 0.0 || area.y < 0.0 || area.x > width || area.y > height) {
             return Err("Шаблон должен быть на карте.".into());
         }
         let px = grid.size as f32 / grid.feet.max(1) as f32;
@@ -1147,7 +1245,8 @@ impl Ctx<'_> {
             spell.name.clone()
         };
         let walls = segs(&inner.scenes[si].walls, |b| b.sight);
-        if geo::blocked(from, (area.x, area.y), &walls) {
+        let origin = if own { from } else { (area.x, area.y) };
+        if geo::blocked(from, origin, &walls) {
             return Err("Место закрыто стеной.".into());
         }
         let scene_id = inner.scenes[si].scene.id.clone();
@@ -1166,8 +1265,12 @@ impl Ctx<'_> {
                     return None;
                 }
                 let q = center(&grid, t);
+                // Волна от заклинателя не достаёт до тех, кто высоко над ним.
+                if own && flight::height_gap(&grid, &caster, t) > f32::from(area.feet) {
+                    return None;
+                }
                 if !includes(&area, px, q)
-                    || geo::blocked((area.x, area.y), q, &walls)
+                    || geo::blocked(origin, q, &walls)
                     || t.character
                         .as_ref()
                         .is_some_and(|id| !hero_ids.insert(id.clone()))
@@ -1292,7 +1395,8 @@ impl Ctx<'_> {
                 continue;
             }
             let ability = spell.save.ok_or("У заклинания нет спасброска.")?;
-            let (pass, roll) = save(&mut inner, &target, ability, dc)?;
+            let (pass, roll) =
+                kinds::spell_save(&mut inner, &caster, &target, ability, dc, spell_id)?;
             let damage: u16 = rolled
                 .iter()
                 .map(|&(base, kind)| {
@@ -1309,7 +1413,7 @@ impl Ctx<'_> {
             let line = format!(
                 "{} {} против СЛ {dc}, {}{}",
                 target.name,
-                roll.map_or_else(|| "автопровал".into(), |r| r.to_string()),
+                kinds::rolled(pass, roll),
                 if pass { "успех" } else { "провал" },
                 if !rolled.is_empty() {
                     format!(" · {damage} урона")
@@ -1598,8 +1702,19 @@ impl Ctx<'_> {
                 t.set_hp(Some(hp));
             }
         }
+        let mut falls = Vec::new();
+        flight::settle(inner, &mut edits, &mut falls)?;
+        let joined;
+        let records = if falls.is_empty() {
+            records
+        } else {
+            flight::number(inner, records.len(), &mut falls);
+            joined = [records, &falls[..]].concat();
+            &joined[..]
+        };
         spell_targets::sync_budgets(inner, &mut edits);
         walls::sweep(inner, &mut edits);
+        kinds::sweep_turned(inner, &mut edits);
         super::summons::sweep(inner, &mut edits);
         self.commit_changes(inner, edits, records, updated, false)
     }
@@ -1754,6 +1869,15 @@ impl BattleChanges for Changes {
                 hero.sheet.hp.death_failures =
                     (hero.sheet.hp.death_failures + if critical { 2 } else { 1 }).min(3);
             }
+            // Урон, оставшийся после падения до 0, не меньше максимума хитов — смерть на месте.
+            if let HpChange::Damage(amount) = change
+                && hp.current == 0
+                && hp.max > 0
+                && u32::from(amount)
+                    >= u32::from(old_hp.temp) + u32::from(old_hp.current) + u32::from(hp.max)
+            {
+                hero.sheet.hp.death_failures = 3;
+            }
             hero.sheet.hp.current = Some(hp.current);
             hero.sheet.hp.temp =
                 if beast_form(&token).is_some() && !matches!(change, HpChange::SetTemp(_)) {
@@ -1827,6 +1951,7 @@ impl BattleChanges for Changes {
             self.token(inner, pos)
                 .effects
                 .retain(|e| !spell_targets::from_sleep(inner, e));
+            kinds::shaken_by_damage(inner, self, pos, reports)?;
         }
         let status = self.token(inner, pos).health.clone();
         if status != token.health
@@ -1928,6 +2053,9 @@ impl BattleWorld for World {
         {
             return Err("Токен не может действовать в этом состоянии.".into());
         }
+        if has(t, command::OBEYS) {
+            return Err(format!("{} исполняет «Приказ» до конца хода.", t.name));
+        }
         Ok((si, t.clone()))
     }
 
@@ -1938,6 +2066,12 @@ impl BattleWorld for World {
             .or_else(|| self.npc(t).map(|n| i32::from(n.ac)))
             .or_else(|| monster(t).map(|m| i32::from(m.ac)))
             .unwrap_or(10);
+        // Дух дракона: КЗ 14 + круг ячейки.
+        let base = t
+            .system
+            .get::<crate::summons::Summon>(crate::summons::SUMMON)
+            .filter(|s| s.spell == "summon-dragon")
+            .map_or(base, |s| 14 + i32::from(s.circle));
         let base = beast_form(t).map_or(base, |m| i32::from(m.ac));
         let base = if has(t, "barkskin") {
             base.max(17)
@@ -1991,7 +2125,9 @@ impl BattleWorld for World {
                         a.damage.clone()
                     },
                     kind: a.damage_type.clone(),
+                    extra: Vec::new(),
                     ranged: a.ranged,
+                    arm: a.arm.as_deref().and_then(crate::arms::arm),
                     range: if a.ranged {
                         a.note
                             .split_once("дист. ")
@@ -2023,6 +2159,8 @@ impl BattleWorld for World {
                     bonus: i32::from(bonus),
                     damage,
                     kind: crate::casting::damage_type(&sp.id).into(),
+                    extra: Vec::new(),
+                    arm: None,
                     ranged: !melee,
                     range: if melee {
                         Some((5, 5))
@@ -2044,6 +2182,8 @@ impl BattleWorld for World {
                         bonus: i32::from(a.bonus),
                         damage: a.damage,
                         kind: damage_kind(&a.kind.to_lowercase()).into(),
+                        extra: Vec::new(),
+                        arm: None,
                         ranged: a.range > 5,
                         range: Some(if a.range > 5 {
                             (a.range, a.range)
@@ -2066,15 +2206,34 @@ impl BattleWorld for World {
                     .as_ref()
                     .and_then(|m| m.attacks.iter().find(|a| a.name == name))
                     .ok_or("Нет такой атаки.")?;
-                let text = monster(caster)
-                    .and_then(|m| m.actions.iter().find(|a| a.name == name))
-                    .map(|a| a.text.to_lowercase())
-                    .unwrap_or_default();
+                let source = ability::action(caster, &name).map_or("", |a| a.text.as_str());
+                let text = source.to_lowercase();
+                // «Бонус атаки заклинателя», «плюс круг ячейки»: числа призывателя.
+                let lord = source
+                    .contains(crate::abilities::CASTER_ATTACK)
+                    .then(|| ability::summoner(self, caster))
+                    .flatten();
+                let mut parts = crate::abilities::damage(source).into_iter();
+                let kind = match parts.next() {
+                    Some((_, kind)) if !damage_kind(&kind).is_empty() => damage_kind(&kind),
+                    _ => damage_kind(&text),
+                };
                 Ok(AttackRule {
                     name,
-                    bonus: i32::from(a.bonus.ok_or("Эта способность требует спасбросок.")?),
-                    damage: a.damage.clone().ok_or("У атаки нет формулы урона.")?,
-                    kind: damage_kind(&text).into(),
+                    bonus: match &lord {
+                        Some((_, attack, _)) => *attack,
+                        None => i32::from(a.bonus.ok_or("Эта способность требует спасбросок.")?),
+                    },
+                    damage: {
+                        let damage = a.damage.clone().ok_or("У атаки нет формулы урона.")?;
+                        match &lord {
+                            Some((s, ..)) => format!("{damage}+{}", s.circle),
+                            None => damage,
+                        }
+                    },
+                    kind: kind.into(),
+                    extra: parts.collect(),
+                    arm: None,
                     ranged: text.contains("дальнобойная") && !text.contains("рукопашная"),
                     range: text
                         .split_once("дистанция ")
@@ -2088,6 +2247,32 @@ impl BattleWorld for World {
 
 fn center(grid: &rustforge_protocol::Grid, t: &Token) -> geo::Pt {
     cell_center(grid, t.col, t.row, t.size)
+}
+
+/// Достаёт ли `a` до `b` на `feet` футов. Считается между ближайшими клетками
+/// существ, поэтому крупная цель рядом — это 5 футов, а не расстояние до её
+/// середины; диагональ равна стороне клетки. Соседняя клетка достижима всегда,
+/// даже если клетка больше 5 футов.
+fn within(grid: &rustforge_protocol::Grid, a: &Token, b: &Token, feet: u16) -> bool {
+    use rustforge_protocol::GridKind;
+    let cells = match grid.kind {
+        GridKind::Square | GridKind::None => {
+            let gap = |a: i32, a_size: u8, b: i32, b_size: u8| {
+                let (a_end, b_end) = (
+                    a + i32::from(a_size.max(1)) - 1,
+                    b + i32::from(b_size.max(1)) - 1,
+                );
+                (b - a_end).max(a - b_end).max(0)
+            };
+            gap(a.col, a.size, b.col, b.size).max(gap(a.row, a.size, b.row, b.size)) as f32
+        }
+        GridKind::HexRows | GridKind::HexCols => {
+            geo::dist(center(grid, a), center(grid, b)) / grid.size.max(1) as f32
+        }
+    };
+    // По высоте и по карте считается большее, как диагональ на сетке.
+    let feet_apart = (cells * grid.feet as f32).max(flight::height_gap(grid, a, b));
+    feet_apart <= f32::from(feet).max(grid.feet as f32) + 0.01
 }
 
 /// Оттолкнуть токен на `feet` от точки `from` по клеткам: до стены,
@@ -2412,11 +2597,36 @@ pub(super) fn max_heal(t: &Token) -> bool {
     buffs(t).any(|m| m.max_heal)
 }
 
+/// Состояния для токена: пятнадцать из SRD, укрытие, «Уклонение» и горение.
+pub(crate) fn is_state(id: &str) -> bool {
+    matches!(
+        id,
+        "half-cover" | "three-quarters-cover" | "dodging" | "burning"
+    ) || crate::articles::condition_ids().any(|c| c == id)
+}
+
+/// «Уклонение» действует, пока существо дееспособно и может двигаться.
+fn dodges(t: &Token) -> bool {
+    has(t, "dodging")
+        && !has_any(
+            t,
+            &[
+                "incapacitated",
+                "grappled",
+                "restrained",
+                "paralyzed",
+                "petrified",
+                "stunned",
+                "unconscious",
+            ],
+        )
+}
+
 pub(crate) fn has(t: &Token, id: &str) -> bool {
     if id == "frightened" && has(t, "heroism") {
         return false;
     }
-    if buffs(t).any(|m| m.immune.iter().any(|x| x == id)) {
+    if buffs(t).any(|m| m.against.is_empty() && m.immune.iter().any(|x| x == id)) {
         return false;
     }
     (id == "unconscious" && t.hp().is_some_and(|hp| hp.max > 0 && hp.current == 0))
@@ -2471,7 +2681,11 @@ pub(crate) fn sheet_modifier(
     if save_bonus != 0 || save_advantage {
         labels.push("заклинание");
     }
-    let advantage = invisible || dex_save && has(t, "haste") || save_advantage;
+    let dodging = dex_save && dodges(t);
+    if dodging {
+        labels.push("уклонение");
+    }
+    let advantage = invisible || dodging || dex_save && has(t, "haste") || save_advantage;
     if invisible {
         labels.push("невидимость");
     }
@@ -2625,7 +2839,13 @@ fn cover(t: &Token) -> i32 {
         0
     }
 }
-fn attack_edges(from: &Token, to: &Token, near: bool, ranged: bool) -> (bool, bool) {
+fn attack_edges(
+    from: &Token,
+    kind: Option<crate::creature::CreatureType>,
+    to: &Token,
+    near: bool,
+    ranged: bool,
+) -> (bool, bool) {
     let advantage = has_any(
         to,
         &[
@@ -2640,7 +2860,10 @@ fn attack_edges(from: &Token, to: &Token, near: bool, ranged: bool) -> (bool, bo
         || (has(to, "prone") && near)
         || buffs(from).any(|m| m.advantage_attacks)
         || buffs(to).any(|m| m.attackers_advantage);
-    let disadvantage = buffs(to).any(|m| m.attackers_disadvantage)
+    let disadvantage = buffs(to).any(|m| {
+        m.attackers_disadvantage
+            && (m.against.is_empty() || kind.is_some_and(|k| m.against.contains(&k)))
+    }) || (dodges(to) && !has(to, "blinded"))
         || buffs(from).any(|m| m.disadvantage_attacks)
         || has_any(
             from,
@@ -2691,6 +2914,18 @@ pub(crate) fn save(
     ability: Ability,
     dc: u8,
 ) -> R<(bool, Option<i32>)> {
+    save_with(inner, t, ability, dc, false, false)
+}
+
+/// Спасбросок с преимуществом или помехой от самого эффекта.
+fn save_with(
+    inner: &mut World,
+    t: &Token,
+    ability: Ability,
+    dc: u8,
+    advantage: bool,
+    disadvantage: bool,
+) -> R<(bool, Option<i32>)> {
     let physical = matches!(ability, Ability::Str | Ability::Dex);
     if physical && has_any(t, &["stunned", "paralyzed", "petrified", "unconscious"]) {
         return Ok((false, None));
@@ -2739,8 +2974,8 @@ pub(crate) fn save(
             } else {
                 0
             },
-        dex && has(t, "haste") || spell_advantage,
-        dex && has(t, "restrained"),
+        dex && (has(t, "haste") || dodges(t)) || spell_advantage || advantage,
+        dex && has(t, "restrained") || disadvantage,
         t,
     )?
     .total;
@@ -2789,8 +3024,7 @@ pub(crate) fn adjust_damage(inner: &World, t: &Token, base: u16, kind: &str) -> 
                 .split([',', ';'])
                 .any(|word| damage_kind(word.trim()) == kind)
     };
-    if monster(t).is_some_and(|m| text_matches(&m.immune)) || (kind == "яд" && has(t, "petrified"))
-    {
+    if monster(t).is_some_and(|m| text_matches(&m.immune)) {
         return 0;
     }
     if kind == "зву" && fields::silent(inner, t) {
@@ -2825,7 +3059,8 @@ pub(crate) fn adjust_damage(inner: &World, t: &Token, base: u16, kind: &str) -> 
         }) || t.effects.iter().any(|e| {
             e.condition.split_once(':').is_some_and(|(id, chosen)| {
                 chosen == kind
-                    && crate::magic::mods(id).is_some_and(|m| !m.resist_choice.is_empty())
+                    && (id == "summon-dragon"
+                        || crate::magic::mods(id).is_some_and(|m| !m.resist_choice.is_empty()))
             })
         }));
     if warded
@@ -2948,6 +3183,11 @@ pub(crate) fn walking_speed(world: &World, token: &Token) -> u16 {
             .and_then(|speed| speed.parse::<u8>().ok())
             .map_or(30, u16::from)
     };
+    slowed(token, base)
+}
+
+/// Скорость `base` с учётом состояний и заклинаний на токене.
+fn slowed(token: &Token, base: u16) -> u16 {
     if has_any(
         token,
         &[
@@ -2993,6 +3233,9 @@ impl Ctx<'_> {
         sp: &crate::srd::Spell,
         slot: Option<(usize, u8)>,
     ) -> R<bool> {
+        if self.countered(w, actor, caster, sp)? {
+            return Ok(true);
+        }
         if !has(caster, "slow")
             || !sp
                 .components
@@ -3057,7 +3300,10 @@ impl Ctx<'_> {
                 sd.tokens
                     .iter()
                     .filter(|t| t.character.as_deref() == Some(hero))
-                    .find(|t| inner.controls_token(actor, t))
+                    .filter(|t| inner.controls_token(actor, t))
+                    // Токенов героя может быть два: скрытый не действует,
+                    // пока на сцене есть открытый.
+                    .min_by_key(|t| t.hidden)
                     .map(|t| t.id.clone())
             };
             // Мастер может смотреть не ту сцену, где играют: его герой
@@ -3101,7 +3347,7 @@ impl Ctx<'_> {
                 .lock()
                 .token(source)
                 .is_some_and(|t| beast_form(t).is_some())
-            && kind != "dash"
+            && !matches!(kind, "dash" | "disengage")
         {
             return Err("В форме зверя откройте действия формы на токене.".into());
         }
@@ -3307,7 +3553,20 @@ impl Ctx<'_> {
                     self.cast_plain(actor, hero, id, token.as_deref(), requested, ritual)
                 })
             }
+            ("turn", _) => {
+                let source = token.ok_or(NO_TOKEN)?;
+                self.with_cost(actor, Some(&source), crate::casting::ACTION, || {
+                    self.turn_undead(actor, &source)
+                })
+            }
             ("dash", _) => self.dash(actor, &token.ok_or(NO_TOKEN)?),
+            ("disengage", _) => self.disengage(actor, &token.ok_or(NO_TOKEN)?),
+            ("wings", _) => {
+                let source = token.ok_or(NO_TOKEN)?;
+                self.with_cost(actor, Some(&source), crate::casting::BONUS, || {
+                    self.grow_wings(actor, &source)
+                })
+            }
             ("wake", _) => {
                 let source = token.ok_or(NO_TOKEN)?;
                 let target = target()?;
@@ -3358,14 +3617,12 @@ impl Ctx<'_> {
             .ok_or("У героя нет СЛ заклинаний.")?;
         let slot = cast_slot(&inner, &caster, spell_id, requested)?;
         let grid = inner.scenes[si].scene.grid.clone();
-        let px = grid.size as f32 / grid.feet.max(1) as f32;
         let (from, to) = (center(&grid, &caster), center(&grid, &goal));
         let reach = crate::casting::target_range(spell, hero.sheet.level)
             .or_else(|| range_in(&spell.range).map(|(normal, _)| normal));
-        // Касание — соседняя клетка (с запасом на диагональ).
         if let Some(feet) = reach
             && goal.id != caster.id
-            && geo::dist(from, to) > (f32::from(feet) + f32::from(grid.feet as u16) * 0.5) * px
+            && !within(&grid, &caster, &goal, feet)
         {
             return Err(format!("Цель дальше {feet} фт."));
         }
@@ -3373,6 +3630,13 @@ impl Ctx<'_> {
         if goal.id != caster.id && geo::blocked(from, to, &walls) {
             return Err("Цель закрыта стеной.".into());
         }
+        let smite = if spell_id == "divine-smite" {
+            let hit = kinds::last_hit(&inner, source, target)
+                .ok_or("Кара творится сразу после попадания: сначала попадите по этой цели.")?;
+            Some(hit)
+        } else {
+            None
+        };
         if self.slow_failure(&mut inner, actor, &caster, spell, slot)? {
             return Ok(());
         }
@@ -3415,19 +3679,7 @@ impl Ctx<'_> {
                     "полное исцеление"
                 }
                 _ => {
-                    edits.break_concentration(&inner, (si, ti));
-                    if let Some(i) = index {
-                        let mut patient = inner.hero(i);
-                        patient.sheet.hp.current = Some(0);
-                        patient.sheet.hp.death_failures = 3;
-                        patient.sheet.hp.death_successes = 0;
-                        patient.derived = hero::derive(&patient.sheet);
-                        edits.stage_hero(&inner, i, patient, false);
-                    } else {
-                        let target = edits.token(&inner, (si, ti));
-                        target.set_hp(Some(TokenHp { current: 0, ..hp }));
-                        target.health = Some("Мёртв".into());
-                    }
+                    kinds::slay(&inner, &mut edits, (si, ti));
                     "смерть"
                 }
             };
@@ -3467,6 +3719,21 @@ impl Ctx<'_> {
             }
         } else {
             formula
+        };
+        let kind = kinds::creature_type(&inner, &goal);
+        // «Божественная кара»: исчадиям и нежити — ещё 1d8, критическое
+        // попадание удваивает и эти кости.
+        let formula = match smite {
+            Some(critical) => {
+                use crate::creature::CreatureType::{Fiend, Undead};
+                let dice: u32 = formula
+                    .split_once('d')
+                    .and_then(|(n, _)| n.parse().ok())
+                    .unwrap_or(2);
+                let dice = dice + u32::from(matches!(kind, Some(Fiend | Undead)));
+                format!("{}d8", if critical { dice * 2 } else { dice })
+            }
+            None => formula,
         };
         let parsed = Formula::parse(&formula)?;
         let roll = parsed.roll(&mut inner.rng);
@@ -3511,7 +3778,14 @@ impl Ctx<'_> {
                     .effects
                     .retain(|e| !cover.contains(&e.condition.as_str()));
             }
-            let (pass, save_roll) = save(&mut inner, &saving_target, ability, stats.dc)?;
+            let (pass, save_roll) = kinds::spell_save(
+                &mut inner,
+                &caster,
+                &saving_target,
+                ability,
+                stats.dc,
+                spell_id,
+            )?;
             let half = crate::casting::half_on_save(spell_id);
             let base = if pass && spell_id != "heat-metal" {
                 if half { amount / 2 } else { 0 }
@@ -3531,7 +3805,7 @@ impl Ctx<'_> {
             format!(
                 "{} {} против СЛ {}, {} · {damage} урона",
                 goal.name,
-                save_roll.map_or_else(|| "автопровал".into(), |r| r.to_string()),
+                kinds::rolled(pass, save_roll),
                 stats.dc,
                 if pass { "успех" } else { "провал" },
             )
@@ -3549,6 +3823,21 @@ impl Ctx<'_> {
             }
             format!("{} получает {damage} урона", goal.name)
         };
+        if spell_id == "finger-of-death"
+            && goal.character.is_none()
+            && kind == Some(crate::creature::CreatureType::Humanoid)
+            && edits
+                .token(&inner, (si, ti))
+                .hp()
+                .is_some_and(|hp| hp.max > 0 && hp.current == 0)
+        {
+            let text = format!(
+                "{}: в начале следующего хода заклинателя восстаёт как зомби под его командой.",
+                goal.name
+            );
+            let offset = reports.len();
+            reports.push(kinds::note(&inner, Audience::Master, text, offset));
+        }
         let public =
             scene_id == inner.active && inner.player_sees(source) && inner.player_sees(target);
         let slot_note = slot.map_or(String::new(), |(_, l)| format!(" · ячейка {l} круга"));
@@ -3785,7 +4074,17 @@ impl Ctx<'_> {
                 ButtonWho::Master,
             );
         }
-        self.commit_battle(&mut inner, edits, &[record], None)
+        let mut records = vec![record];
+        if spell == "detect-evil-and-good"
+            && let Some((si, ti)) = pos
+        {
+            let text = kinds::sense(&inner, si, &inner.scenes[si].tokens[ti]);
+            let whisper = Audience::Whisper {
+                to: c.owner.iter().cloned().collect(),
+            };
+            records.push(kinds::note(&inner, whisper, text, 1));
+        }
+        self.commit_battle(&mut inner, edits, &records, None)
     }
 }
 
@@ -3873,8 +4172,20 @@ impl Ctx<'_> {
         let defense = crate::actions::TokenDefense {
             ac: inner.armor(&t),
             ac_note: parts.join(", "),
-            speed: walking_speed(&inner, &t),
+            speed: flight::move_speed(&inner, &t),
             speed_note,
+            // Тип знает только мастер: замаскированная нежить не выдаёт себя.
+            creature: (actor == MASTER_ID)
+                .then(|| kinds::creature_type(&inner, &t))
+                .flatten(),
+            spells: if actor == MASTER_ID {
+                reaction::creature_spells(&t)
+                    .iter()
+                    .map(|s| s.id.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            },
         };
         drop(inner);
         self.send(Outbound::to(

@@ -34,7 +34,7 @@ export const srd: Srd = {
   classes: (classes as Raw[]).map((c) =>
     fill(
       c,
-      { text: '', tools: '', unarmored: null, speedBonus: [], expertise: [], fightingStyle: 0, saveGrants: [] },
+      { text: '', tools: '', unarmored: null, speedBonus: [], expertise: [], fightingStyle: 0, saveGrants: [], skillBonus: [] },
       {
         weapons: fill(c.weapons as Raw, { martialWith: [] }),
         skills: fill(c.skills as Raw, { from: [] }),
@@ -96,7 +96,6 @@ export function registerHomebrew(list: Homebrew[]) {
 export const abilityName = (a: Ability) => srd.meta.abilities.find((x) => x.id === a)?.name ?? a
 export const abilityShort = (a: Ability) => srd.meta.abilities.find((x) => x.id === a)?.short ?? a
 export const skillName = (s: Skill) => srd.meta.skills.find((x) => x.id === s)?.name ?? s
-export const skillAbility = (s: Skill) => srd.meta.skills.find((x) => x.id === s)?.ability ?? 'str'
 export const schoolName = (id: string) => srd.meta.schools.find((x) => x.id === id)?.name ?? id
 
 /** «+3», «−1». */

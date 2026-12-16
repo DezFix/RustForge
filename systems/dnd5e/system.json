@@ -20,6 +20,7 @@
   ],
   "lists": {
     "spells": "lists/spells.json",
-    "items": "lists/items.json"
+    "items": "lists/items.json",
+    "weapons": "lists/weapons.json"
   }
 }

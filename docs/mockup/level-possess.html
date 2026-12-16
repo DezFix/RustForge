@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustForge — макет: прокачка и «вселиться»</title>
+<style>
+:root {
+  --ink:#0b0a09; --brass:#c9aa71; --brass-hi:#e6cf9c; --text:#e8e2da; --muted:#9d958d; --dim:#6f6862;
+  --accent:#ff6400; --panel:#1b1a19ee; --panel-solid:#232120; --panel-2:#2c2a28; --line:#4a4542; --line-hi:#7a6f68;
+  --ok:#5fae5f; --bad:#c9473b; --life:#6fbf7a; --cyan:#5a8fd6;
+  --serif:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif; --sans:'Signika','Segoe UI',system-ui,sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--text); font: 14px/1.4 var(--sans); }
+button { font: inherit; color: inherit; }
+.b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 4px; cursor: pointer; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font: 13px var(--sans); white-space: nowrap; }
+.b:hover:not(:disabled) { border-color: var(--line-hi); }
+.b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b:disabled { opacity: .45; cursor: default; }
+.b.primary { border-color: var(--accent); color: #fff; }
+.b.primary:hover:not(:disabled), .b.on { background: #ff640022; border-color: var(--accent); color: #fff; }
+.b.ghost { background: none; border-color: transparent; color: var(--muted); }
+.b.sm { height: 24px; padding: 0 7px; font-size: 12px; }
+.tag { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 9px; background: #ffffff14; color: var(--muted); white-space: nowrap; }
+.tag.ok { background: #5fae5f26; color: #a8e0a8; }
+.tag.sys { background: #ff640022; color: #ffb27a; }
+.dim { color: var(--dim); } .muted { color: var(--muted); } .sp { flex: 1; } .small { font-size: 12px; }
+[hidden] { display: none !important; }
+
+/* панель макета (в приложении её нет) */
+#demo { height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 10px; background: #000; border-bottom: 1px dashed #ff640088; font-size: 12px; overflow-x: auto; }
+#demo b { color: var(--accent); white-space: nowrap; }
+#stage { position: relative; height: calc(100% - 40px); overflow: hidden; }
+
+/* карта */
+#map { position: absolute; inset: 0; background: #000; display: grid; place-items: center; }
+#map svg { width: 100%; height: 100%; }
+.tk { cursor: pointer; }
+
+.win { position: absolute; display: flex; flex-direction: column; background: var(--panel-solid); border: 1px solid var(--line-hi); border-radius: 6px; box-shadow: 0 12px 34px #000c; overflow: hidden; }
+.win-h { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 6px 4px 10px; background: #000a; border-bottom: 1px solid var(--line); font-weight: 600; }
+
+/* прокачка */
+#lvl { left: 50%; top: 24px; transform: translateX(-50%); width: min(860px, calc(100vw - 24px)); height: min(600px, calc(100% - 48px)); }
+.body { flex: 1; display: flex; min-height: 0; }
+.path { width: 200px; flex: none; padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); }
+.stp { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; background: none; border: 0; text-align: left; cursor: pointer; color: var(--dim); font: 13px var(--sans); }
+.stp .n { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12px; border: 1px solid var(--line); }
+.stp .v { display: block; font-size: 11.5px; color: var(--dim); }
+.stp.done { color: var(--text); } .stp.done .n { background: var(--ok); border-color: var(--ok); color: #000; }
+.stp.on { color: #fff; background: #ff640014; } .stp.on .n { background: none; border-color: var(--accent); color: var(--accent); }
+.content { flex: 1; min-width: 0; overflow-y: auto; padding: 16px 22px; }
+.content h1 { font: 600 22px var(--serif); margin: 0; } .content h1 span { color: var(--dim); font-weight: normal; }
+.content h3 { font: 600 14px var(--sans); color: var(--brass); margin: 16px 0 6px; }
+.content p { margin: 4px 0 12px; color: var(--muted); font-size: 13px; }
+.foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); background: #0005; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.choice { text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; cursor: pointer; background: #0004; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
+.choice:hover:not(:disabled) { border-color: var(--line-hi); } .choice.on { border-color: var(--accent); background: #ff640018; }
+.choice:disabled { cursor: default; opacity: .5; }
+.choice b { color: var(--brass-hi); } .choice small { color: var(--muted); font-size: 12px; }
+.feature { padding: 8px 10px; border-left: 2px solid var(--brass); background: #0003; margin-bottom: 6px; }
+.feature b { color: var(--brass-hi); }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 4px 9px; color: var(--text); font-size: 12.5px; cursor: pointer; }
+.chip.on { border-color: var(--accent); background: #ff640018; } .chip.old { border-color: var(--brass); cursor: default; } .chip:disabled:not(.old) { opacity: .45; cursor: default; }
+.abil { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.abil div { text-align: center; border: 1px solid var(--line); border-radius: 6px; padding: 6px 2px; background: #0004; }
+.abil b { display: block; font-size: 18px; } .abil small { color: var(--muted); font-size: 11px; } .abil .up { color: var(--accent); }
+.sum { width: 100%; border-collapse: collapse; } .sum td { padding: 7px 4px; border-bottom: 1px solid #ffffff12; vertical-align: top; } .sum td:first-child { color: var(--muted); width: 150px; }
+
+/* вселение */
+#band { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 6px; background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; box-shadow: 0 4px 14px #0009; max-width: calc(100vw - 20px); }
+.med { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; font: 600 14px var(--serif); background: #45598a; border: 2px solid var(--line-hi); }
+.seg { display: inline-flex; } .seg .b { border-radius: 0; margin-left: -1px; } .seg .b:first-child { border-radius: 4px 0 0 4px; margin: 0; } .seg .b:last-child { border-radius: 0 4px 4px 0; }
+#hud { position: absolute; display: grid; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; width: 190px; }
+#hud strong { color: var(--brass-hi); font-size: 13px; padding: 0 2px; } #hud .b { justify-content: flex-start; }
+#bar { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; align-items: center; max-width: calc(100vw - 20px); overflow-x: auto; }
+#pnote { position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%); padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; font-size: 13px; text-align: center; width: max-content; max-width: calc(100vw - 24px); }
+@media (max-width: 760px) {
+  .body { flex-direction: column; } .path { width: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 6px; }
+  .stp:not(.on) .t, .stp .v { display: none; } .content { padding: 14px 12px; } .abil { grid-template-columns: repeat(3, 1fr); }
+  #band { flex-wrap: wrap; width: calc(100vw - 20px); }
+}
+</style>
+</head>
+<body>
+<div id="demo">
+  <b>МАКЕТ</b>
+  <button class="b sm" data-view="bard">Прокачка: бард 2 → 3</button>
+  <button class="b sm" data-view="fighter">Прокачка: воин 3 → 4</button>
+  <button class="b sm" data-view="paladin">Прокачка: паладин 1 → 2</button>
+  <button class="b sm" data-view="possess">«Вселиться»</button>
+</div>
+<div id="stage">
+  <div id="map"></div>
+  <div id="possess" hidden></div>
+  <section class="win" id="lvl" hidden></section>
+</div>
+
+<script>
+const DATA = {"features": {"bard": [], "fighter": [], "paladin": [{"name": "Кара паладина", "text": "Всегда подготовлена «Божественная кара»; раз в день — без ячейки."}]}, "sub": {"bard": {"label": "Коллегия бардов", "name": "Коллегия знаний", "summary": "Собиратели тайн и острые языки.", "features": [{"level": 3, "name": "Дополнительные владения", "text": "Владение тремя навыками на выбор."}, {"level": 3, "name": "Острые слова", "text": "Реакцией тратите вдохновение и вычитаете кость из броска атаки, урона или проверки врага."}]}}, "feats": {"general": [{"name": "Увеличение характеристик", "summary": "+2 к одной характеристике или +1 к двум (не выше 20).", "points": 2}, {"name": "Борец", "summary": "+1 к Силе или Ловкости; удар с захватом, преимущество против схваченных, быстрое перемещение с ними.", "points": 1}, {"name": "Бдительный", "summary": "Бонус мастерства к инициативе; можно поменяться инициативой с союзником.", "points": 0}, {"name": "Посвящённый в магию", "summary": "Два заговора и одно заклинание 1 круга из списка жреца, друида или волшебника; заклинание раз в день без ячейки.", "points": 0}, {"name": "Свирепый атакующий", "summary": "Раз в ход при попадании оружием бросьте кости урона дважды и выберите результат.", "points": 0}, {"name": "Одарённый", "summary": "Владение тремя навыками или инструментами на выбор.", "points": 0}], "style": [{"name": "Стрельба", "summary": "+2 к броскам атаки дальнобойным оружием.", "points": 0}, {"name": "Оборона", "summary": "+1 к КЗ, пока на вас лёгкий, средний или тяжёлый доспех.", "points": 0}, {"name": "Сражение большим оружием", "summary": "1 и 2 на костях урона двуручного или полуторного оружия считаются как 3.", "points": 0}, {"name": "Сражение двумя оружиями", "summary": "Модификатор характеристики добавляется к урону атаки второй рукой.", "points": 0}, {"name": "Благословенный воин", "summary": "Вместо стиля: два заговора жреца, выбираются здесь же.", "points": 0}]}, "bardSpells": [{"name": "Помощь", "level": 2, "summary": "Три существа получают +5 к текущим и максимальным хитам."}, {"name": "Дружба с животными", "level": 1, "summary": "Зверь очарован вами (спасбросок Мудрости)."}, {"name": "Животный посланник", "level": 2, "summary": "Крохотный зверь несёт послание в указанное место."}, {"name": "Порча", "level": 1, "summary": "До трёх существ вычитают 1d4 из атак и спасбросков (спасбросок Харизмы)."}, {"name": "Слепота/Глухота", "level": 2, "summary": "Спасбросок Телосложения или цель ослеплена или оглушена."}, {"name": "Успокоение эмоций", "level": 2, "summary": "Подавляет очарование, испуг и вражду в сфере 20 фт (спасбросок Харизмы)."}, {"name": "Очарование личности", "level": 1, "summary": "Гуманоид очарован вами (спасбросок Мудрости)."}, {"name": "Цветные брызги", "level": 1, "summary": "Спасбросок Телосложения или ослеплены до конца вашего следующего хода."}, {"name": "Приказ", "level": 1, "summary": "Одно слово-приказ: подойди, брось, беги, падай, замри (спасбросок Мудрости)."}, {"name": "Понимание языков", "level": 1, "summary": "Понимаете любой услышанный язык и прочитанный текст."}, {"name": "Лечение ран", "level": 1, "summary": "Существо восстанавливает 2d8 + модификатор базовой характеристики хитов."}, {"name": "Обнаружение магии", "level": 1, "summary": "Чувствуете магию в 30 фт и видите ауру её источника."}, {"name": "Обнаружение мыслей", "level": 2, "summary": "Читаете поверхностные мысли существ в 30 фт."}, {"name": "Маскировка", "level": 1, "summary": "Иллюзия меняет вашу внешность и одежду."}, {"name": "Диссонирующий шёпот", "level": 1, "summary": "Одно существо на ваш выбор, которое вы видите в пределах дистанции, слышит диссонирующую мелодию в своём разуме. "}, {"name": "Улучшение характеристики", "level": 2, "summary": "Преимущество на проверки выбранной характеристики."}, {"name": "Увеличение/уменьшение", "level": 2, "summary": "Существо или предмет становится на размер больше или меньше."}, {"name": "Завораживание", "level": 2, "summary": "Вы плетёте отвлекающую вереницу слов, заставляя существ на ваш выбор, которых вы видите в пределах дистанции, совершить спасбросок Мудрости. "}, {"name": "Огонь фей", "level": 1, "summary": "Куб 20 фт: существа светятся (спасбросок Ловкости), атаки по ним с преимуществом."}, {"name": "Падение пёрышком", "level": 1, "summary": "До пяти падающих существ опускаются медленно и без урона."}, {"name": "Целебное слово", "level": 1, "summary": "Существо восстанавливает 2d4 + модификатор базовой характеристики хитов."}, {"name": "Раскалённый металл", "level": 2, "summary": "Металлический предмет раскаляется: 2d8 урона огнём тому, кто его держит."}, {"name": "Героизм", "level": 1, "summary": "Иммунитет к испугу и временные хиты каждый ход."}, {"name": "Жуткий смех", "level": 1, "summary": "Спасбросок Мудрости или цель падает от смеха и недееспособна."}, {"name": "Удержание личности", "level": 2, "summary": "Гуманоид парализован (спасбросок Мудрости каждый ход)."}, {"name": "Опознание", "level": 1, "summary": "Узнаёте свойства магического предмета или действующие заклинания."}, {"name": "Иллюзорный текст", "level": 1, "summary": "Тайное послание видно только выбранным существам."}, {"name": "Невидимость", "level": 2, "summary": "Существо невидимо, пока не атакует или не сотворит заклинание."}, {"name": "Открывание", "level": 2, "summary": "Открывает запертые двери, замки и засовы; громкий стук."}, {"name": "Малое восстановление", "level": 2, "summary": "Снимает ослепление, глухоту, паралич или отравление."}, {"name": "Поиск животных или растений", "level": 2, "summary": "Узнаёте направление к ближайшему зверю или растению нужного вида."}, {"name": "Поиск объекта", "level": 2, "summary": "Чувствуете направление к знакомому предмету в 1000 фт."}, {"name": "Скороход", "level": 1, "summary": "Скорость существа +10 фт."}, {"name": "Волшебные уста", "level": 2, "summary": "Предмет произносит послание при условии, которое вы задали."}, {"name": "Отражения", "level": 2, "summary": "Три иллюзорных двойника отвлекают атаки на себя."}, {"name": "Призрачная сила", "level": 2, "summary": "Иллюзия в разуме цели, может ранить 2d8 урона психической энергией."}, {"name": "Видение невидимого", "level": 2, "summary": "Видите невидимых существ и Эфирный план."}, {"name": "Дребезги", "level": 2, "summary": "Сфера 10 фт: спасбросок Телосложения или 3d8 урона звуком."}, {"name": "Тишина", "level": 2, "summary": "Сфера 20 фт без звука; заклинания с вербальным компонентом невозможны."}, {"name": "Немой образ", "level": 1, "summary": "Иллюзия предмета или существа в кубе 15 фт, без звука."}, {"name": "Усыпление", "level": 1, "summary": "Сфера 5 фт: спасбросок Мудрости, иначе недееспособны, затем без сознания."}, {"name": "Разговор с животными", "level": 1, "summary": "Понимаете зверей и говорите с ними."}, {"name": "Внушение", "level": 2, "summary": "Разумное указание, которое цель выполняет (спасбросок Мудрости)."}, {"name": "Волна грома", "level": 1, "summary": "Спасбросок Телосложения или 2d8 урона звуком и отталкивание на 10 фт."}, {"name": "Невидимый слуга", "level": 1, "summary": "Невидимая сила выполняет простые поручения."}, {"name": "Зона правды", "level": 2, "summary": "В сфере 15 фт нельзя солгать (спасбросок Харизмы)."}], "paladinSpells": [{"name": "Благословение", "level": 1, "summary": "До трёх существ добавляют 1d4 к атакам и спасброскам."}, {"name": "Приказ", "level": 1, "summary": "Одно слово-приказ: подойди, брось, беги, падай, замри (спасбросок Мудрости)."}, {"name": "Лечение ран", "level": 1, "summary": "Существо восстанавливает 2d8 + модификатор базовой характеристики хитов."}, {"name": "Обнаружение добра и зла", "level": 1, "summary": "Чувствуете аберраций, исчадий, небожителей, фей и нежить в 30 фт."}, {"name": "Обнаружение магии", "level": 1, "summary": "Чувствуете магию в 30 фт и видите ауру её источника."}, {"name": "Обнаружение яда и болезни", "level": 1, "summary": "Чувствуете яды, ядовитых существ и болезни в 30 фт."}, {"name": "Божественное благоволение", "level": 1, "summary": "Атаки оружием наносят дополнительно 1d4 урона излучением."}, {"name": "Божественная кара", "level": 1, "summary": "Сразу после попадания — 2d8 урона излучением (+1d8 против исчадий и нежити)."}, {"name": "Героизм", "level": 1, "summary": "Иммунитет к испугу и временные хиты каждый ход."}, {"name": "Защита от добра и зла", "level": 1, "summary": "Аберрации, исчадия, нежить и др. атакуют существо с помехой и не могут его очаровать."}, {"name": "Очистить пищу и питьё", "level": 1, "summary": "Яд и гниль исчезают из еды и питья в сфере 5 фт."}, {"name": "Жгучая кара", "level": 1, "summary": "При попадании по цели она получает дополнительно 1d6 урона огнём от атаки. "}, {"name": "Щит веры", "level": 1, "summary": "+2 к КЗ существа."}]};
+const SKILLS = ['Акробатика','Анализ','Атлетика','Внимательность','Выживание','Выступление','Запугивание','История','Ловкость рук','Магия','Медицина','Обман','Обращение с животными','Природа','Проницательность','Религия','Скрытность','Убеждение'];
+const ABIL = ['Сила','Ловкость','Телосложение','Интеллект','Мудрость','Харизма'];
+const $ = (s) => document.querySelector(s);
+const signed = (n) => (n < 0 ? '−' : '+') + Math.abs(n);
+const mod = (n) => Math.floor((n - 10) / 2);
+
+// Герои макета. Шаги окна собираются из того, что даёт новый уровень.
+const HEROES = {
+  bard: { name: 'Лира', cls: 'Бард', id: 'bard', from: 2, die: 8, scores: [8,14,14,10,12,17], hp: 17,
+    sub: true, skills: 3, have: ['Выступление','Обман','Убеждение','Проницательность','Внимательность'],
+    spells: { cantrips: 2, total: 6, circle: 2, known: DATA.bardSpells.filter(s => s.level === 1).slice(0, 5).map(s => s.name) } },
+  fighter: { name: 'Торин', cls: 'Воин', id: 'fighter', from: 3, die: 10, scores: [17,13,15,10,12,8], hp: 28, feat: true },
+  paladin: { name: 'Серафина', cls: 'Паладин', id: 'paladin', from: 1, die: 10, scores: [16,10,14,8,12,16], hp: 12, style: true,
+    spells: { cantrips: 0, total: 3, circle: 1, known: DATA.paladinSpells.slice(0, 2).map(s => s.name), list: DATA.paladinSpells } },
+};
+let h, st, step;
+
+function open(key) {
+  h = HEROES[key];
+  st = { hp: null, sub: null, feat: DATA.feats.general[0].name, pts: [0,0,0,0,0,0], style: null, skills: [], spells: [...(h.spells?.known ?? [])] };
+  step = 0; draw();
+}
+const next = () => h.from + 1;
+const avg = () => h.die / 2 + 1;
+const need = () => DATA.feats.general.find(f => f.name === st.feat)?.points ?? 2;
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+const features = () => [...DATA.features[h.id], ...(st.sub ? DATA.sub[h.id].features : [])];
+
+function steps() {
+  return [
+    { id: 'hp', label: 'Хиты', ok: st.hp !== null, v: st.hp === null ? '' : `+${st.hp + mod(h.scores[2])}` },
+    h.sub && { id: 'sub', label: DATA.sub[h.id].label, ok: !!st.sub, v: st.sub ?? '' },
+    features().length && { id: 'new', label: 'Новые умения', ok: true, v: `${features().length}` },
+    h.style && { id: 'style', label: 'Боевой стиль', ok: !!st.style, v: st.style ?? '' },
+    h.feat && { id: 'feat', label: 'Черта', ok: sum(st.pts) === need(), v: st.feat },
+    h.skills && st.sub && { id: 'skills', label: 'Навыки', ok: st.skills.length === h.skills, v: `${st.skills.length} / ${h.skills}` },
+    h.spells && { id: 'spells', label: 'Заклинания', ok: st.spells.length === h.spells.total, v: `${st.spells.length} / ${h.spells.total}` },
+    { id: 'sum', label: 'Итог', ok: false, v: '' },
+  ].filter(Boolean);
+}
+
+const view = {
+  hp: () => `<p>Кость хитов к${h.die}, модификатор Телосложения ${signed(mod(h.scores[2]))}. Сейчас ${h.hp} хитов.</p>
+    <div class="cards">
+      <button class="choice ${st.hp === avg() && !st.rolled ? 'on' : ''}" ${st.rolled ? 'disabled' : ''} data-do="avg"><b>Среднее: +${avg() + mod(h.scores[2])}</b><small>${avg()} по кости и ${signed(mod(h.scores[2]))} за Телосложение</small></button>
+      <button class="choice ${st.rolled ? 'on' : ''}" ${st.rolled ? 'disabled' : ''} data-do="roll"><b>${st.rolled ? `Выпало ${st.hp}: +${st.hp + mod(h.scores[2])}` : `Бросить к${h.die}`}</b><small>${st.rolled ? 'Бросок записан, перебросить нельзя' : 'Бросок один и виден в чате. После него среднее уже не взять'}</small></button>
+    </div>`,
+  sub: () => `<p>Выбирается один раз и определяет умения на следующих уровнях.</p><div class="cards">${[DATA.sub[h.id]].map(s => `<button class="choice ${st.sub ? 'on' : ''}" data-do="sub"><b>${s.name}</b><small>${s.summary}</small>${s.features.map(f => `<small>• ${f.name}</small>`).join('')}</button>`).join('')}</div>`,
+  new: () => `<p>Выбирать здесь ничего не нужно: умения добавятся в лист сами.</p>${features().map(f => `<div class="feature"><b>${f.name}.</b> ${f.text}</div>`).join('')}`,
+  style: () => `<p>Одна черта боевого стиля.</p><div class="cards">${DATA.feats.style.map(f => `<button class="choice ${st.style === f.name ? 'on' : ''}" data-style="${f.name}"><b>${f.name}</b><small>${f.summary}</small></button>`).join('')}</div>`,
+  feat: () => `<p>Повышение характеристик или другая черта, для которой герой подходит.</p>
+    <div class="cards">${DATA.feats.general.map(f => `<button class="choice ${st.feat === f.name ? 'on' : ''}" data-feat="${f.name}"><b>${f.name}</b><small>${f.summary}</small></button>`).join('')}</div>
+    ${need() ? '' : '<p><br>Эта черта характеристики не повышает. Если она даёт выбор (навыки, заклинания), он появится здесь же.</p>'}
+    ${need() ? `<h3>Характеристики: осталось ${need() - sum(st.pts)}</h3>` : ''}
+    <div ${need() ? '' : 'hidden'} class="abil">${h.scores.map((v, i) => `<div><small>${ABIL[i]}</small><b class="${st.pts[i] ? 'up' : ''}">${v + st.pts[i]}</b><small>${signed(mod(v + st.pts[i]))}</small><br>
+      <button class="b sm" data-pt="${i}" data-d="-1" ${st.pts[i] ? '' : 'disabled'} aria-label="${ABIL[i]}: убрать">−</button>
+      <button class="b sm" data-pt="${i}" data-d="1" ${sum(st.pts) < need() && v + st.pts[i] < 20 && (st.feat !== 'Борец' || i < 2) ? '' : 'disabled'} aria-label="${ABIL[i]}: добавить">+</button></div>`).join('')}</div>`,
+  skills: () => `<p>«Дополнительные владения»: ещё ${h.skills} навыка. Латунная рамка — уже есть.</p><div class="chips">${SKILLS.map(s => h.have.includes(s)
+      ? `<button class="chip old" disabled>${s}</button>`
+      : `<button class="chip ${st.skills.includes(s) ? 'on' : ''}" data-skill="${s}" ${!st.skills.includes(s) && st.skills.length >= h.skills ? 'disabled' : ''}>${s}</button>`).join('')}</div>`,
+  spells: () => { const list = h.spells.list ?? DATA.bardSpells; const out = [];
+    for (let c = 1; c <= h.spells.circle; c++) out.push(`<h3>${c} круг${c === 2 ? ' <span class="tag sys">новый</span>' : ''}</h3><div class="chips">${list.filter(s => s.level === c).map(s => `<button class="chip ${st.spells.includes(s.name) ? 'on' : ''}" title="${s.summary}" data-spell="${s.name}" ${!st.spells.includes(s.name) && st.spells.length >= h.spells.total ? 'disabled' : ''}>${s.name}</button>`).join('')}</div>`);
+    return `<p>Подготовлено ${st.spells.length} из ${h.spells.total}. Прежние уже отмечены, одно из них можно заменить. Наведите, чтобы прочитать.</p>${out.join('')}`; },
+  sum: () => `<p>Проверьте выбор. До нажатия «Повысить» лист не меняется.</p><table class="sum">
+    <tr><td>Уровень</td><td>${h.from} → <b>${next()}</b></td></tr>
+    <tr><td>Хиты</td><td>${h.hp} → <b>${h.hp + (st.hp ?? 0) + mod(h.scores[2]) + (mod(h.scores[2] + st.pts[2]) - mod(h.scores[2])) * next()}</b></td></tr>
+    ${steps().filter(s => !['hp','sum'].includes(s.id)).map(s => `<tr><td>${s.label}</td><td>${{
+      new: features().map(f => f.name).join(', '), skills: st.skills.join(', '), sub: st.sub, style: st.style,
+      spells: st.spells.filter(x => !h.spells?.known.includes(x)).map(x => '+ ' + x).join(', '),
+      feat: `${st.feat}: ${st.pts.map((p, i) => p ? `${ABIL[i]} +${p}` : '').filter(Boolean).join(', ')}`.replace(/: $/, '') }[s.id] || '<span class="dim">не выбрано</span>'}</td></tr>`).join('')}</table>`,
+};
+
+function draw() {
+  const all = steps(); step = Math.min(step, all.length - 1);
+  const cur = all[step], left = all.filter(s => !s.ok && s.id !== 'sum');
+  $('#lvl').innerHTML = `<div class="win-h"><span class="sp">Повышение уровня · ${h.name}, ${h.cls} ${h.from} → ${next()}</span><button class="b sm ghost">Закрыть</button></div>
+    <div class="body"><nav class="path">${all.map((s, i) => `<button class="stp ${i === step ? 'on' : ''} ${s.ok && i < step ? 'done' : ''}" data-step="${i}"><span class="n">${s.ok && i < step ? '✓' : i + 1}</span><span class="t">${s.label}<span class="v">${s.v}</span></span></button>`).join('')}</nav>
+    <main class="content"><h1><span>Шаг ${step + 1} из ${all.length} ·</span> ${cur.label}</h1>${view[cur.id]()}</main></div>
+    <div class="foot">${step ? '<button class="b" data-do="back">Назад</button>' : ''}<span class="sp"></span>
+    ${cur.id === 'sum' ? `${left.length ? `<span class="small muted">Осталось: ${left.map(s => s.label.toLowerCase()).join(', ')}</span>` : ''}<button class="b primary" ${left.length ? 'disabled' : ''}>Повысить до ${next()}</button>`
+      : `<button class="b primary" data-do="next" ${cur.ok ? '' : 'disabled'}>Далее: ${all[step + 1].label}</button>`}</div>`;
+}
+
+$('#lvl').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.do === 'avg') st.hp = avg();
+  if (d.do === 'roll') { st.hp = 1 + Math.floor(Math.random() * h.die); st.rolled = true; }
+  if (d.do === 'sub') st.sub = DATA.sub[h.id].name;
+  if (d.do === 'next') step++;
+  if (d.do === 'back') step--;
+  if (d.step) step = +d.step;
+  if (d.style) st.style = d.style;
+  if (d.feat) { st.feat = d.feat; st.pts = [0,0,0,0,0,0]; }
+  if (d.pt) st.pts[+d.pt] += +d.d;
+  for (const [k, list] of [['skill', 'skills'], ['spell', 'spells']]) if (d[k]) st[list] = st[list].includes(d[k]) ? st[list].filter(x => x !== d[k]) : [...st[list], d[k]];
+  draw();
+});
+
+// ---------- «Вселиться» ----------
+let inside = false, eyes = true;
+function map() {
+  const limited = inside && eyes, g = [];
+  for (let x = 0; x <= 1000; x += 50) g.push(`<path d="M${x} 0V700M0 ${x}H1000" stroke="#fff1"/>`);
+  const tk = (x, y, c, n, id = '') => `<g class="tk" data-token="${id}"><circle cx="${x}" cy="${y}" r="23" fill="${c}" stroke="#e6cf9c" stroke-width="2"/><text x="${x}" y="${y + 6}" text-anchor="middle" fill="#fff" font-size="17">${n}</text></g>`;
+  $('#map').innerHTML = `<svg viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid meet"><defs>
+    <radialGradient id="v"><stop offset=".75" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>
+    <mask id="m"><rect width="1000" height="700" fill="#000"/><path d="M250 150H550V550H250Z" fill="#555"/><circle cx="375" cy="325" r="190" fill="url(#v)"/></mask></defs>
+    <g ${limited ? 'mask="url(#m)"' : ''}><rect width="1000" height="700" fill="#171412"/>
+      <path d="M250 150H550V550H250ZM550 300H650V400H550ZM650 100H900V600H650Z" fill="#3a332c"/>${g.join('')}
+      <path d="M550 300V150H250V550H550V400H650V600H900V100H650V300Z" fill="none" stroke="#8a7a64" stroke-width="8"/>
+      ${tk(475, 425, '#7a5228', 'Т')}
+      ${limited ? '' : tk(775, 225, '#7a2a1f', 'С') + tk(825, 425, '#7a2a1f', 'С') + '<text x="775" y="275" text-anchor="middle" fill="#f0a8a0" font-size="14">Скелет (скрыт от игроков)</text>'}
+    </g>${tk(375, 325, '#45598a', 'Л', 'lira')}</svg>`;
+}
+function possess() {
+  map();
+  $('#possess').innerHTML = inside ? `
+    <div id="band"><span class="med">Л</span><span>Вы играете за героя <b>Лира</b></span>
+      <span class="seg"><button class="b sm ${eyes ? 'on' : ''}" data-p="eyes">Глазами героя</button><button class="b sm ${eyes ? '' : 'on'}" data-p="gm">Обзор мастера</button></span>
+      <button class="b sm primary" data-p="out">Выйти и вернуть игроку</button></div>
+    <div id="bar"><button class="b">Рапира</button><button class="b">Злая насмешка</button><button class="b">Вдохновение барда 3/3</button><button class="b">Лечащее слово</button><span class="muted small">хотбар Лиры</span></div>
+    <div id="pnote" class="muted">Игрок видит свой стол как обычно и пометку «Героем управляет мастер»</div>`
+  : `<div id="hud" style="left:calc(50% - 320px);top:calc(50% - 60px)"><strong>Лира · 17 / 17</strong><button class="b sm">Открыть лист</button><button class="b sm primary" data-p="in">Вселиться</button></div>
+     <div id="pnote" class="muted">Обычный обзор мастера: видно всё. «Вселиться» — у токена, в листе и в окне отряда</div>`;
+}
+$('#possess').addEventListener('click', (e) => {
+  const p = e.target.closest('button')?.dataset.p; if (!p) return;
+  if (p === 'in') { inside = true; eyes = true; } if (p === 'out') inside = false;
+  if (p === 'eyes') eyes = true; if (p === 'gm') eyes = false;
+  possess();
+});
+
+function show(v) {
+  document.querySelectorAll('#demo button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  const p = v === 'possess'; $('#possess').hidden = !p; $('#lvl').hidden = p;
+  if (p) possess(); else { inside = false; map(); open(v); }
+}
+$('#demo').addEventListener('click', (e) => { const v = e.target.dataset.view; if (v) { location.hash = v; show(v); } });
+show(['bard','fighter','paladin','possess'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'bard');
+</script>
+</body>
+</html>

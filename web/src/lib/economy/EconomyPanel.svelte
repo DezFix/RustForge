@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { chestOf, shopOf } from './data'
+  import { chestOf, payoutFor, shopOf } from './data'
   import type { EconomyAction } from '../protocol/dnd5e/EconomyAction'
   import type { Token } from '../protocol/Token'
   import type { SceneObject } from '../protocol/SceneObject'
   import type { TableLink, TableState } from '../table/state.svelte'
   import Icon from '../ui/Icon.svelte'
   import ItemArt from '../hero/ItemArt.svelte'
-  import { itemArticleId } from '../wiki/art'
   import ArticlePicker from './ArticlePicker.svelte'
   import { copper, money } from './money'
+  import { BAG_MIME, dragTrade, readBag } from '../table/shell/catalog'
 
   let { token, object, table, link, manage = false, onClose }: {
     token?: Token; object?: SceneObject; table: TableState; link: TableLink; manage?: boolean; onClose?: () => void
@@ -22,8 +22,8 @@
   const offers = $derived(shop?.offers ?? [])
   const funds = $derived(hero ? copper(hero.sheet.coins) : 0)
   const sellable = $derived(hero?.sheet.inventory.flatMap((item) => {
-    const offer = offers.find((o) => o.stock.article === itemArticleId(item.item))
-    return offer?.payout == null ? [] : [{ item, payout: offer.payout }]
+    const payout = payoutFor(shop, item.item)
+    return payout == null ? [] : [{ item, payout }]
   }) ?? [])
   let article = $state('')
   let quantity = $state<number | undefined>(1)
@@ -43,6 +43,26 @@
     hidden = chest?.hidden ?? false
   })
 
+  /** Предмет из сумки брошен в окно лавки — продать одну штуку. */
+  let selling = $state(false)
+  const buys = (e: DragEvent) => !manage && !!shop && !!token && !!e.dataTransfer?.types.includes(BAG_MIME)
+  function overShop(e: DragEvent) {
+    if (!buys(e)) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    selling = true
+  }
+  function sellBag(e: DragEvent) {
+    selling = false
+    const bag = buys(e) ? readBag(e) : null
+    if (!bag || !token || !shop) return
+    e.preventDefault()
+    const item = heroes.find((h) => h.id === bag.actor)?.sheet.inventory.find((i) => i.id === (bag.row as { id?: string } | undefined)?.id)
+    if (!item) return
+    if (payoutFor(shop, item.item) == null) return table.flash(`Лавка не выкупает «${item.name}».`)
+    send({ kind: 'sell', token: token.id, hero: bag.actor, item: item.id })
+  }
+
   const send = (action: EconomyAction) => link.send({ type: 'economy', action })
   function editStock() {
     if (!article || quantity == null) return
@@ -54,7 +74,8 @@
   }
 </script>
 
-<section class="economy" aria-label={chest?.name ?? 'Магазин'}>
+<section class="economy" class:bag-over={selling} aria-label={chest?.name ?? 'Магазин'} ondragover={overShop}
+  ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) selling = false }} ondrop={sellBag}>
   {#if manage}
     {#if token && !shop}
       {#if !token.character && !token.owner}
@@ -102,7 +123,7 @@
           <label>Выкуп, мм<input class="f" type="number" min="0" max={price ?? 0} placeholder="Нет" bind:value={payout} /></label>
         {/if}
       </div>
-      <button class="b gold" disabled={!article || quantity == null || (token && price == null)} onclick={editStock}>
+      <button class="b primary" disabled={!article || quantity == null || (token && price == null)} onclick={editStock}>
         Сохранить {token ? 'товар' : 'добычу'}
       </button>
       {#if token && !offers.length}
@@ -126,7 +147,8 @@
       {@const id = token.id}
       {#each offers as offer (offer.stock.article)}
         {@const available = offer.stock.quantity + offer.used.length}
-        <div class="sale">
+        <div class="sale" class:grab={available > 0} role="listitem" draggable={available > 0} title={available ? 'Перетащите на лист героя, чтобы купить' : undefined}
+          ondragstart={(e) => dragTrade(e, { type: 'economy', action: { kind: 'buy', token: id, hero: '$to', article: offer.stock.article } })}>
           <ItemArt {link} seed={offer.stock.article} name={offer.stock.name} size={34} />
           <div>{offer.stock.name}<small>{available ? `${available} шт. · ${money(offer.price)}` : 'Закончился'}</small></div>
           <button class="b" disabled={!hero || !available || funds < offer.price}
@@ -146,10 +168,11 @@
       {#if chest.locked}
         <p class="dim"><Icon name="lock" size={16} /> Сундук заперт.</p>
       {:else if !chest.opened}
-        <button class="b gold" disabled={!hero && !table.me?.isMaster} onclick={() => send({ kind: 'openChest', chest: id })}>Открыть сундук</button>
+        <button class="b primary" disabled={!hero && !table.me?.isMaster} onclick={() => send({ kind: 'openChest', chest: id })}>Открыть сундук</button>
       {:else}
         {#each chest.loot as row (row.article)}
-          <div class="sale">
+          <div class="sale grab" role="listitem" draggable="true" title="Перетащите на лист героя, чтобы взять"
+            ondragstart={(e) => dragTrade(e, { type: 'economy', action: { kind: 'loot', chest: id, hero: '$to', article: row.article } })}>
             <ItemArt {link} seed={row.article} name={row.name} size={34} />
             <div>{row.name}<small>{row.quantity} шт.</small></div>
             <button class="b" disabled={!hero} onclick={() => hero && send({ kind: 'loot', chest: id, hero: hero.id, article: row.article })}>Взять</button>
@@ -169,6 +192,7 @@
   .row { flex-wrap: wrap; font-size: 13px; }
   .line, .sale { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 6px 0; border-bottom: 1px solid #ffffff10; font-size: 13px; }
   .sale { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .grab { cursor: grab; }
   small { display: block; color: var(--muted); font: 11px var(--sans); margin-top: 2px; }
   .balance { justify-content: space-between; color: var(--muted); font: 13px var(--sans); }
   .balance span { color: var(--brass-hi); }

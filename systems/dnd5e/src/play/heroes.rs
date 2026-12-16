@@ -123,6 +123,7 @@ impl Ctx<'_> {
                 id,
                 master_controlled,
             } => self.set_character_control(actor, &id, master_controlled),
+            Dnd5eMsg::RollLevelHp { id } => self.roll_level_hp(actor, &id),
             Dnd5eMsg::LevelUp {
                 id,
                 roll_hp,
@@ -132,8 +133,9 @@ impl Ctx<'_> {
                 base,
                 feats,
                 expertise,
+                skills,
             } => self.level_up_character(
-                actor, &id, roll_hp, subclass, cantrips, spells, base, feats, expertise,
+                actor, &id, roll_hp, subclass, cantrips, spells, base, feats, expertise, skills,
             ),
             Dnd5eMsg::SheetRoll { id, roll, audience } => {
                 self.sheet_roll(actor, &id, roll, audience)
@@ -196,6 +198,7 @@ impl Ctx<'_> {
                 s.portrait = inner.check_portrait(None, s.portrait.take()).ok().flatten();
                 inner.clean_imported_items(&mut s.inventory);
                 s.level_ready = false;
+                s.level_hp = None;
                 let draft = !derive(&s).issues.is_empty();
                 (s, draft)
             }
@@ -254,8 +257,14 @@ impl Ctx<'_> {
         // Изменения листа не должны возвращать уже переданные или израсходованные предметы.
         sheet.inventory.clone_from(&old.inventory);
         let mut new = sanitize(sheet, &old);
-        new.hp.death_successes = old.hp.death_successes;
-        new.hp.death_failures = old.hp.death_failures;
+        // Спасброски от смерти считает сервер; поправить их может мастер.
+        if actor == MASTER_ID && !hero.draft {
+            new.hp.death_successes = new.hp.death_successes.min(3);
+            new.hp.death_failures = new.hp.death_failures.min(3);
+        } else {
+            new.hp.death_successes = old.hp.death_successes;
+            new.hp.death_failures = old.hp.death_failures;
+        }
         if new.hp.current != Some(0) {
             new.hp.death_successes = 0;
             new.hp.death_failures = 0;
@@ -479,6 +488,27 @@ impl Ctx<'_> {
         if c.master_controlled == master_controlled {
             return Ok(());
         }
+        // Мастер играет за одного героя: прежний возвращается своему игроку.
+        let previous = master_controlled
+            .then(|| {
+                (0..inner.all_heroes().len()).find(|&n| n != i && inner.hero(n).master_controlled)
+            })
+            .flatten();
+        if let Some(n) = previous {
+            let mut old = inner.hero(n);
+            old.master_controlled = false;
+            inner.store.save_character(&old.id, &old).map_err(|e| {
+                tracing::error!("не удалось вернуть героя игроку: {e:#}");
+                "Не удалось сохранить управление героем.".to_owned()
+            })?;
+            inner.set_hero(n, old.clone());
+            self.send(Outbound::to(
+                character_vis(&old),
+                ServerMsg::CharacterUpsert {
+                    character: Box::new(hero_record(&old)),
+                },
+            ));
+        }
         c.master_controlled = master_controlled;
         inner.store.save_character(&c.id, &c).map_err(|e| {
             tracing::error!("не удалось передать управление героем: {e:#}");
@@ -495,6 +525,43 @@ impl Ctx<'_> {
         Ok(())
     }
 
+    /// Кость хитов следующего уровня до остальных выборов прокачки.
+    fn roll_level_hp(&self, actor: &str, id: &str) -> R {
+        let mut inner = self.lock();
+        let i = inner.editable(actor, id)?;
+        let mut c = inner.hero(i);
+        may_level_up(&inner, actor, &c)?;
+        if c.sheet.level_hp.is_some() {
+            return Err("Кость хитов этого уровня уже брошена.".into());
+        }
+        let die = c.derived.hit_die;
+        let roll = Formula::parse(&format!("1d{die}"))?.roll(&mut inner.rng);
+        c.sheet.level_hp = Some(roll.total.clamp(1, i32::from(die)) as u8);
+        inner.set_hero(i, c.clone());
+        inner.persist(|s| s.save_character(&c.id, &c));
+        drop(inner);
+        self.character_changed(&c);
+        self.post_level_hp(actor, &c, c.sheet.level + 1, roll)
+    }
+
+    fn post_level_hp(
+        &self,
+        actor: &str,
+        c: &Character,
+        level: u8,
+        roll: rustforge_protocol::RollResult,
+    ) -> R {
+        self.post(
+            actor,
+            Audience::Public,
+            ChatBody::Roll {
+                label: Some(format!("{}: хиты за {level} уровень", hero_name(c))),
+                roll,
+                effect: None,
+            },
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn level_up_character(
         &self,
@@ -507,36 +574,22 @@ impl Ctx<'_> {
         base: Option<[u8; 6]>,
         feats: Option<Vec<crate::sheet::FeatPick>>,
         expertise: Option<Vec<crate::srd::Skill>>,
+        skills: Option<Vec<crate::srd::Skill>>,
     ) -> R {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
         let current = inner.hero(i);
-        if current.draft {
-            return Err("Сначала завершите создание героя.".into());
-        }
-        let sheet = &current.sheet;
-        if actor != MASTER_ID {
-            if hero::next_level_xp(sheet.level).is_none_or(|xp| sheet.xp < xp) {
-                return Err("У героя пока недостаточно опыта для повышения уровня.".into());
-            }
-            if inner.dnd().level_after_rest
-                && (!sheet.level_ready
-                    || !inner
-                        .campaigns
-                        .iter()
-                        .any(|campaign| campaign.long_rests.contains_key(id)))
-            {
-                return Err("Повышать уровень можно только после долгого отдыха.".into());
-            }
-        }
+        may_level_up(&inner, actor, &current)?;
         let die = current.derived.hit_die;
-        let roll = roll_hp.then(|| {
+        let thrown = current.sheet.level_hp;
+        let roll = (roll_hp && thrown.is_none()).then(|| {
             let f = Formula::parse(&format!("1d{die}")).expect("кость хитов");
             f.roll(&mut inner.rng)
         });
-        let gain = roll
-            .as_ref()
-            .map_or(average_hp(die), |r| r.total.clamp(1, i32::from(die)) as u8);
+        let gain = thrown.unwrap_or_else(|| {
+            roll.as_ref()
+                .map_or(average_hp(die), |r| r.total.clamp(1, i32::from(die)) as u8)
+        });
         let mut c = current;
         let old_base = c.sheet.base;
         level_up(&mut c.sheet, gain)?;
@@ -578,15 +631,29 @@ impl Ctx<'_> {
             });
         }
         if let Some(feats) = feats {
-            if feats.len() != levelled.feats.len() + 1
-                || !feats.starts_with(&levelled.feats)
-                || feats.last().is_none_or(|pick| pick.source != source)
-            {
+            // Новых черт — не больше одной за уровень и одного боевого стиля:
+            // повтор источника отбросит проверка листа ниже.
+            let added = feats.strip_prefix(levelled.feats.as_slice());
+            if added.is_none_or(|new| {
+                new.is_empty()
+                    || new
+                        .iter()
+                        .any(|p| p.source != source && p.source != "style")
+            }) {
                 return Err("Выберите одну черту нового уровня.".into());
             }
             c.sheet.feats = feats;
         }
+        if let Some(skills) = skills {
+            if !skills.starts_with(&levelled.skills) {
+                return Err("Прежние навыки при повышении уровня не меняются.".into());
+            }
+            c.sheet.skills = skills;
+        }
         if let Some(expertise) = expertise {
+            if !levelled.expertise.iter().all(|s| expertise.contains(s)) {
+                return Err("Прежняя компетентность при повышении уровня не меняется.".into());
+            }
             c.sheet.expertise = expertise;
         }
         // Выбор проверяется уже по новому уровню, но уровень и хиты остаются
@@ -596,8 +663,9 @@ impl Ctx<'_> {
             || verified.cantrips != c.sheet.cantrips
             || verified.spells != c.sheet.spells
             || verified.expertise != c.sheet.expertise
+            || verified.skills != c.sheet.skills
         {
-            return Err("Проверьте выбор черты, заклинаний и экспертизы для нового уровня.".into());
+            return Err("Проверьте выбор черты, заклинаний и навыков для нового уровня.".into());
         }
         c.sheet = verified;
         c.sheet.level_ready = false;
@@ -608,15 +676,7 @@ impl Ctx<'_> {
         self.character_changed(&c);
         let name = hero_name(&c);
         if let Some(roll) = roll {
-            self.post(
-                actor,
-                Audience::Public,
-                ChatBody::Roll {
-                    label: Some(format!("{name}: хиты за {} уровень", c.sheet.level)),
-                    roll,
-                    effect: None,
-                },
-            )?;
+            self.post_level_hp(actor, &c, c.sheet.level, roll)?;
         }
         self.post(
             actor,
@@ -659,7 +719,8 @@ impl Ctx<'_> {
         if let Some(token) = scene
             .tokens
             .iter()
-            .find(|t| t.character.as_deref() == Some(id))
+            .filter(|t| t.character.as_deref() == Some(id))
+            .min_by_key(|t| t.hidden)
             && let Some((adjusted, reason)) = super::battle::sheet_modifier(token, &roll, &formula)
         {
             formula = adjusted;
@@ -735,6 +796,30 @@ impl Ctx<'_> {
             self.send(Outbound::to(to, ServerMsg::TokenUpsert { scene_id, token }));
         }
     }
+}
+
+/// Может ли `actor` сейчас повысить уровень героя: опыт и правило долгого отдыха.
+fn may_level_up(inner: &World, actor: &str, c: &Character) -> R {
+    if c.draft {
+        return Err("Сначала завершите создание героя.".into());
+    }
+    if c.sheet.level >= hero::MAX_LEVEL {
+        return Err("Уже 20 уровень.".into());
+    }
+    if actor == MASTER_ID {
+        return Ok(());
+    }
+    if hero::next_level_xp(c.sheet.level).is_none_or(|xp| c.sheet.xp < xp) {
+        return Err("У героя пока недостаточно опыта для повышения уровня.".into());
+    }
+    let rested = |inner: &World| {
+        let mut campaigns = inner.campaigns.iter();
+        campaigns.any(|campaign| campaign.long_rests.contains_key(&c.id))
+    };
+    if inner.dnd().level_after_rest && (!c.sheet.level_ready || !rested(inner)) {
+        return Err("Повышать уровень можно только после долгого отдыха.".into());
+    }
+    Ok(())
 }
 
 pub(crate) trait HeroWorld {

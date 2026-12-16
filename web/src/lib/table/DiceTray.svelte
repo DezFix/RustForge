@@ -92,7 +92,7 @@
   <div class="row">
     <span class="sum" class:empty={!total}>{total ? summary : 'Щёлкните по кубикам'}</span>
     {#if total || mod}<button type="button" class="b sm ghost sq" onclick={clear} title="Сбросить набор" aria-label="Сбросить набор"><Icon name="close" size={13} /></button>{/if}
-    <button type="button" class="b gold" disabled={!total} onclick={roll}>Бросить</button>
+    <button type="button" class="b primary" disabled={!total} onclick={roll}>Бросить</button>
     <span class="mode">{modeText}</span>
   </div>
 </div>
@@ -113,5 +113,4 @@
   .sum { flex: 1; min-width: 0; font-size: 13px; color: var(--brass-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sum.empty { color: var(--dim); font-style: italic; }
   .mode { font-size: 11px; color: var(--dim); }
-  :global(.glass) { background: rgba(16, 12, 9, .92); border: 1px solid var(--seam); border-radius: 6px; box-shadow: 0 0 0 1px #000, 0 8px 24px rgba(0, 0, 0, .7); }
 </style>

@@ -1,9 +1,11 @@
 // Текстуры доски: картинки мира, портреты галереи, иллюстрации вики.
-import { Texture } from 'pixi.js'
+import { Texture, VideoSource } from 'pixi.js'
 import type { Portrait } from '../../protocol/Portrait'
+import { isVideo } from '../media/media'
 import { wikiArtUrl } from '../../wiki/art'
 
 export class Textures {
+  #playing: { asset: string; video: HTMLVideoElement } | null = null
   #cache = new Map<string, Promise<Texture>>()
   constructor(private readonly mediaUrl: (asset: string) => Promise<string>) {}
 
@@ -20,6 +22,35 @@ export class Textures {
       return url ? this.image(`wiki:${url}`, () => url) : Promise.reject(new Error('нет иллюстрации'))
     }
     return this.image(`gallery:${p.id}`, () => `/portraits/${p.id}.webp`)
+  }
+
+  /** Карта сцены: картинка или видео по кругу. Прежнее видео останавливается. */
+  async map(asset: string): Promise<Texture> {
+    if (asset !== this.#playing?.asset) {
+      this.#playing?.video.pause()
+      this.#playing = null
+    }
+    if (!isVideo(asset)) return this.asset(asset)
+    const tex = await this.#remember(`video:${asset}`, async () => {
+      const el = document.createElement('video')
+      el.muted = true
+      el.loop = true
+      el.playsInline = true
+      el.src = await this.mediaUrl(asset)
+      const source = new VideoSource({ resource: el, autoPlay: false, updateFPS: 30 })
+      await source.load()
+      return new Texture({ source })
+    })
+    const video = tex.source.resource as HTMLVideoElement
+    this.#playing = { asset, video }
+    void video.play().catch(() => {})
+    return tex
+  }
+
+  /** Доски больше нет: видео не должно крутиться впустую. */
+  stop() {
+    this.#playing?.video.pause()
+    this.#playing = null
   }
 
   image(key: string, resolveUrl: () => string | Promise<string>): Promise<Texture> {

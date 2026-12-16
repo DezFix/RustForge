@@ -8,7 +8,7 @@
   import type { ScreenRect } from '../Board.svelte'
   import type { TableLink, TableState } from '../state.svelte'
   import type { MasterActions } from '../actions'
-  import { CONDITIONS, hex } from '../conditions'
+  import { TOKEN_STATES, hex } from '../conditions'
   import type { TableUi } from '../ui.svelte'
   import { summonOf } from '../../economy/data'
 
@@ -24,6 +24,7 @@
     onActions,
     onRequest,
     onForms,
+    onPossess,
   }: {
     token: Token
     rect: ScreenRect
@@ -38,6 +39,8 @@
     onRequest: (hero: string | null) => void
     /** Окно форм героя (мастер). */
     onForms?: (hero: string) => void
+    /** Вселиться в героя игрока или вернуть его (мастер). */
+    onPossess?: (hero: string, on: boolean) => void
   } = $props()
 
   const isMaster = $derived(!!actions && (table.me?.isMaster ?? false))
@@ -54,9 +57,18 @@
   const fight = $derived(!!table.combat && table.combat.sceneId === table.scene?.id)
   const targeted = $derived(ui.targets.includes(token.id))
   let palette = $state(false)
+  let heightOpen = $state(false)
+  const feet = $derived(token.elevation ?? 0)
+  /** Высоту считает сервер: игроку нужна скорость полёта, в бою — движение. */
+  function setHeight(value: number, flying = value > 0 && (token.flying || !isMaster || feet === 0)) {
+    const next = Math.max(0, Math.min(1000, Math.round(value) || 0))
+    if (next !== feet || flying !== !!token.flying) link.send({ type: 'setElevation', id: token.id, feet: next, flying })
+  }
   /** Формы героя D&D: список видят владелец и мастер. */
   const sheet = $derived(table.gameSystem?.id === 'dnd5e' ? table.character(token.character)?.sheet : undefined)
   let formsOpen = $state(false)
+  /** Вселиться можно в готового героя, у которого есть игрок. */
+  const possessable = $derived(isMaster && hero?.owner && !hero.draft && hero.approved ? table.character(hero.id) : undefined)
   /** Призванное существо: кто, чем и до какого срока. */
   const summon = $derived(table.gameSystem?.id === 'dnd5e' ? summonOf(token) : undefined)
   function changeForm(form: string | null) {
@@ -123,6 +135,11 @@
     {#if hero && (isMaster || mine || hero.owner === table.me?.id)}
       <button class="hb" data-tip="Открыть лист" aria-label="Открыть лист" onclick={() => onSheet(hero.id)}><Icon name="user" /></button>
     {/if}
+    {#if possessable && onPossess}
+      {@const inside = possessable.masterControlled}
+      <button class="hb" class:on={inside} data-tip={inside ? 'Выйти и вернуть игроку' : 'Вселиться'} aria-label={inside ? 'Выйти и вернуть игроку' : 'Вселиться'}
+        onclick={() => onPossess(possessable.id, !inside)}><Icon name="mask" /></button>
+    {/if}
     {#if isMaster || (mine && !token.character)}
       <button class="hb" data-tip="Настройки токена" aria-label="Настройки токена" onclick={() => onSettings(token)}><Icon name="gear" /></button>
     {/if}
@@ -133,7 +150,7 @@
         <button class="hb" class:on={palette || token.conditions.length > 0} data-tip="Состояния" aria-label="Состояния" aria-expanded={palette} onclick={() => (palette = !palette)}><Icon name="sparkle" /></button>
         {#if palette}
           <div class="palette" role="group" aria-label="Состояния">
-            {#each CONDITIONS as c (c.id)}
+            {#each TOKEN_STATES as c (c.id)}
               {@const on = token.conditions.includes(c.id)}
               <button class:on style="--c:{hex(c.color)}" title={c.name} aria-label={c.name} aria-pressed={on}
                 onclick={() => link.send({ type: 'setCondition', id: token.id, condition: c.id, on: !on })}>
@@ -147,6 +164,27 @@
     {#if isMaster && fight}
       <button class="hb" class:on={inCombat} data-tip={inCombat ? 'Вывести из боя' : 'В бой'} aria-label={inCombat ? 'Вывести из боя' : 'В бой'}
         onclick={() => link.send({ type: inCombat ? 'leaveCombat' : 'joinCombat', token: token.id })}><Icon name="swords" /></button>
+    {/if}
+    {#if isMaster || mine}
+      <div class="wrap">
+        <button class="hb" class:on={heightOpen || feet > 0} data-tip="Высота" aria-label="Высота" aria-expanded={heightOpen} onclick={() => (heightOpen = !heightOpen)}><Icon name="height" /></button>
+        {#if heightOpen}
+          <div class="height" role="group" aria-label="Высота токена">
+            <div>
+              <button class="b sm" disabled={feet === 0} onclick={() => setHeight(feet - 5)} aria-label="Ниже на 5 футов">−5</button>
+              <input class="f" type="number" min="0" max="1000" step="5" value={feet} aria-label="Высота, футы" onchange={(e) => setHeight(Number((e.currentTarget as HTMLInputElement).value))} />
+              <span>фт</span>
+              <button class="b sm" onclick={() => setHeight(feet + 5)} aria-label="Выше на 5 футов">+5</button>
+            </div>
+            <div>
+              <button class="b sm" disabled={feet === 0} onclick={() => setHeight(0)}>На землю</button>
+              {#if isMaster}
+                <button class="b sm" class:on={token.flying} disabled={feet === 0} aria-pressed={!!token.flying} title="Летит сам; выключено — стоит на крыше или балконе" onclick={() => setHeight(feet, !token.flying)}>Летит</button>
+              {/if}
+            </div>
+          </div>
+        {/if}
+      </div>
     {/if}
     {#if summon && (isMaster || mine)}
       <button class="hb" data-tip="Отпустить существо" aria-label="Отпустить существо"
@@ -205,7 +243,10 @@
   .palette button.on { color: var(--c); border-color: var(--c); }
   .palette svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .menu { position: absolute; left: calc(100% + 6px); top: 0; min-width: 170px; display: flex; flex-direction: column; padding: 4px; background: #000d; border: 1px solid var(--line); border-radius: 6px; }
-  .flipR .menu, .flipR .palette { left: auto; right: calc(100% + 6px); }
+  .height { position: absolute; left: calc(100% + 6px); top: 0; display: grid; gap: 6px; padding: 8px; background: #000d; border: 1px solid var(--line); border-radius: 6px; z-index: 2; }
+  .height div { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .height .f { width: 62px; text-align: center; padding: 0 4px; }
+  .flipR .menu, .flipR .height, .flipR .palette { left: auto; right: calc(100% + 6px); }
   .menu button { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--text); text-align: left; padding: 5px 8px; cursor: pointer; white-space: nowrap; font: 14px var(--sans); }
   .menu button:hover { border-color: var(--line); }
   .menu button.on { color: var(--accent); border-color: var(--accent); }

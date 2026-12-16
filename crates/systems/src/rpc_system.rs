@@ -527,6 +527,39 @@ impl GameSystem for RpcSystem {
         result.map(|_| ())
     }
 
+    fn elevate(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        actor: &str,
+        token: &str,
+        feet: u16,
+        flying: bool,
+    ) -> R {
+        let (result, effects) = self.inner.call_world(
+            world,
+            RpcCall::Elevate {
+                actor: actor.into(),
+                token: token.into(),
+                feet,
+                flying,
+            },
+        );
+        effects.send(host, false);
+        result.map(|_| ())
+    }
+
+    fn token_edited(&self, host: &dyn Host, world: &mut World, before: &Token) -> R {
+        let (result, effects) = self.inner.call_world(
+            world,
+            RpcCall::TokenEdited {
+                before: Box::new(before.clone()),
+            },
+        );
+        effects.send(host, false);
+        result.map(|_| ())
+    }
+
     fn resources(&self) -> Vec<rustforge_protocol::combat::ResourceDef> {
         self.inner
             .call_plain(RpcCall::Resources)
@@ -576,6 +609,20 @@ impl GameSystem for RpcSystem {
                 entry: Box::new(entry.clone()),
                 button: button.into(),
                 tokens: tokens.to_vec(),
+            },
+        );
+        drop(guard);
+        effects.send(host, true);
+        result.map(|_| ())
+    }
+
+    fn answer_prompt(&self, host: &dyn Host, actor: &str, option: &str) -> R {
+        let mut guard = host.lock();
+        let (result, effects) = self.inner.call_world(
+            &mut guard,
+            RpcCall::AnswerPrompt {
+                actor: actor.into(),
+                option: option.into(),
             },
         );
         drop(guard);

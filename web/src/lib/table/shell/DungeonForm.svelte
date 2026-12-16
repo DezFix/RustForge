@@ -99,7 +99,7 @@
   .check input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
   .row { display: flex; gap: 6px; }
   .row .f { flex: 1; min-width: 0; }
-  .pick { font: italic 14px var(--serif); color: var(--accent); }
+  .pick { font: 13px var(--sans); color: var(--accent); }
   .note { color: var(--dim); font-size: 12px; margin: 0 0 8px; }
   .pv { margin-bottom: 8px; }
   .pic { position: relative; width: 100%; max-height: 340px; background: #16181b; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }

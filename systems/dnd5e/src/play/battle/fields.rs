@@ -76,6 +76,10 @@ impl Ctx<'_> {
                 if !area_is(a, "spike-growth") && !area_is(a, "web") {
                     return None;
                 }
+                // Шипы растут из земли; паутина — куб 20 футов.
+                if t.elevation > if area_is(a, "web") { 20 } else { 0 } {
+                    return None;
+                }
                 let dc = w.hero_on(s)?.derived.spellcasting.as_ref()?.dc;
                 Some((s.id.clone(), a.clone(), focus.until_round, dc))
             })

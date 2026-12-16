@@ -597,6 +597,15 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
                 RpcCall::TokenMoved { scene, token, path } => {
                     sys.token_moved(&host, &mut host.world(), &scene, &token, &path)
                 }
+                RpcCall::Elevate {
+                    actor,
+                    token,
+                    feet,
+                    flying,
+                } => sys.elevate(&host, &mut host.world(), &actor, &token, feet, flying),
+                RpcCall::TokenEdited { before } => {
+                    sys.token_edited(&host, &mut host.world(), &before)
+                }
                 RpcCall::ChangeHp { token, change } => {
                     sys.change_hp(&host, &mut host.world(), &token, change)
                 }
@@ -606,6 +615,9 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
                     button,
                     tokens,
                 } => sys.chat_button(&host, &actor, &entry, &button, &tokens),
+                RpcCall::AnswerPrompt { actor, option } => {
+                    sys.answer_prompt(&host, &actor, &option)
+                }
                 _ => Err("Неизвестный вызов.".into()),
             };
             reply.outbound = host

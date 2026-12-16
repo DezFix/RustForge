@@ -117,6 +117,9 @@
     "kind": "condition",
     "id": "charmed"
    }
+  ],
+  "only": [
+   "humanoid"
   ]
  },
  "charm-monster": {
@@ -141,6 +144,9 @@
     "kind": "condition",
     "id": "charmed"
    }
+  ],
+  "only": [
+   "beast"
   ]
  },
  "hideous-laughter": {
@@ -461,7 +467,7 @@
  },
  "command": {
   "perCircle": 1,
-  "rounds": 1,
+  "rounds": 2,
   "check": {
    "kind": "save",
    "ability": "wis"
@@ -469,9 +475,12 @@
   "effects": [
    {
     "kind": "condition",
-    "id": "prone",
+    "id": "command:approach",
     "or": [
-     "incapacitated"
+     "command:drop",
+     "command:flee",
+     "command:grovel",
+     "command:halt"
     ]
    }
   ]
@@ -519,6 +528,9 @@
      "frightened"
     ]
    }
+  ],
+  "only": [
+   "humanoid"
   ]
  },
  "ray-of-enfeeblement": {
@@ -753,6 +765,14 @@
     "immune": [
      "charmed",
      "frightened"
+    ],
+    "against": [
+     "aberration",
+     "celestial",
+     "elemental",
+     "fey",
+     "fiend",
+     "undead"
     ]
    }
   ]
@@ -830,6 +850,9 @@
     "kind": "revive",
     "hp": 1
    }
+  ],
+  "except": [
+   "undead"
   ]
  },
  "reincarnate": {
@@ -838,6 +861,9 @@
     "kind": "revive",
     "hp": 0
    }
+  ],
+  "only": [
+   "humanoid"
   ]
  },
  "resurrection": {
@@ -846,6 +872,9 @@
     "kind": "revive",
     "hp": 0
    }
+  ],
+  "except": [
+   "undead"
   ]
  },
  "true-resurrection": {
@@ -1051,5 +1080,60 @@
    "feet": 10
   },
   "effects": []
+ },
+ "dominate-beast": {
+  "check": {
+   "kind": "save"
+  },
+  "effects": [
+   {
+    "kind": "condition",
+    "id": "charmed"
+   }
+  ],
+  "only": [
+   "beast"
+  ]
+ },
+ "dominate-person": {
+  "check": {
+   "kind": "save"
+  },
+  "effects": [
+   {
+    "kind": "condition",
+    "id": "charmed"
+   }
+  ],
+  "only": [
+   "humanoid"
+  ]
+ },
+ "dominate-monster": {
+  "check": {
+   "kind": "save"
+  },
+  "effects": [
+   {
+    "kind": "condition",
+    "id": "charmed"
+   }
+  ]
+ },
+ "dispel-evil-and-good": {
+  "target": "caster",
+  "effects": [
+   {
+    "kind": "buff",
+    "attackersDisadvantage": true,
+    "against": [
+     "celestial",
+     "elemental",
+     "fey",
+     "fiend",
+     "undead"
+    ]
+   }
+  ]
  }
 }

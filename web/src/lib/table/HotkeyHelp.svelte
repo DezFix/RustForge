@@ -74,7 +74,7 @@
   .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .tt { font: 20px var(--serif); letter-spacing: .08em; color: var(--accent); }
   .cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 22px; }
-  h4 { margin: 10px 0 6px; font: 14px var(--serif); letter-spacing: .08em; color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--seam); padding-bottom: 3px; }
+  h4 { margin: 10px 0 6px; font: 13px var(--sans); color: var(--muted); font-weight: normal; border-bottom: 1px solid var(--seam); padding-bottom: 3px; }
   .row { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; font-size: 13px; color: var(--text); }
   kbd {
     flex: none; min-width: 26px; text-align: center; padding: 1px 6px; border-radius: 3px; font: 12px var(--sans); color: var(--accent);

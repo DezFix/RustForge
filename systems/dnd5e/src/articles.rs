@@ -714,7 +714,7 @@ fn monster_article(m: &Monster) -> Article {
     facts.push(fact("Чувства", m.senses.clone()));
     facts.push(fact("Языки", m.languages.clone()));
     facts.push(fact("Опасность", format!("{} ({} опыта)", m.cr, m.xp)));
-    article(
+    let mut out = article(
         format!("monster/{}", m.id),
         WikiSection::Monsters,
         &m.name,
@@ -739,7 +739,12 @@ fn monster_article(m: &Monster) -> Article {
             }),
             system: Default::default(),
         },
-    )
+    );
+    // Характеристики врагов — секрет мастера. Звери открыты: из них друид
+    // выбирает облик, а «Превращение» — форму.
+    out.meta.visible =
+        crate::creature::CreatureType::parse(&m.kind) == Some(crate::creature::CreatureType::Beast);
+    out
 }
 
 pub fn filters(a: &Article) -> rustforge_wiki::Filters {
@@ -812,11 +817,22 @@ pub(crate) fn attack_of(n: &content::Named) -> Option<MonsterAttack> {
         })?;
         Some(format!("{ability} Сл {dc}"))
     });
-    if bonus.is_none() && damage.is_none() {
+    let ability = crate::abilities::save_ability(n);
+    let caster = t.contains(crate::abilities::CASTER_ATTACK);
+    if bonus.is_none() && damage.is_none() && ability.is_none() {
         return None;
     }
+    let save = match &ability {
+        Some(a) if a.dc.is_none() => Some(format!(
+            "{} Сл заклинателя",
+            rules::ability_short(a.save.index())
+        )),
+        _ => save,
+    };
     Some(MonsterAttack {
         name: n.name.clone(),
+        auto: ability.is_some() || ((bonus.is_some() || caster) && damage.is_some()),
+        area: ability.and_then(|a| a.area),
         bonus,
         damage,
         save,

@@ -3,4 +3,4 @@
 /**
  * Правка медиатеки (только мастер).
  */
-export type MediaAction = { "kind": "edit", asset: string, name: string, folder: string, tags: string, } | { "kind": "remove", asset: string, } | { "kind": "newFolder", path: string, } | { "kind": "deleteFolder", path: string, } | { "kind": "useAsMap", asset: string, scene: string, };
+export type MediaAction = { "kind": "edit", asset: string, name: string, folder: string, tags: string, } | { "kind": "remove", asset: string, } | { "kind": "newFolder", path: string, } | { "kind": "deleteFolder", path: string, } | { "kind": "still", asset: string, still: string, } | { "kind": "useAsMap", asset: string, scene: string, };

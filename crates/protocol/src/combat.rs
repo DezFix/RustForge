@@ -68,16 +68,6 @@ pub enum RollEffect {
     Healing,
 }
 
-/// Как применить бросок: целиком, половину (успешный спасбросок), вдвое (уязвимость).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub enum ApplyMode {
-    Full,
-    Half,
-    Double,
-}
-
 /// Участник боя.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -106,7 +96,43 @@ pub struct CombatView {
     /// у героев и своих токенов).
     #[serde(default)]
     pub resources: Vec<TurnResource>,
+    /// Кто-то решает, использовать ли реакцию: ход пока не идёт дальше.
+    #[serde(default)]
+    pub waiting: bool,
 }
+
+/// Бой ждёт решения участника: использовать ли реакцию. Получают только
+/// мастер и владелец токена.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CombatPrompt {
+    pub id: String,
+    /// Чей токен решает.
+    pub token: String,
+    pub name: String,
+    /// Кто вызвал реакцию («Скелет») и что случилось («уходит…»).
+    pub who: String,
+    pub text: String,
+    pub options: Vec<PromptOption>,
+    /// Сколько секунд осталось и сколько давалось; `None` — без таймера.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub seconds: Option<u16>,
+    #[serde(default)]
+    pub total: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PromptOption {
+    pub id: String,
+    pub label: String,
+}
+
+/// Отказ от реакции: этот ответ есть всегда, его же даёт таймер.
+pub const PROMPT_PASS: &str = "pass";
 
 /// Ресурс хода, который объявляет система: у 5e — действие, бонусное
 /// действие, реакция, движение. Ядро восстанавливает ресурс в начале хода

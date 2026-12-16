@@ -383,6 +383,9 @@ pub struct Class {
     pub primary: Vec<Ability>,
     pub saves: Vec<Ability>,
     pub skills: SkillChoice,
+    /// Ещё навыки из списка класса по уровням (варвар 3: «Знание дикости»).
+    #[serde(default)]
+    pub skill_bonus: Vec<LevelValue>,
     pub armor: Vec<ArmorKind>,
     pub weapons: WeaponProf,
     /// Владение оружием словами — для листа.

@@ -302,7 +302,8 @@ fn media_library_is_master_only_and_kept_in_world() {
         ("Склеп", "Карты", "вода")
     );
 
-    // Убранный файл пропадает из медиатеки, но остаётся картой сцены.
+    // Мастер видит, где файл нужен; удалённый пропадает и из папки мира.
+    assert!(file.used[0].starts_with("сцена"));
     table.act(
         MASTER_ID,
         media(MediaAction::Remove {
@@ -311,5 +312,5 @@ fn media_library_is_master_only_and_kept_in_world() {
     );
     let view = table.snapshot(MASTER_ID, None);
     assert!(view.media.unwrap().files.iter().all(|f| f.asset != asset));
-    assert!(table.asset_path(&asset).is_some());
+    assert!(table.asset_path(&asset).is_none());
 }

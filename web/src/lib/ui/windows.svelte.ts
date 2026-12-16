@@ -15,6 +15,8 @@ export interface Win {
   h: number
   min: boolean
   z: number
+  /** Обычный размер окна — к нему возвращает сброс положений. */
+  size: { w: number; h: number }
 }
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -54,7 +56,7 @@ export class Windows {
     const saved = this.#saved[this.#slot(id, kind)]
     const n = this.list.length
     const rect = saved ?? { x: 120 + n * 28, y: 60 + n * 28, w: size.w, h: size.h }
-    this.list.push({ id, kind, title, data, ...this.#fit(rect), min: false, z: ++this.#z })
+    this.list.push({ id, kind, title, data, ...this.#fit(rect), min: false, z: ++this.#z, size })
   }
 
   close(id: string) {
@@ -110,14 +112,13 @@ export class Windows {
     }
   }
 
-  /** Сбросить положения: открытые окна возвращаются к обычной лесенке. */
+  /** Сбросить положения: открытые окна возвращаются к обычной лесенке и размеру. */
   forget() {
     this.#saved = {}
     if (this.#key) localStorage.removeItem(this.#key)
     this.list.forEach((w, i) => {
-      const r = this.#fit({ x: 120 + i * 28, y: 60 + i * 28, w: w.w, h: w.h })
-      w.x = r.x
-      w.y = r.y
+      const r = this.#fit({ x: 120 + i * 28, y: 60 + i * 28, ...w.size })
+      Object.assign(w, r)
       w.min = false
     })
   }

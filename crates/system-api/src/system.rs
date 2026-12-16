@@ -134,6 +134,31 @@ pub trait GameSystem: Send + Sync {
         Ok(())
     }
 
+    /// Поднять или опустить токен (`actor` им управляет — это ядро проверило).
+    /// У 5e игроку нужна скорость полёта, а подъём в бою тратит движение.
+    fn elevate(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        _actor: &str,
+        token: &str,
+        feet: u16,
+        flying: bool,
+    ) -> R {
+        let pos = world.find_token(token).ok_or("Такого токена нет.")?;
+        let mut edits = Changes::default();
+        let t = edits.token(world, pos);
+        t.elevation = feet;
+        t.flying = flying;
+        world.commit(&|out| host.send(out), edits, &[], None, false)
+    }
+
+    /// Ядро поправило токен (состояние от мастера, окно токена): `before` —
+    /// каким он был. У 5e сбитый с ног в воздухе падает.
+    fn token_edited(&self, _host: &dyn Host, _world: &mut World, _before: &Token) -> R {
+        Ok(())
+    }
+
     /// Кнопки карточки для новой записи летописи (у 5e под уроном —
     /// «Применить», «Половину», «Вдвое»).
     fn card_buttons(&self, _body: &ChatBody) -> Vec<CardButton> {
@@ -151,6 +176,12 @@ pub trait GameSystem: Send + Sync {
         _tokens: &[String],
     ) -> R {
         Err("Эта кнопка больше не работает.".into())
+    }
+
+    /// Участник решил, использовать ли реакцию (`CombatState::waiting`). Ядро
+    /// уже проверило, что решает владелец или мастер; `pass` — отказ.
+    fn answer_prompt(&self, _host: &dyn Host, _actor: &str, _option: &str) -> R {
+        Err("Решать нечего.".into())
     }
 
     /// Изменить хиты токена с последствиями по правилам.

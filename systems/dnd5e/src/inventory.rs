@@ -37,6 +37,10 @@ pub struct ItemInstance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub spell: Option<String>,
+    /// Каким обычным оружием является это магическое (id SRD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base: Option<String>,
 }
 
 /// Свиток заклинания SRD.

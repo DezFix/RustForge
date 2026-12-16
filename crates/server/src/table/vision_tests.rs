@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use rustforge_protocol::media::{MediaAction, MediaKind};
 use rustforge_protocol::vision::{Door, LightDraft, Lighting, TokenVision, WallBlocks, WallDraft};
 use rustforge_protocol::{ClientMsg, MASTER_ID, MapImage, ServerMsg, TokenDraft};
 use rustforge_storage::Store;
@@ -36,6 +37,8 @@ fn draft(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
         image: None,
         vision: None,
         template: None,
+        aura: None,
+        facing: None,
     }
 }
 
@@ -715,6 +718,7 @@ fn fogged_map_is_blacked_out_for_players() {
             asset: asset.clone(),
             width: 140,
             height: 70,
+            still: None,
         },
     )
     .unwrap();
@@ -910,4 +914,79 @@ fn map_sound_nearby_mutes_scene_music() {
     assert!(gain("fire") > 0);
     // У игрока без токена рядом музыка сцены играет как прежде.
     assert_eq!(t.snapshot(&distant, None).sound_mix[0].gain, 80);
+}
+
+/// Путь через неразведанное: владелец сначала получает полный маршрут, а общая
+/// рассылка без пути приходит после. Глаза помнят, за кем им идти.
+#[test]
+fn owner_gets_the_route_before_the_shared_update() {
+    let (t, _d, scene, anya) = setup();
+    lighting(&t, &scene, true, true, 1.0);
+    let mut rx = t.subscribe();
+    t.act(
+        &anya,
+        ClientMsg::MoveToken {
+            id: "hero".into(),
+            col: 5,
+            row: 5,
+        },
+    );
+    let paths: Vec<_> = seen(&mut rx, &anya)
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMsg::TokenWalk { path, .. } => Some(path.len()),
+            _ => None,
+        })
+        .collect();
+    assert!(paths.first().is_some_and(|n| *n > 1), "{paths:?}");
+    let eyes = t.snapshot(&anya, None).content.vision.eyes;
+    assert_eq!(eyes[0].token.as_deref(), Some("hero"));
+}
+
+#[test]
+fn animated_map_is_a_still_frame_under_fog() {
+    let (t, _d, scene, anya) = setup();
+    let img = image::RgbImage::from_pixel(140, 70, image::Rgb([255, 255, 255]));
+    let mut png = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let still = t.put_asset(&png, "png").unwrap();
+    assert!(t.put_video(b"not a video", &still).is_err());
+    let webm = [&[0x1a, 0x45, 0xdf, 0xa3][..], b"frames"].concat();
+    let video = t.put_video(&webm, &still).unwrap();
+    assert_eq!((video.width, video.height), (140, 70));
+    let use_as_map = ClientMsg::Media {
+        action: MediaAction::UseAsMap {
+            asset: video.asset.clone(),
+            scene: scene.clone(),
+        },
+    };
+    // Без кадра видео картой не становится: под туманом показать было бы нечего.
+    let mut rx = t.subscribe();
+    t.act(MASTER_ID, use_as_map.clone());
+    assert!(
+        seen(&mut rx, MASTER_ID)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::Denied { .. }))
+    );
+    t.act(
+        MASTER_ID,
+        ClientMsg::Media {
+            action: MediaAction::Still {
+                asset: video.asset.clone(),
+                still: still.clone(),
+            },
+        },
+    );
+    t.act(MASTER_ID, use_as_map);
+    let files = t.snapshot(MASTER_ID, None).media.unwrap().files;
+    assert_eq!(files.len(), 1, "кадр отдельно не показывается");
+    assert_eq!(files[0].kind, MediaKind::Video);
+    let map = |who: &str| t.snapshot(who, None).content.scene.map.unwrap();
+    assert_eq!(map(&anya).asset, video.asset, "без тумана видео у всех");
+    lighting(&t, &scene, true, false, 0.0);
+    let mine = map(&anya);
+    assert!(mine.asset.ends_with(".jpg") && mine.still.is_none());
+    assert!(t.fog_map(&mine.asset).is_some());
+    assert_eq!(map(MASTER_ID).asset, video.asset);
 }

@@ -62,10 +62,8 @@
   .seg { display: flex; gap: 6px; }
   .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 6px; }
   .presets .b { height: 28px; padding: 0 4px; font-size: 11.5px; }
-  .presets .b.on { box-shadow: 0 0 0 1px #000, 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
   .seg .b { flex: 1; }
-  .seg .b.on { box-shadow: 0 0 0 1px #000, 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
-  .hint { font: italic 13px var(--serif); color: var(--muted); margin: 6px 0; }
+  .hint { margin: 6px 0; }
   .wide { width: 100%; margin-top: 12px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
   .swatches { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -215,6 +215,10 @@ pub struct Eye {
     pub truesight: f32,
     /// Многоугольник видимости: x1, y1, x2, y2…
     pub poly: Vec<f32>,
+    /// Чьи это глаза: клиент двигает обзор вместе с шагающим героем.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub token: Option<String>,
 }
 
 /// Освещённая область: источник, радиусы (пиксели) и многоугольник до стен.

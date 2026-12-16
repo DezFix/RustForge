@@ -46,6 +46,13 @@
     actions.updateToken(token, { vision: { ...sight, [kind]: v } })
   }
 
+  /** Аура: радиус 0 — без неё. */
+  const aura = $derived(token.aura ?? { feet: 0, color: '#c9aa71', public: true })
+  const setAura = (patch: Partial<typeof aura>) => {
+    const next = { ...aura, ...patch }
+    actions.updateToken(token, { aura: next.feet > 0 ? next : undefined })
+  }
+
   /** Ресурсы, которые система умеет показывать полосой. */
   const resources = $derived(table.gameSystem?.resources ?? [])
 
@@ -122,6 +129,20 @@
     </label>
   </div>
 
+  <span class="lab">Аура</span>
+  <div class="aura">
+    <input class="f" type="number" min="0" max="300" step="5" value={aura.feet} aria-label="Радиус ауры, футы" title="Радиус от края токена; 0 — без ауры"
+      onchange={(e) => setAura({ feet: Math.max(0, Math.min(300, Math.round(Number((e.currentTarget as HTMLInputElement).value) || 0))) })} />
+    <span class="dim small">фт</span>
+    <input type="color" value={aura.color} disabled={!aura.feet} aria-label="Цвет ауры" onchange={(e) => setAura({ color: (e.currentTarget as HTMLInputElement).value })} />
+    <button class="b sm" class:on={aura.feet > 0 && aura.public} disabled={!aura.feet} onclick={() => setAura({ public: true })}>Видят все</button>
+    <button class="b sm" class:on={aura.feet > 0 && !aura.public} disabled={!aura.feet} onclick={() => setAura({ public: false })}>Только мастер</button>
+  </div>
+  <label class="look" title="Shift + колесо над выбранным токеном — поворот. На правила не влияет">
+    <input type="checkbox" checked={token.facing !== undefined} onchange={(e) => actions.updateToken(token, { facing: (e.currentTarget as HTMLInputElement).checked ? 0 : undefined })} />
+    Показывать направление взгляда
+  </label>
+
   {#if resources.length}
     <div class="two">
       {#each [0, 1] as i (i)}
@@ -159,6 +180,10 @@
   .wide { width: 100%; margin-bottom: 8px; }
   .hero { display: block; margin-bottom: 10px; }
   .hero .f { font-size: 12.5px; }
+  .aura { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  .aura .f { width: 62px; padding: 0 6px; }
+  .aura input[type='color'] { width: 34px; height: 28px; padding: 2px; background: #0006; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+  .look { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13.5px; cursor: pointer; }
   .hide.on { background: #5a8fd622; border-color: #5a4a8a; color: #cbb8ff; }
   .row { display: flex; gap: 8px; }
   .grow { flex: 1; }

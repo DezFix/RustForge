@@ -42,6 +42,7 @@ async fn main() -> anyhow::Result<()> {
     }
     let table = open_world(store, &registry)?;
     let mut events = table.subscribe();
+    let watched = table.clone();
     let server = start(ServerConfig { port, password }, table.clone()).await?;
     println!(
         "врата открыты: http://127.0.0.1:{} (мир: {dir})",
@@ -62,6 +63,14 @@ async fn main() -> anyhow::Result<()> {
                     Err(e) => println!("непонятная команда: {e}"),
                 }
             }
+        }
+    });
+
+    let watched = std::sync::Arc::downgrade(&watched);
+    std::thread::spawn(move || {
+        while let Some(table) = watched.upgrade() {
+            table.sync_media();
+            std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });
 
@@ -89,6 +98,7 @@ fn load_map(table: &Table, path: &str) -> anyhow::Result<()> {
                 asset,
                 width: size.width as u32,
                 height: size.height as u32,
+                still: None,
             },
         )
         .map_err(anyhow::Error::msg)
