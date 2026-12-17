@@ -473,6 +473,7 @@ impl Ctx<'_> {
                         circle,
                         round,
                         variant: form,
+                        aura: false,
                     };
                     super::recipe::apply(&mut w, &mut edits, &mut notes, pos, &t, &cast)?
                 }
@@ -574,9 +575,6 @@ impl Ctx<'_> {
             }
         }
         pay_spell(&w, &mut edits, &caster, sp, slot);
-        if let Some((si, _)) = w.find_token(source) {
-            super::zones::auras(&w, &mut edits, si);
-        }
         self.commit_battle(&mut w, edits, &records, None)?;
         if id == "command" {
             // Вне боя следующего хода не будет: приказ исполняется сразу.

@@ -94,6 +94,7 @@
     else table.flash(`Статьи «${a.textContent}» пока нет.`)
   }
 
+  /** Выдаёт только мастер: игрок выбирает заклинания в листе героя. */
   function toHero(id: string) {
     heroPick = false
     if (article.meta.inventoryItem) {
@@ -111,12 +112,10 @@
     if (fits) {
       new HeroActions(table, link).edit(c, { [kind]: [...c.sheet[kind], sp.id] })
       table.flash(`«${sp.name}» — герою ${c.sheet.name}.`)
-    } else if (table.me?.isMaster) {
+    } else {
       // Дар мастера: вне списка класса и лимитов, одно применение без ячейки.
       new HeroActions(table, link).edit(c, { granted: [...c.sheet.granted, sp.id] })
       table.flash(`«${sp.name}» — дар мастера герою ${c.sheet.name}: одно применение без ячейки.`)
-    } else {
-      table.flash(sp.classes.includes(c.sheet.class) ? `«${sp.name}» герою пока не подготовить: круг или лимит.` : `«${sp.name}» нет в списке заклинаний класса героя.`)
     }
   }
 
@@ -142,7 +141,7 @@
 
 <article class="page parch" bind:this={page} onmouseover={over} onmouseleave={() => (note = null)} onfocusin={over} onfocusout={() => (note = null)} onclick={click} onkeydown={() => {}} role="presentation">
   <div class="pagebar">
-    {#if (u.spell || (article.meta.inventoryItem && isMaster)) && heroes.length}
+    {#if isMaster && (u.spell || article.meta.inventoryItem) && heroes.length}
       <span class="hp">
         <button class="pb2" onclick={() => (heroPick = !heroPick)}><Icon name="token" size={15} />Герою</button>
         {#if heroPick}

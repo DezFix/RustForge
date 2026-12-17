@@ -535,6 +535,10 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
         (RpcCall::TurnResources { token }, Some(w)) => to_json(sys.turn_resources(w, &token)),
         (RpcCall::CharactersFor { viewer }, Some(w)) => to_json(sys.characters_for(w, &viewer)),
         (RpcCall::ViewFor { viewer }, Some(w)) => to_json(sys.view_for(w, &viewer)),
+        (RpcCall::NewToken { mut token }, Some(w)) => {
+            sys.new_token(w, &mut token);
+            to_json(token)
+        }
         (RpcCall::ArticleInEconomy { id }, Some(w)) => to_json(sys.article_in_economy(w, &id)),
         (RpcCall::CleanArticle { id, mut draft }, Some(w)) => sys
             .clean_article(w, &id, &mut draft)

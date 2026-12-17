@@ -144,8 +144,10 @@ impl GameSystem for Dnd5e {
             economy_active: world.store.meta(META_ECONOMY)?.as_deref() == Some("1"),
             level_after_rest: world.store.meta(play::META_LEVEL_AFTER_REST)?.as_deref()
                 == Some("1"),
+            spell_opportunity: world.store.meta(play::META_SPELL_OPPORTUNITY)?.as_deref()
+                == Some("1"),
         });
-        Ok(())
+        play::open_placed_merchants(world)
     }
 
     fn act(&self, host: &dyn Host, actor: &str, msg: serde_json::Value) -> R {
@@ -299,6 +301,7 @@ impl GameSystem for Dnd5e {
         data.set("recipes", Some(&world.recipes_for_play()));
         data.set("economyActive", Some(&world.dnd().economy_active));
         data.set("levelAfterRest", Some(&world.dnd().level_after_rest));
+        data.set("spellOpportunity", Some(&world.dnd().spell_opportunity));
         data.set("homebrewSpells", Some(&magic::homebrew_list()));
         data
     }
@@ -373,10 +376,12 @@ impl GameSystem for Dnd5e {
     }
 
     /// Умирающий герой ходит ради спасброска; мёртвый и стабильный — нет.
+    /// «Аура жизни» поднимает союзника в начале его хода — ход ему нужен.
     fn can_act(&self, token: &Token) -> bool {
         !self.is_down(token)
             || (token.character.is_some()
                 && !matches!(token.health.as_deref(), Some("Мёртв" | "Стабилен")))
+            || play::battle::revives(token)
     }
 
     fn new_token(&self, world: &World, token: &mut Token) {
@@ -607,6 +612,7 @@ impl Ctx<'_> {
             Dnd5eMsg::Dismiss { token } => ctx.dismiss(actor, &token),
             Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
             Dnd5eMsg::SetLevelAfterRest { enabled } => ctx.set_level_after_rest(actor, enabled),
+            Dnd5eMsg::SetSpellOpportunity { enabled } => ctx.set_spell_opportunity(actor, enabled),
             Dnd5eMsg::Battle { action } => ctx.battle_act(actor, *action),
             Dnd5eMsg::SetTrap { note, rule } => ctx.set_trap(actor, &note, rule),
             Dnd5eMsg::ChangeForm { hero, form } => ctx.change_form(actor, &hero, form),

@@ -20,7 +20,31 @@ const MAX_XP: u32 = 999_999;
 /// Домашнее правило «уровень только после долгого отдыха» (по умолчанию выключено).
 pub(crate) const META_LEVEL_AFTER_REST: &str = "level_after_long_rest";
 
+/// Домашнее правило «заклинания вместо атаки по возможности» (выключено).
+pub(crate) const META_SPELL_OPPORTUNITY: &str = "spell_opportunity";
+
 impl Ctx<'_> {
+    /// Мастер разрешает отвечать на уход врага заклинанием из мастерской.
+    pub(crate) fn set_spell_opportunity(&self, actor: &str, enabled: bool) -> R {
+        if actor != MASTER_ID {
+            return Err("Это может только мастер.".into());
+        }
+        let mut inner = self.lock();
+        inner
+            .store
+            .set_meta(META_SPELL_OPPORTUNITY, if enabled { "1" } else { "0" })
+            .map_err(|e| format!("Не удалось сохранить правило: {e}"))?;
+        inner.dnd_mut().spell_opportunity = enabled;
+        self.send(Outbound::to(
+            Visibility::All,
+            Dnd5eEvent::OpportunityRule {
+                spell_opportunity: enabled,
+            }
+            .into(),
+        ));
+        Ok(())
+    }
+
     /// Мастер включает или выключает домашнее правило повышения уровня.
     pub(crate) fn set_level_after_rest(&self, actor: &str, enabled: bool) -> R {
         if actor != MASTER_ID {

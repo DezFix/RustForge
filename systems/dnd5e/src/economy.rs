@@ -23,6 +23,11 @@ pub struct Offer {
     pub payout: Option<u32>,
     /// Купленные у героев экземпляры сохраняют заряды и картинку.
     pub used: Vec<InventoryItem>,
+    /// В правилах цены нет (волшебные предметы): пока мастер её не назначит,
+    /// товар не продаётся.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub unpriced: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]

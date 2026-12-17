@@ -3,7 +3,7 @@ import type { MediaLibrary } from '../protocol/MediaLibrary'
 import type { DungeonPreview } from '../protocol/DungeonPreview'
 import type { SettingValues } from '../protocol/SettingValues'
 import type { RollTable } from '../protocol/RollTable'
-import { economyOf, levelAfterRestOf, shopOf } from '../economy/data'
+import { economyOf, levelAfterRestOf, shopOf, spellOpportunityOf } from '../economy/data'
 import { registerHomebrew, type Homebrew } from '../hero/srd'
 import { asHero, type Character } from '../hero/character'
 import type { CompendiumPack } from '../protocol/CompendiumPack'
@@ -137,6 +137,7 @@ export class TableState {
   economyActive = $state(false)
   /** Домашнее правило: уровень только после долгого отдыха. */
   levelAfterRest = $state(false)
+  spellOpportunity = $state(false)
   /** Статья, которую мастер показал игрокам. */
   wikiShown = $state<Article | null>(null)
   /** Картинка, показанная всем поверх стола. */
@@ -246,6 +247,7 @@ export class TableState {
         ;({ recipes: this.recipes, economyActive: this.economyActive } = economyOf(msg.table))
         registerHomebrew((msg.table as { homebrewSpells?: Homebrew[] }).homebrewSpells ?? [])
         this.levelAfterRest = levelAfterRestOf(msg.table)
+        this.spellOpportunity = spellOpportunityOf(msg.table)
         break
       case 'trapTriggered':
         this.flash(`Ловушка остановила движение: ${msg.token}`)
@@ -423,6 +425,9 @@ export class TableState {
         break
       case 'levelRule':
         this.levelAfterRest = msg.levelAfterRest
+        break
+      case 'opportunityRule':
+        this.spellOpportunity = msg.spellOpportunity
         break
       case 'wikiResults':
         // Ответ на устаревший запрос не нужен.

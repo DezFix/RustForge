@@ -13,9 +13,11 @@ mod locks;
 mod reaction;
 pub(crate) use reaction::{Counter, Resume, provoked};
 mod recipe;
+pub(crate) use recipe::douse_ended;
 mod spell_targets;
 mod walls;
 mod zones;
+pub(crate) use zones::revives;
 
 use crate::casting::area_rule;
 use crate::hero;
@@ -59,6 +61,11 @@ impl Ctx<'_> {
         cost: &str,
         run: impl FnOnce() -> R,
     ) -> R {
+        let cost = if self.reacting.get() && cost == crate::casting::ACTION {
+            "reaction"
+        } else {
+            cost
+        };
         let before = {
             let mut inner = self.lock();
             let (Some(token), Some(combat)) = (token, inner.combat.clone()) else {
@@ -1371,6 +1378,7 @@ impl Ctx<'_> {
                     circle,
                     round,
                     variant: None,
+                    aura: false,
                 };
                 let line = recipe::apply(
                     &mut inner,
@@ -1702,6 +1710,10 @@ impl Ctx<'_> {
                 t.set_hp(Some(hp));
             }
         }
+        // Ауры идут за заклинателем: кто вошёл, вышел или потерял концентрацию.
+        for si in 0..inner.scenes.len() {
+            zones::auras(inner, &mut edits, si);
+        }
         let mut falls = Vec::new();
         flight::settle(inner, &mut edits, &mut falls)?;
         let joined;
@@ -1795,18 +1807,32 @@ impl BattleChanges for Changes {
     }
 
     fn break_concentration(&mut self, inner: &World, pos: (usize, usize)) {
-        let token = self.token(inner, pos);
-        let id = token.id.clone();
-        let Some(focus) = token.concentration.take() else {
+        // Концентрация у героя одна, сколько бы токенов у него ни стояло.
+        let hero = self.token(inner, pos).character.clone();
+        let mut ends = Vec::new();
+        for (si, sd) in inner.scenes.iter().enumerate() {
+            for (ti, other) in sd.tokens.iter().enumerate() {
+                let own = (si, ti) == pos || (hero.is_some() && other.character == hero);
+                let now = self.tokens.get(&(si, ti)).unwrap_or(other);
+                if own && now.concentration.is_some() {
+                    let token = self.token(inner, (si, ti));
+                    ends.extend(token.concentration.take().map(|f| (token.id.clone(), f)));
+                }
+            }
+        }
+        if ends.is_empty() {
             return;
-        };
+        }
+        let casters: Vec<String> = ends.iter().map(|(id, _)| id.clone()).collect();
         // Эффект с пометкой заклинания снимается, только если это заклинание
         // и держалось концентрацией.
         let tied = |e: &TimedEffect| {
-            e.source.as_deref() == Some(&id)
-                && e.spell
-                    .as_deref()
-                    .is_none_or(|s| rules::spell(s).is_some_and(|sp| sp.name == focus.spell))
+            ends.iter().any(|(id, focus)| {
+                e.source.as_ref() == Some(id)
+                    && e.spell
+                        .as_deref()
+                        .is_none_or(|s| rules::spell(s).is_some_and(|sp| sp.name == focus.spell))
+            })
         };
         for (si, sd) in inner.scenes.iter().enumerate() {
             for (ti, other) in sd.tokens.iter().enumerate() {
@@ -1815,6 +1841,10 @@ impl BattleChanges for Changes {
                     self.token(inner, (si, ti)).effects.retain(|e| {
                         !tied(e) || matches!(e.condition.as_str(), "stunned" | "power-word-stop")
                     });
+                }
+                let existing = self.tokens.get(&(si, ti)).unwrap_or(other);
+                if recipe::lit_by(existing, &casters) {
+                    recipe::douse(self.token(inner, (si, ti)));
                 }
             }
         }

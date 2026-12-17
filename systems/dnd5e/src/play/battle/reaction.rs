@@ -26,6 +26,9 @@ enum Offer {
     Leave {
         mover: String,
         attacks: Vec<AttackChoice>,
+        /// Заклинания с галочкой мастерской (домашнее правило мира).
+        #[serde(default)]
+        spells: Vec<String>,
     },
     /// Заклинание, которое можно сорвать. `msg` — исходное намерение
     /// (`Null` — мастер объявил заклинание чудовища).
@@ -228,6 +231,32 @@ fn melee(w: &World, t: &Token) -> Vec<(AttackChoice, String, u16)> {
         list.retain(|(_, name, _)| name != "Безоружный удар");
     }
     list
+}
+
+/// Чем герой может ответить вместо удара: свои заклинания мастера с галочкой,
+/// когда в мире включено домашнее правило. `at` — уходящий у края досягаемости.
+fn instead(
+    w: &World,
+    grid: &rustforge_protocol::Grid,
+    t: &Token,
+    at: &Token,
+) -> Vec<&'static crate::srd::Spell> {
+    if !w.dnd().spell_opportunity || beast_form(t).is_some() {
+        return Vec::new();
+    }
+    let Some(hero) = w.hero_on(t) else {
+        return Vec::new();
+    };
+    crate::magic::opportunity_spells()
+        .into_iter()
+        .filter(|sp| {
+            let feet = crate::magic::range_feet(&sp.range).max(5);
+            known_spell(&hero, &sp.id)
+                && cast_slot(w, t, &sp.id, None).is_ok()
+                && within(grid, t, at, feet)
+        })
+        .take(MAX_CHOICES)
+        .collect()
 }
 
 /// Не провоцирует: «Отход», «Пролёт», «Проворность».
@@ -455,6 +484,7 @@ pub(crate) fn provoked(w: &World, id: &str, path: &[[i32; 2]]) -> Option<Provoke
                 answered.remove(i);
                 continue;
             }
+            let spells = instead(w, grid, foe, &here);
             offers.push(wait_for(
                 foe,
                 &mover.name,
@@ -469,10 +499,16 @@ pub(crate) fn provoked(w: &World, id: &str, path: &[[i32; 2]]) -> Option<Provoke
                         };
                         choice(&format!("attack:{i}"), label)
                     })
+                    .chain(
+                        spells
+                            .iter()
+                            .map(|sp| choice(&format!("cast:{}", sp.id), sp.name.clone())),
+                    )
                     .collect(),
                 &Offer::Leave {
                     mover: id.into(),
                     attacks: left.iter().map(|(c, ..)| c.clone()).collect(),
+                    spells: spells.iter().map(|sp| sp.id.clone()).collect(),
                 },
             ));
         }
@@ -694,7 +730,11 @@ impl Ctx<'_> {
         let mut broken = false;
         let done = match &offer {
             Offer::Hit => self.respond_hit(&wait, option),
-            Offer::Leave { mover, attacks } => match option.strip_prefix("attack:") {
+            Offer::Leave { mover, spells, .. } if option.starts_with("cast:") => {
+                let spell = spells.iter().find(|id| option[5..] == **id);
+                self.cast_instead(actor, &wait.token, mover, spell)
+            }
+            Offer::Leave { mover, attacks, .. } => match option.strip_prefix("attack:") {
                 Some(i) => i
                     .parse::<usize>()
                     .ok()
@@ -757,6 +797,33 @@ impl Ctx<'_> {
             })),
             _ => Ok(None),
         }
+    }
+
+    /// Заклинание вместо атаки по возможности: время «Действие» тратит реакцию.
+    fn cast_instead(&self, actor: &str, source: &str, mover: &str, spell: Option<&String>) -> R {
+        let spell = spell.ok_or("Нет такого заклинания.")?;
+        let hero = {
+            let w = self.lock();
+            let t = w.token(source).ok_or(NO_TOKEN)?;
+            w.hero_on(t).ok_or("Выберите героя.")?.id.clone()
+        };
+        self.reacting.set(true);
+        self.counter.set(Counter::Passed);
+        let done = self.watched(Some(source), &Value::Null, || {
+            self.use_action(
+                actor,
+                &hero,
+                &format!("spell:{spell}"),
+                Some(mover.into()),
+                None,
+                None,
+                None,
+                None,
+            )
+        });
+        self.reacting.set(false);
+        self.counter.set(Counter::Ask);
+        done
     }
 
     fn set_waiting(&self, wait: Option<CombatWait>) -> R {

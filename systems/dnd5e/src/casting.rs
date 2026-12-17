@@ -451,7 +451,8 @@ pub(crate) fn area_rule(id: &str) -> Option<AreaRule> {
 fn recipe_area(id: &str) -> Option<AreaRule> {
     use crate::magic::{Check, Effect};
     let r = crate::magic::recipe(id)?;
-    let a = r.area.as_ref()?;
+    // Ауру ставить не нужно: она идёт за заклинателем.
+    let a = r.area.as_ref().filter(|a| a.aura.is_none())?;
     let sp = rules::spell(id)?;
     let damage = r.effects.iter().find_map(|e| match e {
         Effect::Damage { kind, .. } => Some(crate::magic::damage_kind(kind)),
@@ -615,7 +616,7 @@ pub(crate) fn zone(id: &str) -> Option<Zone> {
 fn recipe_zone(id: &str) -> Option<Zone> {
     use crate::magic::{Check, Effect};
     let r = crate::magic::recipe(id)?;
-    let when = r.area.as_ref()?.zone?;
+    let when = r.area.as_ref().filter(|a| a.aura.is_none())?.zone?;
     let sp = rules::spell(id)?;
     let save = match r.check {
         Check::Save { ability, .. } => ability.or(sp.save),

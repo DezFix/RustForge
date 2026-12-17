@@ -102,7 +102,7 @@
               quantity = offer.stock.quantity
               price = offer.price
               payout = offer.payout ?? undefined
-            }}>{offer.stock.name}<small>{offer.stock.quantity + offer.used.length} шт. · {money(offer.price)}{offer.payout == null ? '' : ` · выкуп ${money(offer.payout)}`}</small></button>
+            }}>{offer.stock.name}<small>{offer.stock.quantity + offer.used.length} шт. · {offer.unpriced ? 'нужна цена' : money(offer.price)}{offer.payout == null ? '' : ` · выкуп ${money(offer.payout)}`}</small></button>
             <button class="b sq ghost" title="Убрать товар" aria-label={`Убрать ${offer.stock.name}`}
               onclick={() => token && send({ kind: 'removeOffer', token: token.id, article: offer.stock.article })}><Icon name="trash" size={15} /></button>
           </div>
@@ -147,11 +147,11 @@
       {@const id = token.id}
       {#each offers as offer (offer.stock.article)}
         {@const available = offer.stock.quantity + offer.used.length}
-        <div class="sale" class:grab={available > 0} role="listitem" draggable={available > 0} title={available ? 'Перетащите на лист героя, чтобы купить' : undefined}
+        <div class="sale" class:grab={available > 0 && !offer.unpriced} role="listitem" draggable={available > 0 && !offer.unpriced} title={available && !offer.unpriced ? 'Перетащите на лист героя, чтобы купить' : undefined}
           ondragstart={(e) => dragTrade(e, { type: 'economy', action: { kind: 'buy', token: id, hero: '$to', article: offer.stock.article } })}>
           <ItemArt {link} seed={offer.stock.article} name={offer.stock.name} size={34} />
-          <div>{offer.stock.name}<small>{available ? `${available} шт. · ${money(offer.price)}` : 'Закончился'}</small></div>
-          <button class="b" disabled={!hero || !available || funds < offer.price}
+          <div>{offer.stock.name}<small>{available ? `${available} шт. · ${offer.unpriced ? (table.me?.isMaster ? 'нужна цена' : 'цена не назначена') : money(offer.price)}` : 'Закончился'}</small></div>
+          <button class="b" disabled={!hero || !available || offer.unpriced || funds < offer.price}
             onclick={() => hero && send({ kind: 'buy', token: id, hero: hero.id, article: offer.stock.article })}>Купить</button>
         </div>
       {:else}<p class="dim">Витрина пуста.</p>{/each}

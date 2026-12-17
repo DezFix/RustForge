@@ -49,7 +49,7 @@ export function stepIntent(play: Play, hero: string, s: MacroStep): { msg: Inten
   if (s.kind === 'say') return s.text.trim() ? { msg: { type: 'say', text: s.text.trim(), audience: { kind: 'public' } } } : { error: 'Пустое сообщение.' }
   if (s.kind === 'roll') {
     const roll = parseRollCommand(`/r ${s.text}`)
-    if (!roll || !/^[\d\sdдkкhl+-]+$/i.test(roll.formula) || !/\d/.test(roll.formula)) return { error: 'Нужна формула: «1d6+3 # огонь».' }
+    if (!roll || !/^[\d\sdдkкhl+-]+$/i.test(roll.formula) || !/\d/.test(roll.formula)) return { error: 'Выберите кубики.' }
     return { msg: { type: 'roll', formula: roll.formula, label: roll.label, audience: { kind: 'public' } } }
   }
   if (!s.id) return { error: s.kind === 'attack' ? 'Выберите атаку.' : 'Выберите действие.' }

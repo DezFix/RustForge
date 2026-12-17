@@ -440,3 +440,208 @@ fn hidden_copy_of_the_hero_does_not_block_the_player() {
         },
     );
 }
+
+/// «Аура жизни» (SRD 5.2.1): круг 30 фт идёт за заклинателем, союзники внутри
+/// под защитой, враги и далёкие — нет; союзник с 0 хитов в начале хода — 1 хит.
+#[test]
+fn aura_of_life_covers_allies_and_revives_them() {
+    let (t, _dir, scene, player) = mage(&["aura-of-life"]);
+    let friend = |id: &str, col: i32, hp: u16| {
+        let mut token = draft(id, Some(&player), false);
+        (token.col, token.row) = (col, 5);
+        token.resources.insert(
+            "hp".into(),
+            TokenHp {
+                current: hp,
+                max: 20,
+                temp: 0,
+            },
+        );
+        put(&t, &scene, id, token);
+    };
+    friend("near", 11, 20);
+    friend("far", 12, 20);
+    let other = t.join("Боря", "", "y").unwrap().player.id;
+    new_hero(&t, &other, "fallen", CharacterStart::Random);
+    t.act(
+        &other,
+        Dnd5eMsg::FinishCharacter {
+            id: "fallen".into(),
+        },
+    );
+    let mut fallen = draft("Боря", Some(&other), false);
+    fallen.character = Some("fallen".into());
+    (fallen.col, fallen.row) = (6, 5);
+    put(&t, &scene, "down", fallen);
+    beast(&t, &scene, "wolf", 7);
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene.clone(),
+        },
+    );
+    super::automation_tests::give_turn(&t, "caster");
+    let hp = |id: &str| t.lock().token(id).unwrap().resource("hp").unwrap().current;
+    t.act(
+        MASTER_ID,
+        ClientMsg::ChangeHp {
+            id: "down".into(),
+            change: HpChange::Damage(hp("down")),
+        },
+    );
+    assert_eq!(hp("down"), 0);
+    allowed(&t, &player, cast("aura-of-life", None));
+    let on = |id: &str| states(&t, id).contains(&"aura-of-life".to_owned());
+    let area = || {
+        let w = t.lock();
+        let focus = w.token("caster").unwrap().concentration.clone();
+        focus.and_then(|c| c.area)
+    };
+    let before = area().expect("круг на карте");
+    assert_eq!(
+        (before.label.as_str(), before.feet),
+        ("Аура жизни · 30 фт", 33)
+    );
+    assert!(on("caster") && on("near") && on("down"));
+    assert!(!on("far") && !on("wolf"));
+    // Сопротивление некротическому урону даёт сам эффект рецепта.
+    assert!(rustforge_dnd5e::magic::mods("aura-of-life").is_some_and(|m| m.resist == ["некрот"]));
+
+    // Лежащий союзник получает ход и встаёт в его начале.
+    super::automation_tests::give_turn(&t, "down");
+    assert_eq!(hp("down"), 1);
+    assert_eq!(hp("near"), 20);
+
+    // Круг идёт за заклинателем: дальний вошёл, эффект у него появился.
+    super::automation_tests::give_turn(&t, "caster");
+    t.act(
+        MASTER_ID,
+        ClientMsg::MoveToken {
+            id: "caster".into(),
+            col: 6,
+            row: 6,
+        },
+    );
+    assert!(area().unwrap().x > before.x);
+    assert!(on("far"));
+
+    // Бой кончился — аура держится, пока не прервать концентрацию.
+    t.act(MASTER_ID, ClientMsg::EndCombat);
+    assert!(area().is_some() && on("near"));
+    allowed(&t, &player, end_focus("caster"));
+    assert!(area().is_none());
+    assert!(!on("near") && !on("caster"));
+}
+
+/// Игрок не выдаёт заклинания готовому герою ни в книгу, ни даром; мастер — может.
+#[test]
+fn only_the_master_gives_spells_to_a_ready_hero() {
+    let (t, _dir, _scene, player) = mage(&[]);
+    let give = |who: &str| {
+        let mut sheet = t.lock().characters.hero(0).sheet.clone();
+        sheet.granted.push("fireball".into());
+        sheet.spells.push("shield".into());
+        t.act(
+            who,
+            Dnd5eMsg::UpdateCharacter {
+                id: "mage".into(),
+                sheet: Box::new(sheet),
+            },
+        );
+        t.lock().characters.hero(0).sheet.clone()
+    };
+    let before = t.lock().characters.hero(0).sheet.clone();
+    let after = give(&player);
+    assert!(after.granted.is_empty());
+    assert_eq!(after.spells, before.spells);
+    assert_eq!(give(MASTER_ID).granted, ["fireball"]);
+}
+
+fn end_focus(token: &str) -> Dnd5eMsg {
+    Dnd5eMsg::Battle {
+        action: Box::new(BattleAction::EndConcentration {
+            token: token.into(),
+        }),
+    }
+}
+
+/// «Танцующие огоньки» гаснут вместе с концентрацией, свой факел остаётся.
+#[test]
+fn concentration_light_goes_out_with_the_spell() {
+    use rustforge_protocol::vision::TokenVision;
+    let (t, _dir, _scene, player) = mage(&["dancing-lights", "blur"]);
+    let sight = || t.lock().token("caster").unwrap().vision;
+    let before = sight();
+    allowed(&t, &player, cast("dancing-lights", None));
+    assert_eq!(sight().map(|v| v.dim), Some(10));
+    allowed(&t, &player, end_focus("caster"));
+    assert_eq!(sight(), before);
+
+    // Срок вышел сам: концентрация пропала без «прервать».
+    allowed(&t, &player, cast("dancing-lights", None));
+    {
+        let mut w = t.lock();
+        let (si, ti) = w.find_token("caster").unwrap();
+        w.scenes[si].tokens[ti].concentration = None;
+    }
+    allowed(&t, &player, cast("blur", None));
+    assert_eq!(sight(), before);
+
+    // Повтор и смена заклинания: свет не копится и тоже гаснет.
+    allowed(&t, &player, cast("dancing-lights", None));
+    allowed(&t, &player, cast("dancing-lights", None));
+    allowed(&t, &player, cast("blur", None));
+    assert_eq!(sight(), before);
+
+    let torch = TokenVision {
+        bright: 20,
+        dim: 40,
+        flame: true,
+        ..Default::default()
+    };
+    {
+        let mut w = t.lock();
+        let (si, ti) = w.find_token("caster").unwrap();
+        w.scenes[si].tokens[ti].vision = Some(torch);
+    }
+    allowed(&t, &player, cast("dancing-lights", None));
+    allowed(&t, &player, end_focus("caster"));
+    assert_eq!(sight(), Some(torch));
+}
+
+/// Концентрация у героя одна, даже если у него два токена.
+#[test]
+fn hero_with_two_tokens_holds_one_concentration() {
+    let (t, _dir, scene, player) = mage(&["dancing-lights"]);
+    let mut twin = draft("Маг", Some(&player), false);
+    twin.character = Some("mage".into());
+    (twin.col, twin.row) = (9, 9);
+    put(&t, &scene, "twin", twin);
+    {
+        // Мир прошлой версии: концентрация на обоих токенах.
+        let mut w = t.lock();
+        for id in ["caster", "twin"] {
+            let (si, ti) = w.find_token(id).unwrap();
+            w.scenes[si].tokens[ti].concentration =
+                Some(rustforge_protocol::combat::Concentration {
+                    area: None,
+                    traits: Default::default(),
+                    spell: "Размытый образ".into(),
+                    until_round: 10,
+                    level: 2,
+                });
+        }
+    }
+    let held = || {
+        let w = t.lock();
+        ["caster", "twin"]
+            .iter()
+            .filter(|id| w.token(id).unwrap().concentration.is_some())
+            .count()
+    };
+    assert_eq!(held(), 2);
+    allowed(&t, &player, cast("dancing-lights", None));
+    assert_eq!(held(), 1);
+    allowed(&t, &player, end_focus("twin"));
+    assert_eq!(held(), 0);
+}

@@ -770,6 +770,21 @@ impl GameSystem for RpcSystem {
         }
     }
 
+    /// Без ответа модуля токен остаётся как есть: поставить его важнее.
+    fn new_token(&self, world: &World, token: &mut Token) {
+        // Своими данными система дополняет токен из заготовки.
+        if token.template.is_none() {
+            return;
+        }
+        let call = RpcCall::NewToken {
+            token: Box::new(token.clone()),
+        };
+        match self.inner.read_full::<Token>(world, call) {
+            Ok(filled) => *token = filled,
+            Err(e) => tracing::warn!("система не дополнила новый токен: {e}"),
+        }
+    }
+
     fn mask_object(&self, object: &mut SceneObject) -> bool {
         if empty(&object.system) {
             return true;

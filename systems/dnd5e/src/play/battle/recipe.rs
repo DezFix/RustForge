@@ -20,6 +20,18 @@ pub(super) struct Cast<'a> {
     pub round: u32,
     /// Выбранный вариант состояния (`Effect::Condition::or`).
     pub variant: Option<&'a str>,
+    /// Действует аура по своему поводу (вход, начало, конец хода), а не
+    /// само сотворение.
+    pub aura: bool,
+}
+
+fn hits(n: u16) -> &'static str {
+    match (n % 10, n % 100) {
+        (_, 11..=14) => "хитов",
+        (1, _) => "хит",
+        (2..=4, _) => "хита",
+        _ => "хитов",
+    }
 }
 
 /// Применить рецепт к одной цели; возвращает строку для чата.
@@ -32,6 +44,12 @@ pub(super) fn apply(
     c: &Cast,
 ) -> R<String> {
     let mut parts = Vec::new();
+    // Аура только зажигается: кто внутри, решает `zones::auras`.
+    if !c.aura
+        && let Some((area, _)) = c.recipe.aura()
+    {
+        return Ok(format!("аура {} фт", area.feet));
+    }
     if !kinds::reaches(w, notes, target, c.spell) {
         return Ok(match c.recipe.check {
             Check::Save { .. } => "успешный спасбросок".into(),
@@ -137,7 +155,14 @@ pub(super) fn apply(
                 }
                 parts.push(format!("{amount} урона"));
             }
-            Effect::Heal { dice, modifier } => {
+            Effect::Heal {
+                dice,
+                modifier,
+                downed,
+            } => {
+                if *downed && target.hp().is_none_or(|hp| hp.current > 0) {
+                    continue;
+                }
                 let formula = match dice {
                     Some(d) => d.clone(),
                     None => crate::casting::spell_formula(c.spell, c.level, Some(c.circle))
@@ -152,10 +177,8 @@ pub(super) fn apply(
                 };
                 let old = target.hp().ok_or("Не заданы хиты.")?;
                 edits.apply_hp(w, pos, HpChange::Heal(amount), false, notes)?;
-                parts.push(format!(
-                    "+{} хитов",
-                    amount.min(old.max.saturating_sub(old.current))
-                ));
+                let healed = amount.min(old.max.saturating_sub(old.current));
+                parts.push(format!("+{healed} {}", hits(healed)));
             }
             Effect::TempHp { dice, modifier } => {
                 let amount = roll_amount(w, dice, *modifier, c)?;
@@ -163,7 +186,8 @@ pub(super) fn apply(
                 parts.push(format!("{amount} временных хитов"));
             }
             Effect::Buff(m) => {
-                if passed {
+                // Постоянный бафф ауры держит `zones::auras`.
+                if passed || (c.aura && c.recipe.constant()) {
                     continue;
                 }
                 // Сопротивление на выбор: вид урона — в id эффекта.
@@ -235,6 +259,15 @@ pub(super) fn apply(
                 v.bright = v.bright.max(*bright);
                 v.dim = v.dim.max(*dim);
                 v.flame = false;
+                if c.spell.concentration {
+                    let kept = SpellLight {
+                        source: c.caster.id.clone(),
+                        spell: c.spell.name.clone(),
+                        before: t.vision,
+                        given: v,
+                    };
+                    t.system.set(SPELL_LIGHT, Some(&kept));
+                }
                 t.vision = Some(v);
                 parts.push(format!("свет {bright}/{dim} фт"));
             }
@@ -252,6 +285,59 @@ fn roll_amount(w: &mut World, formula: &str, modifier: bool, c: &Cast) -> R<u16>
     let total =
         Formula::parse(formula)?.roll(&mut w.rng).total + if modifier { c.modifier } else { 0 };
     Ok(total.clamp(0, i32::from(u16::MAX)) as u16)
+}
+
+/// Свет заклинания с концентрацией на токене: каким он был до него.
+const SPELL_LIGHT: &str = "spellLight";
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct SpellLight {
+    /// Токен заклинателя.
+    source: String,
+    /// Заклинание, как оно названо в концентрации.
+    spell: String,
+    before: Option<rustforge_protocol::vision::TokenVision>,
+    given: rustforge_protocol::vision::TokenVision,
+}
+
+/// Горит ли на токене свет, который держат концентрацией токены `casters`.
+pub(super) fn lit_by(t: &Token, casters: &[String]) -> bool {
+    t.system
+        .get::<SpellLight>(SPELL_LIGHT)
+        .is_some_and(|l| casters.contains(&l.source))
+}
+
+/// Погасить свет, чей заклинатель больше не сосредоточен.
+pub(crate) fn douse_ended(w: &World, edits: &mut Changes) {
+    for (si, sd) in w.scenes.iter().enumerate() {
+        for (ti, old) in sd.tokens.iter().enumerate() {
+            let t = edits.tokens.get(&(si, ti)).unwrap_or(old);
+            let Some(light) = t.system.get::<SpellLight>(SPELL_LIGHT) else {
+                continue;
+            };
+            let held = w.find_token(&light.source).is_some_and(|pos| {
+                let caster = &w.scenes[pos.0].tokens[pos.1];
+                let caster = edits.tokens.get(&pos).unwrap_or(caster);
+                let focus = caster.concentration.as_ref();
+                focus.is_some_and(|c| c.spell == light.spell)
+            });
+            if !held {
+                douse(edits.token(w, (si, ti)));
+            }
+        }
+    }
+}
+
+/// Погасить свет заклинания. Свет, который мастер с тех пор поправил сам,
+/// остаётся.
+pub(super) fn douse(t: &mut Token) {
+    let Some(light) = t.system.get::<SpellLight>(SPELL_LIGHT) else {
+        return;
+    };
+    if t.vision == Some(light.given) {
+        t.vision = light.before;
+    }
+    t.system.set::<SpellLight>(SPELL_LIGHT, None);
 }
 
 /// Повторный спасбросок от состояния рецепта в конце хода цели.

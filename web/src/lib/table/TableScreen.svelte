@@ -52,7 +52,6 @@
   import RewardDialog from './RewardDialog.svelte'
   import RecipesWindow from '../economy/RecipesWindow.svelte'
   import WorldBoard from './WorldBoard.svelte'
-  import { calendarLabel } from './travel'
   import RestDialog from '../hero/RestDialog.svelte'
   import HeroDesk from '../hero/HeroDesk.svelte'
   import type { HeroView } from '../hero/heroes'
@@ -144,6 +143,20 @@
       if (editing) setEditing(false)
       const active = table.library?.activeSceneId
       if (active && active !== table.scene?.id) master?.view(active)
+      lookAt = id
+    })
+  })
+  /** Вселился — показать и выбрать токен героя, откуда бы ни нажали: с поля,
+      из листа или из окна «Отряд». Сцена может прийти чуть позже. */
+  let lookAt = $state<string | null>(null)
+  $effect(() => {
+    if (!lookAt || !board || table.scene?.id !== table.library?.activeSceneId) return
+    const t = table.tokens.find((x) => x.character === lookAt)
+    if (!t) return
+    untrack(() => {
+      lookAt = null
+      ui.selected = { kind: 'token', id: t.id }
+      board?.lookAt(t, ui.collapsed ? 46 : 320)
     })
   })
   /** Вселиться в героя игрока или вернуть его. */
@@ -211,6 +224,7 @@
   /** HUD — у выбранного токена в игре. */
   const hudToken = $derived(!editing && selToken && ui.tool === 'select' && !table.areaTemplate && !table.attackPick && !table.summonPick ? selToken : undefined)
 
+  const found = $derived(!!(selToken || selObject || selNote || selWall || selLight || selMechanism))
   // Выделение пропало (удалили) — сбросить. Только что созданное ещё не пришло от сервера.
   let selSeen = false
   let selKey = ''
@@ -220,7 +234,6 @@
       selKey = key
       selSeen = false
     }
-    const found = !!(selToken || selObject || selNote || selWall || selLight || selMechanism)
     if (found) selSeen = true
     else if (selected && selSeen) ui.selected = null
   })
@@ -231,6 +244,8 @@
     const s = selected
     const key = s ? `${s.kind}:${s.id}` : ''
     const ed = editing
+    // Только что поставленный токен приходит от сервера чуть позже выделения.
+    void found
     if (!key) return
     untrack(() => {
       if (ed) {
@@ -936,6 +951,7 @@
       />
       <BoardFx table={boardTable} view={() => board?.view() ?? null} />
     {/if}
+    <DiceStage {table} view={() => (isWorld ? null : board?.view() ?? null)} side={ui.collapsed ? 46 : 320} />
   </main>
 
   <!-- Интерфейс поверх доски: пустые места пропускают щелчки к карте. -->
@@ -1127,14 +1143,10 @@
         {#if isMaster}<button class="b sm" onclick={togglePause}><Icon name="play" size={13} />Продолжить</button>{/if}
       </div>
     {/if}
-    <DiceStage {table} />
     {#if isMaster}<div class="x-slot"><XCard {table} {link} /></div>{/if}
     {#if !isWorld}
       <div class="react-slot"><ReactionCard {table} {link} /></div>
       <div class="bc"><Hotbar {table} {play} hero={possessed?.id ?? null} own={possessed?.id ?? (isMaster ? null : heroId)} onSheet={openSheet} onArticle={(id) => openArticle(id, 'item')} onMacro={(slot, save) => (macro = { slot, save })} /></div>
-    {/if}
-    {#if table.calendar && table.library?.campaigns.some((c) => c.detour?.tactical === table.scene?.id)}
-      <div class="clock">{calendarLabel(table.calendar)}</div>
     {/if}
     <div class="zoom" class:hidden={isWorld}>
       <button class="opt sq" onclick={() => board?.zoomBy(1.25)} title="Приблизить (+)" aria-label="Приблизить"><Icon name="plus" size={16} /></button>
@@ -1150,7 +1162,7 @@
         place: (t, r) => { pendingRadius = r; pendingSound = t },
         preview: (t) => { if (t) void sound?.enable(); preview = t },
       }}
-      onSheet={openSheet} onArticle={openArticle} onHeroes={onPickHero ?? (() => (desk = { screen: 'list' }))} onParty={isMaster ? openParty : undefined} onNpc={isMaster ? () => (desk = { screen: 'npc', id: newId() }) : undefined} onRandomNpc={isMaster ? () => ui.windows.open('randomnpc', 'randomnpc', 'Случайный НПЦ', undefined, { w: 500, h: 300 }) : undefined} onEncounter={isMaster ? openEncounter : undefined} onWiki={() => (wikiOpen = true)}
+      onSheet={openSheet} onArticle={openArticle} onHeroes={onPickHero ?? (() => (desk = { screen: 'list' }))} onParty={isMaster ? openParty : undefined} onNpc={isMaster ? () => (desk = { screen: 'npc', id: newId() }) : undefined} onRandomNpc={isMaster ? () => ui.windows.open('randomnpc', 'randomnpc', 'Случайный НПЦ', undefined, { w: 520, h: 560 }) : undefined} onEncounter={isMaster ? openEncounter : undefined} onWiki={() => (wikiOpen = true)}
       onScene={() => ui.windows.open('scene', 'scene', 'Настройки сцены', undefined, { w: 340, h: 640 })}
       onTemplate={(id) => board && dropTemplate(id, board.center().cell)}
       onSelectToken={(id) => (ui.selected = { kind: 'token', id })}
@@ -1196,7 +1208,7 @@
     <AppWindow {win} wm={ui.windows}>
       {#if win.kind === 'sheet'}
         {@const c = table.character(win.data?.hero as string)}
-        {#if c}<SheetWindow {c} {table} {link} {play} onBuilder={() => { ui.windows.close(win.id); desk = { screen: 'builder', id: c.id } }} />
+        {#if c}<SheetWindow {c} {table} {link} {play} onPossess={isMaster ? possess : undefined} onBuilder={() => { ui.windows.close(win.id); desk = { screen: 'builder', id: c.id } }} />
         {:else}<p class="gone">Лист недоступен.</p>{/if}
       {:else if win.kind === 'actions'}
         {@const c = table.character(win.data?.hero as string | undefined)}
@@ -1407,7 +1419,6 @@
   .bc { position: absolute; left: calc((100% - var(--side)) / 2); bottom: 8px; transform: translateX(-50%); z-index: 20; }
   .zoom { position: absolute; right: var(--side); bottom: 8px; z-index: 20; display: flex; flex-direction: column; gap: 3px; }
   .zoom.hidden { display: none; }
-  .clock { position: absolute; right: var(--side); bottom: 80px; z-index: 20; padding: 4px 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; }
   .opt { min-width: 40px; height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; color: var(--dim); cursor: pointer; font: 12px var(--sans); padding: 0 4px; }
   .opt.sq { width: 30px; min-width: 30px; padding: 0; }
   .saved .opt.sq { width: 26px; min-width: 26px; height: 24px; }
@@ -1443,7 +1454,6 @@
   /* Телефон игрока: инструменты и хотбар прячутся, боковая панель — на весь экран. */
   .phone .tl, .phone .bl, .phone .bc, .phone .zoom { display: none; }
   .phone .react-slot { left: 50%; top: 104px; bottom: auto; z-index: 55; }
-  .phone :global(canvas.dice3d) { width: 100%; }
   .phone .nav-slot { top: 58px; left: 8px; right: 8px; }
   .phone :global(.sidebar.collapsed) { display: none; }
   .phone :global(.sidebar:not(.collapsed)) { top: 41px; bottom: 56px; width: 100%; z-index: 45; }

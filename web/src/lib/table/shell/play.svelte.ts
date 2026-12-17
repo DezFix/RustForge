@@ -111,7 +111,8 @@ export class Play {
   /** Заклинание, на котором герой сосредоточен и которое это действие прервёт. */
   #breaks(actor: string, a: SheetAct): string | null {
     if (!a.id.startsWith('spell:') || this.table.gameSystem?.id !== 'dnd5e') return null
-    const current = this.tokenOf(actor)?.concentration?.spell
+    // Концентрация у героя одна, на каком бы его токене она ни держалась.
+    const current = this.table.tokens.find((t) => t.character === actor && t.concentration)?.concentration?.spell
     const next = findSpell(a.id.slice(6))
     const circle = Number(a.slot?.split('|')[0] || a.choices[0]?.id || next?.level)
     const sustained = next?.concentration && !(next.id === 'bestow-curse' && circle >= 5 || next.id === 'major-image' && circle >= 4)

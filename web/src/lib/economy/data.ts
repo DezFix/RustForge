@@ -35,6 +35,11 @@ export function levelAfterRestOf(table: TableView): boolean {
   return (table as TableView & { levelAfterRest?: boolean }).levelAfterRest ?? false
 }
 
+/** Домашнее правило мира: заклинания вместо атаки по возможности. */
+export function spellOpportunityOf(table: TableView): boolean {
+  return (table as TableView & { spellOpportunity?: boolean }).spellOpportunity ?? false
+}
+
 export function economyOf(table: TableView): { recipes: Recipe[]; economyActive: boolean } {
   const data = table as TableView & { recipes?: Recipe[]; economyActive?: boolean }
   return { recipes: data.recipes ?? [], economyActive: data.economyActive ?? false }

@@ -50,6 +50,10 @@ pub struct Recipe {
     /// заклинатель повторяет заклинание бонусным действием без ячейки.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub repeat: bool,
+    /// Можно сотворить реакцией вместо атаки по возможности. Действует при
+    /// домашнем правиле мира; по SRD 5.2.1 это только рукопашный удар.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opportunity: bool,
 }
 
 /// Область заклинания из конструктора.
@@ -78,6 +82,29 @@ pub struct RecipeArea {
     /// Область сильно заслоняет обзор.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub obscures: bool,
+    /// Эманация: круг идёт за заклинателем, пока он сосредоточен.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aura: Option<Aura>,
+}
+
+/// На кого действует аура.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Aura {
+    #[serde(default)]
+    pub who: AuraWho,
+    /// И на самого заклинателя.
+    #[serde(default)]
+    pub caster: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AuraWho {
+    #[default]
+    All,
+    Allies,
+    Enemies,
 }
 
 /// Что задерживает стена заклинания.
@@ -157,6 +184,9 @@ pub enum Effect {
         dice: Option<String>,
         #[serde(default)]
         modifier: bool,
+        /// Только существу с 0 хитов («Аура жизни»).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        downed: bool,
     },
     /// Временные хиты.
     TempHp {
@@ -442,6 +472,23 @@ pub fn clean(id: &str, title: &str, h: &mut Homebrew) -> Result<(), String> {
             return Err("Стена ставится одна.".into());
         }
     }
+    if h.recipe.aura().is_some() {
+        clean_aura(h)?;
+    }
+    if h.recipe.opportunity {
+        let other = |e: &Effect| matches!(e, Effect::Summon { .. } | Effect::Teleport { .. });
+        if h.spell.time != "Действие"
+            || h.spell.range == "На себя"
+            || h.recipe.target != Target::One
+            || h.recipe.area.is_some()
+            || h.recipe.effects.iter().any(other)
+        {
+            return Err(
+                "Вместо атаки по возможности годится заклинание с временем «Действие» и одной целью."
+                    .into(),
+            );
+        }
+    }
     if matches!(h.recipe.check, Check::Save { ability: None, .. }) && h.spell.save.is_none() {
         return Err("Выберите характеристику спасброска.".into());
     }
@@ -457,6 +504,46 @@ pub fn clean(id: &str, title: &str, h: &mut Homebrew) -> Result<(), String> {
             _ => None,
         });
     }
+    Ok(())
+}
+
+/// Аура: одна сфера вокруг заклинателя на время концентрации.
+fn clean_aura(h: &mut Homebrew) -> Result<(), String> {
+    if !h.spell.concentration || duration_rounds(&h.spell.duration) == 0 {
+        return Err("Аура держится концентрацией: выберите длительность.".into());
+    }
+    if h.recipe.check == Check::Attack {
+        return Err("Аура не бросает атаку: выберите спасбросок или «Нет».".into());
+    }
+    let allowed = |e: &Effect| {
+        matches!(
+            e,
+            Effect::Damage { .. }
+                | Effect::Heal { .. }
+                | Effect::TempHp { .. }
+                | Effect::Buff(_)
+                | Effect::Condition { .. }
+                | Effect::Cure { .. }
+        )
+    };
+    if !h.recipe.effects.iter().all(allowed) {
+        return Err("Призыв, телепорт, свет и воскрешение аурой не действуют.".into());
+    }
+    let constant = h.recipe.constant();
+    let waits = |e: &Effect| !(constant && matches!(e, Effect::Buff(_)));
+    let needs = h.recipe.effects.iter().any(waits);
+    h.recipe.target = Target::Caster;
+    h.recipe.repeat = false;
+    let Some(a) = h.recipe.area.as_mut() else {
+        return Ok(());
+    };
+    let when = a.zone.unwrap_or_default();
+    if needs && !(when.enter || when.start || when.end) {
+        return Err("Выберите, когда аура действует: при входе, в начале или в конце хода.".into());
+    }
+    a.shape = rustforge_protocol::wiki::AreaShape::Sphere;
+    (a.count, a.ring, a.wall) = (1, 0, None);
+    (a.difficult, a.obscures) = (false, false);
     Ok(())
 }
 
@@ -578,6 +665,63 @@ pub fn duration_rounds(text: &str) -> u32 {
     } else {
         0
     }
+}
+
+impl Recipe {
+    /// Эманация вокруг заклинателя, если заклинание — аура.
+    pub fn aura(&self) -> Option<(&RecipeArea, Aura)> {
+        let area = self.area.as_ref()?;
+        Some((area, area.aura?))
+    }
+
+    /// Бафф держится всё время внутри ауры, без проверки и без повода.
+    pub fn constant(&self) -> bool {
+        self.check == Check::None && self.effects.iter().any(|e| matches!(e, Effect::Buff(_)))
+    }
+
+    /// Аура лечит в начале хода: упавшему союзнику нужен ход.
+    pub fn raises(&self) -> bool {
+        self.aura()
+            .and_then(|(a, _)| a.zone)
+            .is_some_and(|z| z.start)
+            && self
+                .effects
+                .iter()
+                .any(|e| matches!(e, Effect::Heal { .. }))
+    }
+}
+
+/// Рецепт ауры по id заклинания.
+pub fn aura(id: &str) -> Option<&'static Recipe> {
+    recipe(id).filter(|r| r.aura().is_some())
+}
+
+/// Заклинания-ауры с этим названием: концентрация помнит только его, а своя
+/// версия мастера может называться так же, как заклинание SRD.
+pub fn auras_named(name: &str) -> Vec<(&'static crate::srd::Spell, &'static Recipe)> {
+    let own = homebrew().read().map_or_else(
+        |_| Vec::new(),
+        |map| map.values().copied().collect::<Vec<_>>(),
+    );
+    table()
+        .iter()
+        .filter_map(|(id, r)| Some((crate::rules::spell(id)?, r)))
+        .chain(own)
+        .filter(|(s, r)| s.name == name && r.aura().is_some())
+        .collect()
+}
+
+/// Заклинания мастера с галочкой «Можно вместо атаки по возможности».
+pub fn opportunity_spells() -> Vec<&'static crate::srd::Spell> {
+    homebrew().read().map_or_else(
+        |_| Vec::new(),
+        |map| {
+            map.values()
+                .filter(|(_, r)| r.opportunity)
+                .map(|(s, _)| *s)
+                .collect()
+        },
+    )
 }
 
 /// Заклинание-зона из рецептов по названию (область на карте подписана им).

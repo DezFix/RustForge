@@ -11,6 +11,7 @@
   import type { NpcSheet } from '../protocol/dnd5e/NpcSheet'
   import type { TokenTemplate, TableLink, TableState } from '../table/state.svelte'
   import { npcPortrait } from './npc'
+  import { TRADES, needsPrice, randomGoods, type Trade } from './randomNpc'
   import { CREATURE_LIST } from './creature'
   import type { CreatureType } from '../protocol/dnd5e/CreatureType'
 
@@ -158,6 +159,13 @@
     goodQuery = ''
   }
 
+  /** Заполнить лавку товарами вида: то, что уже стоит, остаётся. */
+  function fill(trade: Trade) {
+    const fresh = randomGoods(table.wikiCatalog ?? [], trade).filter((a) => !goods.some((g) => g.article === a.article))
+    goods.push(...fresh)
+    if (!fresh.length) table.flash('Все выпавшие товары уже в лавке — нажмите ещё раз.')
+  }
+
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)))
 
   function save() {
@@ -288,10 +296,11 @@
   <label class="check"><input type="checkbox" bind:checked={merchant} /> Торговец — на карте сразу стоит лавкой с этими товарами</label>
   {#if merchant}
     <div class="goods">
+      <div class="fill"><span class="dim">Заполнить товарами:</span>{#each TRADES as t (t.id)}<button class="b sm" onclick={() => fill(t.id)}>{t.title}</button>{/each}</div>
       {#if goods.length}<div class="gh"><span>Товар</span><span>Запас</span><span>Цена, мм (0 — по статье)</span><span></span></div>{/if}
       {#each goods as g, i (g.article)}
         <div class="gr">
-          <span class="gn">{g.name}</span>
+          <span class="gn">{g.name}{#if needsPrice(g)}<em>нужна цена</em>{/if}</span>
           <input class="f num" type="number" min="1" max="999" bind:value={g.quantity} aria-label="Запас" />
           <input class="f num" type="number" min="0" max="99999900" bind:value={g.price} aria-label="Цена в медных" />
           <button class="b sm ghost sq" onclick={() => goods.splice(i, 1)} title="Убрать товар" aria-label="Убрать товар"><Icon name="trash" size={13} /></button>
@@ -353,6 +362,8 @@
   .chip { cursor: default; }
   .x { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0; }
   .check { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .fill { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .gn em { margin-left: 6px; font-style: normal; font-size: 11px; color: #ffb27a; }
   .goods { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
   .gh, .gr { display: grid; grid-template-columns: 1fr 80px 150px 30px; gap: 4px; align-items: center; }
   .gh { font-size: 11px; color: var(--dim); }

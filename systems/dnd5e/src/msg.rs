@@ -171,6 +171,11 @@ pub enum Dnd5eMsg {
     SetLevelAfterRest {
         enabled: bool,
     },
+    /// Домашнее правило мира: заклинания с галочкой мастерской можно творить
+    /// вместо атаки по возможности. Меняет только мастер.
+    SetSpellOpportunity {
+        enabled: bool,
+    },
     /// Магазины, сундуки, рецепты.
     Economy {
         action: Box<EconomyAction>,
@@ -262,6 +267,8 @@ pub enum Dnd5eEvent {
     },
     /// Включено ли домашнее правило «уровень только после долгого отдыха».
     LevelRule { level_after_rest: bool },
+    /// Включено ли домашнее правило «заклинания вместо атаки по возможности».
+    OpportunityRule { spell_opportunity: bool },
 }
 
 impl From<Dnd5eEvent> for ServerMsg {

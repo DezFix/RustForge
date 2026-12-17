@@ -53,6 +53,8 @@ impl Ctx<'_> {
                     if token.character.is_some() || token.owner.is_some() {
                         return Err("Для магазина выберите токен мастера без героя.".into());
                     }
+                    // Торговец из заготовки открывается со своими товарами.
+                    merchant_shop(&inner, &mut token);
                     if shop_of(&token).is_none() {
                         set_shop(&mut token, Some(&Shop::default()));
                     }
@@ -82,6 +84,7 @@ impl Ctx<'_> {
                             return Err("Уменьшите запас с учётом выкупленных предметов.".into());
                         }
                         offer.stock = stock;
+                        offer.unpriced = offer.unpriced && price == 0;
                         offer.price = price;
                         offer.payout = payout;
                     } else {
@@ -91,6 +94,7 @@ impl Ctx<'_> {
                             price,
                             payout,
                             used: Vec::new(),
+                            unpriced: false,
                         });
                     }
                     Ok(())
@@ -231,6 +235,9 @@ impl Ctx<'_> {
                 .iter_mut()
                 .find(|o| o.stock.article == choice)
                 .ok_or("Такого товара нет.")?;
+            if offer.unpriced {
+                return Err("Мастер ещё не назначил цену этому товару.".into());
+            }
             change_coins(&mut hero.sheet.coins, -i64::from(offer.price))?;
             if let Some(used) = offer.used.pop() {
                 add_to_bag(&mut hero.sheet.inventory, used)?;
@@ -859,6 +866,40 @@ fn storage_error(error: anyhow::Error) -> String {
     "Не удалось сохранить операцию.".into()
 }
 
+/// Отметка мира: торговцы, поставленные до исправления, уже открыты.
+const META_MERCHANTS: &str = "placed_merchants_open";
+
+/// До версии 0.2.1 токен торговца ставился без лавки: открыть такие один раз.
+/// Потом закрытая мастером лавка остаётся закрытой.
+pub(crate) fn open_placed_merchants(world: &mut World) -> anyhow::Result<()> {
+    // Без справочника предметов товары не собрать.
+    if world.store.meta(META_MERCHANTS)?.as_deref() == Some("1")
+        || world.wiki.get("item/dagger").is_none()
+    {
+        return Ok(());
+    }
+    let mut opened = Vec::new();
+    for (si, sd) in world.scenes.iter().enumerate() {
+        for (ti, old) in sd.tokens.iter().enumerate() {
+            let mut token = old.clone();
+            merchant_shop(world, &mut token);
+            if token != *old {
+                opened.push((si, ti, token));
+            }
+        }
+    }
+    world.store.transaction(|store| {
+        for (si, _, token) in &opened {
+            store.save_token(&world.scenes[*si].scene.id, token)?;
+        }
+        store.set_meta(META_MERCHANTS, "1")
+    })?;
+    for (si, ti, token) in opened {
+        world.scenes[si].tokens[ti] = token;
+    }
+    Ok(())
+}
+
 /// Токен с заготовки торговца сразу становится лавкой с товарами заготовки.
 pub(crate) fn merchant_shop(world: &World, token: &mut Token) {
     if shop_of(token).is_some() || token.character.is_some() || token.owner.is_some() {
@@ -878,7 +919,11 @@ pub(crate) fn merchant_shop(world: &World, token: &mut Token) {
             let price = if g.price > 0 {
                 g.price
             } else {
-                item.cost.as_deref().map_or(0, crate::npc::copper)
+                // У предметов SRD цена в правилах, у предметов мира — в статье.
+                let srd = g.article.strip_prefix("item/").and_then(rules::item);
+                srd.map(|i| i.cost.as_str())
+                    .or(item.cost.as_deref())
+                    .map_or(0, crate::npc::copper)
             };
             Some(Offer {
                 stock: Stock {
@@ -889,6 +934,7 @@ pub(crate) fn merchant_shop(world: &World, token: &mut Token) {
                 price: price.min(MAX_PRICE),
                 payout: None,
                 used: Vec::new(),
+                unpriced: price == 0,
             })
         })
         .collect();

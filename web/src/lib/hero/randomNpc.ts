@@ -106,14 +106,40 @@ const TRAITS: readonly string[] = [
   'Платит за сироту в соседнем приюте, но просит молчать.', 'Коллекционирует пуговицы с мест происшествий.', 'Спорит ради спора, но быстро остывает.', 'Носит амулет от сглаза и предлагает купить такой же.',
 ]
 
-/** Запас лавки: статьи предметов SRD. */
-const WARES: readonly [string, number][] = [
-  ['explorers-pack', 3], ['dungeoneers-pack', 2], ['healers-kit', 4], ['arrows', 6], ['bolts', 4], ['crowbar', 3], ['travelers-clothes', 5], ['pouch', 8],
-  ['parchment', 10], ['book', 2], ['herbalism-kit', 1], ['artisans-tools', 2], ['gaming-set', 3], ['musical-instrument', 1], ['quiver', 3], ['component-pouch', 2],
+export type Trade = 'alchemist' | 'armorer' | 'weaponsmith' | 'herbalist' | 'bookseller' | 'grocer' | 'tailor' | 'magic'
+
+type Wares = readonly [string, number][]
+const gear = (ids: string, n: number): [string, number][] => ids.split(' ').map((id) => [`item/${id}`, n])
+const magic = (ids: string, n: number): [string, number][] => ids.split(' ').map((id) => [`magic/${id}`, n])
+
+/** Виды лавок и их запас: статьи предметов SRD. У волшебных цены в SRD нет —
+    её назначает мастер, до этого товар не продаётся. */
+export const TRADES: { id: Trade; title: string; name: Pair; wares: Wares }[] = [
+  { id: 'alchemist', title: 'Алхимик', name: ['алхимик', 'алхимик'], wares: [
+    ...gear('healers-kit', 4), ...gear('herbalism-kit component-pouch', 2), ...gear('pouch', 6),
+    ...magic('potions-of-healing', 4), ...magic('potion-of-climbing', 3), ...magic('potion-of-water-breathing potion-of-resistance potion-of-growth potion-of-animal-friendship oil-of-slipperiness', 1)] },
+  { id: 'armorer', title: 'Бронник', name: ['бронник', 'бронница'], wares: [
+    ...gear('padded-armor leather-armor hide-armor', 3), ...gear('studded-leather-armor chain-shirt scale-mail ring-mail', 2), ...gear('chain-mail breastplate splint-armor', 1), ...gear('shield', 5)] },
+  { id: 'weaponsmith', title: 'Оружейник', name: ['оружейник', 'оружейница'], wares: [
+    ...gear('dagger handaxe spear javelin', 5), ...gear('mace shortsword longsword battleaxe warhammer', 3), ...gear('rapier scimitar greatsword greataxe halberd light-crossbow shortbow longbow', 2), ...gear('arrows bolts', 8), ...gear('quiver', 3)] },
+  { id: 'herbalist', title: 'Травник', name: ['травник', 'травница'], wares: [
+    ...gear('herbalism-kit', 2), ...gear('healers-kit', 5), ...gear('pouch', 8), ...gear('druidic-focus quarterstaff sickle', 2), ...gear('component-pouch', 2), ...magic('potions-of-healing', 2)] },
+  { id: 'bookseller', title: 'Книжник', name: ['книжник', 'книжница'], wares: [
+    ...gear('book', 8), ...gear('parchment', 40), ...gear('spellbook', 2), ...gear('calligraphers-supplies scholars-pack diplomats-pack', 2), ...gear('pouch', 4), ...gear('arcane-focus', 1)] },
+  { id: 'grocer', title: 'Бакалейщик', name: ['бакалейщик', 'бакалейщица'], wares: [
+    ...gear('explorers-pack', 4), ...gear('dungeoneers-pack burglars-pack', 2), ...gear('pouch', 10), ...gear('crowbar travelers-clothes healers-kit', 3), ...gear('gaming-set', 3), ...gear('artisans-tools quiver', 2), ...gear('arrows bolts', 4), ...gear('parchment', 10)] },
+  { id: 'tailor', title: 'Портной', name: ['портной', 'портниха'], wares: [
+    ...gear('travelers-clothes', 8), ...gear('robe', 5), ...gear('pouch', 6), ...gear('padded-armor', 3), ...gear('leather-armor artisans-tools', 2), ...gear('entertainers-pack quiver', 1)] },
+  { id: 'magic', title: 'Волшебные товары', name: ['торговец волшебными товарами', 'торговка волшебными товарами'], wares: [
+    ...gear('arcane-focus component-pouch', 3), ...gear('spellbook', 2), ...magic('potions-of-healing spell-scroll', 3),
+    ...magic('bag-of-holding cloak-of-protection goggles-of-night rope-of-climbing hat-of-disguise boots-of-elvenkind cloak-of-elvenkind wand-of-magic-missiles wand-of-secrets immovable-rod sending-stones pearl-of-power', 1)] },
 ]
+export const tradeOf = (id: Trade | undefined) => TRADES.find((t) => t.id === id)
 
 export interface RandomNpc {
   role: Role
+  /** Вид лавки у торговца. */
+  trade?: Trade
   folk: Folk
   sex: Sex
   name: string
@@ -134,22 +160,23 @@ export function randomName(folk: Folk, sex: Sex, not = ''): string {
   return `${first} ${pick(f.last)}`
 }
 
-export function randomNpc(role: Role, folk: Folk | '', sex: Sex | '', before?: RandomNpc | null): RandomNpc {
+export function randomNpc(role: Role, folk: Folk | '', sex: Sex | '', before?: RandomNpc | null, trade?: Trade): RandomNpc {
   const f = folk || pick(FOLKS).id
   const s = sex || pick(['m', 'f'] as const)
   const own = folkOf(f)
   const look = pick([...own.looks, ...(s === 'm' ? own.male ?? [] : [])])
   const looks = `${look}, ${pick(ROLE_LOOKS[role])}`
-  return { role, folk: f, sex: s, name: randomName(f, s, before?.name), face: other(own.faces[s === 'm' ? 0 : 1], before?.face), looks: `${looks[0].toUpperCase()}${looks.slice(1)}.`, trait: other(TRAITS, before?.trait) }
+  return { role, trade: role === 'trader' ? trade ?? before?.trade ?? pick(TRADES).id : undefined, folk: f, sex: s, name: randomName(f, s, before?.name), face: other(own.faces[s === 'm' ? 0 : 1], before?.face), looks: `${looks[0].toUpperCase()}${looks.slice(1)}.`, trait: other(TRAITS, before?.trait) }
 }
 
-/** «дварф, трактирщица». */
-export const kindOf = (n: RandomNpc) => `${folkOf(n.folk).name[n.sex === 'm' ? 0 : 1]}, ${roleOf(n.role).name[n.sex === 'm' ? 0 : 1]}`
+/** «дварф, трактирщица», «гном, алхимик». */
+export const kindOf = (n: RandomNpc) => `${folkOf(n.folk).name[n.sex === 'm' ? 0 : 1]}, ${(tradeOf(n.trade) ?? roleOf(n.role)).name[n.sex === 'm' ? 0 : 1]}`
 
-/** Товары торговца: 6–8 разных, по цене из статьи. */
-export function randomGoods(articles: { id: string; title: string }[]): NpcGood[] {
-  const left = WARES.flatMap(([id, quantity]) => {
-    const a = articles.find((x) => x.id === `item/${id}`)
+/** Товары лавки этого вида: 6–8 разных. Цена 0 — по статье; без цены в
+    статье лавка покажет «нужна цена». */
+export function randomGoods(articles: { id: string; title: string }[], trade: Trade): NpcGood[] {
+  const left = tradeOf(trade)!.wares.flatMap(([id, quantity]) => {
+    const a = articles.find((x) => x.id === id)
     return a ? [{ article: a.id, name: a.title, quantity, price: 0 }] : []
   })
   const out: NpcGood[] = []
@@ -157,3 +184,6 @@ export function randomGoods(articles: { id: string; title: string }[]): NpcGood[
   while (left.length && out.length < want) out.push(...left.splice(Math.floor(Math.random() * left.length), 1))
   return out.sort((a, b) => a.name.localeCompare(b.name, 'ru'))
 }
+
+/** В SRD у волшебных предметов нет цены в монетах. */
+export const needsPrice = (g: NpcGood) => g.price === 0 && g.article.startsWith('magic/')

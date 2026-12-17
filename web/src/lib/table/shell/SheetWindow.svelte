@@ -16,7 +16,11 @@
   import type { Intent } from '../../intent'
   import type { Play } from './play.svelte'
 
-  let { c, table, link, play, onBuilder }: { c: Character; table: TableState; link: TableLink; play: Play; onBuilder: (step?: number) => void } = $props()
+  let { c, table, link, play, onBuilder, onPossess }: {
+    c: Character; table: TableState; link: TableLink; play: Play; onBuilder: (step?: number) => void
+    /** Вселиться и выйти: та же кнопка, что у токена на поле. */
+    onPossess?: (hero: string, on: boolean) => void
+  } = $props()
 
   /** Разметка листа от системы мира (D&D 5e, «Простая к6» и другие). */
   const sheets = $derived(table.gameSystem?.sheets?.actor ? table.gameSystem.sheets : null)
@@ -113,9 +117,9 @@
     <span class="sp"></span>
     {#if isMaster && !c.draft && !c.approved}
       <button class="b sm primary" onclick={() => link.send({ type: 'approveCharacter', id: c.id })}>Подтвердить героя</button>
-    {:else if isMaster && c.owner && !c.draft}
-      <button class="b sm" onclick={() => link.send({ type: 'setCharacterControl', id: c.id, masterControlled: !c.masterControlled })}>
-        {c.masterControlled ? 'Выйти и вернуть игроку' : 'Вселиться'}
+    {:else if onPossess && c.owner && !c.draft}
+      <button class="b sm" class:on={c.masterControlled} onclick={() => onPossess(c.id, !c.masterControlled)}>
+        <Icon name="mask" size={14} />{c.masterControlled ? 'Выйти и вернуть игроку' : 'Вселиться'}
       </button>
     {:else if c.masterControlled}
       <span class="tag">Героем управляет мастер</span>

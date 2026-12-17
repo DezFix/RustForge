@@ -211,6 +211,18 @@ pub(super) fn on_turn(
             resolve(w, edits, records, pos, &z)?;
         }
     }
+    let grid = w.scenes[pos.0].scene.grid.clone();
+    for a in emanations(w, pos.0) {
+        let due = match trigger {
+            ZoneTrigger::Start => a.when.start,
+            ZoneTrigger::End => a.when.end,
+        };
+        let t = w.scenes[pos.0].tokens[pos.1].clone();
+        if due && a.minds(w, &t) && a.covers(&grid, center(&grid, &a.caster), &t, center(&grid, &t))
+        {
+            touch(w, edits, records, pos, &a)?;
+        }
+    }
     Ok(())
 }
 
@@ -319,14 +331,85 @@ fn enter_all(
     Ok(())
 }
 
-/// Движение токена: вход в зоны и эманация «Духовных стражей» вслед за
-/// заклинателем.
-/// Эманации-баффы, которые идут вместе с заклинателем, как свет: (id
-/// заклинания, радиус в футах). Эффект получают герои в радиусе (по SRD —
-/// существа на выбор заклинателя), вышедшие из него — теряют.
-const AURAS: [(&str, i32); 1] = [("holy-aura", 30)];
+/// Горящая аура: рецепт заклинания и круг вокруг заклинателя.
+struct Emanation {
+    caster: Token,
+    spell: &'static crate::srd::Spell,
+    recipe: &'static crate::magic::Recipe,
+    feet: u16,
+    who: crate::magic::Aura,
+    when: crate::magic::ZoneWhen,
+}
 
-/// Пересчитать, кто сейчас внутри аур-баффов на сцене `si`.
+impl Emanation {
+    /// Аура, которую держит этот токен. Своя версия мастера может называться
+    /// как заклинание SRD: берём ту, что герой знает.
+    fn of(w: &World, t: &Token) -> Option<Self> {
+        let named = crate::magic::auras_named(&t.concentration.as_ref()?.spell);
+        let hero = w.hero_on(t);
+        let known = named
+            .iter()
+            .find(|(s, _)| hero.as_ref().is_some_and(|h| known_spell(h, &s.id)));
+        let &(spell, recipe) = known.or(named.first())?;
+        let (area, who) = recipe.aura()?;
+        Some(Self {
+            caster: t.clone(),
+            spell,
+            recipe,
+            feet: area.feet,
+            who,
+            when: area.zone.unwrap_or_default(),
+        })
+    }
+
+    /// Круг с центром в `(x, y)`. Эманация считается от краёв пространства
+    /// заклинателя, поэтому он шире радиуса из правил на половину существа.
+    fn area(&self, grid: &rustforge_protocol::Grid, (x, y): (f32, f32)) -> PlacedArea {
+        PlacedArea {
+            shape: rustforge_protocol::wiki::AreaShape::Sphere,
+            feet: self.feet + (u16::from(self.caster.size.max(1)) * grid.feet as u16).div_ceil(2),
+            label: format!("{} · {} фт", self.spell.name, self.feet),
+            x,
+            y,
+            tx: x,
+            ty: y,
+            more: None,
+        }
+    }
+
+    /// Действует ли аура на это существо, если оно внутри.
+    fn minds(&self, w: &World, t: &Token) -> bool {
+        use crate::magic::AuraWho;
+        let friend = super::ability::players_side(&self.caster) == super::ability::players_side(t);
+        let chosen = if t.id == self.caster.id {
+            self.who.caster
+        } else {
+            match self.who.who {
+                AuraWho::All => true,
+                AuraWho::Allies => friend,
+                AuraWho::Enemies => !friend,
+            }
+        };
+        chosen && crate::creature::affects(&self.spell.id, kinds::creature_type(w, t))
+    }
+
+    /// Стоит ли существо с центром `at` в круге вокруг точки `from`.
+    fn covers(
+        &self,
+        grid: &rustforge_protocol::Grid,
+        from: (f32, f32),
+        t: &Token,
+        at: (f32, f32),
+    ) -> bool {
+        let px = grid.size as f32 / grid.feet.max(1) as f32;
+        t.id == self.caster.id
+            || (self.caster.elevation.abs_diff(t.elevation) <= self.feet
+                && includes(&self.area(grid, from), px, at))
+    }
+}
+
+/// Пересчитать ауры на сцене `si`: круг на карте вокруг заклинателя и бафф
+/// на тех, кто сейчас внутри. Вышедшие его теряют.
 pub(super) fn auras(w: &World, edits: &mut Changes, si: usize) {
     let now = |edits: &Changes, ti: usize| {
         edits
@@ -335,66 +418,217 @@ pub(super) fn auras(w: &World, edits: &mut Changes, si: usize) {
             .cloned()
             .unwrap_or_else(|| w.scenes[si].tokens[ti].clone())
     };
+    let grid = &w.scenes[si].scene.grid;
     let count = w.scenes[si].tokens.len();
-    for (spell, feet) in AURAS {
-        let Some(sp) = crate::rules::spell(spell) else {
+    let mut burning = Vec::new();
+    for ti in 0..count {
+        let t = now(edits, ti);
+        let Some(a) = Emanation::of(w, &t) else {
             continue;
         };
-        let casters: Vec<Token> = (0..count)
-            .map(|ti| now(edits, ti))
-            .filter(|t| t.concentration.as_ref().is_some_and(|c| c.spell == sp.name))
-            .collect();
-        let cell = w.scenes[si].scene.grid.feet.max(1) as i32;
-        for ti in 0..count {
-            let t = now(edits, ti);
-            let gap = |a: i32, a_size: i32, b: i32, b_size: i32| {
-                (b - (a + a_size - 1)).max(a - (b + b_size - 1)).max(0)
-            };
-            let near = |c: &Token| {
-                c.id == t.id
-                    || gap(c.col, i32::from(c.size), t.col, i32::from(t.size)).max(gap(
-                        c.row,
-                        i32::from(c.size),
-                        t.row,
-                        i32::from(t.size),
-                    )) * cell
-                        <= feet
-            };
-            // Свои — те же, что у заклинателя: герои для героя, прочие для прочих.
-            let ally = |c: &Token| c.id == t.id || t.character.is_some() == c.character.is_some();
-            let wanted: Option<&Token> = casters.iter().find(|c| ally(c) && near(c));
-            let has = |src: &str| {
+        let area = a.area(grid, center(grid, &t));
+        if t.concentration.as_ref().and_then(|c| c.area.as_ref()) != Some(&area)
+            && let Some(c) = edits.token(w, (si, ti)).concentration.as_mut()
+        {
+            c.area = Some(area);
+        }
+        // Ауре без баффа отметка нужна, только если она поднимает упавших.
+        if a.recipe.constant() || a.recipe.raises() {
+            burning.push(a);
+        }
+    }
+    for ti in 0..count {
+        let t = now(edits, ti);
+        // Одинаковые ауры двух заклинателей не складываются.
+        let mut inside: Vec<&Emanation> = Vec::new();
+        for a in &burning {
+            let from = center(grid, &a.caster);
+            if !a.minds(w, &t) || !a.covers(grid, from, &t, center(grid, &t)) {
+                continue;
+            }
+            let held = |x: &Emanation| {
                 t.effects
                     .iter()
-                    .any(|e| e.condition == spell && e.source.as_deref() == Some(src))
+                    .any(|e| e.condition == x.spell.id && e.source.as_deref() == Some(&x.caster.id))
             };
-            match wanted {
-                Some(c) if has(&c.id) => {}
-                Some(c) => {
-                    let until = c.concentration.as_ref().map_or(0, |f| f.until_round);
-                    let tok = edits.token(w, (si, ti));
-                    tok.effects.retain(|e| e.condition != spell);
-                    tok.effects.push(TimedEffect {
-                        condition: spell.into(),
-                        until_round: until,
-                        source: Some(c.id.clone()),
-                        drops_temp_hp: false,
-                        spell: Some(spell.into()),
-                        circle: 0,
-                    });
-                }
-                None if t.effects.iter().any(|e| e.condition == spell) => {
-                    edits
-                        .token(w, (si, ti))
-                        .effects
-                        .retain(|e| e.condition != spell);
-                }
-                None => {}
+            match inside.iter_mut().find(|x| x.spell.id == a.spell.id) {
+                Some(x) if !held(x) && held(a) => *x = a,
+                Some(_) => {}
+                None => inside.push(a),
             }
+        }
+        let fits = |e: &TimedEffect| {
+            inside
+                .iter()
+                .any(|a| e.condition == a.spell.id && e.source.as_deref() == Some(&a.caster.id))
+        };
+        // Баффы со спасброском накладывает сама аура: их не трогаем.
+        let stale = |e: &TimedEffect| {
+            !fits(e) && crate::magic::aura(&e.condition).is_some_and(|r| r.constant() || r.raises())
+        };
+        if t.effects.iter().any(stale) {
+            edits.token(w, (si, ti)).effects.retain(|e| !stale(e));
+        }
+        for a in &inside {
+            let id = &a.spell.id;
+            let held =
+                |e: &TimedEffect| e.condition == *id && e.source.as_deref() == Some(&a.caster.id);
+            if t.effects.iter().any(held) {
+                continue;
+            }
+            edits.token(w, (si, ti)).effects.push(TimedEffect {
+                condition: id.clone(),
+                until_round: a.caster.concentration.as_ref().map_or(0, |f| f.until_round),
+                source: Some(a.caster.id.clone()),
+                drops_temp_hp: false,
+                spell: Some(id.clone()),
+                circle: 0,
+            });
         }
     }
 }
 
+/// Аура лечит упавшего в начале его хода («Аура жизни»).
+pub(crate) fn revives(t: &Token) -> bool {
+    t.health.as_deref() != Some("Мёртв")
+        && t.hp().is_some_and(|hp| hp.max > 0 && hp.current == 0)
+        && t.effects
+            .iter()
+            .any(|e| crate::magic::aura(&e.condition).is_some_and(|r| r.raises()))
+}
+
+/// Аура действует на существо по своему поводу — не чаще раза за ход.
+fn touch(
+    w: &mut World,
+    edits: &mut Changes,
+    records: &mut Vec<ChatEntry>,
+    pos: (usize, usize),
+    a: &Emanation,
+) -> R {
+    use crate::magic::{Check, Effect};
+    let t = edits
+        .tokens
+        .get(&pos)
+        .unwrap_or(&w.scenes[pos.0].tokens[pos.1])
+        .clone();
+    let Some(hp) = t.hp() else { return Ok(()) };
+    let spent = t
+        .effects
+        .iter()
+        .any(|e| e.condition == MARK && e.source.as_deref() == Some(&a.caster.id));
+    if spent || t.health.as_deref() == Some("Мёртв") {
+        return Ok(());
+    }
+    let due = a.recipe.effects.iter().any(|e| match e {
+        Effect::Heal { downed: true, .. } => hp.current == 0,
+        Effect::Heal { .. } => hp.current < hp.max,
+        Effect::Buff(_) => hp.current > 0 && a.recipe.check != Check::None,
+        _ => hp.current > 0,
+    });
+    if !due {
+        return Ok(());
+    }
+    let Some(hero) = w.hero_on(&a.caster) else {
+        return Ok(());
+    };
+    let Some(stats) = hero.derived.spellcasting.clone() else {
+        return Ok(());
+    };
+    let round = w.combat.as_ref().map_or(1, |c| c.round);
+    edits.token(w, pos).effects.push(TimedEffect {
+        condition: MARK.into(),
+        source: Some(a.caster.id.clone()),
+        until_round: round.saturating_add(2),
+        drops_temp_hp: false,
+        spell: None,
+        circle: 0,
+    });
+    let cast = recipe::Cast {
+        caster: &a.caster,
+        spell: a.spell,
+        recipe: a.recipe,
+        dc: stats.dc,
+        modifier: i32::from(hero.derived.mods[stats.ability.index()]),
+        level: hero.sheet.level,
+        circle: a
+            .caster
+            .concentration
+            .as_ref()
+            .map_or(a.spell.level, |c| c.level),
+        round,
+        variant: None,
+        aura: true,
+    };
+    let mut notes = vec![];
+    let line = recipe::apply(w, edits, &mut notes, pos, &t, &cast)?;
+    let audience = if w.player_sees(&t.id) {
+        Audience::Public
+    } else {
+        Audience::Master
+    };
+    let text = format!("{} · {} · {line}", t.name, a.spell.name);
+    records.push(entry(
+        w,
+        MASTER_ID,
+        audience,
+        ChatBody::Text { text },
+        records.len() as u32,
+    ));
+    for mut note in notes {
+        note.id = w.next_chat.saturating_add(records.len() as u32);
+        records.push(note);
+    }
+    Ok(())
+}
+
+/// Ауры сцены, зажжённые сейчас.
+fn emanations(w: &World, si: usize) -> Vec<Emanation> {
+    w.scenes[si]
+        .tokens
+        .iter()
+        .filter_map(|t| Emanation::of(w, t))
+        .collect()
+}
+
+/// Существо вошло в ауру или аура накрыла его на ходу заклинателя.
+fn enter_auras(
+    w: &mut World,
+    edits: &mut Changes,
+    records: &mut Vec<ChatEntry>,
+    pos: (usize, usize),
+    route: &[[i32; 2]],
+) -> R {
+    let grid = w.scenes[pos.0].scene.grid.clone();
+    let mover = w.scenes[pos.0].tokens[pos.1].clone();
+    let steps: Vec<_> = route
+        .iter()
+        .map(|&[x, y]| cell_center(&grid, x, y, mover.size))
+        .collect();
+    for a in emanations(w, pos.0) {
+        if !a.when.enter {
+            continue;
+        }
+        let own = a.caster.id == mover.id;
+        for ti in 0..w.scenes[pos.0].tokens.len() {
+            let t = w.scenes[pos.0].tokens[ti].clone();
+            if t.id == a.caster.id || (!own && ti != pos.1) || !a.minds(w, &t) {
+                continue;
+            }
+            let still = center(&grid, if own { &t } else { &a.caster });
+            let within = |&step: &(f32, f32)| {
+                let (from, at) = if own { (step, still) } else { (still, step) };
+                a.covers(&grid, from, &t, at)
+            };
+            if steps.windows(2).any(|s| !within(&s[0]) && within(&s[1])) {
+                touch(w, edits, records, (pos.0, ti), &a)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Движение токена: вход в зоны и эманация «Духовных стражей» вслед за
+/// заклинателем.
 pub(super) fn moved(
     w: &mut World,
     edits: &mut Changes,
@@ -450,6 +684,7 @@ pub(super) fn moved(
             was_in = now;
         }
     }
+    enter_auras(w, edits, records, pos, route)?;
     auras(w, edits, pos.0);
     Ok(())
 }

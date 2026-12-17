@@ -15,10 +15,10 @@ mod traps;
 
 pub(crate) use battle::BattleChanges;
 pub(crate) use battle::flight::move_speed;
-pub(crate) use economy::{EconomyWorld, META_ECONOMY, merchant_shop};
+pub(crate) use economy::{EconomyWorld, META_ECONOMY, merchant_shop, open_placed_merchants};
 pub(crate) use heroes::HeroWorld;
 pub(crate) use inventory::InventoryWorld;
-pub(crate) use progress::META_LEVEL_AFTER_REST;
+pub(crate) use progress::{META_LEVEL_AFTER_REST, META_SPELL_OPPORTUNITY};
 pub(crate) use progress::{
     check_rest_clock, defeated_foe, remember_long_rest, rest_minutes, rest_targets, stage_rest,
 };
@@ -144,6 +144,9 @@ pub struct Dnd5eState {
     pub(crate) economy_active: bool,
     /// Домашнее правило: уровень повышается только после долгого отдыха.
     pub(crate) level_after_rest: bool,
+    /// Домашнее правило: заклинания вместо атаки по возможности.
+    #[serde(default)]
+    pub(crate) spell_opportunity: bool,
 }
 
 /// Доступ к состоянию D&D и к данным системы на токенах и объектах.
@@ -281,6 +284,8 @@ pub(crate) struct Ctx<'h> {
     pub(crate) counter: std::cell::Cell<battle::Counter>,
     /// Кого спросить о заклинании, которое пришлось приостановить.
     pub(crate) interrupted: std::cell::RefCell<Vec<rustforge_system_api::CombatWait>>,
+    /// Заклинание творится вместо атаки по возможности: действие — реакцией.
+    pub(crate) reacting: std::cell::Cell<bool>,
 }
 
 impl<'h> Ctx<'h> {
@@ -289,6 +294,7 @@ impl<'h> Ctx<'h> {
             host,
             counter: Default::default(),
             interrupted: Default::default(),
+            reacting: Default::default(),
         }
     }
 }
@@ -318,11 +324,13 @@ impl Ctx<'_> {
     pub(crate) fn commit_changes(
         &self,
         world: &mut World,
-        edits: Changes,
+        mut edits: Changes,
         records: &[ChatEntry],
         updated: Option<ChatEntry>,
         end_combat: bool,
     ) -> R {
+        // Концентрация могла и просто истечь: её свет гаснет вместе с ней.
+        battle::douse_ended(world, &mut edits);
         world.commit(
             &|out| self.host.send(out),
             edits,

@@ -22,7 +22,7 @@
 
   type Fx =
     | { kind: 'damage'; n: number; die: number; type: string; modifier: boolean }
-    | { kind: 'heal'; n: number; die: number; modifier: boolean }
+    | { kind: 'heal'; n: number; die: number; modifier: boolean; downed: boolean }
     | { kind: 'tempHp'; n: number; die: number; modifier: boolean }
     | { kind: 'buff'; mod: string; value: number; n: number; die: number; type: string; condition: string }
     | { kind: 'condition'; id: string; repeat: Ability | '' }
@@ -61,19 +61,32 @@
 
   // svelte-ignore state_referenced_locally
   const start = edit?.homebrew
-  type RecipeArea = { shape: string; feet: number; count?: number; ring?: number; wall?: { movement?: boolean; sight?: boolean } | null; zone?: { enter?: boolean; start?: boolean; end?: boolean } | null; difficult?: boolean; obscures?: boolean }
-  const r = (start?.recipe ?? {}) as { target?: string; count?: number; perCircle?: number; check?: { kind: string; ability?: Ability | null; half?: boolean }; effects?: Record<string, unknown>[]; area?: RecipeArea | null; repeat?: boolean; only?: CreatureType[] }
+  type RecipeArea = { shape: string; feet: number; count?: number; ring?: number; wall?: { movement?: boolean; sight?: boolean } | null; zone?: { enter?: boolean; start?: boolean; end?: boolean } | null; difficult?: boolean; obscures?: boolean; aura?: { who?: string; caster?: boolean } | null }
+  const r = (start?.recipe ?? {}) as { target?: string; count?: number; perCircle?: number; check?: { kind: string; ability?: Ability | null; half?: boolean }; effects?: Record<string, unknown>[]; area?: RecipeArea | null; repeat?: boolean; opportunity?: boolean; only?: CreatureType[] }
   /** Фигуры области; «стена» — линия, которая стоит на карте и задерживает. */
-  const SHAPES: [string, string][] = [['none', 'Нет'], ['sphere', 'Сфера'], ['cone', 'Конус'], ['line', 'Линия'], ['cube', 'Куб'], ['cylinder', 'Цилиндр'], ['wall', 'Стена']]
+  const SHAPES: [string, string][] = [['none', 'Нет'], ['sphere', 'Сфера'], ['cone', 'Конус'], ['line', 'Линия'], ['cube', 'Куб'], ['cylinder', 'Цилиндр'], ['wall', 'Стена'], ['aura', 'Аура вокруг себя']]
+  const AURA_WHO: [string, string][] = [['all', 'Все'], ['allies', 'Союзники'], ['enemies', 'Враги']]
   const FEET = [5, 10, 15, 20, 30, 40, 60, 100, 120]
   const ra = r.area
   let area = $state({
-    shape: ra ? (ra.wall ? 'wall' : ra.shape) : 'none', feet: ra?.feet ?? 20, count: ra?.count ?? 1, ring: ra?.ring ?? 0,
+    shape: ra ? (ra.aura ? 'aura' : ra.wall ? 'wall' : ra.shape) : 'none', feet: ra?.feet ?? 20, count: ra?.count ?? 1, ring: ra?.ring ?? 0,
     movement: !!ra?.wall?.movement, sight: !!ra?.wall?.sight,
     enter: !!ra?.zone?.enter, start: !!ra?.zone?.start, end: !!ra?.zone?.end,
     difficult: !!ra?.difficult, obscures: !!ra?.obscures,
+    who: ra?.aura?.who ?? 'allies', caster: ra?.aura ? !!ra.aura.caster : true,
   })
+  /** Аура идёт за заклинателем и держится его концентрацией. */
+  function pickShape(k: string) {
+    area.shape = k
+    if (k !== 'aura') return
+    concentration = true
+    if (duration === 'Мгновенная') duration = '1 минута'
+    range = 'На себя'
+    if (check === 'attack') check = 'none'
+  }
+  const isAura = $derived(area.shape === 'aura')
   let repeat = $state(!!r.repeat)
+  let opportunity = $state(!!r.opportunity)
   /** На какие типы существ действует; пусто — на всех. */
   let only = $state(new Set<CreatureType>(r.only ?? []))
   const directional = $derived(['cone', 'line', 'wall'].includes(area.shape))
@@ -120,13 +133,16 @@
 
   function dice(f: string | undefined | null) {
     const m = /^(\d+)d(\d+)/.exec(f ?? '')
-    return m ? { n: Number(m[1]), die: Number(m[2]) } : { n: 1, die: 6 }
+    if (m) return { n: Number(m[1]), die: Number(m[2]) }
+    // Ровное число хитов: «1 хит» записан без кости.
+    const flat = /^\d+$/.exec(f ?? '')
+    return flat ? { n: Number(flat[0]), die: 0 } : { n: 1, die: 6 }
   }
   function fromRecipe(list: Record<string, unknown>[]): Fx[] {
     const out: Fx[] = []
     for (const e of list) {
       if (e.kind === 'damage') out.push({ kind: 'damage', ...dice(e.dice as string), type: String(e.type ?? 'огн'), modifier: !!e.modifier })
-      else if (e.kind === 'heal') out.push({ kind: 'heal', ...dice(e.dice as string), modifier: !!e.modifier })
+      else if (e.kind === 'heal') out.push({ kind: 'heal', ...dice(e.dice as string), modifier: !!e.modifier, downed: !!e.downed })
       else if (e.kind === 'tempHp') out.push({ kind: 'tempHp', ...dice(e.dice as string), modifier: !!e.modifier })
       else if (e.kind === 'condition') out.push({ kind: 'condition', id: String(e.id), repeat: (e.repeat as Ability) ?? '' })
       else if (e.kind === 'cure') out.push({ kind: 'cure', id: String((e.ids as string[])?.[0] ?? 'poisoned') })
@@ -155,7 +171,8 @@
     const base = { n: 2, die: 6 }
     effects.push(
       kind === 'damage' ? { kind, ...base, type: 'огн', modifier: false }
-      : kind === 'heal' || kind === 'tempHp' ? { kind, ...base, modifier: true }
+      : kind === 'heal' ? { kind, ...base, modifier: true, downed: false }
+      : kind === 'tempHp' ? { kind, ...base, modifier: true }
       : kind === 'buff' ? { kind, mod: 'ac', value: 2, n: 1, die: 6, type: 'огн', condition: 'poisoned' }
       : kind === 'condition' ? { kind, id: 'blinded', repeat: '' }
       : kind === 'summon' ? { kind, creatures: [], count: 1 }
@@ -173,15 +190,17 @@
     return next
   }
 
+  const amount = (e: { n: number; die: number }) => (e.die ? `${e.n}d${e.die}` : `${e.n}`)
+
   /** Блоки формы → рецепт сервера (все баффы — один эффект). */
   function recipe() {
     const out: Record<string, unknown>[] = []
     const buff: Record<string, unknown> = { kind: 'buff' }
     let hasBuff = false
     for (const e of effects) {
-      const f = 'n' in e ? `${e.n}d${e.die}` : ''
+      const f = 'n' in e ? amount(e) : ''
       if (e.kind === 'damage') out.push({ kind: 'damage', dice: f, type: e.type, modifier: e.modifier })
-      else if (e.kind === 'heal') out.push({ kind: 'heal', dice: f, modifier: e.modifier })
+      else if (e.kind === 'heal') out.push({ kind: 'heal', dice: f, modifier: e.modifier, ...(e.downed && { downed: true }) })
       else if (e.kind === 'tempHp') out.push({ kind: 'tempHp', dice: f, modifier: e.modifier })
       else if (e.kind === 'condition') out.push({ kind: 'condition', id: e.id, repeat: e.repeat || null })
       else if (e.kind === 'cure') out.push({ kind: 'cure', ids: [e.id] })
@@ -203,17 +222,19 @@
     const zone = area.enter || area.start || area.end
     const teleport = effects.some((e) => e.kind === 'teleport')
     return {
-      target: teleport ? 'caster' : target, count: target === 'many' && !teleport ? count : 0, perCircle,
+      target: teleport || (isAura && !summoning) ? 'caster' : target, count: target === 'many' && !teleport && !isAura ? count : 0, perCircle: isAura ? 0 : perCircle,
       check: check === 'save' ? { kind: 'save', ability: saveAbility, half } : check === 'attack' ? { kind: 'attack' } : { kind: 'none' },
       effects: out,
       area: area.shape === 'none' || summoning ? null : {
-        shape: area.shape === 'wall' ? 'line' : area.shape, feet: area.feet,
-        count: directional ? 1 : area.count, ring: area.shape === 'wall' ? area.ring : 0,
+        shape: area.shape === 'wall' ? 'line' : isAura ? 'sphere' : area.shape, feet: area.feet,
+        count: directional || isAura ? 1 : area.count, ring: area.shape === 'wall' ? area.ring : 0,
         wall: area.shape === 'wall' ? { movement: area.movement, sight: area.sight } : null,
         zone: zone && duration !== 'Мгновенная' ? { enter: area.enter, start: area.start, end: area.end } : null,
-        difficult: area.shape !== 'wall' && area.difficult, obscures: area.shape !== 'wall' && area.obscures,
+        difficult: area.shape !== 'wall' && !isAura && area.difficult, obscures: area.shape !== 'wall' && !isAura && area.obscures,
+        ...(isAura && { aura: { who: area.who, caster: area.caster } }),
       },
       repeat: repeat && concentration && area.shape === 'none' && !summoning,
+      ...(opportunity && canReact && { opportunity: true }),
       only: summoning ? [] : [...only],
     }
   }
@@ -221,7 +242,11 @@
   const durationText = $derived(duration === 'Мгновенная' ? 'Мгновенная' : concentration ? `Концентрация, вплоть до ${duration.replace('минута', 'минуты').replace(/^1 час$/, '1 часа').replace(/^(\d+) часов$/, '$1 часов')}` : duration)
   const hasDamage = $derived(effects.some((e) => e.kind === 'damage'))
   const summoning = $derived(effects.some((e) => e.kind === 'summon'))
-  const areaText = $derived(area.shape === 'none' ? '' : area.shape === 'wall'
+  /** Вместо атаки по возможности: «Действие», одна цель, без области. */
+  const canReact = $derived(time === 'Действие' && target === 'one' && area.shape === 'none' && range !== 'На себя' && !summoning && !effects.some((e) => e.kind === 'teleport'))
+  const areaText = $derived(area.shape === 'none' ? '' : isAura
+    ? `аура ${area.feet} фт: ${AURA_WHO.find(([k]) => k === area.who)?.[1].toLowerCase()}${area.caster ? ' и сам заклинатель' : ''}`
+    : area.shape === 'wall'
     ? `стена ${area.feet} фт${area.ring ? ` или кольцо ${area.ring} фт` : ''}${area.movement ? ', не пройти' : ''}${area.sight ? ', не видно' : ''}`
     : `${SHAPES.find(([k]) => k === area.shape)?.[1].toLowerCase()} ${area.feet} фт${!directional && area.count > 1 ? ` ×${area.count}` : ''}`)
   const summary = $derived([
@@ -229,15 +254,16 @@
     !summoning && area.shape === 'none' && perCircle ? `+${perCircle} за круг` : '', !summoning && check === 'save' ? `спасбросок: ${ABILITIES.find(([a]) => a === saveAbility)?.[1]}` : !summoning && check === 'attack' ? 'атака заклинанием' : '',
     area.shape !== 'none' && (area.enter || area.start || area.end) ? `зона: ${[area.enter && 'при входе', area.start && 'в начале хода', area.end && 'в конце хода'].filter(Boolean).join(', ')}` : '',
     repeat && concentration && area.shape === 'none' ? 'повтор бонусным действием' : '',
+    opportunity && canReact ? 'можно вместо атаки по возможности' : '',
     !summoning && only.size ? `только: ${[...only].map((k) => CREATURE_TYPES[k].toLowerCase()).join(', ')}` : '',
     ...effects.map(describe), durationText.toLowerCase(),
   ].filter(Boolean).join(' · '))
 
   function describe(e: Fx) {
-    const f = 'n' in e ? `${e.n}d${e.die}` : ''
+    const f = 'n' in e ? amount(e) : ''
     switch (e.kind) {
       case 'damage': return `${f}${e.modifier ? ' + мод.' : ''} ${damageName(e.type)}`
-      case 'heal': return `лечение ${f}${e.modifier ? ' + мод.' : ''}`
+      case 'heal': return `лечение ${f}${e.modifier ? ' + мод.' : ''}${e.downed ? ' (только с 0 хитов)' : ''}`
       case 'tempHp': return `${f}${e.modifier ? ' + мод.' : ''} врем. хитов`
       case 'condition': return CONDITIONS.find((c) => c.id === e.id)?.name ?? e.id
       case 'cure': return `снять «${CONDITIONS.find((c) => c.id === e.id)?.name ?? e.id}»`
@@ -253,6 +279,13 @@
     if (!title.trim()) return table.flash('Дайте заклинанию название.')
     if (!effects.length) return table.flash('Добавьте хотя бы один эффект.')
     if (effects.some((e) => e.kind === 'summon' && !e.creatures.length)) return table.flash('Выберите, кого призывает заклинание.')
+    if (isAura && !summoning) {
+      if (!concentration || duration === 'Мгновенная') return table.flash('Аура держится концентрацией: выберите длительность.')
+      if (check === 'attack') return table.flash('Аура не бросает атаку: выберите спасбросок или «Нет».')
+      const waits = effects.some((e) => e.kind !== 'buff' || check !== 'none')
+      if (waits && !(area.enter || area.start || area.end)) return table.flash('Выберите, когда аура действует: при входе, в начале или в конце хода.')
+      if (effects.some((e) => ['teleport', 'light', 'revive'].includes(e.kind))) return table.flash('Телепорт, свет и воскрешение аурой не действуют.')
+    }
     const id = edit?.id ?? `world/${newId()}`
     const spell = {
       id, name: title.trim(), level, school: school as Homebrew['spell']['school'], classes: [...classes], time, range,
@@ -313,13 +346,16 @@
       <h4>Область</h4>
       <div class="chips">
         {#each SHAPES as [k, n] (k)}
-          <button class="chip" class:on={area.shape === k} onclick={() => (area.shape = k)}>{n}</button>
+          <button class="chip" class:on={area.shape === k} onclick={() => pickShape(k)}>{n}</button>
         {/each}
       </div>
       {#if area.shape !== 'none'}
         <div class="chips row">
-          <select class="f sm" bind:value={area.feet} aria-label="Размер">{#each FEET as n (n)}<option value={n}>{area.shape === 'sphere' || area.shape === 'cylinder' ? 'радиус' : area.shape === 'cube' ? 'сторона' : 'длина'} {n} фт</option>{/each}</select>
-          {#if !directional}
+          <select class="f sm" bind:value={area.feet} aria-label="Размер">{#each FEET as n (n)}<option value={n}>{area.shape === 'sphere' || area.shape === 'cylinder' || isAura ? 'радиус' : area.shape === 'cube' ? 'сторона' : 'длина'} {n} фт</option>{/each}</select>
+          {#if isAura}
+            {#each AURA_WHO as [k, n] (k)}<button class="chip" class:on={area.who === k} onclick={() => (area.who = k)}>{n}</button>{/each}
+            <button class="chip" class:on={area.caster} onclick={() => (area.caster = !area.caster)}>и сам заклинатель</button>
+          {:else if !directional}
             <select class="f sm" bind:value={area.count} aria-label="Сколько областей">{#each COUNTS.slice(0, 10) as n (n)}<option value={n}>{n === 1 ? 'одна область' : `${n} областей`}</option>{/each}</select>
           {/if}
           {#if area.shape === 'wall'}
@@ -335,7 +371,9 @@
             <button class="chip" class:on={area.start} onclick={() => (area.start = !area.start)}>в начале хода</button>
             <button class="chip" class:on={area.end} onclick={() => (area.end = !area.end)}>в конце хода</button>
           </div>
-          {#if area.shape !== 'wall'}
+          {#if isAura}
+            <p class="hint">Круг идёт за заклинателем. Бафф без проверки действует на всех внутри постоянно, остальное — по выбранному поводу, не чаще раза за ход.</p>
+          {:else if area.shape !== 'wall'}
             <div class="chips row" aria-label="Местность">
               <span class="dim">Местность:</span>
               <button class="chip" class:on={area.difficult} onclick={() => (area.difficult = !area.difficult)}>труднопроходимая</button>
@@ -380,7 +418,7 @@
       <div class="chips">
         <button class="chip" class:on={check === 'none'} onclick={() => (check = 'none')}>Нет</button>
         <button class="chip" class:on={check === 'save'} onclick={() => (check = 'save')}>Спасбросок</button>
-        <button class="chip" class:on={check === 'attack'} onclick={() => (check = 'attack')} title="Бросок атаки заклинанием против КЗ цели">Атака заклинанием</button>
+        {#if !isAura}<button class="chip" class:on={check === 'attack'} onclick={() => (check = 'attack')} title="Бросок атаки заклинанием против КЗ цели">Атака заклинанием</button>{/if}
         {#if check === 'save'}
           <select class="f sm" bind:value={saveAbility} aria-label="Характеристика">{#each ABILITIES as [a, n] (a)}<option value={a}>{n}</option>{/each}</select>
           {#if hasDamage}
@@ -398,13 +436,14 @@
           {#if e.kind === 'damage' || e.kind === 'heal' || e.kind === 'tempHp'}
             <b>{e.kind === 'damage' ? 'Урон' : e.kind === 'heal' ? 'Лечение' : 'Врем. хиты'}</b>
             <select class="f sm" bind:value={e.n} aria-label="Кубов">{#each COUNTS as n (n)}<option value={n}>{n}</option>{/each}</select>
-            <select class="f sm" bind:value={e.die} aria-label="Кость">{#each DICE as d (d)}<option value={d}>d{d}</option>{/each}</select>
+            <select class="f sm" bind:value={e.die} aria-label="Кость">{#if e.kind === 'heal'}<option value={0}>ровно</option>{/if}{#each DICE as d (d)}<option value={d}>d{d}</option>{/each}</select>
             {#if e.kind === 'damage'}
               <select class="f sm" bind:value={e.type} aria-label="Вид урона">{#each DAMAGE as [k, n] (k)}<option value={k}>{n}</option>{/each}</select>
               <button class="chip" class:on={e.modifier} onclick={() => (e.modifier = !e.modifier)} title="Прибавить модификатор заклинательной характеристики">+ мод.</button>
             {:else}
               <button class="chip" class:on={e.modifier} onclick={() => (e.modifier = !e.modifier)} title="Прибавить модификатор заклинательной характеристики">+ мод.</button>
             {/if}
+            {#if e.kind === 'heal'}<button class="chip" class:on={e.downed} onclick={() => (e.downed = !e.downed)} title="Лечит только упавших: у кого 0 хитов">только с 0 хитов</button>{/if}
           {:else if e.kind === 'buff'}
             <b>Бафф</b>
             <select class="f sm" bind:value={e.mod} aria-label="Что даёт">{#each BUFFS as [k, n] (k)}<option value={k}>{n}</option>{/each}</select>
@@ -491,6 +530,16 @@
       </div>
     </section>
 
+    {#if canReact}
+      <section>
+        <h4>Реакция</h4>
+        <div class="chips">
+          <button class="chip" class:on={opportunity} onclick={() => (opportunity = !opportunity)}>Можно вместо атаки по возможности</button>
+        </div>
+        <p class="hint">{table.spellOpportunity ? 'Домашнее правило мира включено: заклинание появится в карточке реакции рядом с оружием.' : 'Заработает, когда в «Параметрах» мира включено домашнее правило «Заклинания вместо атаки по возможности».'}</p>
+      </section>
+    {/if}
+
     <p class="sum">{summary}</p>
   </div>
 </div>
@@ -523,6 +572,7 @@
   .picked { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; }
   .picked .x { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 0 0 2px; font-size: 11px; }
   .dim { color: var(--dim); }
+  .hint { margin: 6px 0 0; font-size: 12px; color: var(--dim); }
   .note { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
   .menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px; margin-top: 6px; }
   .sum { margin: 0; font-size: 12px; color: var(--text); background: #ff640012; border: 1px dashed #ff640066; border-radius: 6px; padding: 7px 9px; }

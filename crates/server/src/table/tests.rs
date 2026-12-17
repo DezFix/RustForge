@@ -17,6 +17,7 @@ use super::{Outbound, Table};
 
 mod automation_tests;
 mod flight_tests;
+mod forge_tests;
 mod kinds_tests;
 mod level_tests;
 mod macro_tests;

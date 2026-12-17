@@ -118,7 +118,7 @@ export function drawArea(ctx: BoardCtx, layer: Container, grid: Grid, shape: str
     return
   }
   const text = new Text({
-    text: `${label} · ${feet} фт`,
+    text: label.endsWith(' фт') ? label : `${label} · ${feet} фт`,
     style: { fontFamily: SERIF, fontSize: Math.max(ctx.cell() * 0.28, 15 / kk), fill: 0xffe0b0, stroke: { color: 0x000000, width: Math.max(4, 4 / kk) } },
   })
   text.anchor.set(0.5)

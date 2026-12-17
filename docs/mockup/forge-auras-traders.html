@@ -1,0 +1,77 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RustForge — макет: ауры, мастерская магии, торговцы</title><style>
+:root {
+  --ink:#0b0a09; --brass:#c9aa71; --brass-hi:#e6cf9c; --text:#e8e2da; --muted:#9d958d; --dim:#6f6862;
+  --accent:#ff6400; --panel:#1b1a19ee; --panel-solid:#232120; --panel-2:#2c2a28; --line:#4a4542; --line-hi:#7a6f68;
+  --ok:#5fae5f; --bad:#c9473b; --life:#6fbf7a; --cyan:#5a8fd6;
+  --serif:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif; --sans:'Signika','Segoe UI',system-ui,sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0;   background: var(--ink); color: var(--text); font: 14px/1.4 var(--sans); }
+button { font: inherit; color: inherit; }
+.b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 4px; cursor: pointer; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font: 13px var(--sans); white-space: nowrap; }
+.b:hover:not(:disabled) { border-color: var(--line-hi); }
+.b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b:disabled { opacity: .45; cursor: default; }
+.b.primary { border-color: var(--accent); color: #fff; }
+.b.primary:hover:not(:disabled), .b.on { background: #ff640022; border-color: var(--accent); color: #fff; }
+.b.ghost { background: none; border-color: transparent; color: var(--muted); }
+.b.sm { height: 24px; padding: 0 7px; font-size: 12px; }
+.tag { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 9px; background: #ffffff14; color: var(--muted); white-space: nowrap; }
+.tag.ok { background: #5fae5f26; color: #a8e0a8; }
+.tag.sys { background: #ff640022; color: #ffb27a; }
+.dim { color: var(--dim); } .muted { color: var(--muted); } .sp { flex: 1; } .small { font-size: 12px; }
+[hidden] { display: none !important; }
+
+
+body{padding:16px}.g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;max-width:1380px;margin:auto}
+section{border:1px solid var(--line);border-radius:6px;background:#12100f;padding:12px 14px}section>h2{font:600 18px var(--serif);margin:0 0 4px;color:var(--brass-hi)}
+section>p{margin:0 0 10px;color:var(--muted);font-size:13px}.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.row+.row{margin-top:7px}
+.w{background:var(--panel-solid);border:1px solid var(--line-hi);border-radius:6px;overflow:hidden;margin-top:10px}.w>header{background:#000a;border-bottom:1px solid var(--line);padding:6px 10px;font-weight:600;display:flex}.w>div{padding:10px}
+.f{background:#0006;border:1px solid var(--line);border-radius:4px;color:var(--text);height:26px;padding:3px 8px;font:13px var(--sans);display:inline-flex;align-items:center}
+.map{position:relative;height:190px;border:1px solid var(--line);border-radius:4px;background:#1d2024 repeating-linear-gradient(0deg,#ffffff0c 0 1px,transparent 1px 44px),repeating-linear-gradient(90deg,#ffffff0c 0 1px,transparent 1px 44px);overflow:hidden}
+.t{position:absolute;width:44px;height:44px;border-radius:50%;border:2px solid var(--brass);background:#45598a;display:grid;place-items:center;font:600 18px var(--serif)}.t.e{background:#7a2a1f}
+.bad{position:absolute;background:#000e;border:1px solid var(--line-hi);border-radius:9px;font-size:11px;padding:0 6px;white-space:nowrap}.hb{width:34px;height:34px;display:grid;place-items:center;background:#000c;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:15px}.hb.on{border-color:var(--accent)}
+.bar{height:4px;background:#2a0f0b;border-radius:2px;margin-top:8px}.bar i{display:block;width:60%;height:100%;background:var(--accent)}ul{margin:6px 0;padding-left:18px;color:var(--muted);font-size:13px}.x{width:34px;height:34px;border-radius:6px;border:1px solid var(--bad);background:#3a1512;color:#ffb09c;font-weight:700;display:grid;place-items:center}
+@media(max-width:900px){.g{grid-template-columns:1fr}}
+.chips{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.chip{border:1px solid var(--line);border-radius:12px;background:#0004;color:var(--muted);padding:3px 10px;font:12px var(--sans);cursor:pointer}.chip.on{border-color:var(--accent);color:#fff;background:#ff640022}
+h4{margin:12px 0 5px;font:600 12px var(--sans);color:var(--brass);text-transform:uppercase;letter-spacing:.04em}h4:first-child{margin-top:0}
+.aura{position:absolute;width:220px;height:220px;border-radius:50%;border:2px dashed #b49ae6;background:#b49ae622;left:50%;top:50%;transform:translate(-50%,-50%)}
+.die{position:absolute;width:30px;height:30px;background:#922f22;border:1px solid var(--brass-hi);transform:rotate(14deg);display:grid;place-items:center;font:700 15px Georgia,serif;border-radius:5px;box-shadow:4px 6px 6px #000a}
+.maps{display:grid;grid-template-columns:1fr 1fr;gap:8px}.map.big{background-size:auto;background:#1d2024 repeating-linear-gradient(0deg,#ffffff0c 0 1px,transparent 1px 66px),repeating-linear-gradient(90deg,#ffffff0c 0 1px,transparent 1px 66px)}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 6px;border-top:1px solid #ffffff10}td:last-child{text-align:right}.note{color:var(--dim);font-size:12px;margin:8px 0 0}
+</style></head><body><div class="g">
+<section><h2>1. Кубики лежат на поле</h2><p>Кость падает в точку карты. Сдвинули или приблизили камеру — она осталась на своей клетке.</p>
+<div class="maps"><div class="map"><div class="t" style="left:44px;top:88px">Л</div><div class="die" style="left:140px;top:60px">17</div><span class="bad" style="left:6px;bottom:6px">до</span></div>
+<div class="map big"><div class="t" style="left:20px;top:110px;width:66px;height:66px">Л</div><div class="die" style="left:164px;top:66px;width:45px;height:45px;font-size:22px">17</div><span class="bad" style="left:6px;bottom:6px">камеру приблизили</span></div></div></section>
+
+<section><h2>2. Аура видна на карте</h2><p>Круг идёт за заклинателем, пока держится заклинание. Так же выглядят «Аура святости», «Духовные стражи» и свои ауры.</p>
+<div class="map" style="height:240px"><div class="aura"></div><div class="t" style="left:calc(50% - 22px);top:98px">Л</div><div class="t" style="left:calc(50% + 40px);top:60px;background:#3f6b4a">А</div><div class="t e" style="left:12px;top:150px">С</div><span class="bad" style="left:50%;top:14px;transform:translateX(-50%)">Аура жизни · 30 фт</span></div></section>
+
+<section><h2>3. Мастерская магии: аура</h2><p>Новая фигура в блоке «Область», остальное в окне прежнее.</p>
+<div class="w"><header>Мастерская магии</header><div>
+<h4>Область</h4><div class="chips"><button class="chip">Нет</button><button class="chip">Сфера</button><button class="chip">Конус</button><button class="chip">Линия</button><button class="chip">Куб</button><button class="chip">Цилиндр</button><button class="chip">Стена</button><button class="chip on">Аура вокруг себя</button></div>
+<div class="chips" style="margin-top:7px"><span class="f">радиус 30 фт ▾</span><button class="chip">Все</button><button class="chip on">Союзники</button><button class="chip">Враги</button><button class="chip on">и сам заклинатель</button></div>
+<div class="chips" style="margin-top:7px"><span class="dim small">Действует снова:</span><button class="chip">при входе</button><button class="chip on">в начале хода</button><button class="chip">в конце хода</button></div>
+<h4>Эффекты</h4><div class="row"><b>Бафф</b><span class="f">Сопротивление урону ▾</span><span class="f">некротический ▾</span></div>
+<div class="row"><b>Лечение</b><span class="f">1 хит ▾</span><span class="f">только с 0 хитов ▾</span></div>
+<h4>Реакция</h4><label class="row"><input type="checkbox" disabled> <span class="dim">Можно вместо атаки по возможности</span></label>
+<p class="note">Доступно при времени «Действие» и одной цели. Работает, если в «Параметрах» мира включено домашнее правило «Заклинания вместо атаки по возможности».</p></div></div></section>
+
+<section><h2>4. Заклинание вместо удара</h2><p>С домашним правилом и галочкой заклинание встаёт в ту же карточку реакции.</p>
+<div class="w"><header>Реакция: враг уходит</header><div>Скелет выходит из досягаемости Лирана.<div class="row" style="margin-top:8px"><button class="b primary">Серп</button><button class="b">Ледяное касание <span class="tag">своё</span></button><button class="b ghost">Пропустить</button></div><div class="bar"><i></i></div></div></div>
+<h4 style="margin-top:16px">Своя версия заклинания SRD</h4><p>Кнопка в статье заклинания у мастера. Оригинал не меняется.</p><div class="row"><b>Аура жизни</b><span class="tag">SRD 5.2.1</span><span class="sp"></span><button class="b">Собрать свою версию</button></div></section>
+
+<section><h2>5. Лавки по виду торговца</h2><p>В «Случайном НПЦ» у роли «Торговец» появляется вторая строка. В листе НПЦ те же виды под кнопкой «Заполнить товарами».</p>
+<div class="w"><header>Случайный НПЦ</header><div><div class="row"><button class="b sm">Трактирщик</button><button class="b sm">Стражник</button><button class="b sm on">Торговец</button><button class="b sm">Горожанин</button><button class="b sm">Жрец</button><button class="b sm">Бандит</button></div>
+<div class="chips" style="margin-top:8px"><button class="chip on">Алхимик</button><button class="chip">Бронник</button><button class="chip">Оружейник</button><button class="chip">Травник</button><button class="chip">Книжник</button><button class="chip">Бакалейщик</button><button class="chip">Портной</button><button class="chip">Волшебные товары</button></div>
+<table style="margin-top:8px"><tr><td>Набор целителя</td><td>4 шт</td><td>5 зм</td></tr><tr><td>Набор травника</td><td>1 шт</td><td>5 зм</td></tr><tr><td>Зелье лазания</td><td>2 шт</td><td><span class="f" style="border-color:var(--bad)">нужна цена</span></td></tr></table>
+<div class="row" style="margin-top:8px"><button class="b sm">↻ Другой</button><button class="b sm">Другие товары</button><span class="sp"></span><button class="b sm primary">Создать НПЦ</button></div></div></div></section>
+
+<section><h2>6. Макрос: готовые примеры</h2><p>Правый щелчок по пустой ячейке хотбара → «Новый макрос». Пример заполняет шаги, дальше их можно править.</p>
+<div class="w"><header>Макрос</header><div><div class="chips"><span class="dim small">Начать с примера:</span><button class="chip on">Клич и удар</button><button class="chip">Удар и бросок огня</button><button class="chip">Пустой</button></div>
+<div class="row" style="margin-top:8px"><span class="f" style="flex:1">Клич и удар</span></div>
+<div class="row"><span class="dim">1</span><span class="f">Сообщение ▾</span><span class="f" style="flex:1">За горы!</span><button class="b sm">✕</button></div>
+<div class="row"><span class="dim">2</span><span class="f">Атака ▾</span><span class="f" style="flex:1">Серп · по выбранной цели ▾</span><button class="b sm">✕</button></div>
+<p class="note">Как запустить: отметьте цель (прицел у токена или клавиша Y) и нажмите ячейку хотбара либо её цифру.</p>
+<div class="row" style="margin-top:8px"><button class="b">+ Шаг</button><span class="sp"></span><button class="b">Проверить</button><button class="b primary">Сохранить</button></div></div></div></section>
+</div></body></html>

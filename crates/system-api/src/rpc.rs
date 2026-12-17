@@ -332,6 +332,10 @@ pub enum RpcCall {
     MaskToken {
         token: Box<Token>,
     },
+    /// Новый токен собран: система дополняет его своими данными.
+    NewToken {
+        token: Box<Token>,
+    },
     MaskObject {
         object: Box<SceneObject>,
     },

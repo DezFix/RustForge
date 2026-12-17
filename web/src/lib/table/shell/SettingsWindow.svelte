@@ -79,6 +79,9 @@
       <label class="row"><input type="checkbox" checked={table.levelAfterRest} disabled={!isMaster}
         onchange={(e) => link.send({ type: 'setLevelAfterRest', enabled: e.currentTarget.checked })} />Домашнее правило: уровень только после долгого отдыха</label>
       <p class="dim">По правилам SRD уровень повышается, как только хватает опыта.</p>
+      <label class="row"><input type="checkbox" checked={table.spellOpportunity} disabled={!isMaster}
+        onchange={(e) => link.send({ type: 'setSpellOpportunity', enabled: e.currentTarget.checked })} />Домашнее правило: заклинания вместо атаки по возможности</label>
+      <p class="dim">По правилам SRD это только рукопашный удар. Заклинание отмечают в «Мастерской магии».</p>
     {:else}
       <p class="dim">У системы нет параметров.</p>
     {/if}

@@ -228,7 +228,7 @@
       {/if}
     </div>
     <div class="row">
-      <input class="f" bind:value={text} maxlength="2000" placeholder="Сообщение или /r 1d20+3 # подпись" />
+      <input class="f" bind:value={text} maxlength="2000" placeholder="Сообщение" />
       <button class="b primary sq" title="Отправить"><Icon name="send" size={16} /></button>
     </div>
   </form>

@@ -1,11 +1,23 @@
-<!-- 3D-кубики поверх карты (макет table-real-games.html): катятся, показывают
-     выпавшее и гаснут. Итог приходит с сервера — здесь только картинка. -->
+<!-- 3D-кубики на поле (макеты table-real-games.html и forge-auras-traders.html):
+     катятся по карте, показывают выпавшее и гаснут. Место и размер кости — в
+     координатах сцены, поэтому камера едет мимо них, как мимо токенов.
+     Итог приходит с сервера — здесь только картинка. -->
 <script lang="ts">
   import type { TableState } from '../state.svelte'
   import { dice3d, diceOf, type ThrownDie } from './dice.svelte'
   import { cross, dot, solid, unit, type V3 } from './solids'
 
-  let { table }: { table: TableState } = $props()
+  interface Camera { x: number; y: number; scale: number }
+
+  let { table, view, side: covered }: {
+    table: TableState
+    /** Камера доски; `null` — карты нет, кости катятся по экрану. */
+    view: () => Camera | null
+    /** Ширина боковой панели, px: под неё кости не бросаем. */
+    side: number
+  } = $props()
+
+  const SCREEN: Camera = { x: 0, y: 0, scale: 1 }
 
   const ROLL = 1100
   const HOLD = 1500
@@ -16,6 +28,8 @@
   }
 
   interface Flying extends ThrownDie {
+    /** Сцена, на которой лежит кость; пусто — экран без карты. */
+    scene: string
     start: number
     from: [number, number]
     to: [number, number]
@@ -42,7 +56,12 @@
 
   function launch(list: ThrownDie[]) {
     if (!canvas || !list.length) return
-    const box = canvas.getBoundingClientRect()
+    const camera = view()
+    const cam = camera ?? SCREEN
+    const scene = camera ? (table.scene?.id ?? '') : ''
+    // Бросок ложится в видимую часть поля и остаётся на этом месте карты.
+    const box = { width: Math.max(200, canvas.clientWidth - covered), height: canvas.clientHeight }
+    const onMap = (x: number, y: number): [number, number] => [(x - cam.x) / cam.scale, (y - cam.y) / cam.scale]
     const size = Math.max(26, Math.min(46, box.width / 18)) * (list.length > 6 ? 0.8 : 1)
     const perRow = Math.min(list.length, 5)
     const rows = Math.ceil(list.length / perRow)
@@ -70,8 +89,10 @@
         return [0, 1, 2].map((n) => a[0] * basis[0][n] + a[1] * basis[1][n] + a[2] * basis[2][n]) as V3
       }) as [V3, V3, V3]
       dice.push({
-        ...d, size, to, rest,
-        from: [to[0] - side * (box.width * 0.5 + Math.random() * 120), to[1] + box.height * (0.15 + Math.random() * 0.25)],
+        ...d, rest, scene,
+        size: size / cam.scale,
+        to: onMap(...to),
+        from: onMap(to[0] - side * (box.width * 0.5 + Math.random() * 120), to[1] + box.height * (0.15 + Math.random() * 0.25)),
         start: now + i * 45,
         axis: unit([0.4 + Math.random() * 0.4, side, (Math.random() - 0.5) * 0.8]),
         turns: 2 + Math.random(),
@@ -90,20 +111,23 @@
     if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h]
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    dice = dice.filter((d) => now - d.start < ROLL + HOLD + FADE)
-    for (const d of dice) if (now >= d.start) drawDie(ctx, d, now - d.start, ratio)
+    const camera = view()
+    const scene = camera ? (table.scene?.id ?? '') : ''
+    dice = dice.filter((d) => d.scene === scene && now - d.start < ROLL + HOLD + FADE)
+    for (const d of dice) if (now >= d.start) drawDie(ctx, d, now - d.start, ratio, camera ?? SCREEN)
     if (dice.length) frame = requestAnimationFrame(draw)
   }
 
-  function drawDie(ctx: CanvasRenderingContext2D, d: Flying, t: number, ratio: number) {
+  function drawDie(ctx: CanvasRenderingContext2D, d: Flying, t: number, ratio: number, cam: Camera) {
+    const size = d.size * cam.scale
     const k = Math.min(1, t / ROLL)
     const ease = 1 - (1 - k) ** 3
     // Два затухающих подскока.
-    const hop = Math.abs(Math.sin(k * Math.PI * 2.5)) * (1 - k) ** 2 * d.size * 2.2
-    const x = d.from[0] + (d.to[0] - d.from[0]) * ease
-    const y = d.from[1] + (d.to[1] - d.from[1]) * ease
+    const hop = Math.abs(Math.sin(k * Math.PI * 2.5)) * (1 - k) ** 2 * size * 2.2
+    const x = cam.x + (d.from[0] + (d.to[0] - d.from[0]) * ease) * cam.scale
+    const y = cam.y + (d.from[1] + (d.to[1] - d.from[1]) * ease) * cam.scale
     const angle = (1 - ease) * d.turns * Math.PI * 2
-    const r = d.size * (1 + hop / 400)
+    const r = size * (1 + hop / 400)
     const shape = solid(d.sides)
     const color = COLORS[[4, 6, 8, 10, 12, 20].find((s) => s >= d.sides) ?? 20]
     const place = (p: V3): V3 => spin([dot(d.rest[0], p), dot(d.rest[1], p), dot(d.rest[2], p)], d.axis, angle)
@@ -113,7 +137,7 @@
     ctx.globalAlpha = alpha * 0.4
     ctx.fillStyle = '#000'
     ctx.beginPath()
-    ctx.ellipse(4 + hop * 0.15, r * 0.35 + 6, r * 0.95, r * 0.8, 0, 0, Math.PI * 2)
+    ctx.ellipse(r * 0.1 + hop * 0.15, r * 0.5, r * 0.95, r * 0.8, 0, 0, Math.PI * 2)
     ctx.fill()
     ctx.globalAlpha = alpha
 
@@ -171,5 +195,5 @@
 <canvas class="dice3d" bind:this={canvas} aria-hidden="true"></canvas>
 
 <style>
-  canvas { position: absolute; left: 0; top: 0; width: calc(100% - var(--side)); height: 100%; z-index: 17; pointer-events: none; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; }
 </style>

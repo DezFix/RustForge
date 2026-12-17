@@ -76,7 +76,7 @@
             </td>
             {#if onPossess}
               <td>{#if c.owner && c.approved}<button class="b sm" class:on={c.masterControlled}
-                onclick={(e) => { e.stopPropagation(); onPossess(c.id, !c.masterControlled) }}>{c.masterControlled ? 'Вернуть игроку' : 'Вселиться'}</button>{/if}</td>
+                onclick={(e) => { e.stopPropagation(); onPossess(c.id, !c.masterControlled) }}>{c.masterControlled ? 'Выйти и вернуть игроку' : 'Вселиться'}</button>{/if}</td>
             {/if}
           </tr>
         {/each}

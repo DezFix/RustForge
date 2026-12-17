@@ -8,4 +8,4 @@ import type { TokenDefense } from "./TokenDefense";
 /**
  * Событие D&D 5e для клиента. По сети идёт как обычное сообщение сервера.
  */
-export type Dnd5eEvent = { "type": "combatReward", reward: CombatReward, } | { "type": "battleVisual", sceneId: string, visual: BattleVisual, } | { "type": "battleAreaPreview", sceneId: string, request: number, area: PlacedArea, targets: Array<string>, } | { "type": "tokenDefense", token: string, defense: TokenDefense, } | { "type": "recipes", recipes: Array<Recipe>, economyActive: boolean, } | { "type": "levelRule", levelAfterRest: boolean, };
+export type Dnd5eEvent = { "type": "combatReward", reward: CombatReward, } | { "type": "battleVisual", sceneId: string, visual: BattleVisual, } | { "type": "battleAreaPreview", sceneId: string, request: number, area: PlacedArea, targets: Array<string>, } | { "type": "tokenDefense", token: string, defense: TokenDefense, } | { "type": "recipes", recipes: Array<Recipe>, economyActive: boolean, } | { "type": "levelRule", levelAfterRest: boolean, } | { "type": "opportunityRule", spellOpportunity: boolean, };

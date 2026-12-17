@@ -1627,6 +1627,14 @@
     world.position.set(cx - before.x * k, cy - before.y * k)
   }
 
+  /** Токен — в середину видимой карты (`side` закрыт панелью), масштаб прежний. */
+  export function lookAt(t: Token, side = 0) {
+    if (!app || !table.scene) return
+    userMoved = true
+    const p = cellCenter(grid(), t.col, t.row, t.size)
+    world.position.set((app.screen.width - side) / 2 - p.x * world.scale.x, app.screen.height / 2 - p.y * world.scale.y)
+  }
+
   export function fitScene() {
     userMoved = false
     if (table.scene) fit(table.scene)

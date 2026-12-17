@@ -6,4 +6,9 @@ export type Offer = { stock: Stock, price: number, payout: number | null,
 /**
  * Купленные у героев экземпляры сохраняют заряды и картинку.
  */
-used: Array<InventoryItem>, };
+used: Array<InventoryItem>, 
+/**
+ * В правилах цены нет (волшебные предметы): пока мастер её не назначит,
+ * товар не продаётся.
+ */
+unpriced?: boolean, };

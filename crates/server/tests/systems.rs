@@ -625,3 +625,138 @@ fn system_manifest_packs_become_compendium_and_import() {
     assert!(snap.templates.iter().any(|t| t.name == "Гоблин"));
     assert!(denied(&drain(&mut f, MASTER_ID)).is_empty());
 }
+
+/// Метод с телом по умолчанию, забытый в прокси, молча ничего не делает:
+/// так торговцы ставились на карту без лавки.
+#[test]
+fn every_system_method_reaches_the_module() {
+    let root = rustforge_systems::dev::workspace();
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+    let api = read("crates/system-api/src/system.rs");
+    let proxy = read("crates/systems/src/rpc_system.rs");
+    let methods: Vec<_> = api
+        .split_once("pub trait GameSystem")
+        .unwrap()
+        .1
+        .lines()
+        .filter_map(|l| l.strip_prefix("    fn ")?.split('(').next())
+        .collect();
+    assert!(methods.len() > 30, "{methods:?}");
+    for name in methods {
+        assert!(proxy.contains(&format!("    fn {name}(")), "нет {name}");
+    }
+}
+
+/// Торговец через настоящий `rules.wasm`: токен сразу лавка с товарами,
+/// закрытая лавка открывается с ними же, старые токены открываются один раз.
+#[test]
+fn merchant_token_is_a_shop_at_once() {
+    use rustforge_protocol::{SystemData, TemplateDraft, TemplateNpc};
+    let dir = tempfile::tempdir().unwrap();
+    let r = registry(&dir.path().join("packages"));
+    let world = dir.path().join("world");
+    let table = open_world(Store::open(&world).unwrap(), &r).unwrap();
+    let sheet = json!({ "ac": 11, "merchant": true, "goods": [
+        { "article": "item/dagger", "name": "Кинжал", "quantity": 3 },
+        { "article": "magic/potion-of-climbing", "name": "Зелье лазания", "quantity": 2 }
+    ] });
+    table.act(
+        MASTER_ID,
+        ClientMsg::SaveTemplate {
+            id: Some("smith".into()),
+            template: TemplateDraft {
+                name: "Оружейник".into(),
+                size: 1,
+                color: "#888888".into(),
+                note: String::new(),
+                img: None,
+                npc: TemplateNpc {
+                    data: SystemData(sheet.as_object().unwrap().clone()),
+                    ..Default::default()
+                },
+            },
+        },
+    );
+    let content = table.snapshot(MASTER_ID, None).content;
+    let mut token: TokenDraft = serde_json::from_value(json!({
+        "name": "Оружейник", "col": 1, "row": 1, "size": 1, "color": "#888888",
+        "owner": null, "hidden": false, "character": null, "template": "smith"
+    }))
+    .unwrap();
+    token.template = table
+        .snapshot(MASTER_ID, None)
+        .templates
+        .first()
+        .map(|t| t.id.clone());
+    assert!(token.template.is_some());
+    table.act(
+        MASTER_ID,
+        ClientMsg::CreateToken {
+            scene_id: content.scene.id.clone(),
+            id: Some("shop".into()),
+            token,
+        },
+    );
+    let shop = |t: &Table| {
+        let list = t.snapshot(MASTER_ID, None).content.tokens;
+        let token = list.into_iter().find(|t| t.id == "shop").unwrap();
+        token.system.0.get("shop").cloned()
+    };
+    let full = shop(&table).expect("лавка открыта");
+    assert_eq!(full["offers"][0]["stock"]["article"], "item/dagger");
+    assert_eq!(full["offers"][0]["stock"]["quantity"], 3);
+    assert_eq!(full["offers"][0]["price"], 200, "цена из статьи, 2 зм");
+
+    assert_eq!(full["offers"][0].get("unpriced"), None);
+    // Волшебный предмет без цены стоит в лавке, но даром не продаётся.
+    assert_eq!(full["offers"][1]["unpriced"], true);
+    for msg in [
+        json!({ "type": "createCharacter", "id": "buyer", "start": { "kind": "random" } }),
+        json!({ "type": "economy", "action": { "kind": "setEconomy", "enabled": true } }),
+    ] {
+        table.act(MASTER_ID, system(msg));
+    }
+    let mut events = table.subscribe();
+    let buy = json!({ "kind": "buy", "token": "shop", "hero": "buyer",
+        "article": "magic/potion-of-climbing" });
+    table.act(
+        MASTER_ID,
+        system(json!({ "type": "economy", "action": buy })),
+    );
+    let mut refusal = None;
+    while let Ok(ev) = events.try_recv() {
+        if let Some(ServerMsg::Denied { reason }) = ev.for_master() {
+            refusal = Some(reason);
+        }
+    }
+    assert!(
+        refusal
+            .as_ref()
+            .is_some_and(|r| r.contains("не назначил цену")),
+        "{refusal:?}"
+    );
+    assert_eq!(shop(&table), Some(full.clone()), "товар остался в лавке");
+
+    let set = |t: &Table, enabled: bool| {
+        t.act(
+            MASTER_ID,
+            system(json!({ "type": "economy", "action":
+                { "kind": "setShop", "token": "shop", "enabled": enabled } })),
+        );
+    };
+    set(&table, false);
+    assert_eq!(shop(&table), None);
+    set(&table, true);
+    assert_eq!(shop(&table), Some(full.clone()));
+    set(&table, false);
+    drop(table);
+
+    // Закрытая мастером лавка закрыта и после перезапуска…
+    let table = open_world(Store::open(&world).unwrap(), &r).unwrap();
+    assert_eq!(shop(&table), None);
+    // …а в мире прошлой версии торговец открывается.
+    table.with_store(|s| s.set_meta("placed_merchants_open", "0").unwrap());
+    drop(table);
+    let table = open_world(Store::open(&world).unwrap(), &r).unwrap();
+    assert_eq!(shop(&table), Some(full));
+}

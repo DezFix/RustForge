@@ -25,6 +25,14 @@
  },
  "holy-aura": {
   "target": "caster",
+  "area": {
+   "shape": "sphere",
+   "feet": 30,
+   "aura": {
+    "who": "allies",
+    "caster": true
+   }
+  },
   "effects": [
    {
     "kind": "buff",
@@ -887,12 +895,28 @@
  },
  "aura-of-life": {
   "target": "caster",
+  "area": {
+   "shape": "sphere",
+   "feet": 30,
+   "zone": {
+    "start": true
+   },
+   "aura": {
+    "who": "allies",
+    "caster": true
+   }
+  },
   "effects": [
    {
     "kind": "buff",
     "resist": [
      "некрот"
     ]
+   },
+   {
+    "kind": "heal",
+    "dice": "1",
+    "downed": true
    }
   ]
  },
