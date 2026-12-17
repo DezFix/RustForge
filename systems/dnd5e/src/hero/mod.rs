@@ -183,6 +183,11 @@ impl<'a> Ctx<'a> {
         n
     }
 
+    /// «Оружейное мастерство» (SRD 5.2.1): сколько видов оружия освоено.
+    pub fn mastery_picks(&self) -> u8 {
+        mastery_picks(self.class.map(|c| c.id.as_str()), self.level)
+    }
+
     pub fn expertise_picks(&self) -> u8 {
         self.class.map_or(0, |c| {
             c.expertise
@@ -412,6 +417,21 @@ fn bag_items(sheet: &Sheet) -> Vec<crate::sheet::BagItem> {
                 "hand"
             } else if lower.contains("кольц") || lower.contains("ring") {
                 "ring"
+            } else if [
+                "амулет",
+                "ожерель",
+                "медальон",
+                "подвеск",
+                "периапт",
+                "amulet",
+                "necklace",
+                "periapt",
+                "medallion",
+            ]
+            .iter()
+            .any(|w| lower.contains(w))
+            {
+                "neck"
             } else if lower.contains("плащ") || lower.contains("cloak") || lower.contains("мантия")
             {
                 "cloak"
@@ -519,6 +539,7 @@ impl BagItemDraft {
             attunement: magic.is_some_and(|m| m.template.attunement),
             main: false,
             off: false,
+            kit: rules::item(&it.item).is_some_and(|i| !i.contents.is_empty()),
         }
     }
 }
@@ -774,9 +795,19 @@ pub fn derive(sheet: &Sheet) -> Derived {
 
     let features = features(&ctx);
     let class = ctx.class;
-    let tools: Vec<&str> = [
-        class.map(|c| c.tools.as_str()),
-        ctx.background.map(|b| b.tool.as_str()),
+    // «Игровой набор (на выбор)»: выбранный в наборе вид.
+    let gaming = ctx
+        .sheet
+        .kit_picks
+        .get("gaming-set")
+        .and_then(|id| rules::item(id))
+        .map(|i| format!("Игровой набор ({})", i.name.to_lowercase()));
+    let tools: Vec<String> = [
+        class.map(|c| c.tools.clone()),
+        ctx.background.map(|b| match &gaming {
+            Some(g) if b.tool.starts_with("Игровой набор") => g.clone(),
+            _ => b.tool.clone(),
+        }),
     ]
     .into_iter()
     .flatten()
@@ -834,6 +865,7 @@ pub fn derive(sheet: &Sheet) -> Derived {
         explain,
         skill_picks: ctx.skill_picks(),
         expertise_picks: ctx.expertise_picks(),
+        mastery_picks: ctx.mastery_picks(),
         issues: Vec::new(),
     };
     d.issues = issues(&ctx, &d);
@@ -855,6 +887,43 @@ fn line(ctx: &Ctx) -> String {
         parts.push(b.name.clone());
     }
     parts.join(" · ")
+}
+
+/// Стандартные языки SRD 5.2.1, из которых герой выбирает два (кроме Общего).
+pub fn standard_languages() -> &'static [String] {
+    let all = &rules::srd().meta.languages;
+    &all[1..all.len().min(10)]
+}
+
+/// Число видов оружия для «Оружейного мастерства» по классу и уровню.
+pub fn mastery_picks(class: Option<&str>, level: u8) -> u8 {
+    match class {
+        Some("fighter") => match level {
+            0..=3 => 3,
+            4..=9 => 4,
+            10..=15 => 5,
+            _ => 6,
+        },
+        Some("barbarian") => match level {
+            0..=3 => 2,
+            4..=9 => 3,
+            _ => 4,
+        },
+        Some("paladin" | "ranger" | "rogue") => 2,
+        _ => 0,
+    }
+}
+
+/// Какое оружие класс может выбрать для «Оружейного мастерства»: варвар —
+/// рукопашное простое и воинское, плут — то, которым владеет; прочие — любое
+/// простое и воинское, которым владеют.
+pub fn mastery_allowed(class: Option<&Class>, w: &crate::srd::Weapon) -> bool {
+    let Some(c) = class else {
+        return false;
+    };
+    mastery_picks(Some(&c.id), 1) > 0
+        && weapon_proficient(class, w)
+        && !(c.id == "barbarian" && w.ranged)
 }
 
 fn weapon_proficient(class: Option<&Class>, w: &crate::srd::Weapon) -> bool {
@@ -886,18 +955,23 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
         .filter_map(|i| Some((i, crate::arms::arm(&i.item)?, i.instance.as_ref()?)))
         .filter(|(_, _, m)| m.attuned || !m.template.attunement)
         .collect();
-    if weapons.is_empty() && arms.is_empty() {
-        weapons = ctx
-            .sheet
-            .inventory
-            .iter()
-            .filter_map(|i| rules::item(&i.item))
-            .filter(|i| i.weapon.is_some())
-            .collect();
+    // Оружие из сумки тоже в списке: по правилам 2024 его достают как часть
+    // атаки. Сначала то, что в руках.
+    for item in ctx
+        .sheet
+        .inventory
+        .iter()
+        .filter(|i| !i.equipped)
+        .filter_map(|i| rules::item(&i.item))
+        .filter(|i| i.weapon.is_some())
+    {
+        if !weapons.iter().any(|w| w.id == item.id) {
+            weapons.push(item);
+        }
     }
     let mut seen = Vec::new();
     let mut out = Vec::new();
-    let strike = |name: &str, w: &crate::srd::Weapon, arm: Option<&crate::arms::Arm>| {
+    let strike = |name: &str, id: &str, w: &crate::srd::Weapon, arm: Option<&crate::arms::Arm>| {
         let sun = arm.is_some_and(|a| a.id == "sun-blade");
         let plus = arm.map_or(0, |a| i32::from(a.plus));
         let finesse = sun || w.properties.contains(&WeaponProperty::Finesse);
@@ -933,8 +1007,14 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
         if !proficient {
             notes.push("без владения".into());
         }
-        notes.push(format!("мастерство: {}", w.mastery.to_lowercase()));
+        let mastered = ctx.sheet.masteries.iter().any(|m| m == id);
+        if mastered {
+            notes.push(format!("мастерство: {}", w.mastery.to_lowercase()));
+        }
         Attack {
+            mastery: mastered.then(|| w.mastery.clone()),
+            ability_mod: ability.clamp(-10, 10) as i8,
+            mastery_dc: (8 + ability + p).clamp(0, 30) as u8,
             name: name.to_owned(),
             to_hit: to_hit as i8,
             damage: with_mod(&w.damage, ability + plus),
@@ -954,7 +1034,7 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
         }
         seen.push(item.id.clone());
         if let Some(w) = &item.weapon {
-            out.push(strike(&item.name, w, None));
+            out.push(strike(&item.name, &item.id, w, None));
         }
     }
     for (item, arm, magic) in arms {
@@ -966,7 +1046,7 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
         let Some(w) = base.and_then(|b| b.weapon.as_ref()) else {
             continue;
         };
-        let melee = strike(&item.name, w, Some(arm));
+        let melee = strike(&item.name, base.map_or("", |b| b.id.as_str()), w, Some(arm));
         // «Дварфийский метатель» бьёт и в руке, и в броске.
         let thrown = (arm.id == "dwarven-thrower").then(|| Attack {
             name: format!("{} · бросок", item.name),
@@ -998,6 +1078,9 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
         note: String::new(),
         ranged: false,
         arm: None,
+        mastery: None,
+        ability_mod: 0,
+        mastery_dc: 0,
     });
     out
 }
@@ -1090,6 +1173,19 @@ fn features(ctx: &Ctx) -> Vec<FeatureLine> {
             }
         }
     }
+    // Языки: Общий, два стандартных на выбор и то, что даёт класс.
+    let mut langs = vec!["Общий".to_owned()];
+    langs.extend(ctx.sheet.languages.iter().cloned());
+    match ctx.sheet.class.as_str() {
+        "rogue" => langs.push("Воровской жаргон".into()),
+        "druid" => langs.push("Друидический".into()),
+        _ => {}
+    }
+    out.push(FeatureLine {
+        name: "Языки".into(),
+        text: langs.join(", "),
+        source: "Персонаж".into(),
+    });
     for id in ctx.feat_ids() {
         if let Some(f) = rules::feat(id)
             && f.id != "ability-score-improvement"
@@ -1142,6 +1238,13 @@ fn issues(ctx: &Ctx, d: &Derived) -> Vec<Issue> {
             if ctx.needs_style() && !s.feats.iter().any(|f| f.source == "style") {
                 add(2, "Выберите боевой стиль.");
             }
+            let masteries = ctx.mastery_picks().saturating_sub(s.masteries.len() as u8);
+            if masteries > 0 {
+                add(
+                    2,
+                    &format!("Выберите оружие для «Оружейного мастерства»: ещё {masteries}."),
+                );
+            }
             for l in ctx.feat_levels() {
                 let src = format!("level{l}");
                 match s.feats.iter().find(|f| f.source == src) {
@@ -1159,6 +1262,9 @@ fn issues(ctx: &Ctx, d: &Derived) -> Vec<Issue> {
     // 3. Предыстория
     if ctx.background.is_none() {
         add(3, "Выберите предысторию.");
+    }
+    if s.languages.len() < 2 {
+        add(3, "Выберите два языка кроме Общего.");
     }
     // 4. Характеристики
     if s.base.contains(&0) {
@@ -1189,6 +1295,15 @@ fn issues(ctx: &Ctx, d: &Derived) -> Vec<Issue> {
     }
     if ctx.background.is_some() && s.background_kit.is_none() {
         add(6, "Выберите снаряжение предыстории.");
+    }
+    // «Игровой набор (на выбор)» и подобное: вид выбирается в мастере героя.
+    for it in &s.inventory {
+        let generic = rules::item(&it.item).is_some_and(|i| {
+            rules::items().any(|v| v.variant_of.as_deref() == Some(i.id.as_str()))
+        });
+        if generic {
+            add(6, &format!("Выберите вид: «{}».", it.name));
+        }
     }
     // 7. Заклинания
     if let Some(sp) = &d.spellcasting {

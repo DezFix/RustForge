@@ -230,16 +230,15 @@ impl Ctx<'_> {
                 .as_ref()
                 .filter(|c| c.in_order(token))
                 .ok_or("Отход нужен только в бою.")?;
-            let quick = world
-                .token(token)
-                .and_then(|t| world.hero_on(t))
-                .is_some_and(|h| {
+            // Хитрое действие плута, шаг ветра монаха, «Ловкий побег» гоблина.
+            let quick = world.token(token).is_some_and(|t| {
+                world.hero_on(t).is_some_and(|h| {
                     matches!(h.sheet.class.as_str(), "rogue" | "monk") && h.sheet.level >= 2
-                })
-                && combat
-                    .resources(token)
-                    .iter()
-                    .any(|r| r.id == crate::casting::BONUS && r.left > 0);
+                }) || super::monster_bonus(t, "Отход")
+            }) && combat
+                .resources(token)
+                .iter()
+                .any(|r| r.id == crate::casting::BONUS && r.left > 0);
             if quick {
                 crate::casting::BONUS
             } else {

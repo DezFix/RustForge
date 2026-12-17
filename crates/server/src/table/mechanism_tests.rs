@@ -33,6 +33,7 @@ fn token(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
         template: None,
         aura: None,
         facing: None,
+        disposition: None,
     }
 }
 
@@ -107,6 +108,7 @@ fn setup(dir: &std::path::Path) -> (Arc<Table>, String, String) {
                 flame: true,
                 disabled: false,
                 hidden: false,
+                name: None,
             },
         },
     );

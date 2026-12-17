@@ -374,6 +374,7 @@ impl Emanation {
             tx: x,
             ty: y,
             more: None,
+            follow: None,
         }
     }
 

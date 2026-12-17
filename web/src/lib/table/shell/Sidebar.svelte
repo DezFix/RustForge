@@ -109,16 +109,16 @@
   const isMaster = $derived(!!master && (table.me?.isMaster ?? false))
   let audience = $state<AudienceChoice>({ mode: 'public', to: '' })
 
-  const TABS: { id: SideTab; icon: IconName; title: string; master?: boolean }[] = [
+  const TABS: { id: SideTab; icon: IconName; title: string; master?: boolean; short?: string }[] = [
     { id: 'chat', icon: 'chat', title: 'Чат' },
     { id: 'combat', icon: 'swords', title: 'Бой' },
     { id: 'scenes', icon: 'map', title: 'Сцены', master: true },
-    { id: 'actors', icon: 'users', title: 'Персонажи' },
+    { id: 'actors', icon: 'users', title: 'Персонажи', short: 'Персонажи' },
     { id: 'items', icon: 'bag', title: 'Предметы' },
     { id: 'journal', icon: 'book', title: 'Журнал' },
-    { id: 'tables', icon: 'table', title: 'Таблицы', master: true },
+    { id: 'tables', icon: 'dice', title: 'Таблицы', master: true },
     { id: 'sound', icon: 'music', title: 'Звук' },
-    { id: 'compendium', icon: 'box', title: 'Компендиумы' },
+    { id: 'compendium', icon: 'box', title: 'Компендиумы', short: 'Компенд.' },
     { id: 'settings', icon: 'gear', title: 'Настройки' },
   ]
   const tabs = $derived(TABS.filter((t) => isMaster || !t.master))
@@ -207,11 +207,12 @@
 {/snippet}
 
 <aside class="sidebar" class:collapsed={ui.collapsed} aria-label="Боковая панель">
-  <div class="tabs" role="tablist">
+  <div class="tabs" class:labeled={ui.tabLabels && !ui.collapsed} role="tablist">
     {#each tabs as t (t.id)}
       <button role="tab" class:on={current.id === t.id && !ui.collapsed} aria-selected={current.id === t.id} title={t.title} aria-label={t.title}
         onclick={() => { if (ui.collapsed) ui.collapsed = false; ui.tab = t.id }}>
         <Icon name={t.icon} size={16} />
+        {#if ui.tabLabels && !ui.collapsed}<span class="tl">{t.short ?? t.title}</span>{/if}
         {#if t.id === 'chat' && unread.n > unread.seen && current.id !== 'chat'}<i class="dot"></i>{/if}
         {#if t.id === 'combat' && table.combat}<i class="dot"></i>{/if}
       </button>
@@ -232,7 +233,7 @@
         </div>
 
       {:else if current.id === 'combat'}
-        <CombatTab {table} {link} {isMaster} onSelect={onSelectToken} />
+        <CombatTab {table} {link} {isMaster} onSelect={onSelectToken} onView={master ? (id) => master.view(id) : undefined} />
 
       {:else if current.id === 'scenes' && isMaster && lib && master}
         <ScenesTab {table} {link} {master} {lib} {onScene} />
@@ -263,7 +264,7 @@
             <span class="nm">{e.name}<small>{e.sub}</small></span>
           {/snippet}
         </Catalog>
-        <p class="hint pad">{isMaster ? 'Перетащите героя, НПЦ или существо из бестиария на карту, героя — в хотбар; на папку — разложить.' : 'Перетащите героя в хотбар, чтобы открывать лист одной клавишей.'}</p>
+        <p class="hint pad">{isMaster ? 'Щелчок — открыть карточку. На карту ставится только перетаскиванием: героя, НПЦ или существо из бестиария; героя — в хотбар; на папку — разложить.' : 'Перетащите героя в хотбар, чтобы открывать лист одной клавишей.'}</p>
 
       {:else if current.id === 'items'}
         <Catalog entries={items} label="Поиск предмета" filing={isMaster} empty={table.wikiCatalog ? 'Предметов пока нет.' : 'Загружаем…'}
@@ -345,6 +346,7 @@
           <div class="sect">Звук и экран</div>
           <div class="col">
             {@render volumeControls()}
+            <label class="check"><input type="checkbox" checked={ui.tabLabels} onchange={(e) => { ui.tabLabels = e.currentTarget.checked; localStorage.setItem('rf.tabLabels', ui.tabLabels ? '1' : '0') }} />Подписи под значками вкладок</label>
             <label class="check"><input type="checkbox" checked={dice3d.on} onchange={(e) => dice3d.set(e.currentTarget.checked)} />Показывать 3D-кубики</label>
             <button class="b sm" onclick={() => { ui.windows.forget(); table.flash('Положения окон сброшены.') }}><Icon name="window" size={14} />Сбросить положения окон</button>
             <button class="b sm" onclick={onHelp}>Горячие клавиши (?)</button>
@@ -372,6 +374,9 @@
   .sidebar.collapsed { width: 38px; bottom: auto; border-bottom: 1px solid var(--line); border-radius: 0 0 0 5px; }
   .tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line); background: #0006; }
   .collapsed .tabs { flex-direction: column; border-bottom: 0; }
+  .tabs.labeled button:not(.fold) { flex: 1 0 58px; }
+  .tabs button .tl { font: 9.5px/1 var(--sans); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .tabs button:has(.tl) { height: 40px; grid-template-rows: auto auto; gap: 2px; align-content: center; }
   .tabs button { flex: 1 0 22px; height: 28px; display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--dim); cursor: pointer; position: relative; padding: 0; }
   .tabs button:hover { color: var(--text); }
   .tabs button.on { color: #fff; border-color: var(--accent); background: #ff640018; }

@@ -30,10 +30,35 @@ pub struct Offer {
     pub unpriced: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "dnd5e/")]
 pub struct Shop {
     pub offers: Vec<Offer>,
+    /// Скупает у героев любые предметы с ценой за половину (как в правилах
+    /// SRD); мастер может выключить, тогда только то, чему задан выкуп.
+    #[serde(default = "yes", rename = "buysAll")]
+    pub buys_all: bool,
+    /// Мастер разрешил торговать издалека; иначе — только рядом с торговцем.
+    #[serde(default)]
+    pub remote: bool,
+    /// Покупки и продажи видны в хронике всем игрокам (мастеру — всегда).
+    #[serde(default)]
+    pub announce: bool,
+}
+
+impl Default for Shop {
+    fn default() -> Self {
+        Self {
+            offers: Vec::new(),
+            buys_all: true,
+            remote: false,
+            announce: false,
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

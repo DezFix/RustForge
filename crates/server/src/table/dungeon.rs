@@ -115,6 +115,7 @@ impl Table {
                 flame: l.flame,
                 disabled: false,
                 hidden: false,
+                name: None,
             })
             .collect();
         let mut objects = Vec::new();

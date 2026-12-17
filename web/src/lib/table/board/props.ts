@@ -94,15 +94,28 @@ export function drawLight(ctx: BoardCtx, root: Container, l: Light, isSel: boole
   g.circle(0, 0, r).fill({ color: 0x1a120c }).stroke({ width: isSel ? 3 : 2, color: isSel ? 0xffffff : color })
   g.circle(0, 0, r * 0.45).fill({ color })
   root.addChild(g)
+  const state = l.disabled ? 'выключен' : l.hidden ? 'скрыт' : `свет ${Math.max(l.bright, l.dim)} / ${l.bright} фт`
   const label = new Text({
-    text: l.disabled ? 'выключен' : l.hidden ? 'скрыт' : `свет ${Math.max(l.bright, l.dim)} / ${l.bright} фт`,
+    text: l.name ? `${l.name} · ${state}` : state,
     style: { fontFamily: SANS, fontSize: Math.max(10, ctx.cell() * 0.18), fill: 0x9fe6f7, stroke: { color: 0x000000, width: 3 } },
   })
   label.anchor.set(0.5, 0)
   label.position.set(0, r + 4)
+  // Подпись — только у выбранного или под курсором: на карте с десятком факелов она мешает.
+  label.label = 'light-label'
+  label.visible = isSel
   root.addChild(label)
+  const hover = root as Container & { hoverLabel?: boolean }
+  if (!hover.hoverLabel) {
+    hover.hoverLabel = true
+    root.on('pointerover', () => { const t = root.getChildByLabel('light-label'); if (t) t.visible = true })
+    root.on('pointerout', () => { const t = root.getChildByLabel('light-label'); if (t) t.visible = isSelected(root) })
+  }
+  ;(root as Container & { selectedLight?: boolean }).selectedLight = isSel
   root.hitArea = { contains: (x: number, y: number) => x * x + y * y <= (r + 4) ** 2 }
 }
+
+const isSelected = (root: Container) => !!(root as Container & { selectedLight?: boolean }).selectedLight
 
 export function drawSound(ctx: BoardCtx, root: Container, s: SoundSource) {
   clear(root)

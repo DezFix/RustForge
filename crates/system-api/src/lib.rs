@@ -277,6 +277,18 @@ pub struct CombatState {
     pub walk: Option<CombatWalk>,
     #[serde(default)]
     pub archived_foes: BTreeMap<String, rustforge_protocol::progress::DefeatedFoe>,
+    /// Выведенные мастером из боя: прежняя инициатива и ресурсы хода —
+    /// при возврате в тот же бой они восстанавливаются.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub benched: BTreeMap<String, Benched>,
+}
+
+/// Участник, временно выведенный из боя.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Benched {
+    pub initiative: i32,
+    #[serde(default)]
+    pub budget: Vec<TurnResource>,
 }
 
 /// Ожидание решения участника.
@@ -408,6 +420,7 @@ mod combat_tests {
             queue: Vec::new(),
             walk: None,
             archived_foes: BTreeMap::new(),
+            benched: BTreeMap::new(),
         };
         for t in ["a", "b"] {
             let mut reaction = TurnResource::new("reaction", "реакция", 1);

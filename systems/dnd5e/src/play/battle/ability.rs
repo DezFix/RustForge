@@ -397,6 +397,9 @@ impl Ctx<'_> {
         }
         let public = scene_id == w.active && w.player_sees(source);
         let mut head = format!("{} · {name}", caster.name);
+        if !self.reacting.get() && super::off_turn(&w, source) {
+            head.push_str(" · вне хода");
+        }
         if !rolled.is_empty() {
             let dice: Vec<String> = rolled
                 .iter()

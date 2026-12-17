@@ -8,9 +8,10 @@
   import type { Character } from './character'
   import type { TableLink } from '../table/state.svelte'
   import FeatAbilities from './steps/FeatAbilities.svelte'
+  import MasteryPicker from './steps/MasteryPicker.svelte'
   import type { FeatPick } from '../protocol/dnd5e/FeatPick'
   import type { Skill } from '../protocol/dnd5e/Skill'
-  import { abilityName, ABILITIES, classSpells, findBackground, findClass, findFeat, findSpecies, findSpell, modifier, signed, skillName, srd } from './srd'
+  import { abilityName, ABILITIES, classSpells, findBackground, findClass, findFeat, findSpecies, findSpell, masteryPicks, modifier, signed, skillName, srd } from './srd'
 
   let { c, link, afterRest = false, onClose }: { c: Character; link: TableLink; afterRest?: boolean; onClose: () => void } = $props()
   const s = $derived(c.sheet)
@@ -42,6 +43,12 @@
   const chooseStyle = $derived(!!cl && cl.fightingStyle > 0 && next >= cl.fightingStyle && !s.feats.some((f) => f.source === 'style'))
   const styles = $derived(srd.feats.filter((f) => f.category === 'fightingStyle' && !s.feats.some((p) => p.feat === f.id)))
   let style = $state('')
+
+  // «Оружейное мастерство»: на новом уровне может добавиться вид оружия.
+  const masteryMax = $derived(masteryPicks(s.class, next))
+  const chooseMastery = $derived(masteryMax > (s.masteries ?? []).length)
+  // svelte-ignore state_referenced_locally
+  let masteries = $state<string[]>([...(c.sheet.masteries ?? [])])
 
   // Черта уровня.
   const asi = $derived(!!cl?.featLevels.includes(next))
@@ -93,12 +100,18 @@
   /** Хиты сверх кости и Телосложения: вид героя и уже выбранный подкласс. */
   const extraHp = $derived((species?.hpPerLevel ?? 0) + (chooseSub ? 0 : sub?.hpPerLevel ?? 0))
   const hpFor = (roll: number) => Math.max(1, roll + con) + extraHp
-  interface Step { id: 'hp' | 'sub' | 'new' | 'style' | 'feat' | 'skills' | 'spells' | 'sum'; label: string; ok: boolean; value: string }
+  /** Откуда прибавка хитов сверх кости: только настоящие источники («Дварфийская выносливость»). */
+  const extraHpText = $derived([
+    ...(species?.hpPerLevel ? [`+${species.hpPerLevel} за «${species.traits.find((t) => /выносливост|хит/i.test(t.name + ' ' + t.text))?.name ?? species.name}»`] : []),
+    ...(!chooseSub && sub?.hpPerLevel ? [`+${sub.hpPerLevel} за «${sub.name}»`] : []),
+  ].join(', '))
+  interface Step { id: 'hp' | 'sub' | 'new' | 'style' | 'mastery' | 'feat' | 'skills' | 'spells' | 'sum'; label: string; ok: boolean; value: string }
   const steps = $derived<Step[]>([
     { id: 'hp', label: 'Хиты', ok: gain !== null, value: gain === null ? '' : `+${hpFor(gain)}` },
     ...(chooseSub && cl ? [{ id: 'sub' as const, label: cl.subclassLabel, ok: !!sub, value: sub?.name ?? '' }] : []),
     ...(features.length ? [{ id: 'new' as const, label: 'Новые умения', ok: true, value: String(features.length) }] : []),
     ...(chooseStyle ? [{ id: 'style' as const, label: 'Боевой стиль', ok: !!style, value: findFeat(style)?.name ?? '' }] : []),
+    ...(chooseMastery ? [{ id: 'mastery' as const, label: 'Мастерство', ok: masteries.length === masteryMax, value: `${masteries.length} из ${masteryMax}` }] : []),
     ...(asi ? [{ id: 'feat' as const, label: 'Черта', ok: featOk, value: selectedFeat?.name ?? '' }] : []),
     ...(skillsNeed || expertNeed ? [{
       id: 'skills' as const, label: 'Навыки', ok: newSkills.length === skillsNeed && newExpert.length === expertNeed,
@@ -161,6 +174,7 @@
       feats: added.length ? [...s.feats, ...added] : undefined,
       skills: newSkills.length ? [...s.skills, ...newSkills] : undefined,
       expertise: newExpert.length ? [...s.expertise, ...newExpert] : undefined,
+      masteries: chooseMastery ? masteries : undefined,
     })
   }
 </script>
@@ -182,7 +196,7 @@
         <p class="subtitle">Кость хитов к{die}, модификатор Телосложения {signed(con)}. Сейчас хитов: {c.derived.hpMax}.</p>
         <div class="cards">
           <button class="choice" class:on={thrown === null && average} disabled={thrown !== null} onclick={() => (average = true)}>
-            <b>Среднее: +{hpFor(avg)}</b><small>{avg} по кости, {signed(con)} за Телосложение{extraHp ? `, +${extraHp} за вид и подкласс` : ''}</small>
+            <b>Среднее: +{hpFor(avg)}</b><small>{avg} по кости, {signed(con)} за Телосложение{extraHpText ? `, ${extraHpText}` : ''}</small>
           </button>
           <button class="choice" class:on={thrown !== null} disabled={thrown !== null} onclick={() => link.send({ type: 'rollLevelHp', id: c.id })}>
             <b>{thrown === null ? `Бросить к${die}` : `Выпало ${thrown}: +${hpFor(thrown)}`}</b>
@@ -213,6 +227,10 @@
             <button class="choice" class:on={style === f.id} onclick={() => (style = f.id)}><b>{f.name}</b><small>{f.summary}</small></button>
           {/each}
         </div>
+
+      {:else if cur.id === 'mastery'}
+        <p class="subtitle">На этом уровне можно освоить ещё один вид оружия.</p>
+        <MasteryPicker classId={s.class} max={masteryMax} value={masteries} onChange={(v) => (masteries = v)} />
 
       {:else if cur.id === 'feat'}
         <p class="subtitle">Повышение характеристик или другая черта, для которой герой подходит.</p>

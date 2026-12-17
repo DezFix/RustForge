@@ -134,6 +134,7 @@ pub fn make_token(
         flying: false,
         aura: check_aura(d.aura)?,
         facing: d.facing.map(|a| a % 360),
+        disposition: d.disposition,
     };
     system.new_token(world, &mut token);
     Ok(token)

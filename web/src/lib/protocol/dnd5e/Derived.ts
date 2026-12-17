@@ -47,6 +47,10 @@ explain: Array<Explain>,
  */
 skillPicks: number, expertisePicks: number, 
 /**
+ * Сколько видов оружия герой осваивает «Оружейным мастерством».
+ */
+masteryPicks: number, 
+/**
  * Что ещё не выбрано или выбрано неверно — по шагам конструктора.
  */
 issues: Array<Issue>, };

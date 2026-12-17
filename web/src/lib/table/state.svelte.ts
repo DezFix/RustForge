@@ -144,6 +144,8 @@ export class TableState {
   shownImage = $state<{ asset: string } | null>(null)
   /** Бой на столе. */
   combat = $state<CombatView | null>(null)
+  /** Мастеру: что отменит кнопка «Отменить» в бою. */
+  combatUndo = $state<string | null>(null)
   combatReward = $state<CombatReward | null>(null)
   movement = $state<MovementView | null>(null)
   /** Мастер поставил игру на паузу. */
@@ -438,6 +440,10 @@ export class TableState {
         break
       case 'combat':
         this.combat = msg.combat
+        if (!msg.combat) this.combatUndo = null
+        break
+      case 'combatUndo':
+        this.combatUndo = msg.label
         break
       case 'paused':
         this.paused = msg.paused

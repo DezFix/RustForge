@@ -110,7 +110,8 @@
       <button class="b sm primary" onclick={() => (levelUp = true)} title={!isMaster && !levelReady && nextXp !== undefined && c.sheet.xp >= nextXp ? 'Доступно после долгого отдыха' : 'Повышение уровня'} disabled={c.sheet.level >= 20 || (!isMaster && !levelReady)}>
         <Icon name="star" size={14} />{levelReady ? 'Прокачать' : 'Уровень'}
       </button>
-      <button class="b sm" onclick={() => (resting = true)} disabled={c.derived.hp === 0 || table.inCombat}>Отдых</button>
+      <button class="b sm" onclick={() => (resting = true)} disabled={c.derived.hp === 0 || !!table.combat}
+        title={table.combat ? 'Во время боя отдохнуть нельзя' : isMaster ? 'Отдых этого героя' : 'Потратить кости хитов в коротком отдыхе, который начал мастер'}>{isMaster ? 'Отдых' : 'Кости хитов'}</button>
     {/if}
     {#if !readOnly && (isMaster || c.draft)}<button class="b sm" onclick={() => onBuilder()}><Icon name="quill" size={14} />Конструктор</button>{/if}
     <button class="b sm ghost" onclick={() => actions.export(c)} title="Скачать лист"><Icon name="download" size={14} /></button>
@@ -159,7 +160,7 @@
 </div>
 
 {#if levelUp && !readOnly}<LevelUp {c} {link} afterRest={table.levelAfterRest} onClose={() => (levelUp = false)} />{/if}
-{#if resting && !readOnly}<RestDialog heroes={[c]} {link} onClose={() => (resting = false)} />{/if}
+{#if resting && !readOnly}<RestDialog heroes={[c]} {link} diceOnly={!isMaster} onClose={() => (resting = false)} />{/if}
 
 <style>
   .active-effects { color: var(--brass-hi); padding: 4px 12px; font-size: 13px; }

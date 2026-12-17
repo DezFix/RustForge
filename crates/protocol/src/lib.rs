@@ -441,6 +441,10 @@ pub enum ClientMsg {
     /// Начать бой на сцене: в него входят все токены сцены, инициатива бросается сама.
     StartCombat {
         scene_id: String,
+        /// Одинаковые существа («Гоблин-воин 1», «… 2») ходят на одной
+        /// инициативе (правилами допустимо).
+        #[serde(default)]
+        group: bool,
     },
     EndCombat,
     /// Бросить инициативу за всех заново.
@@ -457,6 +461,13 @@ pub enum ClientMsg {
     LeaveCombat {
         token: String,
     },
+    /// Мастер смотрит на активную сцену глазами героя (без вселения):
+    /// туман, свет, скрытое — как у игрока; `None` — обычный обзор.
+    PeekEyes {
+        hero: Option<String>,
+    },
+    /// Мастер отменяет последнее действие в бою.
+    UndoCombat,
     /// Изменить хиты токена (у токена героя — хиты в листе героя).
     ChangeHp {
         id: String,
@@ -717,6 +728,10 @@ pub enum ServerMsg {
     /// Состояние боя (`None` — боя нет). Игрокам — без скрытых токенов.
     Combat {
         combat: Option<combat::CombatView>,
+    },
+    /// Мастеру: что отменит кнопка «Отменить» в бою (`None` — нечего).
+    CombatUndo {
+        label: Option<String>,
     },
     Movement {
         movement: Option<combat::MovementView>,
@@ -1087,7 +1102,7 @@ pub struct Scene {
 pub enum SurfaceKind {
     /// Трудная местность: шаг стоит вдвое.
     Slow,
-    /// Лёд: спасбросок Ловкости, при провале герой падает.
+    /// Лёд: проверка Ловкости (Акробатика) СЛ 10, при провале герой падает.
     Ice,
 }
 
@@ -1293,10 +1308,25 @@ pub struct Token {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub facing: Option<u16>,
+    /// Отношение к героям: цвет обводки на карте. `None` — по умолчанию
+    /// (герои и их существа — свои, остальные — враги).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub disposition: Option<Disposition>,
 }
 
 fn is_ground(feet: &u16) -> bool {
     *feet == 0
+}
+
+/// Отношение токена к героям (только цвет обводки, на правила не влияет).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Disposition {
+    Friendly,
+    Neutral,
+    Hostile,
 }
 
 /// Самая большая высота токена, футы.
@@ -1374,6 +1404,11 @@ pub struct TokenDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub facing: Option<u16>,
+    /// Отношение к героям: цвет обводки на карте. `None` — по умолчанию
+    /// (герои и их существа — свои, остальные — враги).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub disposition: Option<Disposition>,
 }
 
 /// Картинка-объект на сцене (мебель, декор); координаты — пиксели сцены.

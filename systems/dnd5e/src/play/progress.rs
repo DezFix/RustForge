@@ -192,12 +192,51 @@ impl Ctx<'_> {
         if inner.active_scene().scene.map_kind == rustforge_protocol::travel::MapKind::World {
             return Err("На карте мира отдых группы запускается с карты.".into());
         }
+        if inner.combat.is_some() {
+            return Err("Во время боя отдохнуть нельзя: сначала завершите бой.".into());
+        }
         let mut edits = Changes::default();
         let mut records = Vec::new();
+        if actor != MASTER_ID {
+            // Игрок отдых не начинает: он тратит кости хитов в коротком
+            // отдыхе, который открыл мастер («Отдых группы»).
+            let open = kind == RestKind::Short
+                && targets.len() == 1
+                && inner.dnd().rest_open.contains(&targets[0].hero);
+            if !open {
+                return Err(
+                    "Отдых группы начинает мастер. В открытом им коротком отдыхе можно потратить кости хитов."
+                        .into(),
+                );
+            }
+            let targets: Vec<RestTarget> = targets
+                .into_iter()
+                .map(|t| RestTarget {
+                    recovery: None,
+                    ..t
+                })
+                .collect();
+            stage_rest_with(
+                &mut inner,
+                actor,
+                kind,
+                &targets,
+                &mut edits,
+                &mut records,
+                true,
+            )?;
+            inner.dnd_mut().rest_open.remove(&targets[0].hero);
+            return self.commit_changes(&mut inner, edits, &records, None, false);
+        }
         let mut clock = inner.campaign_clock(&inner.active_scene().scene.campaign_id)?;
         check_rest_clock(&clock.1, kind, &targets)?;
         advance_rest_clock(&mut clock.1, kind, &targets)?;
         stage_rest(&mut inner, actor, kind, &targets, &mut edits, &mut records)?;
+        let open = &mut inner.dnd_mut().rest_open;
+        open.clear();
+        if kind == RestKind::Short {
+            open.extend(targets.iter().map(|t| t.hero.clone()));
+        }
         edits.elapse_minutes(&inner, &clock.1.id, rest_minutes(kind));
         edits.campaign = Some(clock);
         self.commit_changes(&mut inner, edits, &records, None, false)
@@ -354,6 +393,20 @@ pub(crate) fn stage_rest(
     edits: &mut Changes,
     records: &mut Vec<ChatEntry>,
 ) -> R {
+    stage_rest_with(inner, actor, kind, targets, edits, records, false)
+}
+
+/// `dice_only` — игрок в открытом мастером коротком отдыхе только тратит
+/// кости хитов: умения и ячейки уже восстановил сам отдых.
+fn stage_rest_with(
+    inner: &mut World,
+    actor: &str,
+    kind: RestKind,
+    targets: &[RestTarget],
+    edits: &mut Changes,
+    records: &mut Vec<ChatEntry>,
+    dice_only: bool,
+) -> R {
     let checked = rest_targets(inner, actor, kind, targets)?;
     for ((index, dice), target) in checked.into_iter().zip(targets) {
         let mut c = inner.hero(index);
@@ -363,10 +416,39 @@ pub(crate) fn stage_rest(
             dice,
             target.recovery.as_deref(),
             &mut inner.rng,
+            dice_only,
         )?;
         if kind == RestKind::Long {
             c.sheet.level_ready =
                 hero::next_level_xp(c.sheet.level).is_some_and(|xp| c.sheet.xp >= xp);
+            // Еда на день: рацион из сумки тратится на долгом отдыхе.
+            let ration = c
+                .sheet
+                .inventory
+                .iter()
+                .find(|i| i.item == "rations" && i.qty > 0)
+                .map(|i| i.id.clone());
+            match ration {
+                Some(id) => {
+                    let _ = super::inventory::take(&mut c.system.sheet.inventory, &id, 1);
+                    let left: u16 = c
+                        .sheet
+                        .inventory
+                        .iter()
+                        .filter(|i| i.item == "rations")
+                        .map(|i| i.qty)
+                        .sum();
+                    changes.push_str(&format!(" Съеден рацион, осталось {left}."));
+                }
+                None if c.sheet.inventory.iter().any(|i| {
+                    crate::rules::item(&i.item)
+                        .is_some_and(|it| it.contents.iter().any(|k| k.item == "rations"))
+                }) =>
+                {
+                    changes.push_str(" Рационы ещё в наборе снаряжения: распакуйте его.");
+                }
+                None => changes.push_str(" Рационов в сумке нет."),
+            }
         }
         if kind == RestKind::Long
             && inner
@@ -489,6 +571,7 @@ fn recover(
     dice: u8,
     recovery: Option<&[u8]>,
     rng: &mut fastrand::Rng,
+    dice_only: bool,
 ) -> Result<String, String> {
     let d = &character.system.derived;
     let s = &mut character.system.sheet;
@@ -531,12 +614,12 @@ fn recover(
             .spellcasting
             .as_ref()
             .map(|stats| stats.pact_level)
-            .filter(|level| *level > 0)
+            .filter(|level| *level > 0 && !dice_only)
         {
             s.slots_used[usize::from(pact - 1)] = 0;
         }
     }
-    for pool in &d.resources {
+    for pool in d.resources.iter().filter(|_| !dice_only) {
         let spent = pool.max - pool.remaining;
         let next = if kind == RestKind::Long {
             0
@@ -593,10 +676,10 @@ mod tests {
         assert!(validate_recovery(&c, RestKind::Short, &[1, 0, 1, 0, 0]).is_err());
         let picks = [1, 1, 0, 0, 0];
         validate_recovery(&c, RestKind::Short, &picks).unwrap();
-        recover(&mut c, RestKind::Short, 0, Some(&picks), &mut rng).unwrap();
+        recover(&mut c, RestKind::Short, 0, Some(&picks), &mut rng, false).unwrap();
         assert_eq!(c.sheet.slots_used[..3], [0, 0, 1]);
         assert!(validate_recovery(&c, RestKind::Short, &[0, 0, 1, 0, 0]).is_err());
-        recover(&mut c, RestKind::Long, 0, None, &mut rng).unwrap();
+        recover(&mut c, RestKind::Long, 0, None, &mut rng, false).unwrap();
         assert_eq!(c.sheet.slots_used, [0; 9]);
         assert!(!c.sheet.resources_spent.contains_key("rest-recovery"));
         c.sheet.class = "sorcerer".into();
@@ -604,7 +687,7 @@ mod tests {
         c.derived = hero::derive(&c.sheet);
         assert!(validate_recovery(&c, RestKind::Short, &[3]).is_err());
         validate_recovery(&c, RestKind::Short, &[2]).unwrap();
-        recover(&mut c, RestKind::Short, 0, Some(&[2]), &mut rng).unwrap();
+        recover(&mut c, RestKind::Short, 0, Some(&[2]), &mut rng, false).unwrap();
         assert_eq!(c.sheet.resources_spent["sorcery"], 2);
     }
 }

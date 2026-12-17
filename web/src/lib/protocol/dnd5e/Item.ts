@@ -16,4 +16,8 @@ weight: number, summary: string, weapon: Weapon | null, armor: Armor | null,
 /**
  * Содержимое набора (для `pack`).
  */
-contents: Array<KitItem>, };
+contents: Array<KitItem>, 
+/**
+ * Вид общего предмета: «Лютня» — вид «Музыкального инструмента».
+ */
+variantOf?: string, };

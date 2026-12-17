@@ -49,7 +49,21 @@
     link.send(fill(layout.edit, { ...scope, vars: { ...scope.vars, data: set(data ?? {}, path, value) } }) as Intent)
   }
 
+  /** Шаг «Заклинания» пуст у классов без магии и без черты «Посвящённый в магию». */
+  const empty = (n: number) => {
+    if (steps[n - 1]?.component !== 'dnd5e.spells') return false
+    const s = c.sheet
+    return !findClass(s.class)?.spellcasting && findBackground(s.background)?.feat !== 'magic-initiate' && !s.feats.some((f) => f.feat === 'magic-initiate')
+  }
+  /** Ближайший непустой шаг в сторону движения. */
+  function target(n: number) {
+    const dir = n >= step ? 1 : -1
+    while (n >= 1 && n <= steps.length && empty(n)) n += dir
+    return n
+  }
+
   function go(n: number) {
+    n = target(n)
     if (n < 1 || n > steps.length) return
     if (builder?.step) edit(builder.step, n)
     else local = n
@@ -91,10 +105,12 @@
   <nav class="pnl path" aria-label="Шаги">
     {#each steps as st, i (st.id)}
       {@const n = i + 1}
+      {#if !empty(n)}
       <button class="stp" class:on={n === step} class:done={done(n)} onclick={() => go(n)}>
         <span class="n">{#if done(n)}<Icon name="check" size={12} />{:else}{n}{/if}</span>
         <span class="t">{t(st.label)}{#if value(n)}<span class="v">{value(n)}</span>{/if}</span>
       </button>
+      {/if}
     {/each}
     <div class="sp"></div>
     <p class="saved dim small">{c.draft ? 'черновик сохраняется сам' : 'герой готов · правки сохраняются сразу'}</p>
@@ -127,9 +143,9 @@
     {/if}
 
     <div class="nav">
-      {#if step > 1}<button class="b" onclick={() => go(step - 1)}><Icon name="back" size={14} />{t(steps[step - 2].label)}</button>{/if}
+      {#if target(step - 1) >= 1}<button class="b" onclick={() => go(step - 1)}><Icon name="back" size={14} />{t(steps[target(step - 1) - 1].label)}</button>{/if}
       <span class="sp"></span>
-      {#if step < last}<button class="b primary next" onclick={() => go(step + 1)}>{t(steps[step].label)}<Icon name="chevr" size={14} /></button>
+      {#if step < last && target(step + 1) <= last}<button class="b primary next" onclick={() => go(step + 1)}>{t(steps[target(step + 1) - 1].label)}<Icon name="chevr" size={14} /></button>
       {:else if !cur.component}<button class="b primary next" onclick={onSheet}>К листу<Icon name="chevr" size={14} /></button>{/if}
     </div>
   </main>
@@ -150,7 +166,11 @@
   .path .sp { flex: 1; }
   .saved { padding: 0 8px; font-size: 12px; }
 
-  .content { flex: 1; min-width: 0; overflow-y: auto; padding: 16px 22px 24px; }
+  /* Кнопки «Назад/Дальше» стоят на месте: прокручивается только сам шаг. */
+  .content { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; padding: 16px 22px 14px; }
+  .step { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+  .issues { flex: none; max-height: 30%; overflow-y: auto; }
+  .nav { flex: none; }
   .title { font: 600 22px var(--serif); letter-spacing: .5px; color: var(--text); margin: 0; }
   .stepno { color: var(--dim); font-weight: normal; }
   .subtitle { font-size: 13px; color: var(--muted); margin: 4px 0 14px; }

@@ -99,7 +99,13 @@ fn leaving_reach_asks_every_foe_and_then_the_walk_goes_on() {
     tough(&t, "wizard");
     bandit(&t, &scene, "north", 5, 4);
     bandit(&t, &scene, "south", 5, 6);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     give_turn(&t, "caster");
     allowed(&t, &player, walk(9, 5));
     // Маг встал на краю досягаемости, решает мастер.
@@ -137,7 +143,13 @@ fn disengage_and_a_spent_reaction_do_not_provoke() {
     let (t, _dir, scene, player) = mage(&[]);
     tough(&t, "wizard");
     bandit(&t, &scene, "north", 5, 4);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     give_turn(&t, "caster");
     allowed(
         &t,
@@ -172,7 +184,13 @@ fn a_hero_decides_for_himself_and_silence_means_pass() {
     let (t, _dir, scene, player) = mage(&[]);
     tough(&t, "wizard");
     bandit(&t, &scene, "north", 5, 4);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     give_turn(&t, "north");
     let leave = ClientMsg::MoveToken {
         id: "north".into(),
@@ -198,7 +216,13 @@ fn counterspell_breaks_the_spell_but_not_the_slot() {
     (lich.col, lich.row) = (8, 5);
     put(&t, &scene, "lich", lich);
     foe(&t, &scene, "victim", 7, 5);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     let cast = || Dnd5eMsg::CastTargets {
         hero: "mage".into(),
         spell: "hold-person".into(),
@@ -271,7 +295,13 @@ fn the_master_declares_a_monster_spell_and_heroes_may_counter() {
     lich.stat = Some("archmage".into());
     (lich.col, lich.row) = (8, 5);
     put(&t, &scene, "lich", lich);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     give_turn(&t, "lich");
     let mut rx = t.subscribe();
     t.act(
@@ -329,7 +359,13 @@ fn hellish_rebuke_answers_the_damage() {
     let (t, _dir, scene, player) = mage(&["hellish-rebuke"]);
     tough(&t, "wizard");
     bandit(&t, &scene, "north", 5, 4);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     until_hit(&t, |t| prompt(t, &player).is_some());
     let p = prompt(&t, &player).unwrap();
     assert_eq!(p.options[0].id, "rebuke");
@@ -345,7 +381,13 @@ fn uncanny_dodge_halves_the_damage() {
     let (t, _dir, scene, player) = mage(&[]);
     tough(&t, "rogue");
     bandit(&t, &scene, "north", 5, 4);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     until_hit(&t, |t| prompt(t, &player).is_some());
     let p = prompt(&t, &player).unwrap();
     assert_eq!(p.options[0].id, "dodge");

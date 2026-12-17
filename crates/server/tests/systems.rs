@@ -126,6 +126,7 @@ fn place(
                 template: None,
                 aura: None,
                 facing: None,
+                disposition: None,
             },
         },
     );
@@ -285,7 +286,13 @@ fn combat_attack_damage_and_turn_hooks() {
     let mut f = simple_world();
     let (id, hero_token, gob) = heroes_and_goblin(&mut f);
     let scene_id = scene(&f);
-    f.table.act(MASTER_ID, ClientMsg::StartCombat { scene_id });
+    f.table.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id,
+            group: false,
+        },
+    );
     let combat = f.table.snapshot(MASTER_ID, None).combat.unwrap();
     assert_eq!(combat.order.len(), 2);
 

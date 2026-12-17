@@ -34,13 +34,26 @@ skills: Array<Skill>, expertise: Array<Skill>,
  */
 feats: Array<FeatPick>, 
 /**
+ * «Оружейное мастерство»: id видов оружия, свойства которых освоены.
+ */
+masteries: Array<string>, 
+/**
+ * Языки кроме Общего: два стандартных на выбор (SRD 5.2.1).
+ */
+languages: Array<string>, 
+/**
  * Выбор заклинаний для черты предыстории («Посвящённый в магию»).
  */
 backgroundFeat: FeatPick, 
 /**
  * Выбранные наборы снаряжения (индексы `equipment` класса и предыстории).
  */
-classKit: number | null, backgroundKit: number | null, inventory: Array<InventoryItem>, coins: Coins, cantrips: Array<string>, spells: Array<string>, 
+classKit: number | null, backgroundKit: number | null, 
+/**
+ * Выбор «на выбор» в наборах: общий предмет → его вид
+ * («gaming-set» → «dice-set»).
+ */
+kitPicks: { [key in string]: string }, inventory: Array<InventoryItem>, coins: Coins, cantrips: Array<string>, spells: Array<string>, 
 /**
  * Дар мастера: заклинания вне списка класса и лимитов подготовки.
  * Одно применение без ячейки, после него заклинание пропадает.

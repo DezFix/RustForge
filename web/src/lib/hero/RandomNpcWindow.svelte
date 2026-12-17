@@ -95,6 +95,8 @@
     <small class="dim">{creature ? `КЗ ${creature.ac} · хиты ${creature.hp} · как «${creature.name}» из бестиария${npc.role === 'trader' ? ' · сразу лавка с товаром' : ''}` : 'Загружаем числа из бестиария…'}</small>
     </div>
   </div>
+  <!-- Товары лавки — в своей прокрутке: кнопки внизу окна не уезжают, когда появляется список. -->
+  <div class="stock">
   {#if npc.trade}
     <div class="goods" aria-label="Товары: {tradeOf(npc.trade)?.title}">
       {#each goods ?? [] as g (g.article)}
@@ -103,6 +105,7 @@
     </div>
     {#if goods?.some(needsPrice)}<small class="dim">В правилах у волшебных предметов нет цены: назначьте её в листе НПЦ или в лавке, до этого товар не продаётся.</small>{/if}
   {/if}
+  </div>
   <div class="row">
     <button class="b sm" onclick={roll}>↻ Другой</button>
     {#if npc.trade}<button class="b sm" onclick={stock}>Другие товары</button>{/if}
@@ -114,7 +117,8 @@
 </div>
 
 <style>
-  .pad { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+  .pad { padding: 10px; display: flex; flex-direction: column; gap: 10px; height: 100%; box-sizing: border-box; }
+  .stock { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
   .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
   label .f { width: auto; }

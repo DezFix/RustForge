@@ -146,6 +146,7 @@ impl GameSystem for Dnd5e {
                 == Some("1"),
             spell_opportunity: world.store.meta(play::META_SPELL_OPPORTUNITY)?.as_deref()
                 == Some("1"),
+            rest_open: Default::default(),
         });
         play::open_placed_merchants(world)
     }

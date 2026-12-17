@@ -7,4 +7,4 @@ export type InventoryAction = { "kind": "add", article: string, quantity: number
 /**
  * Устарело: заклинание свитка хранится в самом свитке.
  */
-spell: string | null, charges: number, } | { "kind": "scrollSpell", item: string, spell: string, };
+spell: string | null, charges: number, } | { "kind": "unpack", item: string, } | { "kind": "scrollSpell", item: string, spell: string, };

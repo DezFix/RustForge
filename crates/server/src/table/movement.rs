@@ -233,7 +233,8 @@ impl Table {
                 sd,
                 t,
                 (inner.walking_speed(t) == 0).then_some(0),
-                MASTER_ID,
+                // Игроку — без скрытых от него токенов (не выдавать их путём).
+                actor,
                 Some(dest),
             ))
         } else if inner
@@ -250,7 +251,8 @@ impl Table {
                 sd,
                 t,
                 remaining,
-                MASTER_ID,
+                // Игроку — без скрытых от него токенов (не выдавать их путём).
+                actor,
                 Some(dest),
             ))
         } else {
@@ -372,6 +374,14 @@ impl Table {
             inner.combat = Some(combat);
         }
         self.hold_plates(inner, &moved.id, path.len().saturating_sub(1));
+        // Мастеру — сразу новый остаток хода: строка «осталось» в бою
+        // уменьшается вместе с подсветкой зоны.
+        self.send(Outbound::to(
+            Visibility::Master,
+            ServerMsg::Combat {
+                combat: inner.combat_view(true),
+            },
+        ));
         let owner_path = (public_path != path && !moved.hidden).then(|| path.clone());
         self.send(Outbound::to(
             Visibility::Master,
@@ -559,6 +569,9 @@ impl MovementPlan {
             .iter()
             // Над чужой головой (или под ногами) пройти можно.
             .filter(|other| other.id != token.id && same_height(grid, token, other))
+            // Игроку зона хода считается без тех, кого он не видит: иначе
+            // «дыры» в подсветке выдают спрятавшихся врагов.
+            .filter(|other| viewer == MASTER_ID || inner.player_sees(&other.id))
             .flat_map(|other| footprint([other.col, other.row], footprint_width(grid.kind, other)))
             .collect();
         let view = (viewer != MASTER_ID).then(|| View::new(sd, inner));
@@ -569,7 +582,9 @@ impl MovementPlan {
                 && row + width <= grid.rows as i32
                 && footprint([col, row], width).all(|cell| {
                     !occupied.contains(&cell)
-                        && view.as_ref().is_none_or(|view| view.knows_cell(cell))
+                        && view
+                            .as_ref()
+                            .is_none_or(|view| view.knows_cell(cell) || view.sees_cell(cell))
                 })
         };
         let clear_step = |from: Cell, to: Cell| {

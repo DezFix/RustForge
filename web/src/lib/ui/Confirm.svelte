@@ -22,7 +22,8 @@
     {/if}
     {#snippet foot()}
       <button class="b" onclick={() => q.answer(false)}>Отмена</button>
-      <button class="b" class:ember={!q.max} class:primary={!!q.max} onclick={() => q.answer(true, amount)}>{q.ok}</button>
+      {#if q.alt}<button class="b" onclick={() => q.answer(true, 2)}>{q.alt}</button>{/if}
+      <button class="b" class:ember={!q.max} class:primary={!!q.max} onclick={() => q.answer(true, q.alt ? 1 : amount)}>{q.ok}</button>
     {/snippet}
   </Modal>
 {/if}

@@ -59,6 +59,23 @@
   }
   const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`)
 
+  /** Стандартные действия 2024 — у любого существа в бою. */
+  const STANDARD: { id: string; name: string; tip: string }[] = [
+    { id: 'dodge', name: 'Уклонение', tip: 'атаки по нему с помехой до его следующего хода' },
+    { id: 'help', name: 'Помощь', tip: 'союзник получает преимущество' },
+    { id: 'hide', name: 'Засада', tip: 'Ловкость (Скрытность) СЛ 15' },
+    { id: 'ready', name: 'Подготовка', tip: 'отложить действие до условия' },
+    { id: 'search', name: 'Поиск', tip: 'Мудрость (Внимательность)' },
+    { id: 'study', name: 'Изучение', tip: 'Интеллект (Анализ)' },
+    { id: 'influence', name: 'Влияние', tip: 'Харизма (Убеждение)' },
+    { id: 'utilize', name: 'Использование', tip: 'предмет или механизм' },
+  ]
+  const battle = (action: Record<string, unknown>) => link.send({ type: 'battle', action: action as never })
+  const bonusFeatures = $derived((monster?.features ?? []).filter((f) => f.cost === 'bonus'))
+  const reactions = $derived((monster?.features ?? []).filter((f) => f.cost === 'reaction'))
+  /** Существо в бою, но сейчас не его ход: мастер действует «вне хода». */
+  const offTurn = $derived(!!inCombat && table.combat?.turn !== token.id)
+
   function attack(a: MonsterAttack) {
     if (a.auto && a.area) {
       table.attackPick = null
@@ -151,22 +168,20 @@
   {/if}
 
   {#if isMaster && table.combat && table.combat.sceneId === table.scene?.id}
-    {#if !token.character && table.turnToken === token.id}
-      <button class="b" title="Действие: до конца хода уход не вызывает атак по возможности" onclick={() => link.send({ type: 'battle', action: { kind: 'disengage', token: token.id } })}>Отход</button>
-    {/if}
     <div class="initrow">
       {#if inCombat}
         <span class="lab">Инициатива</span>
         <input class="f num mini" type="number" value={inCombat.initiative} onchange={(e) => link.send({ type: 'setInitiative', token: token.id, value: Number((e.currentTarget as HTMLInputElement).value) || 0 })} />
-        <button class="b ghost" onclick={() => link.send({ type: 'leaveCombat', token: token.id })}>Из боя</button>
+        <button class="b ghost" onclick={() => link.send({ type: 'leaveCombat', token: token.id })}>Убрать из инициативы</button>
       {:else}
-        <button class="b" onclick={() => link.send({ type: 'joinCombat', token: token.id })}><Icon name="swords" size={14} />В бой</button>
+        <button class="b" onclick={() => link.send({ type: 'joinCombat', token: token.id })}><Icon name="hourglass" size={14} />Добавить в инициативу</button>
       {/if}
     </div>
   {/if}
 
   {#if summonOf(token)?.spell !== 'find-familiar' && (isMaster || ((beast || summonOf(token)) && table.canMove(token))) && (npcAttacks.length || monster?.attacks.length)}
     <div class="orn"></div>
+    <h5 class="sec">Действие {#if offTurn}<span class="off" title="Сейчас не ход этого существа: в хронике будет пометка «вне хода»">вне хода</span>{/if}</h5>
     <div class="atks">
       {#each npcAttacks as a (a.name)}
         <button class="atk" onclick={() => pick({ kind: 'monster', id: a.name })} title="Выбрать цель">
@@ -181,6 +196,33 @@
         </button>
       {/each}
     </div>
+  {/if}
+  {#if !token.character && (isMaster || table.canMove(token)) && inCombat}
+    <div class="std">
+      <button class="b sm" title="Действие: дополнительное движение" onclick={() => battle({ kind: 'dash', token: token.id })}>Рывок</button>
+      <button class="b sm" title="Действие: до конца хода уход не вызывает атак по возможности" onclick={() => battle({ kind: 'disengage', token: token.id })}>Отход</button>
+      {#each STANDARD as s (s.id)}
+        <button class="b sm" title={s.tip} onclick={() => battle({ kind: 'standard', token: token.id, what: s.id })}>{s.name}</button>
+      {/each}
+    </div>
+    {#if bonusFeatures.length}
+      <h5 class="sec">Бонусное действие</h5>
+      {#each bonusFeatures as f (f.name)}
+        <div class="feat">
+          <span class="an" title={f.text}>{f.name}</span>
+          {#if /Отход/.test(f.text)}<button class="b sm" onclick={() => battle({ kind: 'disengage', token: token.id })}>Отход</button>{/if}
+          {#if /Рывок/.test(f.text)}<button class="b sm" onclick={() => battle({ kind: 'dash', token: token.id })}>Рывок</button>{/if}
+          {#if /Скрыт|Засад/.test(f.text)}<button class="b sm" onclick={() => battle({ kind: 'standard', token: token.id, what: 'hide' })}>Скрыться</button>{/if}
+          <small class="dim">{f.text}</small>
+        </div>
+      {/each}
+    {/if}
+    {#if reactions.length}
+      <h5 class="sec">Реакция</h5>
+      {#each reactions as f (f.name)}
+        <div class="feat"><span class="an" title={f.text}>{f.name}</span><small class="dim">{f.text}</small></div>
+      {/each}
+    {/if}
   {/if}
   {#if isMaster && npcSpells.length}
     <div class="orn"></div>
@@ -228,4 +270,9 @@
   .spell { display: flex; align-items: center; gap: 8px; }
   .spell .atk { flex: 1; min-width: 0; }
   .atk:hover .an { color: #fff3c8; }
+  .sec { margin: 6px 0 0; font: 600 11.5px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; display: flex; gap: 6px; align-items: center; }
+  .off { font-size: 10.5px; color: #e7b36a; border: 1px solid #e7b36a66; border-radius: 3px; padding: 0 5px; text-transform: none; letter-spacing: 0; }
+  .std { display: flex; flex-wrap: wrap; gap: 3px; }
+  .feat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+  .feat small { flex-basis: 100%; font-size: 11.5px; }
 </style>

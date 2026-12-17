@@ -5,7 +5,7 @@
   import type { InventoryAction } from '../../protocol/dnd5e/InventoryAction'
   import type { Kit } from '../../protocol/dnd5e/Kit'
   import type { HeroActions } from '../heroes'
-  import { findBackground, findClass, findItem } from '../srd'
+  import { findBackground, findClass, findItem, variantsOf } from '../srd'
 
   let { c, actions }: { c: Character; actions: HeroActions } = $props()
   const s = $derived(c.sheet)
@@ -25,6 +25,17 @@
     if (!name) return
     send({ kind: 'addCustom', name, weight: 0, cost: '', damage: null, armor: null })
     custom = ''
+  }
+  /** Общие предметы выбранных наборов, у которых есть виды («Игровой набор (на выбор)»). */
+  const choices = $derived([
+    ...(cl && s.classKit !== null ? cl.equipment[s.classKit]?.items ?? [] : []),
+    ...(bg && s.backgroundKit !== null ? bg.equipment[s.backgroundKit]?.items ?? [] : []),
+  ].map((i) => i.item).filter((id, i, all) => all.indexOf(id) === i && variantsOf(id).length > 0))
+  const pickVariant = (generic: string, id: string) => {
+    const picks = { ...(s.kitPicks ?? {}) } as Record<string, string>
+    if (id) picks[generic] = id
+    else delete picks[generic]
+    actions.edit(c, { kitPicks: picks })
   }
   const wearable = (it: InventoryItem) => {
     const item = findItem(it.item)
@@ -53,6 +64,14 @@
   </div>
 {/if}
 {#if !cl && !bg}<p class="hint">Снаряжение зависит от класса и предыстории — выберите их сначала.</p>{/if}
+{#each choices as generic (generic)}
+  {@const picked = (s.kitPicks as Record<string, string> | undefined)?.[generic] ?? ''}
+  <div class="sect">{findItem(generic)?.name} — на выбор</div>
+  <select class="f sel" value={picked} onchange={(e) => pickVariant(generic, (e.currentTarget as HTMLSelectElement).value)}>
+    <option value="">— выберите —</option>
+    {#each variantsOf(generic) as v (v.id)}<option value={v.id}>{v.name} · {v.cost}</option>{/each}
+  </select>
+{/each}
 
 <div class="sect">Снаряжение героя</div>
 <p class="hint">Смена набора собирает снаряжение заново. Надетые доспехи и оружие в руках считаются в КЗ и атаках.</p>
@@ -92,6 +111,7 @@
 </div>
 
 <style>
+  .sel { max-width: 340px; }
   .inv { width: 100%; border-collapse: collapse; font: 14px var(--sans); }
   .inv td { padding: 5px 6px; border-bottom: 1px solid var(--seam); }
   .eq { width: 90px; }

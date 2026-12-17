@@ -80,7 +80,13 @@ fn hostile_aura_burns_foes_once_a_turn_and_walks_with_the_caster() {
     ));
     body(&t, &scene, "foe", None, 9);
     body(&t, &scene, "pal", Some(&player), 8);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     give_turn(&t, "caster");
     allowed(&t, &player, cast("world/ember", None));
     {
@@ -118,7 +124,13 @@ fn friendly_aura_buffs_inside_and_heals_at_the_start_of_the_turn() {
     body(&t, &scene, "pal", Some(&player), 7);
     body(&t, &scene, "far", Some(&player), 9);
     body(&t, &scene, "foe", None, 6);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     give_turn(&t, "caster");
     allowed(&t, &player, cast("world/shelter", None));
     let on = |id: &str| {
@@ -175,7 +187,13 @@ fn marked_spell_answers_a_leaving_foe_only_under_the_house_rule() {
         }),
     ));
     body(&t, &scene, "foe", None, 6);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     let leave = || {
         give_turn(&t, "foe");
         allowed(&t, MASTER_ID, step("foe", 9));

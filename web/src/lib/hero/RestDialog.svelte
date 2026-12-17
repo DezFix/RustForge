@@ -6,7 +6,11 @@
   import type { RestTarget } from '../protocol/RestTarget'
   import type { TableLink } from '../table/state.svelte'
 
-  let { heroes, link, onClose, onRest }: { heroes: Character[]; link: TableLink; onClose: () => void; onRest?: (kind: RestKind, heroes: RestTarget[]) => void } = $props()
+  let { heroes, link, onClose, onRest, diceOnly = false }: {
+    heroes: Character[]; link: TableLink; onClose: () => void; onRest?: (kind: RestKind, heroes: RestTarget[]) => void
+    /** Игрок: только кости хитов в коротком отдыхе, который начал мастер. */
+    diceOnly?: boolean
+  } = $props()
   let kind = $state<RestKind>('short')
   let omitted = $state<Record<string, boolean>>({})
   let dice = $state<Record<string, number>>({})
@@ -55,11 +59,15 @@
 
 <Modal title="Отдых" width={490} {onClose}>
   <form id="rest-form" onsubmit={(e) => { e.preventDefault(); rest() }}>
+    {#if diceOnly}
+      <p class="muted">Отдых группы начинает мастер. Когда он начал короткий отдых, здесь можно потратить кости хитов: каждая восстанавливает хиты с учётом Телосложения, минимум 1.</p>
+    {:else}
     <div class="kind">
       <button class="b" type="button" aria-pressed={kind === 'short'} onclick={() => (kind = 'short')}>Короткий</button>
       <button class="b" type="button" aria-pressed={kind === 'long'} onclick={() => (kind = 'long')}>Долгий</button>
     </div>
     <p class="muted">{kind === 'short' ? '1 час. Каждая потраченная кость восстанавливает хиты с учётом Телосложения, минимум 1. Можно отдохнуть без траты костей.' : '8 часов, включая минимум 6 часов сна. Восстанавливаются хиты, кости хитов, ячейки и способности. Следующий долгий отдых можно начать через 16 часов.'}</p>
+    {/if}
     {#each heroes as c (c.id)}
       {@const canRest = !c.draft && c.derived.hp > 0}
       <div class="row">
@@ -98,7 +106,7 @@
   </form>
   {#snippet foot()}
     <button class="b" type="button" onclick={onClose}>Отмена</button>
-    <button class="b primary" form="rest-form" disabled={!selected.length}>{onRest ? 'Начать привал' : 'Завершить отдых'}</button>
+    <button class="b primary" form="rest-form" disabled={!selected.length}>{onRest ? 'Начать привал' : diceOnly ? 'Потратить кости' : 'Завершить отдых'}</button>
   {/snippet}
 </Modal>
 

@@ -21,7 +21,7 @@ export type Dnd5eMsg = { "type": "castTargets", center: [number, number] | null,
 /**
  * Выбранный вариант («deafened» у «Слепоты/глухоты»).
  */
-variant?: string, } | { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "approveCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "rollLevelHp", id: string, } | { "type": "levelUp", id: string, rollHp: boolean, 
+variant?: string, } | { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "approveCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "rollLevelHp", id: string, } | { "type": "setStartLevel", id: string, level: number, } | { "type": "levelUp", id: string, rollHp: boolean, 
 /**
  * Подкласс, если герой выбирает его на этом уровне (с 3-го).
  */
@@ -41,7 +41,11 @@ feats?: Array<FeatPick>, expertise?: Array<Skill>,
 /**
  * Все навыки героя вместе с новыми.
  */
-skills?: Array<Skill>, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, 
+skills?: Array<Skill>, 
+/**
+ * Всё оружие «Оружейного мастерства» вместе с новым.
+ */
+masteries?: Array<string>, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, 
 /**
  * Клетка для призыва: `[столбец, строка]`.
  */

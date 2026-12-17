@@ -41,7 +41,13 @@ fn reason(t: &Table, who: &str, msg: ClientMsg) -> Option<String> {
 fn macro_runs_in_order_and_stops_at_the_first_refusal() {
     let (t, _dir, scene, player) = mage(&["fire-bolt"]);
     foe(&t, &scene, "wolf", 7, 5);
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     give_turn(&t, "caster");
     let bolt = || {
         ClientMsg::from(Dnd5eMsg::UseAction {

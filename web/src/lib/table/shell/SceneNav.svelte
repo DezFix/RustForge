@@ -4,6 +4,7 @@
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
   import type { TableLink, TableState } from '../state.svelte'
+  import { movePlayers } from '../battle'
 
   let { table, link, onView }: { table: TableState; link: TableLink; onView?: (sceneId: string) => void } = $props()
 
@@ -34,7 +35,7 @@
             {#if active}<small>игроки здесь</small>{/if}
           </button>
           {#if !active && s.id === table.scene?.id}
-            <button class="go" onclick={() => link.send({ type: 'setActiveScene', sceneId: s.id })} title="Перевести игроков на эту сцену" aria-label="Перевести игроков на эту сцену"><Icon name="broadcast" size={13} /></button>
+            <button class="go" onclick={() => movePlayers(table, link, s.id)} title="Перевести игроков на эту сцену" aria-label="Перевести игроков на эту сцену"><Icon name="broadcast" size={13} /></button>
           {/if}
         </span>
       {/each}

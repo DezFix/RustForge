@@ -117,6 +117,32 @@ pub fn random_sheet(rng: &mut fastrand::Rng, taken: &[String]) -> Sheet {
         step: 9,
         ..Sheet::default()
     };
+    // Языки и «Оружейное мастерство» — тоже на выбор.
+    let mut langs = super::standard_languages().to_vec();
+    rng.shuffle(&mut langs);
+    s.languages = langs.into_iter().take(2).collect();
+    let mut weapons: Vec<String> = rules::items()
+        .filter(|i| {
+            i.variant_of.is_none()
+                && i.weapon
+                    .as_ref()
+                    .is_some_and(|w| super::mastery_allowed(Some(class), w))
+        })
+        .map(|i| i.id.clone())
+        .collect();
+    rng.shuffle(&mut weapons);
+    weapons.truncate(usize::from(super::mastery_picks(Some(&class.id), 1)));
+    s.masteries = weapons;
+    // «На выбор» в наборах (игровой набор, инструменты) — случайный вид.
+    for generic in ["gaming-set", "musical-instrument", "artisans-tools"] {
+        let kinds: Vec<_> = rules::variants(generic).collect();
+        if !kinds.is_empty() {
+            s.kit_picks.insert(
+                generic.to_owned(),
+                kinds[rng.usize(..kinds.len())].id.clone(),
+            );
+        }
+    }
 
     // Характеристики: главные для класса — лучшие значения, затем Телосложение.
     let mut order: Vec<Ability> = class.primary.clone();

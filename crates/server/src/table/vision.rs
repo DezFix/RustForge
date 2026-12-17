@@ -449,9 +449,14 @@ fn diff<T: PartialEq + Clone>(
 impl Inner {
     /// Токен героя, в которого вселился мастер (если он взял управление).
     fn possessed_token(&self, sd: &SceneData) -> Option<String> {
-        self.characters
-            .iter()
-            .find(|c| c.master_controlled && c.owner.is_some())
+        self.peek
+            .as_ref()
+            .and_then(|id| self.characters.iter().find(|c| &c.id == id))
+            .or_else(|| {
+                self.characters
+                    .iter()
+                    .find(|c| c.master_controlled && c.owner.is_some())
+            })
             .and_then(|c| {
                 sd.tokens
                     .iter()
@@ -731,8 +736,6 @@ pub(super) struct View<'a> {
     eyes: Vec<(Pt, f32, f32)>,
     /// Токены глаз — в том же порядке, что `eyes`.
     eye_tokens: Vec<&'a str>,
-    /// Чьими глазами смотрим (мастер «вселился» в героя).
-    eye: Option<String>,
     /// Свет: точка, яркий и внешний радиус в пикселях, цвет.
     lights: Vec<SceneLight>,
     open: HashSet<[i32; 2]>,
@@ -757,7 +760,13 @@ impl<'a> View<'a> {
         let seeing: Vec<_> = sd
             .tokens
             .iter()
-            .filter(|t| !t.hidden && t.owner.is_some() && eye.is_none_or(|id| t.id == id))
+            // Глаза игроков: свой токен или токен героя, у которого есть игрок
+            // (токен могли поставить до того, как игрок взял героя).
+            .filter(|t| {
+                !t.hidden
+                    && (t.owner.is_some() || inner.hero_at(t).is_some_and(|h| h.owner.is_some()))
+                    && eye.is_none_or(|id| t.id == id)
+            })
             .collect();
         let eyes = seeing
             .iter()
@@ -812,7 +821,6 @@ impl<'a> View<'a> {
             },
             eyes,
             eye_tokens: seeing.iter().map(|t| t.id.as_str()).collect(),
-            eye: eye.map(str::to_owned),
             lights,
             open: if sd.scene.lighting.fog {
                 sd.effective_fog()
@@ -846,8 +854,21 @@ impl<'a> View<'a> {
         if wall.hidden_door() {
             return false;
         }
+        // Дверь лежит на границе клеток: смотрим чуть по обе стороны от неё,
+        // иначе закрытая дверь со стороны героя «уходит» в неразведанную
+        // клетку за ней, и игрок её не видит.
         let point = ((wall.x1 + wall.x2) * 0.5, (wall.y1 + wall.y2) * 0.5);
-        self.fog_allows(point) && self.seen(point)
+        let (dx, dy) = (wall.x2 - wall.x1, wall.y2 - wall.y1);
+        let len = dx.hypot(dy).max(f32::EPSILON);
+        let step = self.sd.scene.grid.size as f32 * 0.25;
+        let (nx, ny) = (-dy / len * step, dx / len * step);
+        [
+            point,
+            (point.0 + nx, point.1 + ny),
+            (point.0 - nx, point.1 - ny),
+        ]
+        .into_iter()
+        .any(|p| self.fog_allows(p) && self.seen(p))
     }
 
     /// Не под туманом ли хоть одна клетка токена.
@@ -935,7 +956,7 @@ impl<'a> View<'a> {
         }
         // Свои токены группа видит всегда; мастер «из глаз героя» — только
         // того героя, в которого вселился.
-        if t.owner.is_some() && self.eye.as_deref().is_none_or(|id| t.id.as_str() == id) {
+        if self.eye_tokens.contains(&t.id.as_str()) {
             return true;
         }
         if !self.fog_ok(t) {
@@ -956,11 +977,7 @@ impl<'a> View<'a> {
                 .sd
                 .tokens
                 .iter()
-                .filter(|s| {
-                    !s.hidden
-                        && s.owner.is_some()
-                        && self.eye.as_deref().is_none_or(|id| s.id == id)
-                })
+                .filter(|s| self.eye_tokens.contains(&s.id.as_str()))
                 .any(|s| {
                     let eye = cell_center(g, s.col, s.row, s.size);
                     let d = geo::dist(eye, c);
@@ -1112,6 +1129,10 @@ pub(super) fn light_from(id: String, d: LightDraft) -> Result<Light, String> {
         flame: d.flame,
         disabled: d.disabled,
         hidden: d.hidden,
+        name: d
+            .name
+            .map(|n| n.trim().chars().take(60).collect::<String>())
+            .filter(|n| !n.is_empty()),
     })
 }
 

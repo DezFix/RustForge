@@ -10,8 +10,11 @@ mod hand;
 mod illusions;
 mod kinds;
 mod locks;
+mod mastery;
 mod reaction;
+mod standard;
 pub(crate) use reaction::{Counter, Resume, provoked};
+pub(crate) use standard::STANDARD;
 mod recipe;
 pub(crate) use recipe::douse_ended;
 mod spell_targets;
@@ -49,6 +52,8 @@ pub(crate) struct AttackRule {
     range: Option<(u16, u16)>,
     /// Магическое оружие, которое учитывает тип цели.
     arm: Option<&'static crate::arms::Arm>,
+    /// Освоенное свойство «Оружейного мастерства».
+    mastery: Option<mastery::Mastery>,
 }
 
 impl Ctx<'_> {
@@ -164,6 +169,13 @@ impl Ctx<'_> {
                 .any(|r| r.id == "haste" && r.left > 0)
         {
             "haste"
+        } else if monster_bonus(&t, "Рывок")
+            && combat
+                .resources(token)
+                .iter()
+                .any(|r| r.id == crate::casting::BONUS && r.left > 0)
+        {
+            crate::casting::BONUS
         } else {
             crate::casting::ACTION
         };
@@ -370,6 +382,7 @@ impl Ctx<'_> {
             BattleAction::ApplyHit { entry } => self.apply_strike(actor, entry),
             BattleAction::Dash { token } => self.dash(actor, &token),
             BattleAction::Disengage { token } => self.disengage(actor, &token),
+            BattleAction::Standard { token, what } => self.standard_action(actor, &token, &what),
             BattleAction::Area {
                 source,
                 spell,
@@ -609,6 +622,7 @@ impl Ctx<'_> {
         {
             return Ok(());
         }
+        let off_turn = !self.reacting.get() && off_turn(&inner, source);
         let mut edits = Changes::default();
         let mut records = Vec::new();
         spell_targets::reveal(&inner, &mut edits, &caster);
@@ -739,6 +753,13 @@ impl Ctx<'_> {
             } else {
                 None
             };
+            // «Задевание»: промах всё равно ранит на модификатор характеристики.
+            let grazed =
+                !hit && damage.is_none() && mastery::graze(rule.mastery.as_ref()).is_some();
+            if grazed && let Some(n) = mastery::graze(rule.mastery.as_ref()) {
+                damage = Some(adjust_damage(&inner, &t, n, &rule.kind));
+            }
+            mastery::spend_marks(&inner, &mut edits, &caster, &t);
             let public = inner.scenes[si].scene.id == inner.active
                 && inner.player_sees(source)
                 && inner.player_sees(&t.id);
@@ -858,6 +879,22 @@ impl Ctx<'_> {
                     &mut reports,
                 )?;
             }
+            if applied
+                && hit
+                && let Some(m) = &rule.mastery
+            {
+                let damaged = damage.is_some_and(|n| n > 0);
+                mastery::after_hit(
+                    &mut inner,
+                    &mut edits,
+                    &mut reports,
+                    m,
+                    &caster,
+                    &t,
+                    damaged,
+                    &audience,
+                )?;
+            }
             if hit && !rule.ranged {
                 kinds::aura_blinds(&mut inner, &mut edits, &mut reports, &caster, &t, &audience)?;
             }
@@ -867,7 +904,9 @@ impl Ctx<'_> {
             {
                 edits.apply_hp(&mut inner, pos, HpChange::Heal(n / 2), false, &mut reports)?;
             }
-            let reason = if duplicate {
+            let reason = if grazed {
+                Some("Задевание · урон при промахе".into())
+            } else if duplicate {
                 Some("Удар уничтожил иллюзорную копию".into())
             } else if acid_miss {
                 Some("Кислотные брызги при промахе · половина начального урона".into())
@@ -878,6 +917,14 @@ impl Ctx<'_> {
             } else {
                 sheet_modifier(&caster, &SheetRoll::SpellAttack, "1d20").map(|(_, reason)| reason)
             };
+            // Мастер может провести атаку не в ход существа — в окне и в
+            // хронике это видно; реакции идут без пометки.
+            let reason = if off_turn {
+                Some(reason.map_or_else(|| "Вне хода".into(), |r| format!("Вне хода · {r}")))
+            } else {
+                reason
+            };
+            let roll_total = roll.total;
             let outcome = StrikeOutcome {
                 scene_id: inner.scenes[si].scene.id.clone(),
                 source: source.into(),
@@ -905,6 +952,31 @@ impl Ctx<'_> {
                 edits.combat.get_or_insert_with(|| c.clone()).waiting = Some(wait);
             }
             records.push(entry);
+            // Цель скрыта от игроков, а атакующий виден: игрок видит свой
+            // бросок и итог, но не имя и параметры цели.
+            if !public && inner.scenes[si].scene.id == inner.active && inner.player_sees(source) {
+                let text = format!(
+                    "{} · {}: бросок {} — {}",
+                    caster.name,
+                    rule.name,
+                    roll_total,
+                    if critical {
+                        "критическое попадание"
+                    } else if hit {
+                        "попадание"
+                    } else {
+                        "промах"
+                    }
+                );
+                let shown = super::entry(
+                    &inner,
+                    actor,
+                    Audience::Public,
+                    ChatBody::Text { text },
+                    records.len() as u32,
+                );
+                records.push(shown);
+            }
             for mut report in reports {
                 report.id = inner.next_chat.saturating_add(records.len() as u32);
                 records.push(report);
@@ -2158,6 +2230,11 @@ impl BattleWorld for World {
                     extra: Vec::new(),
                     ranged: a.ranged,
                     arm: a.arm.as_deref().and_then(crate::arms::arm),
+                    mastery: a.mastery.clone().map(|name| mastery::Mastery {
+                        name,
+                        ability: i32::from(a.ability_mod),
+                        dc: a.mastery_dc,
+                    }),
                     range: if a.ranged {
                         a.note
                             .split_once("дист. ")
@@ -2191,6 +2268,7 @@ impl BattleWorld for World {
                     kind: crate::casting::damage_type(&sp.id).into(),
                     extra: Vec::new(),
                     arm: None,
+                    mastery: None,
                     ranged: !melee,
                     range: if melee {
                         Some((5, 5))
@@ -2214,6 +2292,7 @@ impl BattleWorld for World {
                         kind: damage_kind(&a.kind.to_lowercase()).into(),
                         extra: Vec::new(),
                         arm: None,
+                        mastery: None,
                         ranged: a.range > 5,
                         range: Some(if a.range > 5 {
                             (a.range, a.range)
@@ -2264,6 +2343,7 @@ impl BattleWorld for World {
                     kind: kind.into(),
                     extra: parts.collect(),
                     arm: None,
+                    mastery: None,
                     ranged: text.contains("дальнобойная") && !text.contains("рукопашная"),
                     range: text
                         .split_once("дистанция ")
@@ -2273,6 +2353,19 @@ impl BattleWorld for World {
             }
         }
     }
+}
+
+/// Бонусное действие монстра позволяет то, что названо словом («Отход», «Рывок»).
+pub(crate) fn monster_bonus(t: &Token, word: &str) -> bool {
+    monster(t).is_some_and(|m| m.bonus.iter().any(|b| b.text.contains(word)))
+}
+
+/// Существо в бою действует не в свой ход (не реакцией).
+pub(crate) fn off_turn(world: &World, token: &str) -> bool {
+    world
+        .combat
+        .as_ref()
+        .is_some_and(|c| c.order.iter().any(|x| x.token == token) && c.current() != Some(token))
 }
 
 fn center(grid: &rustforge_protocol::Grid, t: &Token) -> geo::Pt {
@@ -2889,12 +2982,17 @@ fn attack_edges(
     ) || (has(from, "invisible") && !has(to, "see-invisibility"))
         || (has(to, "prone") && near)
         || buffs(from).any(|m| m.advantage_attacks)
-        || buffs(to).any(|m| m.attackers_advantage);
+        || buffs(to).any(|m| m.attackers_advantage)
+        || to
+            .effects
+            .iter()
+            .any(|e| e.condition == mastery::VEXED && e.source.as_deref() == Some(&from.id));
     let disadvantage = buffs(to).any(|m| {
         m.attackers_disadvantage
             && (m.against.is_empty() || kind.is_some_and(|k| m.against.contains(&k)))
     }) || (dodges(to) && !has(to, "blinded"))
         || buffs(from).any(|m| m.disadvantage_attacks)
+        || has(from, mastery::SAPPED)
         || has_any(
             from,
             &["blinded", "frightened", "poisoned", "prone", "restrained"],
@@ -3237,6 +3335,7 @@ fn slowed(token: &Token, base: u16) -> u16 {
         .saturating_add(10 * u16::from(has(token, "longstrider")))
         .saturating_add_signed(buffs(token).map(|m| i16::from(m.speed)).sum())
         .saturating_sub(if has(token, "exhaustion") { 5 } else { 0 })
+        .saturating_sub(if has(token, mastery::SLOWED) { 10 } else { 0 })
         .saturating_mul(if has(token, "haste") { 2 } else { 1 });
     let adjusted = if has(token, "slow") {
         adjusted / 2
@@ -3377,7 +3476,7 @@ impl Ctx<'_> {
                 .lock()
                 .token(source)
                 .is_some_and(|t| beast_form(t).is_some())
-            && !matches!(kind, "dash" | "disengage")
+            && !matches!(kind, "dash" | "disengage" | "std")
         {
             return Err("В форме зверя откройте действия формы на токене.".into());
         }
@@ -3591,6 +3690,8 @@ impl Ctx<'_> {
             }
             ("dash", _) => self.dash(actor, &token.ok_or(NO_TOKEN)?),
             ("disengage", _) => self.disengage(actor, &token.ok_or(NO_TOKEN)?),
+            ("std", _) => self.standard_action(actor, &token.ok_or(NO_TOKEN)?, id),
+            ("second-wind", _) => self.second_wind(actor, &token.ok_or(NO_TOKEN)?),
             ("wings", _) => {
                 let source = token.ok_or(NO_TOKEN)?;
                 self.with_cost(actor, Some(&source), crate::casting::BONUS, || {

@@ -39,6 +39,10 @@ pub struct DrawingDraft {
     pub width: f32,
     #[serde(default)]
     pub text: String,
+    /// Цвет линии `#rrggbb`; нет — цвет автора.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub color: Option<String>,
 }
 
 /// Рисунок на сцене.
@@ -92,6 +96,18 @@ impl DrawingDraft {
         if self.shape == DrawingShape::Text && text.is_empty() {
             return Err("Пустая подпись.".into());
         }
+        let color = match self.color {
+            Some(c) => {
+                let hex = c.len() == 7
+                    && c.starts_with('#')
+                    && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+                if !hex {
+                    return Err("Цвет рисунка должен быть в виде #rrggbb.".into());
+                }
+                c
+            }
+            None => color,
+        };
         let points = match self.shape {
             DrawingShape::Free => self.points,
             DrawingShape::Rect | DrawingShape::Ellipse => self.points[..2].to_vec(),
@@ -123,6 +139,7 @@ mod tests {
             points: (0..n).map(|i| [i as f32, 1.0]).collect(),
             width: 3.0,
             text: "Сюда".into(),
+            color: None,
         }
     }
 

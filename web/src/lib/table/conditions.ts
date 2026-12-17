@@ -63,7 +63,10 @@ const spellEffects: ConditionInfo[] = [
   ['dragon-wings', 'Драконьи крылья', 'M12 20V9M12 9C9 4 5 4 2 6c1 5 4 7 10 7M12 9c3-5 7-5 10-3-1 5-4 7-10 7'],
   ['disengaged', 'Отход', 'M19 5l-9 9M10 8v6h6M5 20h14'],
   ['power-word-stop', 'Скорость 0', 'M4 4l16 16M20 4L4 20'],
-].map(([id, name, path]) => ({ id, name, path, color: ['bane','power-word-stop','slow','haste-fatigue'].includes(id) ? 0xe78c98 : 0xf1c16e }))
+  ['mastery-vex', 'Изматывание: следующая атака по нему — с преимуществом', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
+  ['mastery-sap', 'Ослабление: помеха на следующую атаку', 'M3 5l9 7 9-7M3 12l9 7 9-7'],
+  ['mastery-slow', 'Замедление оружием: скорость −10 фт', 'M4 3h16M4 21h16M6 3v5l12 8v5M18 3v5L6 16v5'],
+].map(([id, name, path]) => ({ id, name, path, color: ['bane','power-word-stop','slow','haste-fatigue','mastery-sap','mastery-slow'].includes(id) ? 0xe78c98 : 0xf1c16e }))
 export const conditionInfo = (id: string) => TOKEN_STATES.find((c) => c.id === id) ?? spellEffects.find((c) => c.id === id)
 
 export const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`

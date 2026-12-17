@@ -34,6 +34,7 @@ fn cast_entire_spell_catalog() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     let mut combat = t.lock().combat.clone().unwrap();
@@ -130,6 +131,7 @@ fn cast_entire_spell_catalog() {
                 tx: 245.,
                 ty: 105.,
                 more: None,
+                follow: None,
             });
             let cast_group = |targets| Dnd5eMsg::CastTargets {
                 center: Some([2, 1]),
@@ -580,6 +582,7 @@ fn magic_survives_encounters_and_reload() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     t.act(MASTER_ID, ClientMsg::NextTurn);
@@ -666,7 +669,13 @@ fn shield_is_decided_by_defender_before_damage() {
             },
         );
     }
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     let mut rx = t.subscribe();
     let mut pending = None;
     for _ in 0..60 {
@@ -943,7 +952,13 @@ fn sleeper_is_shaken_awake_by_a_neighbours_action() {
         .unwrap()
         .effects
         .push(asleep.clone());
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     seen(&mut rx, MASTER_ID);
     t.act(MASTER_ID, wake("sleeper"));
     assert!(!denied(&seen(&mut rx, MASTER_ID)));
@@ -1026,6 +1041,7 @@ fn spell_zones_act_on_entry_and_turns() {
                 tx: p.0 + 1.0,
                 ty: p.1,
                 more: None,
+                follow: None,
             }),
             traits: Default::default(),
             spell: rules::spell(id).unwrap().name.clone(),
@@ -1038,6 +1054,7 @@ fn spell_zones_act_on_entry_and_turns() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     {

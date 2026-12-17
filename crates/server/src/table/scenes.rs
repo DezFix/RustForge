@@ -301,7 +301,17 @@ impl Table {
             .scene
             .grid
             .clone();
-        let token = make_token(&inner, &*self.system, id, draft, &grid)?;
+        let mut token = make_token(&inner, &*self.system, id, draft, &grid)?;
+        // Одинаковые существа нумеруются: «Гоблин-воин 1», «Гоблин-воин 2» —
+        // на карте, в инициативе и в хронике.
+        let renamed = if token.character.is_none() {
+            number_twins(inner.scene_mut(scene_id).unwrap(), &mut token)
+        } else {
+            None
+        };
+        if let Some(first) = &renamed {
+            inner.save_token(scene_id, first);
+        }
         inner
             .scene_mut(scene_id)
             .unwrap()
@@ -310,6 +320,15 @@ impl Table {
         inner.save_token(scene_id, &token);
         let to = Visibility::Master;
         drop(inner);
+        if let Some(first) = renamed {
+            self.send(Outbound::to(
+                Visibility::Master,
+                ServerMsg::TokenUpsert {
+                    scene_id: scene_id.to_owned(),
+                    token: first,
+                },
+            ));
+        }
         self.send(Outbound::to(
             to,
             ServerMsg::TokenUpsert {
@@ -1286,4 +1305,50 @@ fn npc_sheet(
         return Err("Лист НПЦ слишком большой.".into());
     }
     Ok(npc)
+}
+
+/// Имя без номера на конце: «Гоблин-воин 2» → («Гоблин-воин», Some(2)).
+fn split_number(name: &str) -> (&str, Option<u32>) {
+    match name.rsplit_once(' ') {
+        Some((base, n)) if !base.is_empty() => match n.parse::<u32>() {
+            Ok(n) => (base, Some(n)),
+            Err(_) => (name, None),
+        },
+        _ => (name, None),
+    }
+}
+
+/// Дать новому токену номер, если на сцене уже есть такие же существа.
+/// Первый, ещё без номера, становится «… 1» — его и возвращаем для сохранения.
+fn number_twins(
+    sd: &mut rustforge_system_api::SceneData,
+    token: &mut rustforge_protocol::Token,
+) -> Option<rustforge_protocol::Token> {
+    let base = split_number(token.name.trim()).0.to_owned();
+    if base.is_empty() {
+        return None;
+    }
+    let mut max = 0;
+    let mut plain = None;
+    for (i, t) in sd.tokens.iter().enumerate() {
+        if t.character.is_some() {
+            continue;
+        }
+        match split_number(t.name.trim()) {
+            (b, Some(n)) if b == base => max = max.max(n),
+            _ if t.name.trim() == base => plain = Some(i),
+            _ => {}
+        }
+    }
+    if max == 0 && plain.is_none() {
+        return None;
+    }
+    let renamed = plain.map(|i| {
+        max = max.max(1);
+        let first = &mut sd.tokens[i];
+        first.name = format!("{base} 1");
+        first.clone()
+    });
+    token.name = format!("{base} {}", max + 1);
+    renamed
 }

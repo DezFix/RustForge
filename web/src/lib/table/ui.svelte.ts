@@ -23,6 +23,8 @@ export interface ToolDef {
   master?: boolean
   /** Кнопка-действие (не остаётся выбранной). */
   action?: string
+  /** Излучение: шаблон вокруг выбранного токена, идёт вместе с ним. */
+  follow?: boolean
 }
 
 export interface LayerDef {
@@ -52,6 +54,8 @@ export const LAYERS: LayerDef[] = [
       { id: 'cone', icon: 'cone', title: 'Конус', area: 'cone' },
       { id: 'line', icon: 'line', title: 'Линия', area: 'line' },
       { id: 'cube', icon: 'rect', title: 'Куб', area: 'cube' },
+      { id: 'cylinder', icon: 'height', title: 'Цилиндр: круг на карте, высота не рисуется', area: 'cylinder' },
+      { id: 'emanation', icon: 'broadcast', title: 'Излучение: вокруг выбранного токена, идёт вместе с ним', area: 'sphere', follow: true },
       { id: 'clear', icon: 'trash', title: 'Убрать мой шаблон', action: 'clearArea' },
     ],
   },
@@ -92,14 +96,15 @@ export const LAYERS: LayerDef[] = [
       { id: 'select', icon: 'select', title: 'Выбор', key: 'V', board: 'select' },
       { id: 'light', icon: 'light', title: 'Источник света', key: 'L', board: 'light' },
       { id: 'erase', icon: 'trash', title: 'Ластик', key: 'E', board: 'erase' },
-      { id: 'daylight', icon: 'sparkle', title: 'Время суток и тьма', action: 'atmo:light' },
+      { id: 'daylight', icon: 'sparkle', title: 'Время суток и тьма', action: 'atmo:weather' },
       { id: 'weather', icon: 'fog', title: 'Погода', action: 'atmo:weather' },
+      { id: 'lightList', icon: 'more', title: 'Список источников света и дверей', action: 'atmo:light' },
     ],
   },
   {
     id: 'surface', icon: 'grid', title: 'Поверхности', edit: true, tools: [
       { id: 'surfaceSlow', icon: 'wall', title: 'Трудная местность: шаг вдвое дороже', board: 'surface' },
-      { id: 'surfaceIce', icon: 'fog', title: 'Лёд: спасбросок Ловкости или падение', board: 'surface' },
+      { id: 'surfaceIce', icon: 'fog', title: 'Лёд: проверка Ловкости (Акробатика) СЛ 10, при провале — падение', board: 'surface' },
       { id: 'surfaceErase', icon: 'trash', title: 'Стереть поверхность', board: 'surface' },
     ],
   },
@@ -141,6 +146,11 @@ export class TableUi {
   fogBrush = $state<FogBrush>({ reveal: true, size: 1 })
   wallBlocks = $state<WallBlocks>({ ...WALL })
   areaFeet = $state(20)
+  /** Подписи под значками вкладок боковой панели (настройка этого браузера). */
+  tabLabels = $state(localStorage.getItem('rf.tabLabels') === '1')
+  /** Цвет рисунков (`''` — мой цвет игрока) и толщина линии (доля клетки). */
+  drawColor = $state(localStorage.getItem('rf.drawColor') ?? '')
+  drawWidth = $state(Number(localStorage.getItem('rf.drawWidth')) || 0.1)
   tab = $state<SideTab>('chat')
   collapsed = $state(false)
   readonly windows = new Windows()

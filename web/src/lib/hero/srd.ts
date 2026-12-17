@@ -111,3 +111,28 @@ export function modifier(score: number): number {
 export function classSpells(classId: string, levels: number[]) {
   return srd.spells.filter((s) => levels.includes(s.level) && s.classes.includes(classId))
 }
+
+/** «Оружейное мастерство» (SRD 5.2.1): сколько видов оружия осваивает класс на уровне. */
+export function masteryPicks(classId: string, level: number): number {
+  switch (classId) {
+    case 'fighter': return level >= 16 ? 6 : level >= 10 ? 5 : level >= 4 ? 4 : 3
+    case 'barbarian': return level >= 10 ? 4 : level >= 4 ? 3 : 2
+    case 'paladin': case 'ranger': case 'rogue': return 2
+    default: return 0
+  }
+}
+
+/** Оружие, свойство мастерства которого класс может освоить (то же правило, что у сервера). */
+export function masteryWeapons(classId: string) {
+  const cl = findClass(classId)
+  if (!cl || !masteryPicks(classId, 1)) return []
+  return srd.items.filter((i) => {
+    const w = i.weapon
+    if (!w) return false
+    const prof = w.martial ? cl.weapons.martial || cl.weapons.martialWith.some((p) => w.properties.includes(p)) : cl.weapons.simple
+    return prof && !(classId === 'barbarian' && w.ranged)
+  })
+}
+
+/** Виды общего предмета набора: «Лютня», «Флейта»… для «Музыкального инструмента». */
+export const variantsOf = (generic: string) => srd.items.filter((i) => i.variantOf === generic)

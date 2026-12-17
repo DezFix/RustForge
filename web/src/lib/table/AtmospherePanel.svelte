@@ -14,11 +14,13 @@
   import type { MediaLibrary } from '../protocol/MediaLibrary'
   import { newId } from './state.svelte'
   import { daylight } from './daylight'
+  import { calendarLabel } from './travel'
+  import type { Calendar } from '../protocol/Calendar'
   import { AMBIENT_PREFIX, ambientTracks } from './ambient'
 
   let { scene, lights, walls, link, tab = $bindable('weather'), selectedSource = $bindable(''), only,
     onLight, onWall, onChange, onAudio, onPlace, onPreview, previewId,
-    roster, reports, media, onMedia, onUploaded }: {
+    roster, reports, media, onMedia, onUploaded, calendar = null, onHoverLight }: {
     scene: Scene; lights: Light[]; walls: Wall[]; link: TableLink
     tab?: 'weather' | 'sound' | 'light'; selectedSource?: string
     /** `sound` — только звук (вкладка «Звук»), `scene` — погода, свет и двери (окно «Атмосфера»). */
@@ -37,7 +39,20 @@
     onMedia?: () => void
     /** Загруженный звук — в медиатеку. */
     onUploaded?: (asset: string, name: string) => void
+    /** Календарь кампании: время суток сцены можно подогнать под него. */
+    calendar?: Calendar | null
+    /** Наведение на строку света: подсветить его на карте (`null` — убрать). */
+    onHoverLight?: (id: string | null) => void
   } = $props()
+  /** Пресет света по часу календаря кампании. */
+  const byClock = $derived.by(() => {
+    if (!calendar) return null
+    const time = new Date(Date.parse(`${calendar.date}T00:00:00Z`) + calendar.minute * 60_000)
+    if (Number.isNaN(time.valueOf())) return null
+    const hour = time.getUTCHours()
+    const name = hour < 5 || hour >= 21 ? 'Ночь' : hour < 8 ? 'Рассвет' : hour < 18 ? 'День' : 'Сумерки'
+    return { label: calendarLabel(calendar), preset: daylight.find((d) => d.name === name)! }
+  })
   /** Откуда добавлять звук: встроенные заготовки или медиатека мира. */
   let from = $state<'ambient' | 'media'>('ambient')
   const sounds = $derived((media?.files ?? []).filter((f) => f.kind === 'sound'))
@@ -127,18 +142,23 @@
 <section class="atmo" aria-label={only === 'sound' ? 'Звук' : 'Атмосфера'}>
   {#if only !== 'sound'}
   <div class="switch">
-    <button class="b" class:on={tab === 'weather'} onclick={() => (tab = 'weather')}>Погода</button>
+    <button class="b" class:on={tab === 'weather'} onclick={() => (tab = 'weather')}>Время и погода</button>
     <button class="b" class:on={tab === 'light'} onclick={() => (tab = 'light')}>Свет и двери</button>
     {#if !only}<button class="b" class:on={tab === 'sound'} onclick={() => (tab = 'sound')}>Звук</button>{/if}
   </div>
   {/if}
   {#if tab === 'weather'}
+    <h4>Время суток на этой сцене</h4>
     <div class="row presets">
       {#each daylight as preset (preset.name)}
         <button class="b" class:on={Math.abs(scene.lighting.darkness - preset.darkness) < 0.01}
           onclick={() => onChange({ tint: preset.tint }, preset.darkness)}>{preset.name}</button>
       {/each}
     </div>
+    {#if byClock}
+      <p class="dim clock">По календарю кампании сейчас {byClock.label}. Свет сцены сам за временем не следует: так мастер может держать подземелье тёмным и днём.
+        <button class="b sm" onclick={() => onChange({ tint: byClock.preset.tint }, byClock.preset.darkness)}>Как в календаре: {byClock.preset.name.toLowerCase()}</button></p>
+    {/if}
     <label class="field">Оттенок света <input type="color" aria-label="Оттенок света" value={ambience.tint} onchange={(e) => onChange({ tint: text(e) })} /></label>
     <label class="field">Тьма <input type="range" min="0" max="100" value={Math.round(scene.lighting.darkness * 100)} onchange={(e) => onChange({}, num(e) / 100)} /></label>
     <label class="field">Погода
@@ -153,8 +173,11 @@
   {:else if tab === 'light'}
     <h4>Источники света</h4>
     {#each lights as light, i (light.id)}
-      <div class="line">
-        <span><i style:background={light.color}></i> Свет {i + 1} · {Math.max(light.dim, light.bright)} фт</span>
+      <div class="line" role="group" aria-label={light.name || `Свет ${i + 1}`} onmouseenter={() => onHoverLight?.(light.id)} onmouseleave={() => onHoverLight?.(null)}>
+        <span class="lname"><i style:background={light.color}></i>
+          <input class="f" value={light.name ?? ''} placeholder="Свет {i + 1}" aria-label="Имя источника света" maxlength="60"
+            onchange={(e) => onLight(light, { name: text(e).trim() || undefined })} />
+          <small>{Math.max(light.dim, light.bright)} фт</small></span>
         <button class="b" onclick={() => onLight(light, { disabled: !light.disabled })}>{light.disabled ? 'Включить' : 'Выключить'}</button>
         <button class="b sq ghost" title={light.hidden ? 'Показать свет игрокам' : 'Скрыть свет от игроков'}
           onclick={() => onLight(light, { hidden: !light.hidden })}><Icon name={light.hidden ? 'eyeoff' : 'eye'} size={16} /></button>
@@ -290,7 +313,13 @@
   .switch, .row { flex-wrap: wrap; }
   .switch .b { flex: 1; }
   .line span { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 14px var(--sans); }
-  .line i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+  .line .lname { display: flex; align-items: center; gap: 6px; }
+  .line .lname input { flex: 1; min-width: 0; height: 26px; font-size: 13px; }
+  .line .lname small { color: var(--muted); white-space: nowrap; }
+  .line:hover { background: #ffffff08; border-radius: 4px; }
+  .clock { font-size: 12.5px; line-height: 1.45; }
+  .clock .b { margin-top: 4px; }
+  .line i { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
   .field, .row label { font-size: 13px; color: var(--muted); }
   .field select { width: min(190px, 55%); }
   input[type=range] { width: min(150px, 52%); accent-color: var(--brass); }

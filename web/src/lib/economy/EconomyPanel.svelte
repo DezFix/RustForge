@@ -7,24 +7,37 @@
   import Icon from '../ui/Icon.svelte'
   import ItemArt from '../hero/ItemArt.svelte'
   import ArticlePicker from './ArticlePicker.svelte'
-  import { copper, money } from './money'
+  import { copper, costCopper, money } from './money'
   import { BAG_MIME, dragTrade, readBag } from '../table/shell/catalog'
+  import { findItem, variantsOf } from '../hero/srd'
 
   let { token, object, table, link, manage = false, onClose }: {
     token?: Token; object?: SceneObject; table: TableState; link: TableLink; manage?: boolean; onClose?: () => void
   } = $props()
   const shop = $derived(shopOf(token))
   const chest = $derived(chestOf(object))
-  const articles = $derived((table.wikiCatalog ?? []).filter((a) => a.inventoryItem))
+  // «Игровой набор», «Ремесленные инструменты» и т. п. — общие названия: в лавке продаются их виды со своей ценой.
+  const articles = $derived((table.wikiCatalog ?? []).filter((a) => a.inventoryItem && !(a.id.startsWith('item/') && variantsOf(a.id.slice(5)).length)))
   const heroes = $derived(table.characters.filter((c) => !c.draft))
   let heroId = $state('')
   const hero = $derived(heroes.find((c) => c.id === heroId) ?? heroes[0])
   const offers = $derived(shop?.offers ?? [])
   const funds = $derived(hero ? copper(hero.sheet.coins) : 0)
+  /** Что можно продать: выкуп из витрины или, по правилам, половина цены предмета. */
+  const halfPrice = (item: { item: string; cost?: string }) => {
+    if (!shop?.buysAll) return undefined
+    const cost = findItem(item.item.replace(/^item\//, ''))?.cost ?? item.cost
+    const value = cost ? costCopper(cost) : 0
+    return value > 0 ? Math.floor(value / 2) : undefined
+  }
+  const payoutOf = (item: { item: string; cost?: string }) => payoutFor(shop, item.item) ?? halfPrice(item)
   const sellable = $derived(hero?.sheet.inventory.flatMap((item) => {
-    const payout = payoutFor(shop, item.item)
+    if (item.equipped) return []
+    const payout = payoutOf(item)
     return payout == null ? [] : [{ item, payout }]
   }) ?? [])
+  /** Сколько штук купить у каждого товара. */
+  let counts = $state<Record<string, number>>({})
   let article = $state('')
   let quantity = $state<number | undefined>(1)
   let price = $state<number | undefined>(0)
@@ -59,7 +72,7 @@
     e.preventDefault()
     const item = heroes.find((h) => h.id === bag.actor)?.sheet.inventory.find((i) => i.id === (bag.row as { id?: string } | undefined)?.id)
     if (!item) return
-    if (payoutFor(shop, item.item) == null) return table.flash(`Лавка не выкупает «${item.name}».`)
+    if (payoutOf(item) == null) return table.flash(`Лавка не выкупает «${item.name}».`)
     send({ kind: 'sell', token: token.id, hero: bag.actor, item: item.id })
   }
 
@@ -126,6 +139,17 @@
       <button class="b primary" disabled={!article || quantity == null || (token && price == null)} onclick={editStock}>
         Сохранить {token ? 'товар' : 'добычу'}
       </button>
+      {#if token && shop}
+        {@const rules = { buysAll: shop.buysAll, remote: shop.remote, announce: shop.announce }}
+        <div class="rules">
+          <label title="Как в правилах: торговец берёт любой предмет с ценой за половину"><input type="checkbox" checked={rules.buysAll}
+            onchange={(e) => token && send({ kind: 'setShopRules', token: token.id, ...rules, buysAll: e.currentTarget.checked })} /> Скупает всё за полцены</label>
+          <label title="Иначе герой должен стоять рядом с торговцем"><input type="checkbox" checked={rules.remote}
+            onchange={(e) => token && send({ kind: 'setShopRules', token: token.id, ...rules, remote: e.currentTarget.checked })} /> Торговать издалека</label>
+          <label title="Мастеру строка о покупке приходит всегда"><input type="checkbox" checked={rules.announce}
+            onchange={(e) => token && send({ kind: 'setShopRules', token: token.id, ...rules, announce: e.currentTarget.checked })} /> Покупки видны всем в хронике</label>
+        </div>
+      {/if}
       {#if token && !offers.length}
         <button class="b ghost" onclick={() => token && send({ kind: 'setShop', token: token.id, enabled: false })}>Убрать магазин</button>
       {/if}
@@ -147,16 +171,20 @@
       {@const id = token.id}
       {#each offers as offer (offer.stock.article)}
         {@const available = offer.stock.quantity + offer.used.length}
+        {@const n = Math.max(1, Math.min(available, counts[offer.stock.article] ?? 1))}
         <div class="sale" class:grab={available > 0 && !offer.unpriced} role="listitem" draggable={available > 0 && !offer.unpriced} title={available && !offer.unpriced ? 'Перетащите на лист героя, чтобы купить' : undefined}
           ondragstart={(e) => dragTrade(e, { type: 'economy', action: { kind: 'buy', token: id, hero: '$to', article: offer.stock.article } })}>
           <ItemArt {link} seed={offer.stock.article} name={offer.stock.name} size={34} />
           <div>{offer.stock.name}<small>{available ? `${available} шт. · ${offer.unpriced ? (table.me?.isMaster ? 'нужна цена' : 'цена не назначена') : money(offer.price)}` : 'Закончился'}</small></div>
-          <button class="b" disabled={!hero || !available || offer.unpriced || funds < offer.price}
-            onclick={() => hero && send({ kind: 'buy', token: id, hero: hero.id, article: offer.stock.article })}>Купить</button>
+          <input class="f qty" type="number" min="1" max={Math.max(1, Math.min(99, available))} value={n} aria-label="Сколько купить: {offer.stock.name}"
+            disabled={!available || offer.unpriced} oninput={(e) => (counts[offer.stock.article] = Math.round(e.currentTarget.valueAsNumber) || 1)} />
+          <button class="b" disabled={!hero || !available || offer.unpriced || funds < offer.price * n}
+            title={offer.unpriced ? undefined : `Итого: −${money(offer.price * n)}`}
+            onclick={() => hero && send({ kind: 'buy', token: id, hero: hero.id, article: offer.stock.article, quantity: n })}>Купить{n > 1 ? ` · ${money(offer.price * n)}` : ''}</button>
         </div>
       {:else}<p class="dim">Витрина пуста.</p>{/each}
       {#if sellable.length}
-        <h4>Продать из инвентаря</h4>
+        <h4>Продать из инвентаря <small class="dim">{shop.buysAll ? 'по правилам — за полцены' : ''}</small></h4>
         {#each sellable as { item, payout } (item.id)}
           <div class="line"><span>{item.name} ×{item.qty}<small>{money(payout)}</small></span>
             <button class="b" onclick={() => hero && send({ kind: 'sell', token: id, hero: hero.id, item: item.id })}>Продать</button>
@@ -191,7 +219,10 @@
   h4 { color: var(--brass); margin-top: 8px; font: 600 12px var(--sans); text-transform: uppercase; letter-spacing: .5px; }
   .row { flex-wrap: wrap; font-size: 13px; }
   .line, .sale { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 6px 0; border-bottom: 1px solid #ffffff10; font-size: 13px; }
-  .sale { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .sale { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .sale .qty { width: 52px; height: 28px; text-align: center; }
+  .rules { display: flex; flex-direction: column; gap: 4px; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .rules label { display: flex; gap: 6px; align-items: center; }
   .grab { cursor: grab; }
   small { display: block; color: var(--muted); font: 11px var(--sans); margin-top: 2px; }
   .balance { justify-content: space-between; color: var(--muted); font: 13px var(--sans); }

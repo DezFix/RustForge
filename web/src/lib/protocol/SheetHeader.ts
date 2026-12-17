@@ -16,4 +16,8 @@ subtitle: string,
 /**
  * Шаблон значка на портрете (уровень).
  */
-badge?: string, stats: Array<SheetCell>, };
+badge?: string, 
+/**
+ * Подсказка к значку («Уровень 3»).
+ */
+badgeHint?: string, stats: Array<SheetCell>, };

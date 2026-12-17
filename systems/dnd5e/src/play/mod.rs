@@ -14,6 +14,7 @@ mod summons;
 mod traps;
 
 pub(crate) use battle::BattleChanges;
+pub(crate) use battle::STANDARD;
 pub(crate) use battle::flight::move_speed;
 pub(crate) use economy::{EconomyWorld, META_ECONOMY, merchant_shop, open_placed_merchants};
 pub(crate) use heroes::HeroWorld;
@@ -147,6 +148,10 @@ pub struct Dnd5eState {
     /// Домашнее правило: заклинания вместо атаки по возможности.
     #[serde(default)]
     pub(crate) spell_opportunity: bool,
+    /// Короткий отдых группы, открытый мастером: герои, которые ещё могут
+    /// сами потратить кости хитов (до следующего отдыха или боя).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) rest_open: std::collections::BTreeSet<String>,
 }
 
 /// Доступ к состоянию D&D и к данным системы на токенах и объектах.

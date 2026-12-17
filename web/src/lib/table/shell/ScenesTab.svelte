@@ -13,6 +13,7 @@
   import type { SceneSummary } from '../../protocol/SceneSummary'
   import { newId, type TableLink, type TableState } from '../state.svelte'
   import DungeonForm from './DungeonForm.svelte'
+  import { movePlayers } from '../battle'
   import type { MasterCtl } from '../TableScreen.svelte'
 
   let { table, link, master, lib, onScene }: {
@@ -95,12 +96,34 @@
 
   const sceneCount = (campaignId: string) => lib.scenes.filter((s) => s.campaignId === campaignId).length
 
+  /** Форма новой сцены: название, карта из медиатеки, размер клетки. */
+  let draft = $state<{ campaign: string; name: string; map: string; size: number } | null>(null)
+  const images = $derived((table.media?.files ?? []).filter((f) => f.kind === 'image' || f.kind === 'video'))
+  /** Что сделать с новой сценой, когда она откроется у мастера. */
+  let setup = $state<{ id: string; map: string; size: number } | null>(null)
   function newScene(campaignId: string) {
     adding = false
+    draft = { campaign: campaignId, name: `Сцена ${sceneCount(campaignId) + 1}`, map: '', size: 70 }
+  }
+  function createScene(e: SubmitEvent) {
+    e.preventDefault()
+    const d = draft
+    draft = null
+    if (!d) return
     const id = newId()
     pending = id
-    link.send({ type: 'createScene', campaignId, id, name: `Сцена ${sceneCount(campaignId) + 1}` })
+    setup = { id, map: d.map, size: d.size }
+    link.send({ type: 'createScene', campaignId: d.campaign, id, name: d.name.trim() || `Сцена ${sceneCount(d.campaign) + 1}` })
   }
+  // Новая сцена открылась у мастера — положить карту и размер клетки.
+  $effect(() => {
+    const s = setup
+    const scene = table.scene
+    if (!s || scene?.id !== s.id) return
+    setup = null
+    if (s.size !== scene.grid.size) link.send({ type: 'setGrid', sceneId: s.id, grid: { ...scene.grid, size: s.size } })
+    if (s.map) link.send({ type: 'media', action: { kind: 'useAsMap', asset: s.map, scene: s.id } })
+  })
   function newCampaign() {
     adding = false
     before = new Set(lib.campaigns.map((c) => c.id))
@@ -159,6 +182,28 @@
   <button class="b sm sq" onclick={onScene} title="Настройки этой сцены" aria-label="Настройки этой сцены"><Icon name="gear" size={14} /></button>
 </header>
 
+{#if draft}
+  <form class="newscene" onsubmit={createScene}>
+    <b>Новая сцена</b>
+    <label>Название
+      <!-- svelte-ignore a11y_autofocus -->
+      <input class="f" bind:value={draft.name} maxlength="60" autofocus /></label>
+    <label>Карта из медиатеки
+      <select class="f" bind:value={draft.map}>
+        <option value="">Без карты — пустое поле</option>
+        {#each images as f (f.asset)}<option value={f.asset}>{f.folder ? `${f.folder} / ` : ''}{f.name}</option>{/each}
+      </select></label>
+    {#if !images.length}<small class="dim">В медиатеке нет картинок: загрузите карту в «Тайлы и картинки» → «Медиатека», потом выберите её в настройках сцены.</small>{/if}
+    <label>Клетка на карте, пикселей
+      <input class="f" type="number" min="10" max="500" step="1" bind:value={draft.size} /></label>
+    <small class="dim">Одна клетка — 5 футов. Точно подогнать сетку к рисунку карты можно потом: «Калибровка сетки» в «Тайлах и картинках».</small>
+    <div class="row">
+      <button class="b primary">Создать</button>
+      <button type="button" class="b ghost" onclick={() => (draft = null)}>Отмена</button>
+    </div>
+  </form>
+{/if}
+
 {#snippet sceneRow(s: SceneSummary)}
   <div class="item" class:cur={s.id === table.scene?.id} class:over={over === 'scene:' + s.id} draggable="true" role="listitem"
     ondragstart={(e) => { e.dataTransfer?.setData(MOVE, s.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; dragging = s.id }}
@@ -177,7 +222,7 @@
       </button>
       <span class="acts">
         {#if s.id !== lib.activeSceneId}
-          <button class="b sm ghost sq" onclick={() => link.send({ type: 'setActiveScene', sceneId: s.id })} title="Перевести игроков сюда" aria-label="Перевести игроков сюда"><Icon name="broadcast" size={13} /></button>
+          <button class="b sm ghost sq" onclick={() => movePlayers(table, link, s.id)} title="Перевести игроков сюда" aria-label="Перевести игроков сюда"><Icon name="broadcast" size={13} /></button>
         {/if}
         <button class="b sm ghost sq" onclick={() => (renaming = { kind: 'scene', id: s.id, name: s.name })} title="Переименовать" aria-label="Переименовать"><Icon name="edit" size={13} /></button>
         <button class="b sm ghost sq" onclick={() => deleteScene(s.id, s.name)} disabled={lib.scenes.length < 2} title="Удалить сцену" aria-label="Удалить сцену"><Icon name="trash" size={13} /></button>
@@ -311,6 +356,10 @@
   .ren { flex: 1; min-width: 0; }
   .ren .f { height: 26px; }
   .pop-wrap { position: relative; }
+  .newscene { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); background: #ffffff06; }
+  .newscene label { display: flex; flex-direction: column; gap: 3px; font: 12.5px var(--sans); color: var(--muted); }
+  .newscene .row { display: flex; gap: 6px; }
+  .newscene small { font-size: 11.5px; line-height: 1.4; }
   .pop {
     position: absolute; top: calc(100% + 3px); left: 0; z-index: 20; min-width: 190px; display: flex; flex-direction: column; padding: 4px;
     background: var(--panel-solid); border: 1px solid var(--line-hi); border-radius: 5px; box-shadow: 0 6px 20px #000c;

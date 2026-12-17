@@ -75,11 +75,19 @@ pub struct Sheet {
     pub expertise: Vec<Skill>,
     /// Черты кроме черты предыстории: вида, уровней, боевой стиль.
     pub feats: Vec<FeatPick>,
+    /// «Оружейное мастерство»: id видов оружия, свойства которых освоены.
+    pub masteries: Vec<String>,
+    /// Языки кроме Общего: два стандартных на выбор (SRD 5.2.1).
+    #[serde(default)]
+    pub languages: Vec<String>,
     /// Выбор заклинаний для черты предыстории («Посвящённый в магию»).
     pub background_feat: FeatPick,
     /// Выбранные наборы снаряжения (индексы `equipment` класса и предыстории).
     pub class_kit: Option<u8>,
     pub background_kit: Option<u8>,
+    /// Выбор «на выбор» в наборах: общий предмет → его вид
+    /// («gaming-set» → «dice-set»).
+    pub kit_picks: std::collections::BTreeMap<String, String>,
     pub inventory: Vec<InventoryItem>,
     pub coins: Coins,
     pub cantrips: Vec<String>,
@@ -131,8 +139,11 @@ impl Default for Sheet {
             skills: Vec::new(),
             expertise: Vec::new(),
             feats: Vec::new(),
+            masteries: Vec::new(),
+            languages: Vec::new(),
             background_feat: FeatPick::default(),
             class_kit: None,
+            kit_picks: Default::default(),
             background_kit: None,
             inventory: Vec::new(),
             coins: Coins::default(),
@@ -332,7 +343,7 @@ pub struct BagItem {
     pub art: String,
     /// `weapon`, `armor`, `consumable`, `other` — для фильтров.
     pub group: String,
-    /// Куда надевается: `armor`, `hand`, `shield`, `ring`, `cloak` или пусто.
+    /// Куда надевается: `armor`, `hand`, `shield`, `ring`, `neck`, `cloak` или пусто.
     pub slot: String,
     /// «Оружие · обычное».
     pub kind: String,
@@ -349,6 +360,9 @@ pub struct BagItem {
     pub main: bool,
     #[serde(default)]
     pub off: bool,
+    /// Набор снаряжения: его можно распаковать на отдельные предметы.
+    #[serde(default)]
+    pub kit: bool,
 }
 
 /// Посчитанные значения листа.
@@ -399,6 +413,9 @@ pub struct Derived {
     /// Сколько всего навыков на выбор и компетентностей.
     pub skill_picks: u8,
     pub expertise_picks: u8,
+    /// Сколько видов оружия герой осваивает «Оружейным мастерством».
+    #[serde(default)]
+    pub mastery_picks: u8,
     /// Что ещё не выбрано или выбрано неверно — по шагам конструктора.
     pub issues: Vec<Issue>,
 }
@@ -437,6 +454,16 @@ pub struct Attack {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub arm: Option<String>,
+    /// Освоенное свойство мастерства этого оружия («Задевание»).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mastery: Option<String>,
+    /// Модификатор характеристики атаки (урон «Задевания»).
+    #[serde(default)]
+    pub ability_mod: i8,
+    /// СЛ спасброска от свойства мастерства: 8 + модификатор + мастерство.
+    #[serde(default)]
+    pub mastery_dc: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

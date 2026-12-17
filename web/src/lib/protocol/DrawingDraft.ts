@@ -8,4 +8,8 @@ export type DrawingDraft = { shape: DrawingShape, points: Array<[number, number]
 /**
  * Толщина линии в пикселях сцены.
  */
-width: number, text: string, };
+width: number, text: string, 
+/**
+ * Цвет линии `#rrggbb`; нет — цвет автора.
+ */
+color?: string, };

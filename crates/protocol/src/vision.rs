@@ -110,6 +110,10 @@ pub struct Light {
     pub disabled: bool,
     #[serde(default)]
     pub hidden: bool,
+    /// Имя для мастера («Факел у входа»); пусто — «Свет N».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -127,6 +131,10 @@ pub struct LightDraft {
     pub disabled: bool,
     #[serde(default)]
     pub hidden: bool,
+    /// Имя для мастера («Факел у входа»); пусто — «Свет N».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
 }
 
 /// Зрение и свет токена (футы). У токена героя тёмное зрение берётся и из листа.

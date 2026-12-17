@@ -84,6 +84,9 @@ pub fn from_beast(id: String, m: &Monster) -> HeroForm {
                 },
                 ranged: a.text.contains("Дальнобойная"),
                 arm: None,
+                mastery: None,
+                ability_mod: 0,
+                mastery_dc: 0,
             })
         })
         .take(MAX_ATTACKS)
@@ -267,6 +270,9 @@ mod tests {
                     note: String::new(),
                     ranged: false,
                     arm: None,
+                    mastery: None,
+                    ability_mod: 0,
+                    mastery_dc: 0,
                 },
                 Attack {
                     name: "Плохая".into(),
@@ -276,6 +282,9 @@ mod tests {
                     note: String::new(),
                     ranged: false,
                     arm: None,
+                    mastery: None,
+                    ability_mod: 0,
+                    mastery_dc: 0,
                 },
             ],
             ..Default::default()

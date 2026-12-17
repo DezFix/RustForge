@@ -12,6 +12,14 @@ export function money(value: number): string {
   ].filter(([number]) => number).map(([number, unit]) => `${number} ${unit}`).join(' ') || '0 мм'
 }
 
+/** Цена «15 зм» в медных монетах (как `npc::copper` на сервере). */
+export function costCopper(cost: string): number {
+  const [n, unit = ''] = cost.trim().split(/\s+/)
+  const value = Number((n ?? '').replace(',', '.').replace('\u00a0', '')) || 0
+  const rate = unit.startsWith('пм') ? 1000 : unit.startsWith('зм') ? 100 : unit.startsWith('эм') ? 50 : unit.startsWith('см') ? 10 : 1
+  return Math.round(value * rate)
+}
+
 export function spendTime(minutes: number): string {
   const hours = Math.floor(minutes / 60)
   const remainder = minutes % 60

@@ -77,3 +77,16 @@ export function turnLeft(list: TurnResource[]) {
     .map((r) => (r.unit ? `${r.left} ${r.unit}` : r.max > 1 ? `${r.label} ×${r.left}` : r.label))
     .join(', ')
 }
+
+/** Перевести игроков на сцену; если идёт бой на другой — спросить, завершить его или оставить. */
+export async function movePlayers(table: { combat: { sceneId: string } | null; library: { scenes: { id: string; name: string }[] } | null }, link: { send: (m: never) => void }, sceneId: string) {
+  const c = table.combat
+  if (c && c.sceneId !== sceneId) {
+    const { askChoice } = await import('../ui/ask.svelte')
+    const name = table.library?.scenes.find((s) => s.id === c.sceneId)?.name ?? 'прежней сцене'
+    const answer = await askChoice(`На сцене «${name}» идёт бой. Завершить его при переходе или оставить (вернуться к нему позже)?`, 'Завершить бой и перевести', 'Оставить бой и перевести')
+    if (!answer) return
+    if (answer === 1) link.send({ type: 'endCombat' } as never)
+  }
+  link.send({ type: 'setActiveScene', sceneId } as never)
+}

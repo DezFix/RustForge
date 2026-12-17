@@ -211,6 +211,21 @@ impl Ctx<'_> {
                 }
                 get_mut(bag, &item)?.image = asset;
             }
+            InventoryAction::Unpack { item } => {
+                let kit = bag
+                    .iter()
+                    .find(|i| i.id == item)
+                    .ok_or("Такого предмета нет.")?;
+                let contents = rules::item(&kit.item)
+                    .filter(|i| !i.contents.is_empty())
+                    .ok_or("Это не набор снаряжения.")?
+                    .contents
+                    .clone();
+                take(bag, &item, 1)?;
+                for c in &contents {
+                    inner.grant_article(MASTER_ID, &format!("item/{}", c.item), c.qty, bag)?;
+                }
+            }
             InventoryAction::ScrollSpell { item, spell } => {
                 if actor != MASTER_ID {
                     return Err("Заклинание в свиток вписывает мастер.".into());

@@ -43,7 +43,9 @@ impl Table {
                 })
             }
             _ if !is_master => Err("Это может только мастер.".into()),
-            ClientMsg::StartCombat { scene_id } => self.start_combat(&scene_id),
+            ClientMsg::StartCombat { scene_id, group } => {
+                self.start_combat_grouped(&scene_id, group)
+            }
             ClientMsg::RollInitiative => self.roll_all_initiative(),
             ClientMsg::EndCombat => {
                 let mut inner = self.lock();
@@ -67,11 +69,18 @@ impl Table {
                 let resources = self.lock().turn_resources(&token);
                 self.edit_combat(|c| {
                     if !c.order.iter().any(|x| x.token == token) {
+                        // Вернулся в тот же бой — прежняя инициатива и ресурсы хода.
+                        let back = c.benched.remove(&token);
                         c.order.push(Combatant {
                             token: token.clone(),
-                            initiative: roll,
+                            initiative: back.as_ref().map_or(roll, |b| b.initiative),
                         });
-                        c.reset(&token, resources);
+                        match back {
+                            Some(b) if !b.budget.is_empty() => {
+                                c.budgets.insert(token.clone(), b.budget);
+                            }
+                            _ => c.reset(&token, resources),
+                        }
                     }
                     Ok(())
                 })
@@ -87,6 +96,13 @@ impl Table {
                     self.next_turn(MASTER_ID)?;
                 }
                 self.edit_combat(|c| {
+                    if let Some(x) = c.order.iter().find(|x| x.token == token) {
+                        let benched = rustforge_system_api::Benched {
+                            initiative: x.initiative,
+                            budget: c.budgets.get(&token).cloned().unwrap_or_default(),
+                        };
+                        c.benched.insert(token.clone(), benched);
+                    }
                     c.order.retain(|x| x.token != token);
                     c.budgets.remove(&token);
                     Ok(())
@@ -97,6 +113,11 @@ impl Table {
     }
 
     pub(super) fn start_combat(&self, scene_id: &str) -> R {
+        self.start_combat_grouped(scene_id, false)
+    }
+
+    /// Начать бой; `group` — одинаковые существа ходят на одной инициативе.
+    pub(super) fn start_combat_grouped(&self, scene_id: &str, group: bool) -> R {
         let mut inner = self.lock();
         let sd = inner.scene(scene_id).ok_or("Такой сцены нет.")?;
         if sd.scene.map_kind == rustforge_protocol::travel::MapKind::World {
@@ -119,10 +140,26 @@ impl Table {
         }
         let system = inner.system.clone();
         system.end_combat(self, &mut inner.world)?;
+        // Общая инициатива: «Гоблин-воин 1» и «Гоблин-воин 2» — один бросок.
+        let mut shared: std::collections::HashMap<String, i32> = Default::default();
         let order = ids
             .into_iter()
             .map(|id| {
-                let initiative = inner.roll_initiative(&id);
+                let kin = inner
+                    .token(&id)
+                    .filter(|t| group && t.character.is_none())
+                    .map(|t| kin_name(&t.name));
+                let initiative = match kin {
+                    Some(kin) => match shared.get(&kin) {
+                        Some(&v) => v,
+                        None => {
+                            let v = inner.roll_initiative(&id);
+                            shared.insert(kin, v);
+                            v
+                        }
+                    },
+                    None => inner.roll_initiative(&id),
+                };
                 Combatant {
                     token: id,
                     initiative,
@@ -139,6 +176,7 @@ impl Table {
             starting_defeated,
             death_saves: Default::default(),
             archived_foes: Default::default(),
+            benched: Default::default(),
             waiting: None,
             queue: Vec::new(),
             walk: None,
@@ -484,6 +522,15 @@ impl Inner {
             .and_then(|c| serde_json::to_string(c).ok())
             .unwrap_or_default();
         self.persist(|s| s.set_meta(META_COMBAT, &json));
+    }
+}
+
+/// Имя существа без номера: «Гоблин-воин 2» → «Гоблин-воин».
+fn kin_name(name: &str) -> String {
+    let name = name.trim();
+    match name.rsplit_once(' ') {
+        Some((base, n)) if !base.is_empty() && n.parse::<u32>().is_ok() => base.to_owned(),
+        _ => name.to_owned(),
     }
 }
 

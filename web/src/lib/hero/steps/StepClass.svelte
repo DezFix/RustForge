@@ -2,8 +2,9 @@
   import type { Character } from '../character'
   import type { FeatPick } from '../../protocol/dnd5e/FeatPick'
   import type { HeroActions } from '../heroes'
-  import { abilityName, findClass, findFeat, srd } from '../srd'
+  import { abilityName, findClass, findFeat, masteryPicks, srd } from '../srd'
   import FeatAbilities from './FeatAbilities.svelte'
+  import MasteryPicker from './MasteryPicker.svelte'
 
   let { c, actions }: { c: Character; actions: HeroActions } = $props()
   const cl = $derived(findClass(c.sheet.class))
@@ -19,11 +20,14 @@
       subclass: '',
       skills: [],
       expertise: [],
+      masteries: [],
       cantrips: [],
       spells: [],
       classKit: null,
       feats: c.sheet.feats.filter((f) => f.source === 'species'),
     })
+    // Хиты за уровни — по кости хитов нового класса.
+    if (c.draft && level > 1) actions.startLevel(c, level)
   }
 
   function setFeat(source: string, feat: string) {
@@ -59,6 +63,16 @@
 </div>
 
 {#if cl}
+  {#if c.draft}
+    <div class="sect">Начальный уровень</div>
+    <div class="start">
+      <select class="f" value={level} aria-label="Начальный уровень"
+        onchange={(e) => actions.startLevel(c, Number(e.currentTarget.value))}>
+        {#each Array.from({ length: 20 }, (_, i) => i + 1) as l (l)}<option value={l}>{l} уровень</option>{/each}
+      </select>
+      <small class="dim">Обычно герои начинают с 1 уровня; выше — если так решил мастер. Хиты за уровни — среднее кости хитов. Подкласс, черты, заклинания и прочее, что дают уровни, выбираются ниже и на следующих шагах.</small>
+    </div>
+  {/if}
   {#if level >= 3}
     <div class="sect">{cl.subclassLabel}</div>
     <div class="cards">
@@ -80,6 +94,10 @@
       {/each}
     </div>
     {#if pickAt('style')}<p class="hint">{findFeat(pickAt('style')!.feat)?.summary}</p>{/if}
+  {/if}
+
+  {#if masteryPicks(cl.id, level) > 0}
+    <MasteryPicker classId={cl.id} max={masteryPicks(cl.id, level)} value={c.sheet.masteries ?? []} onChange={(v) => actions.edit(c, { masteries: v })} />
   {/if}
 
   {#each featLevels as l (l)}
@@ -107,6 +125,8 @@
 
 <style>
   .sel { max-width: 340px; }
+  .start { display: flex; gap: 12px; align-items: center; }
+  .start select { width: auto; }
   .feats { margin: 0; display: grid; grid-template-columns: 260px 1fr; gap: 6px 16px; font: 13.5px/1.5 var(--sans); }
   dt { color: var(--brass-hi); }
   dd { margin: 0; }

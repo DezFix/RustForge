@@ -14,7 +14,7 @@
 </script>
 
 {#if !table.me?.isMaster}
-  <button class="x" onclick={() => askStop(table, link)} title="X-карта: попросить остановить сцену. Мастер не узнает, кто просит" aria-label="X-карта: попросить остановить сцену">X</button>
+  <button class="x" onclick={() => askStop(table, link)} data-tip="X-карта: попросить остановить сцену. Мастер не узнает, кто просит" aria-label="X-карта: попросить остановить сцену">X</button>
 {/if}
 <aside class="players" aria-label="Игроки">
   <div class="hd">
@@ -41,6 +41,11 @@
 
 <style>
   .players { min-width: 190px; max-width: 280px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; font-size: 13px; pointer-events: auto; }
+  .x[data-tip] { position: relative; }
+  .x[data-tip]:hover::after {
+    content: attr(data-tip); position: absolute; left: calc(100% + 6px); bottom: 0; white-space: nowrap;
+    background: #000e; border: 1px solid var(--line); padding: 3px 8px; border-radius: 4px; color: var(--text); font: 12px var(--sans); pointer-events: none; z-index: 5;
+  }
   .x { display: grid; place-items: center; width: 30px; height: 30px; margin-bottom: 5px; border: 1px solid #b0402e; border-radius: 5px; background: #5a1d14; color: #ffe0d6; font: 700 15px var(--serif); cursor: pointer; pointer-events: auto; }
   .x:hover { background: #8a2d1f; }
   .hd { display: flex; align-items: center; gap: 6px; }

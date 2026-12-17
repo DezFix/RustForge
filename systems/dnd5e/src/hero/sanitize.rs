@@ -92,7 +92,9 @@ pub fn apply_kits(sheet: &mut Sheet) {
     for kit in kits.into_iter().flatten() {
         gold += kit.gold;
         for ki in &kit.items {
-            let Some(item) = rules::item(&ki.item) else {
+            // «Игровой набор (на выбор)» — выбранный вид, пока не выбран — общий.
+            let id = sheet.kit_picks.get(&ki.item).unwrap_or(&ki.item);
+            let Some(item) = rules::item(id) else {
                 continue;
             };
             if let Some(existing) = items.iter_mut().find(|i| i.item == item.id) {
@@ -124,6 +126,7 @@ pub fn apply_kits(sheet: &mut Sheet) {
             });
         }
     }
+    fit_hands(&mut items);
     sheet.inventory = items;
     assign_item_ids(&mut sheet.inventory);
     sheet.coins = crate::sheet::Coins {
@@ -131,6 +134,59 @@ pub fn apply_kits(sheet: &mut Sheet) {
         sp: 0,
         cp: 0,
     };
+}
+
+/// В руках из набора — только то, что можно держать: одно двуручное оружие,
+/// одноручное со щитом или два лёгких; остальное оружие и щит — в сумке.
+fn fit_hands(items: &mut [InventoryItem]) {
+    use crate::srd::WeaponProperty;
+    let light = |it: &InventoryItem| {
+        rules::item(&it.item)
+            .and_then(|i| i.weapon.as_ref())
+            .is_some_and(|w| w.properties.contains(&WeaponProperty::Light))
+    };
+    let ranged = |it: &InventoryItem| {
+        rules::item(&it.item)
+            .and_then(|i| i.weapon.as_ref())
+            .is_some_and(|w| w.ranged)
+    };
+    let held: Vec<usize> = (0..items.len())
+        .filter(|&i| items[i].equipped && super::hands(&items[i]) > 0)
+        .collect();
+    let shield = held.iter().copied().find(|&i| super::is_shield(&items[i]));
+    let weapons: Vec<usize> = held
+        .iter()
+        .copied()
+        .filter(|&i| !super::is_shield(&items[i]))
+        .collect();
+    // Рукопашное оружие в руки раньше дальнобойного.
+    let mut order = weapons.clone();
+    order.sort_by_key(|&i| ranged(&items[i]));
+    let mut keep: Vec<usize> = Vec::new();
+    match shield {
+        Some(sh) => {
+            if let Some(&w) = order.iter().find(|&&i| super::hands(&items[i]) == 1) {
+                keep.push(w);
+            }
+            keep.push(sh);
+        }
+        None => {
+            if let Some(&first) = order.first() {
+                keep.push(first);
+                if super::hands(&items[first]) == 1
+                    && light(&items[first])
+                    && let Some(&second) = order
+                        .iter()
+                        .find(|&&i| i != first && super::hands(&items[i]) == 1 && light(&items[i]))
+                {
+                    keep.push(second);
+                }
+            }
+        }
+    }
+    for i in held {
+        items[i].equipped = keep.contains(&i);
+    }
 }
 
 /// Проверить лист `new` относительно прежнего `prev`.
@@ -301,6 +357,29 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     }
     new.feats = feats;
 
+    // Языки: два разных стандартных, Общий известен и так.
+    let standard = super::standard_languages();
+    let mut languages: Vec<String> = Vec::new();
+    for l in std::mem::take(&mut new.languages) {
+        if standard.contains(&l) && !languages.contains(&l) && languages.len() < 2 {
+            languages.push(l);
+        }
+    }
+    new.languages = languages;
+
+    // «Оружейное мастерство»: только подходящее классу оружие, не больше положенного.
+    let picks = usize::from(super::mastery_picks(class.map(|c| c.id.as_str()), level));
+    let mut masteries: Vec<String> = Vec::new();
+    for id in std::mem::take(&mut new.masteries) {
+        let ok = crate::rules::item(&id)
+            .and_then(|i| i.weapon.as_ref())
+            .is_some_and(|w| super::mastery_allowed(class, w));
+        if ok && !masteries.contains(&id) && masteries.len() < picks {
+            masteries.push(id);
+        }
+    }
+    new.masteries = masteries;
+
     // Черта предыстории.
     let mut bf = std::mem::take(&mut new.background_feat);
     match background {
@@ -402,7 +481,11 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
         new.background_kit,
         background.map_or(0, |b| b.equipment.len()),
     );
+    new.kit_picks.retain(|generic, pick| {
+        rules::item(pick).is_some_and(|i| i.variant_of.as_deref() == Some(generic.as_str()))
+    });
     if new.class_kit != prev.class_kit
+        || new.kit_picks != prev.kit_picks
         || new.background_kit != prev.background_kit
         || new.class != prev.class
         || new.background != prev.background

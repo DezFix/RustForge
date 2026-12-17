@@ -39,7 +39,8 @@
     "hint": "Бонус мастерства"
    }
   ],
-  "badge": "{sheet.level}"
+  "badge": "{sheet.level}",
+  "badgeHint": "Уровень {sheet.level}"
  },
  "side": [
   {
@@ -448,6 +449,10 @@
        "when": "row.slot=ring&row.equipped"
       },
       {
+       "label": "Амулет",
+       "when": "row.slot=neck&row.equipped"
+      },
+      {
        "label": "Плащ",
        "when": "row.slot=cloak&row.equipped"
       }
@@ -478,6 +483,19 @@
          "kind": "use",
          "item": "$row.id",
          "charges": 1
+        }
+       },
+       "primary": true
+      },
+      {
+       "label": "Распаковать",
+       "when": "row.kit",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "unpack",
+         "item": "$row.id"
         }
        },
        "primary": true

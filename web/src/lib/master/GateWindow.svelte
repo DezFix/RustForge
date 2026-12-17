@@ -19,10 +19,10 @@
   const close = () => (gate.window = null)
   const net = $derived(gate.status?.interfaces.find((i) => i.ip === gate.iface))
   const netNote = $derived(
-    !net || net.label === 'Локальная сеть'
+    !net || net.label.startsWith('Локальная сеть') || net.label.startsWith('Основная сеть')
       ? 'Игроки в той же сети (Wi‑Fi, роутер) открывают ссылку или наводят камеру телефона на код.'
-      : net.label.startsWith('Служебный')
-        ? 'Этот адаптер служебный: выберите локальную сеть или Radmin VPN / ZeroTier / Hamachi.'
+      : net.label.startsWith('Служебный') || net.label.startsWith('Раздача')
+        ? 'К этой сети игроки обычно не подключены: выберите основную сеть или Radmin VPN / ZeroTier / Hamachi.'
         : `Ссылка для сети ${net.label}: игроки должны быть подключены к той же сети ${net.label}.`,
   )
 </script>
@@ -43,16 +43,17 @@
   <Modal title="Врата" width={520} onClose={close}>
     <div class="state">
       <span class="dot" class:ok={gate.running}></span>
-      <b>{gate.running ? 'Врата открыты' : 'Врата закрыты'}</b>
+      <b>{gate.running ? 'Врата открыты — игроки могут войти' : 'Врата закрыты — игроки не могут войти'}</b>
       <button class="b sm {gate.running ? '' : 'primary'}" onclick={() => gate.toggle()} disabled={gate.busy}>
-        {gate.running ? 'Закрыть врата' : 'Открыть врата'}
+        {gate.running ? 'Закрыть вход' : 'Впустить игроков'}
       </button>
     </div>
+    <p class="note">«Врата» — вход для игроков: пока они открыты, игроки заходят по ссылке ниже из браузера. Закрыть вход можно в любой момент, игра на этом ПК продолжится.</p>
     <div class="grid2">
       <label class="lbl">Сеть
         <select class="f" bind:value={gate.iface} disabled={!gate.status?.interfaces.length}>
           {#each gate.status?.interfaces ?? [] as i (i.ip)}
-            <option value={i.ip}>{i.label} · {i.ip} ({i.name})</option>
+            <option value={i.ip}>{i.label} · {i.ip}{i.name && !i.label.includes(i.name) ? ` · адаптер «${i.name}»` : ''}</option>
           {:else}
             <option value="">нет подключения к сети</option>
           {/each}
@@ -72,7 +73,7 @@
           {#each gate.players as p (p.id)}
             <span class="chip" title="{p.client}{p.pingMs != null ? ` · ${p.pingMs} мс` : ''}"><span class="online-dot"></span>{p.name}</span>
           {:else}
-            <span class="note">{gate.running ? 'Пока никого.' : 'Откройте врата, чтобы игроки могли войти.'}</span>
+            <span class="note">{gate.running ? 'Пока никого.' : 'Нажмите «Впустить игроков», чтобы игроки могли войти.'}</span>
           {/each}
         </div>
       </div>
@@ -88,7 +89,7 @@
         <div class="lbl">Слово-пропуск: <b class="pw">{gate.password || 'без пароля'}</b></div>
         <p class="note">Игрок открывает ссылку, называет имя и слово-пропуск, затем выбирает героя.</p>
         {#if !gate.running}
-          <button class="b sm primary start" onclick={() => gate.toggle()} disabled={gate.busy}>Открыть врата</button>
+          <button class="b sm primary start" onclick={() => gate.toggle()} disabled={gate.busy}>Впустить игроков (открыть врата)</button>
         {/if}
         <button class="b sm start" onclick={() => (gate.window = 'gate')}>Настройки врат…</button>
       </div>

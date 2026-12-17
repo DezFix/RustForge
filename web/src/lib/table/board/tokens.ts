@@ -2,6 +2,7 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js'
 import { shopOf } from '../../economy/data'
 import type { Token } from '../../protocol/Token'
+import type { Disposition } from '../../protocol/Disposition'
 import { conditionInfo } from '../conditions'
 import { lifeStatus, tokenConditions } from '../battle'
 import type { Pt } from '../grid'
@@ -17,11 +18,20 @@ export interface TokenLook {
   barColor?: (id: string) => number
 }
 
-export function drawPiece(ctx: BoardCtx, root: Container, t: Pick<Token, 'size' | 'name' | 'color' | 'owner'>, look: TokenLook, art: Promise<Texture | null> | null) {
+/** Отношение токена: заданное мастером или по умолчанию (герои и их существа — свои, торговцы — нейтральные). */
+export function dispositionOf(t: Pick<Token, 'owner' | 'character' | 'disposition'> & Partial<Token>): Disposition {
+  if (t.disposition) return t.disposition
+  if (t.owner || t.character) return 'friendly'
+  if (shopOf(t as Token)) return 'neutral'
+  return 'hostile'
+}
+const RING: Record<Disposition, number> = { friendly: 0x5fb36a, neutral: BRASS, hostile: IRON }
+
+export function drawPiece(ctx: BoardCtx, root: Container, t: Pick<Token, 'size' | 'name' | 'color' | 'owner'> & Partial<Pick<Token, 'character' | 'disposition'>>, look: TokenLook, art: Promise<Texture | null> | null) {
   clear(root)
   const cell = ctx.cell()
   const r = (t.size * cell) / 2 - Math.max(3, cell * 0.06)
-  const ring = t.owner ? BRASS : IRON
+  const ring = RING[dispositionOf({ ...t, character: t.character ?? null })]
   const g = new Graphics()
   if (look.turn) {
     // Чей ход: тёплое свечение и золотое кольцо.

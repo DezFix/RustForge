@@ -736,6 +736,17 @@ fn monster_article(m: &Monster) -> Article {
                 ac: m.ac,
                 initiative: (i16::from(m.abilities[1]) - 10).div_euclid(2) as i8,
                 attacks: m.actions.iter().filter_map(attack_of).collect(),
+                features: m
+                    .bonus
+                    .iter()
+                    .map(|n| (n, crate::casting::BONUS))
+                    .chain(m.reactions.iter().map(|n| (n, "reaction")))
+                    .map(|(n, cost)| rustforge_protocol::wiki::MonsterFeature {
+                        name: n.name.clone(),
+                        text: n.text.clone(),
+                        cost: cost.into(),
+                    })
+                    .collect(),
             }),
             system: Default::default(),
         },

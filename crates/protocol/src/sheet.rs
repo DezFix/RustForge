@@ -67,6 +67,9 @@ pub struct SheetHeader {
     /// Шаблон значка на портрете (уровень).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub badge: String,
+    /// Подсказка к значку («Уровень 3»).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub badge_hint: String,
     #[serde(default)]
     pub stats: Vec<SheetCell>,
 }

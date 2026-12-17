@@ -26,6 +26,9 @@ fn ranger() -> Sheet {
         ],
         class_kit: Some(0),
         background_kit: Some(0),
+        masteries: vec!["longbow".into(), "scimitar".into()],
+        languages: vec!["Эльфийский".into(), "Драконий".into()],
+        kit_picks: [("gaming-set".to_owned(), "dice-set".to_owned())].into(),
         ..Sheet::default()
     };
     s = sanitize(s, &Sheet::default());
@@ -159,6 +162,8 @@ fn barbarian_unarmored_and_levels() {
     assert!(d.issues.iter().any(|i| i.text.contains("путь")));
     assert!(d.issues.iter().any(|i| i.text.contains("черту 4 уровня")));
     s.subclass = "berserker".into();
+    // «Оружейное мастерство» варвара 4+ уровня — три вида оружия.
+    s.masteries = vec!["greataxe".into(), "handaxe".into(), "javelin".into()];
     s.feats.push(FeatPick {
         feat: "ability-score-improvement".into(),
         source: "level4".into(),

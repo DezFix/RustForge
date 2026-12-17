@@ -82,6 +82,12 @@
     onDraw,
     onEraseDrawing,
     onText,
+    focus = null,
+    multi = $bindable([]),
+    onOpenToken,
+    onRestart,
+    drawColor = '',
+    drawWidth = 0.1,
   }: {
     table: TableState
     link: TableLink
@@ -133,6 +139,18 @@
     onEraseDrawing?: (id: string) => void
     /** Подпись: где поставить (точка сцены и экрана). */
     onText?: (at: Pt, screen: Pt) => void
+    /** Слой левого меню: в правке видны только его стены или свет, чтобы было понятно, что редактируется. */
+    focus?: string | null
+    /** Несколько выделенных токенов (рамка с Shift или Shift-щелчок, у мастера). */
+    multi?: string[]
+    /** Видеокарта сбросила картинку (окно свернули, сменился режим питания): пересоздать доску. */
+    onRestart?: () => void
+    /** Двойной щелчок по токену: окно героя или существа. */
+    onOpenToken?: (t: Token) => void
+    /** Цвет новых рисунков (`''` — цвет игрока). */
+    drawColor?: string
+    /** Толщина линии рисунка, доля клетки. */
+    drawWidth?: number
   } = $props()
 
   let host: HTMLDivElement
@@ -182,6 +200,8 @@
     link.send({ type: 'previewPath', id: t.id, col: t.to[0], row: t.to[1] })
   }
   let calib = $state<{ a: Pt; b: Pt } | null>(null)
+  /** Рамка выделения нескольких токенов. */
+  let box = $state<{ a: Pt; b: Pt } | null>(null)
   let dragId = $state<string | null>(null)
   /** Рисунок, который ведут сейчас. */
   let sketch = $state<[number, number][] | null>(null)
@@ -262,6 +282,15 @@
       })
       a.canvas.addEventListener('wheel', onWheel, { passive: false })
       a.canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+      // Свернули окно — видеокарта может сбросить контекст WebGL, и доска
+      // остаётся пустой. Тогда она пересоздаётся сама, без перезагрузки страницы.
+      a.canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault()
+        contextLost = true
+      })
+      a.canvas.addEventListener('webglcontextrestored', () => {
+        if (contextLost) onRestart?.()
+      })
       // Один общий цикл: каждый слой получает кадр отсюда.
       loop.add('pings', (now) => table.scene && drawPings(ctx, pingG, grid(), table.pings, now))
       loop.add('battle', (now) => table.scene && effects.tick(grid(), table.battleVisuals, now))
@@ -272,6 +301,18 @@
       loop.attach(a.ticker)
       app = a
     })
+    const wake = () => {
+      if (document.visibilityState !== 'visible' || !app) return
+      const gl = (app.renderer as unknown as { gl?: WebGLRenderingContext }).gl
+      if (contextLost || gl?.isContextLost?.()) {
+        onRestart?.()
+        return
+      }
+      app.resize()
+      app.render()
+    }
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('focus', wake)
     // Окно могло быть скрыто при создании (у мастера) — следим за размером сами.
     const ro = new ResizeObserver(() => {
       if (!app) return
@@ -280,6 +321,8 @@
     })
     ro.observe(host)
     return () => {
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('focus', wake)
       ro.disconnect()
       destroyed = true
       loop.detach()
@@ -375,10 +418,11 @@
     const ed = editing
     const sel = selected?.kind === 'wall' ? selected.id : null
     const show = isMaster && (layers?.walls.visible ?? true)
+    const mine = !ed || !focus || focus === 'walls'
     void table.scene?.grid
     if (!app) return
     wallG.clear()
-    if (show && ed) drawWalls(ctx, wallG, walls, sel)
+    if (show && ed && mine) drawWalls(ctx, wallG, walls, sel)
     // Двери в игре: щелчок открывает и закрывает.
     const seen = new Set<string>()
     if ((show || !isMaster) && !ed) {
@@ -421,7 +465,7 @@
     const ed = editing
     const sel = selected?.kind === 'light' ? selected.id : null
     const drag = dragId
-    const show = isMaster && (layers?.lights.visible ?? true)
+    const show = isMaster && (layers?.lights.visible ?? true) && (!ed || !focus || focus === 'lights')
     const locked = !!layers?.lights.locked
     const s = table.scene
     if (!app || !s) return
@@ -430,7 +474,7 @@
       for (const l of list) {
         seen.add(l.id)
         const v = ensure(lightViews, lightLayer, l.id, (e) => onLightDown(e, l.id))
-        const key = [l.bright, l.dim, l.color, l.hidden, l.disabled, ed, sel === l.id, s.grid.size, s.grid.feet].join('|')
+        const key = [l.bright, l.dim, l.color, l.hidden, l.disabled, l.name, ed, sel === l.id, s.grid.size, s.grid.feet].join('|')
         if (v.key !== key) {
           v.key = key
           drawLight(ctx, v.root, l, sel === l.id, s.grid.size / Math.max(1, s.grid.feet))
@@ -586,7 +630,8 @@
   $effect(() => {
     const pts = sketch
     const shape = tool
-    const color = table.me?.color ?? '#ffffff'
+    const color = drawColor || (table.me?.color ?? '#ffffff')
+    void drawWidth
     if (!app) return
     const preview = overlay.getChildByLabel('sketch') as Container | null
     preview?.destroy({ children: true })
@@ -596,7 +641,7 @@
     overlay.addChild(c)
   })
 
-  const sketchWidth = () => Math.max(2, Math.round(cell() * 0.06))
+  const sketchWidth = () => Math.min(60, Math.max(2, Math.round(cell() * drawWidth)))
 
   // ---------- рисование стен и кисть тумана ----------
   /** Точки текущей ломаной стен и курсор. */
@@ -654,6 +699,11 @@
     onWalls?.(drafts)
   }
 
+  /** Идёт рисование стены (поставлена хотя бы одна точка). */
+  export function wallsPending() {
+    return wallPts.length > 0
+  }
+
   export function cancelWalls() {
     wallPts = []
     wallCursor = null
@@ -682,6 +732,18 @@
     if (add.length) fogCells = [...fogCells, ...add]
   }
 
+  /** Прошлая точка кисти: быстрая протяжка закрашивает и клетки между событиями мыши. */
+  let brushLast: Pt | null = null
+  function brush(p: Pt, add: (p: Pt) => void) {
+    const from = brushLast
+    brushLast = p
+    if (!from) return add(p)
+    const step = Math.max(4, grid().size / 3)
+    const n = Math.min(400, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / step))
+    for (let i = 1; i <= n; i++) add({ x: from.x + ((p.x - from.x) * i) / n, y: from.y + ((p.y - from.y) * i) / n })
+    if (n === 0) add(p)
+  }
+
   function addSurface(p: Pt) {
     const [col, row] = [cellAt(grid(), p).col, cellAt(grid(), p).row]
     if (!surfaceCells.some(([c, r]) => c === col && r === row)) surfaceCells = [...surfaceCells, [col, row]]
@@ -708,13 +770,13 @@
         if (sg.kind === 'hexRows' || sg.kind === 'hexCols') drawG.poly(hexCorners(sg, cellCenter(sg, s.col, s.row)), true)
         else drawG.rect(sg.offsetX + s.col * sg.size, sg.offsetY + s.row * sg.size, sg.size, sg.size)
       }
-      if (any) drawG.fill({ color: kind === 'slow' ? 0x9a7a4a : 0x88c8e8, alpha: 0.22 })
+      if (any) drawG.fill({ color: kind === 'slow' ? 0xd08a2a : 0x4fc3ff, alpha: 0.38 })
     }
     for (const [col, row] of painting) {
       if (sg.kind === 'hexRows' || sg.kind === 'hexCols') drawG.poly(hexCorners(sg, cellCenter(sg, col, row)), true)
       else drawG.rect(sg.offsetX + col * sg.size, sg.offsetY + row * sg.size, sg.size, sg.size)
     }
-    if (painting.length) drawG.fill({ color: paintKind === 'ice' ? 0x88c8e8 : 0x9a7a4a, alpha: 0.45 })
+    if (painting.length) drawG.fill({ color: paintKind === 'ice' ? 0x4fc3ff : 0xd08a2a, alpha: 0.55 })
     if (pts.length) {
       const color = door ? DOOR : WALL
       drawG.moveTo(pts[0].x, pts[0].y)
@@ -792,6 +854,7 @@
   $effect(() => {
     const list = table.tokens
     const sel = selected?.kind === 'token' ? selected.id : null
+    const group = new Set(multi)
     const meId = table.me?.id
     const locked = isMaster && !!layers?.tokens.locked
     const ed = editing
@@ -814,7 +877,7 @@
       const asset = t.image ?? (t.stat ? table.monsterArt[t.stat] : undefined)
       const artUrl = t.stat ? wikiArtUrl(`monster/${t.stat}`) : undefined
       const hpKey = t.bars.map((id) => { const v = t.resources[id]; return v ? `${id}:${v.current}/${v.max}/${v.temp}` : id }).join(',') + (t.health ?? '')
-      const key = [t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id, meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id), table.setting('core', 'tokenNames', true), t.elevation, t.facing, t.aura?.feet, t.aura?.color, s.grid.feet].join('|')
+      const key = [t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id || group.has(t.id), meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id), table.setting('core', 'tokenNames', true), t.elevation, t.facing, t.aura?.feet, t.aura?.color, s.grid.feet, t.disposition, t.character].join('|')
       const v = ensure(tokenViews, tokenLayer, t.id, (e) => onTokenDown(e, t.id))
       if (v.key !== key) {
         const builtIn = () => artUrl ? textures.image(`wiki:${artUrl}`, () => artUrl) : null
@@ -826,7 +889,7 @@
           v.root.scale.y = 1
         } else if (v.fallStarted === undefined) v.root.scale.y = 0.82
         v.kneeling = kneeling
-        drawToken(ctx, v.root, t, { selected: sel === t.id, mine: t.owner === meId, turn: turn === t.id, targeted: aimed.has(t.id), barColor }, v.art)
+        drawToken(ctx, v.root, t, { selected: sel === t.id || group.has(t.id), mine: t.owner === meId, turn: turn === t.id, targeted: aimed.has(t.id), barColor }, v.art)
         v.key = key
       }
       v.root.eventMode = locked ? 'none' : 'static'
@@ -933,7 +996,7 @@
   $effect(() => {
     const others = Object.entries(table.rulers)
     const mine = myRuler
-    const c = calib
+    const c = calib ?? box
     const color = table.me?.color ?? '#e6cf9c'
     void table.scene?.grid
     if (!app || !table.scene) return
@@ -963,7 +1026,7 @@
   }
 
   function handPiece(root: Container, selected: boolean) {
-    return drawPiece(ctx, root, { size: 1, name: 'Волшебная рука', color: '#265270', owner: null },
+    return drawPiece(ctx, root, { size: 1, name: 'Волшебная рука', color: '#265270', owner: null, disposition: 'friendly' },
       { selected, mine: false, turn: false, targeted: false },
       textures.portrait({ kind: 'art', article: 'spell/mage-hand' }))
   }
@@ -1118,11 +1181,21 @@
       preview.alpha = 0.7
       tplLayer.addChild(preview)
     }
+    /** Излучение: круг от края токена; токена не видно — шаблон не рисуется. */
+    const follow = (area: PlacedArea, color: number) => {
+      const token = table.tokens.find((x) => x.id === area.follow)
+      if (!token) return
+      const at = cellCenter(g0, token.col, token.row, token.size)
+      drawArea(ctx, tplLayer, g0, 'sphere', area.feet + (token.size * g0.feet) / 2, area.label, at, null, color)
+    }
     for (const o of others) {
       const c = parseInt(o.color.slice(1), 16) || 0xffb24a
-      drawArea(ctx, tplLayer, g0, o.area.shape, o.area.feet, o.area.label, { x: o.area.x, y: o.area.y }, { x: o.area.tx, y: o.area.ty }, c, o.area.more)
+      if (o.area.follow) follow(o.area, c)
+      else drawArea(ctx, tplLayer, g0, o.area.shape, o.area.feet, o.area.label, { x: o.area.x, y: o.area.y }, { x: o.area.tx, y: o.area.ty }, c, o.area.more)
     }
-    if (t && preview && table.placedArea) {
+    if (t && table.placedArea?.follow) {
+      follow(table.placedArea, 0xffb24a)
+    } else if (t && preview && table.placedArea) {
       const area = preview.area
       drawArea(ctx, tplLayer, g0, area.shape, area.feet, area.label, { x: area.x, y: area.y }, { x: area.tx, y: area.ty }, 0xffb24a, table.placedArea.more ?? area.more)
       const rings = new Graphics()
@@ -1147,6 +1220,7 @@
     | { kind: 'drag'; what: DragKind; id: string; dx: number; dy: number; moved: boolean }
     | { kind: 'ruler'; start: Cell }
     | { kind: 'calib' }
+    | { kind: 'box' }
     | { kind: 'fog' }
     | { kind: 'surface' }
     | { kind: 'sketch' }
@@ -1210,6 +1284,8 @@
     return true
   }
 
+  let lastTokenClick = { id: '', at: 0 }
+  let contextLost = false
   function onTokenDown(e: FederatedPointerEvent, id: string) {
     if (table.summonPick?.hand) return
     // Ставится шаблон области — щелчок достаётся ему (событие уйдёт сцене).
@@ -1251,8 +1327,23 @@
     if (removable(e, { kind: 'token', id })) return
     if (e.altKey || (tool !== 'select' && tool !== 'token')) return
     e.stopPropagation()
+    // Мастер: Shift-щелчок добавляет токен к выделению или убирает из него.
+    if (e.shiftKey && isMaster && !editing) {
+      const base = multi.length ? multi : selected?.kind === 'token' ? [selected.id] : []
+      multi = base.includes(id) ? base.filter((x) => x !== id) : [...base, id]
+      return
+    }
+    if (multi.length && !multi.includes(id)) multi = []
     selected = { kind: 'token', id }
     const t = table.tokens.find((x) => x.id === id)
+    const now = performance.now()
+    const double = lastTokenClick.id === id && now - lastTokenClick.at < 400
+    lastTokenClick = { id, at: now }
+    if (double && t && !editing) {
+      lastTokenClick = { id: '', at: 0 }
+      onOpenToken?.(t)
+      return
+    }
     const view = tokenViews.get(id)
     if (t && view && (editing ? table.canMove(t) : table.canWalk(t))) startTokenDrag(e, t, view)
   }
@@ -1362,13 +1453,15 @@
     if (tool === 'fog' && isMaster) {
       mode = { kind: 'fog' }
       fogCells = []
-      addFog(local)
+      brushLast = null
+      brush(local, addFog)
       return
     }
     if (tool === 'surface' && isMaster) {
       mode = { kind: 'surface' }
       surfaceCells = []
-      addSurface(local)
+      brushLast = null
+      brush(local, addSurface)
       return
     }
     if (tool === 'erase') {
@@ -1385,8 +1478,15 @@
         return
       }
     }
+    // Мастер: Shift + рамка — выделить несколько токенов.
+    if (tool === 'select' && isMaster && !editing && e.shiftKey && !e.altKey) {
+      mode = { kind: 'box' }
+      box = { a: local, b: local }
+      return
+    }
     if ((tool === 'select' || tool === 'target') && !e.altKey) {
       selected = null
+      multi = []
       startPan(e)
       return
     }
@@ -1449,10 +1549,12 @@
       }
     } else if (mode.kind === 'calib' && calib) {
       calib = { a: calib.a, b: world.toLocal(e.global) }
+    } else if (mode.kind === 'box' && box) {
+      box = { a: box.a, b: world.toLocal(e.global) }
     } else if (mode.kind === 'fog') {
-      addFog(world.toLocal(e.global))
+      brush(world.toLocal(e.global), addFog)
     } else if (mode.kind === 'surface') {
-      addSurface(world.toLocal(e.global))
+      brush(world.toLocal(e.global), addSurface)
     } else if (mode.kind === 'sketch' && sketch) {
       const p = world.toLocal(e.global)
       const pt: [number, number] = [Math.round(p.x), Math.round(p.y)]
@@ -1512,6 +1614,16 @@
       calib = null
       const rect = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) }
       if (rect.w > 4 && rect.h > 4) onCalibrate?.(rect)
+    } else if (mode.kind === 'box' && box) {
+      const { a, b } = box
+      box = null
+      const [x1, x2, y1, y2] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)]
+      const inside = table.tokens.filter((t) => {
+        const p = cellCenter(grid(), t.col, t.row, t.size)
+        return p.x >= x1 && p.x <= x2 && p.y >= y1 && p.y <= y2
+      }).map((t) => t.id)
+      multi = [...new Set([...multi, ...inside])]
+      if (multi.length === 1) selected = { kind: 'token', id: multi[0] }
     } else if (mode.kind === 'fog') {
       const cells = fogCells
       fogCells = []
@@ -1527,7 +1639,7 @@
         const shape = tool === 'drawRect' ? 'rect' : tool === 'drawEllipse' ? 'ellipse' : 'free'
         const [a, b] = [pts[0], pts.at(-1)!]
         if (shape === 'free' || Math.hypot(b[0] - a[0], b[1] - a[1]) > 4) {
-          onDraw?.({ shape, points: shape === 'free' ? pts : [a, b], width: sketchWidth(), text: '' })
+          onDraw?.({ shape, points: shape === 'free' ? pts : [a, b], width: sketchWidth(), text: '', color: drawColor || undefined })
         }
       }
     }

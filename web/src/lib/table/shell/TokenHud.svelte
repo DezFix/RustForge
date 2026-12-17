@@ -11,6 +11,7 @@
   import { TOKEN_STATES, hex } from '../conditions'
   import type { TableUi } from '../ui.svelte'
   import { summonOf } from '../../economy/data'
+  import { confirmAction } from '../../ui/ask.svelte'
 
   let {
     token,
@@ -95,6 +96,12 @@
     else send('heal', n - hp.current)
   }
 
+  /** Вывод из боя — с подтверждением; при возврате инициатива прежняя. */
+  async function toggleCombat() {
+    if (inCombat && !(await confirmAction(`Убрать «${token.name}» из инициативы? Если вернуть его в этот же бой, прежняя инициатива сохранится.`, 'Убрать'))) return
+    link.send({ type: inCombat ? 'leaveCombat' : 'joinCombat', token: token.id })
+  }
+
   let innerWidth = $state(window.innerWidth)
   const pct = $derived(hp && hp.max > 0 ? Math.round((100 * hp.current) / hp.max) : 0)
 </script>
@@ -162,8 +169,8 @@
       </div>
     {/if}
     {#if isMaster && fight}
-      <button class="hb" class:on={inCombat} data-tip={inCombat ? 'Вывести из боя' : 'В бой'} aria-label={inCombat ? 'Вывести из боя' : 'В бой'}
-        onclick={() => link.send({ type: inCombat ? 'leaveCombat' : 'joinCombat', token: token.id })}><Icon name="swords" /></button>
+      <button class="hb" class:on={inCombat} data-tip={inCombat ? 'Убрать из инициативы' : 'Добавить в инициативу'} aria-label={inCombat ? 'Убрать из инициативы' : 'Добавить в инициативу'}
+        onclick={toggleCombat}><Icon name="hourglass" /></button>
     {/if}
     {#if isMaster || mine}
       <div class="wrap">
@@ -218,23 +225,26 @@
 
 <style>
   .hud { position: fixed; z-index: 15; pointer-events: none; }
-  .colL, .colR { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
-  .colL { right: calc(100% + 10px); }
-  .colR { left: calc(100% + 10px); }
+  .colL, .colR { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 3px; pointer-events: auto; }
+  .hb :global(svg) { width: 16px; height: 16px; }
+  /* Колонки лежат на краю самого токена и почти не заходят на соседние клетки:
+     соседнего врага можно выбрать целью. */
+  .colL { right: calc(100% - 16px); }
+  .colR { left: calc(100% - 16px); }
   /* У края экрана колонки уходят на другую сторону токена. */
-  .flipL .colL { right: auto; left: calc(100% + 56px); }
-  .flipR .colR { left: auto; right: calc(100% + 10px); }
-  .flipR .colL { right: calc(100% + 56px); }
+  .flipL .colL { right: auto; left: calc(100% + 22px); }
+  .flipR .colR { left: auto; right: calc(100% + 22px); }
+  .flipR .colL { right: calc(100% - 16px); }
   .bar { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-  .bar.top { bottom: calc(100% + 6px); }
+  .bar.top { bottom: calc(100% - 8px); }
   /* Ниже боковых колонок кнопок (до четырёх по 36 px) и имени токена на карте. */
-  .bar.bot { top: max(calc(100% + 22px), calc(50% + 86px)); gap: 4px; z-index: 1; }
+  .bar.bot { top: max(calc(100% + 16px), calc(50% + 70px)); gap: 4px; z-index: 1; }
   .hp.sum { font-weight: 500; font-size: 13px; background: #000e; border-color: #80603c; }
-  .hp { width: 84px; text-align: center; background: #000c; border: 1px solid var(--line); border-radius: 4px; color: #fff; font: 600 14px var(--sans); padding: 3px; }
+  .hp { width: 76px; text-align: center; background: #000c; border: 1px solid var(--line); border-radius: 4px; color: #fff; font: 600 13px var(--sans); padding: 1px 3px; }
   .hp.ro { display: block; width: auto; min-width: 70px; white-space: nowrap; padding: 3px 8px; }
   .meter { display: block; width: 84px; height: 4px; background: #2a0f0b; border-radius: 2px; }
   .meter i { display: block; height: 100%; background: #c9473b; border-radius: 2px; }
-  .hb { width: 36px; height: 36px; display: grid; place-items: center; background: #000c; border: 1px solid var(--line); border-radius: 6px; color: var(--dim); position: relative; cursor: pointer; padding: 0; }
+  .hb { width: 28px; height: 28px; display: grid; place-items: center; background: #000c; border: 1px solid var(--line); border-radius: 6px; color: var(--dim); position: relative; cursor: pointer; padding: 0; }
   .hb:hover, .hb.on { color: #fff; border-color: var(--accent); }
   .hb[data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); white-space: nowrap; background: #000e; border: 1px solid var(--line); padding: 2px 7px; border-radius: 4px; color: var(--text); font-size: 12px; z-index: 3; }
   .wrap { position: relative; }

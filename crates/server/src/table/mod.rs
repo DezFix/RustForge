@@ -26,6 +26,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 mod travel;
+mod undo;
 mod uvtt;
 mod vision;
 #[cfg(test)]
@@ -94,6 +95,8 @@ struct Inner {
     shown: SceneContent,
     /// Активная сцена глазами героя, в которого вселился мастер, — как её получил мастер.
     shown_eyes: Option<SceneContent>,
+    /// Герой, чьими глазами мастер проверяет сцену («Как видит герой»).
+    peek: Option<String>,
     shown_sound: atmosphere::ShownSound,
     /// Бой в том виде, в каком его уже получили игроки.
     shown_combat: Option<rustforge_protocol::combat::CombatView>,
@@ -105,6 +108,8 @@ struct Inner {
     walking: HashMap<String, std::time::Instant>,
     /// Картинка, показанная всем поверх стола.
     shown_image: Option<String>,
+    /// Что можно отменить в бою, от старого к новому.
+    undo: Vec<undo::UndoPoint>,
     next_conn: ConnId,
     /// Параметры мира.
     settings: rustforge_protocol::settings::SettingValues,
@@ -281,12 +286,14 @@ impl Table {
             settings,
             shown,
             shown_eyes: None,
+            peek: None,
             shown_sound: HashMap::new(),
             shown_combat: None,
             shown_movement: Default::default(),
             shown_prompt: None,
             walking: Default::default(),
             shown_image: None,
+            undo: Vec::new(),
             next_conn: 0,
         };
         // Бой из сохранения до ресурсов хода: участникам без них — полный ход.
@@ -632,10 +639,21 @@ impl Table {
             &msg,
             ClientMsg::MoveToken { .. } | ClientMsg::PlaybackReport { .. }
         );
+        let point = self.undo_point(&msg);
+        let combat_switch = matches!(&msg, ClientMsg::StartCombat { .. } | ClientMsg::EndCombat);
         let result = match msg {
             ClientMsg::Macro { name, steps } => self.run_macro(actor, &name, steps),
+            ClientMsg::UndoCombat if is_master => self.undo_combat(),
+            ClientMsg::UndoCombat => Err("Это может только мастер.".into()),
             msg => self.perform(actor, msg),
         };
+        if combat_switch && result.is_ok() {
+            self.forget_undo();
+        } else if let Some(point) = point
+            && result.is_ok()
+        {
+            self.keep_undo(point);
+        }
         // Что бы ни изменилось — игроки получают ровно то, что теперь видят.
         if self.settle_prompt() || !quiet {
             self.sync_players();
@@ -714,6 +732,13 @@ impl Table {
             ClientMsg::XCard => self.x_card(),
             ClientMsg::Boundary { action } => self.boundary_act(actor, action),
             ClientMsg::ToggleDoor { id } => self.toggle_door(actor, &id),
+            ClientMsg::PeekEyes { hero } if is_master => {
+                let mut inner = self.lock();
+                inner.peek = hero;
+                self.sync_players_locked(&mut inner, None);
+                Ok(())
+            }
+            ClientMsg::PeekEyes { .. } => Err("Это может только мастер.".into()),
             ClientMsg::UseMechanism { id, token } => {
                 self.use_mechanism(actor, &id, token.as_deref())
             }

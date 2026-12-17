@@ -34,12 +34,15 @@
         list: visible.filter((a) => circle(a) === l),
       }))
     }
-    if (visible.length && visible.every((a) => ['action', 'bonus', 'reaction'].includes(a.cost ?? ''))) {
+    // Разделы по ресурсу хода: «Действие», «Бонусное действие», «Реакция», прочее.
+    const COSTS = ['action', 'bonus', 'reaction']
+    if (visible.some((a) => COSTS.includes(a.cost ?? ''))) {
       return [
         { id: 'action', label: 'Действие' },
         { id: 'bonus', label: 'Бонусное действие' },
         { id: 'reaction', label: 'Реакция' },
       ].map((g) => ({ ...g, list: visible.filter((a) => a.cost === g.id) }))
+        .concat([{ id: 'free', label: 'Без затрат хода', list: visible.filter((a) => !COSTS.includes(a.cost ?? '')) }])
     }
     return groups.length ? groups.map((g) => ({ ...g, list: acts.filter((a) => a.group === g.id) })) : [{ id: '', label: '', list: acts }]
   })

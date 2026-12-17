@@ -139,6 +139,12 @@ pub enum BattleAction {
     Disengage {
         token: String,
     },
+    /// Стандартное действие: `dodge`, `help`, `hide`, `ready`, `search`,
+    /// `study`, `influence`, `utilize`.
+    Standard {
+        token: String,
+        what: String,
+    },
 }
 
 /// Полёт снаряда или вспышка заклинания на сцене.
@@ -285,6 +291,17 @@ pub enum EconomyAction {
         token: String,
         hero: String,
         article: String,
+        /// Сколько штук (по умолчанию одну).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        quantity: Option<u16>,
+    },
+    /// Правила лавки (мастер): скупка за полцены, торговля издалека, хроника.
+    SetShopRules {
+        token: String,
+        buys_all: bool,
+        remote: bool,
+        announce: bool,
     },
     Sell {
         token: String,
@@ -368,6 +385,10 @@ pub enum InventoryAction {
         #[serde(default)]
         spell: Option<String>,
         charges: u16,
+    },
+    /// Распаковать набор снаряжения: его содержимое ложится в сумку отдельными предметами.
+    Unpack {
+        item: String,
     },
     /// Мастер вписывает заклинание в свиток.
     ScrollSpell {

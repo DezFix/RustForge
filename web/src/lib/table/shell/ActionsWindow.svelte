@@ -23,7 +23,7 @@
   type Tab = 'all' | 'attack' | 'spell' | 'item'
   const TABS: { id: Tab; label: string }[] = [
     { id: 'all', label: 'Всё' },
-    { id: 'attack', label: 'Атаки' },
+    { id: 'attack', label: 'Бой' },
     { id: 'spell', label: 'Заклинания' },
     { id: 'item', label: 'Предметы' },
   ]
@@ -31,7 +31,23 @@
   let query = $state('')
   let ready = $state(false)
 
-  const acts = $derived(play.acts(c.id))
+  const inFight = $derived(!!token && !!table.combat?.order.some((x) => x.token === token.id))
+  /** Спящий от «Сна» в 5 фт: только тогда есть смысл «Растолкать». */
+  const sleeperNear = $derived(!!token && table.tokens.some((o) => {
+    if (o.id === token.id) return false
+    const asleep = (o.effects ?? []).some((e) => (e.condition === 'unconscious' || e.condition === 'incapacitated') && e.source
+      && table.tokens.find((s) => s.id === e.source)?.concentration?.spell === 'Сон')
+    const gap = (a: number, as: number, b: number, bs: number) => Math.max(0, Math.max(a, b) - Math.min(a + as, b + bs))
+    return asleep && gap(token.col, token.size || 1, o.col, o.size || 1) <= 0 && gap(token.row, token.size || 1, o.row, o.size || 1) <= 0
+  }))
+  /** Что нельзя сделать из-за потраченного ресурса хода — гаснет сразу, с причиной. */
+  function gate<T extends { cost?: string | null; unavailable?: string | null }>(a: T): T {
+    if (a.unavailable || !inFight || !a.cost || a.cost === 'movement') return a
+    if (!myTurn) return a.cost === 'reaction' || table.me?.isMaster ? a : { ...a, unavailable: 'Сейчас не ваш ход' }
+    const r = table.combat?.resources.find((x) => x.id === a.cost)
+    return r && r.left <= 0 ? { ...a, unavailable: `Нет ресурса «${r.label}»: уже потрачен в этом ходу` } : a
+  }
+  const acts = $derived(play.acts(c.id).filter((a) => !a.id.startsWith('wake:') || sleeperNear).map(gate))
   const count = (t: Tab) => (t === 'all' ? acts.length : acts.filter((a) => a.group === t).length)
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase()
@@ -54,6 +70,7 @@
       <span class="left">Перемещение: <b>{movement.remaining}</b> из {movement.limit} фт</span>
     {:else}
       <span class="left dim">{table.inCombat ? 'Сейчас не ваш ход' : 'Вне боя'}</span>
+      {#if inFight && table.me?.isMaster}<span class="off" title="Мастер может действовать за существо не в его ход: в хронике будет пометка">вне хода</span>{/if}
     {/if}
     {#if myTurn && !readOnly}
       <button class="b sm ember" onclick={() => link.send({ type: 'nextTurn' })}>Конец хода</button>
@@ -106,6 +123,7 @@
   .acts { padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 6px; }
   .turn { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
   .turn .left { flex: 1; }
+  .off { font-size: 11px; color: #e7b36a; border: 1px solid #e7b36a66; border-radius: 3px; padding: 0 5px; }
   .tgt { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: #0004; font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
   .focus { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid #b49ae666; border-radius: 4px; background: #b49ae612; font-size: 12.5px; }
   .focus span { flex: 1; }

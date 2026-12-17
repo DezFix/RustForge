@@ -35,8 +35,9 @@ impl Ctx<'_> {
                 token,
                 hero,
                 article,
-            } => self.trade(actor, &token, &hero, &article, false),
-            Sell { token, hero, item } => self.trade(actor, &token, &hero, &item, true),
+                quantity,
+            } => self.trade(actor, &token, &hero, &article, false, quantity.unwrap_or(1)),
+            Sell { token, hero, item } => self.trade(actor, &token, &hero, &item, true, 1),
             OpenChest { chest } => self.open_chest(actor, &chest),
             Loot {
                 chest,
@@ -45,6 +46,17 @@ impl Ctx<'_> {
             } => self.loot(actor, &chest, &hero, &article),
             Craft { hero, recipe } => self.craft(actor, &hero, &recipe),
             _ if actor != MASTER_ID => Err("Это может только мастер.".into()),
+            SetShopRules {
+                token,
+                buys_all,
+                remote,
+                announce,
+            } => self.edit_shop(&token, |_, shop| {
+                shop.buys_all = buys_all;
+                shop.remote = remote;
+                shop.announce = announce;
+                Ok(())
+            }),
             SetShop { token, enabled } => {
                 let mut inner = self.lock();
                 let (si, ti) = inner.find_token(&token).ok_or("Такого токена нет.")?;
@@ -199,7 +211,18 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    fn trade(&self, actor: &str, id: &str, hero: &str, choice: &str, sell: bool) -> R {
+    fn trade(
+        &self,
+        actor: &str,
+        id: &str,
+        hero: &str,
+        choice: &str,
+        sell: bool,
+        quantity: u16,
+    ) -> R {
+        if !(1..=99).contains(&quantity) {
+            return Err("Покупать можно от 1 до 99 штук за раз.".into());
+        }
         let mut inner = self.lock();
         if !inner.dnd().economy_active {
             return Err(
@@ -213,15 +236,47 @@ impl Ctx<'_> {
         let (hi, mut hero) = inner.economy_hero(actor, hero)?;
         let mut token = inner.scenes[si].tokens[ti].clone();
         let mut shop = shop_of(&token).ok_or("Магазин недоступен.")?;
-        if sell {
+        // Торговать — только рядом с торговцем (как с сундуком), если мастер
+        // не разрешил торговлю издалека.
+        if actor != MASTER_ID && !shop.remote && !hero_near_token(&inner, si, &token, &hero.id) {
+            return Err(format!(
+                "Подойдите к «{}»: торговать можно только рядом с торговцем.",
+                token.name
+            ));
+        }
+        let (line, total) = if sell {
             let item = take(&mut hero.sheet.inventory, choice, 1)?;
             let article = article_id(&item).ok_or("Магазин не выкупает этот предмет.")?;
-            let offer = shop
-                .offers
-                .iter_mut()
-                .find(|o| o.stock.article == article)
-                .ok_or("Магазин не выкупает этот предмет.")?;
-            let payout = offer.payout.ok_or("Магазин не выкупает этот предмет.")?;
+            let name = item.name.clone();
+            let index = match shop.offers.iter().position(|o| o.stock.article == article) {
+                Some(i) => i,
+                None => {
+                    // По правилам торговец берёт любой предмет с ценой за половину.
+                    let price = article_price(&inner, &article, &item);
+                    if !shop.buys_all || price == 0 {
+                        return Err("Магазин не выкупает этот предмет.".into());
+                    }
+                    check_lines(shop.offers.len() + 1)?;
+                    shop.offers.push(Offer {
+                        stock: Stock {
+                            article: article.clone(),
+                            name: name.clone(),
+                            quantity: 0,
+                        },
+                        price: price.min(MAX_PRICE),
+                        payout: Some(price / 2),
+                        used: Vec::new(),
+                        unpriced: false,
+                    });
+                    shop.offers.len() - 1
+                }
+            };
+            let offer = &mut shop.offers[index];
+            let payout = match offer.payout {
+                Some(p) => p,
+                None if shop.buys_all && !offer.unpriced => offer.price / 2,
+                None => return Err("Магазин не выкупает этот предмет.".into()),
+            };
             if usize::from(offer.stock.quantity) + used_count(offer) >= usize::from(MAX_STOCK)
                 || offer.used.len() >= MAX_RESOLD
             {
@@ -229,6 +284,7 @@ impl Ctx<'_> {
             }
             change_coins(&mut hero.sheet.coins, i64::from(payout))?;
             offer.used.push(storable(item));
+            (format!("продаёт «{name}»"), i64::from(payout))
         } else {
             let offer = shop
                 .offers
@@ -238,22 +294,50 @@ impl Ctx<'_> {
             if offer.unpriced {
                 return Err("Мастер ещё не назначил цену этому товару.".into());
             }
-            change_coins(&mut hero.sheet.coins, -i64::from(offer.price))?;
-            if let Some(used) = offer.used.pop() {
-                add_to_bag(&mut hero.sheet.inventory, used)?;
-            } else {
-                let bag = &mut hero.sheet.inventory;
-                offer.stock.quantity = offer
-                    .stock
-                    .quantity
-                    .checked_sub(1)
-                    .ok_or("Товар закончился.")?;
-                inner.grant_article(MASTER_ID, choice, 1, bag)?;
+            let have = usize::from(offer.stock.quantity) + offer.used.len();
+            if usize::from(quantity) > have {
+                return Err(format!("У торговца осталось только {have} шт."));
             }
-        }
+            let total = i64::from(offer.price) * i64::from(quantity);
+            change_coins(&mut hero.sheet.coins, -total)?;
+            let name = offer.stock.name.clone();
+            for _ in 0..quantity {
+                if let Some(used) = offer.used.pop() {
+                    add_to_bag(&mut hero.sheet.inventory, used)?;
+                } else {
+                    let bag = &mut hero.sheet.inventory;
+                    offer.stock.quantity = offer
+                        .stock
+                        .quantity
+                        .checked_sub(1)
+                        .ok_or("Товар закончился.")?;
+                    inner.grant_article(MASTER_ID, choice, 1, bag)?;
+                }
+            }
+            let what = if quantity > 1 {
+                format!("покупает «{name}» ×{quantity}")
+            } else {
+                format!("покупает «{name}»")
+            };
+            (what, -total)
+        };
         hero.derived = derive(&hero.sheet);
+        let text = format!(
+            "{} {line} у «{}»: {}{}",
+            hero.name,
+            token.name,
+            if total < 0 { "−" } else { "+" },
+            coins_text(total.unsigned_abs()),
+        );
+        let audience = if shop.announce {
+            Audience::Public
+        } else {
+            Audience::Master
+        };
         set_shop(&mut token, Some(&shop));
-        self.save_shop(&mut inner, si, ti, token, Some((hi, hero)))
+        self.save_shop(&mut inner, si, ti, token, Some((hi, hero)))?;
+        drop(inner);
+        self.post(actor, audience, ChatBody::Text { text })
     }
 
     /// Предмет из сумки ложится мешком на клетку героя на текущей сцене.
@@ -766,6 +850,53 @@ impl EconomyWorld for World {
     }
 }
 
+/// Стоит ли токен героя рядом с торговцем (соседняя клетка, с учётом размера).
+fn hero_near_token(world: &World, scene: usize, trader: &Token, hero: &str) -> bool {
+    let Some(sd) = world.scenes.get(scene) else {
+        return false;
+    };
+    let grid = &sd.scene.grid;
+    let (tx, ty) =
+        rustforge_system_api::grid::cell_center(grid, trader.col, trader.row, trader.size);
+    sd.tokens.iter().any(|t| {
+        t.character.as_deref() == Some(hero) && {
+            let (x, y) = rustforge_system_api::grid::cell_center(grid, t.col, t.row, t.size);
+            let reach = grid.size as f32 * (f32::from(t.size + trader.size) / 2.0 + 0.6);
+            (x - tx).hypot(y - ty) <= reach
+        }
+    })
+}
+
+/// Цена предмета по правилам (SRD) или по статье мира, в медных монетах.
+fn article_price(world: &World, article: &str, item: &InventoryItem) -> u32 {
+    let srd = article.strip_prefix("item/").and_then(rules::item);
+    srd.map(|i| i.cost.clone())
+        .or_else(|| item.cost.clone())
+        .or_else(|| {
+            world
+                .item_from_article(MASTER_ID, article)
+                .ok()
+                .and_then(|i| i.cost)
+        })
+        .map_or(0, |c| crate::npc::copper(&c))
+}
+
+/// «1 зм 5 см» из медных монет.
+fn coins_text(copper: u64) -> String {
+    let (gp, sp, cp) = (copper / 100, copper / 10 % 10, copper % 10);
+    let mut parts = Vec::new();
+    if gp > 0 {
+        parts.push(format!("{gp} зм"));
+    }
+    if sp > 0 {
+        parts.push(format!("{sp} см"));
+    }
+    if cp > 0 || parts.is_empty() {
+        parts.push(format!("{cp} мм"));
+    }
+    parts.join(" ")
+}
+
 /// Есть ли рядом с объектом токен героя игрока (свой или конкретный).
 fn hero_token_near(
     world: &World,
@@ -932,11 +1063,18 @@ pub(crate) fn merchant_shop(world: &World, token: &mut Token) {
                     quantity: g.quantity.min(MAX_STOCK),
                 },
                 price: price.min(MAX_PRICE),
-                payout: None,
+                // По правилам торговец выкупает за половину цены.
+                payout: (price > 0).then_some(price.min(MAX_PRICE) / 2),
                 used: Vec::new(),
                 unpriced: price == 0,
             })
         })
         .collect();
-    set_shop(token, Some(&Shop { offers }));
+    set_shop(
+        token,
+        Some(&Shop {
+            offers,
+            ..Shop::default()
+        }),
+    );
 }

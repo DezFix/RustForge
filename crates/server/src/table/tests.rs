@@ -81,6 +81,7 @@ fn draft(name: &str, owner: Option<&str>, hidden: bool) -> TokenDraft {
         template: None,
         aura: None,
         facing: None,
+        disposition: None,
     }
 }
 
@@ -288,6 +289,7 @@ fn level_up_after_long_rest_is_a_house_rule() {
         feats: None,
         expertise: None,
         skills: None,
+        masteries: None,
     };
     let mut rx = t.subscribe();
     // По SRD 5.2.1 хватает опыта: правило выключено по умолчанию.
@@ -396,7 +398,13 @@ fn difficult_terrain_preview_matches_spent_movement() {
             kind: Some(rustforge_protocol::SurfaceKind::Slow),
         },
     );
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     let before = t.snapshot(&owner, None).movement.unwrap().remaining;
     let mut rx = t.subscribe();
     t.act(
@@ -627,7 +635,13 @@ fn dead_heroes_do_not_roll_initiative() {
         .find(|t| t.name == "Живой")
         .unwrap()
         .id;
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     let order = t.snapshot(MASTER_ID, None).combat.expect("combat").order;
     assert_eq!(order.len(), 1);
     assert_eq!(order[0].token, live);
@@ -1101,11 +1115,18 @@ fn progression_awards_xp_once_after_reopen_and_unlocks_level_for_owner() {
         feats: None,
         expertise: None,
         skills: None,
+        masteries: None,
     };
     let mut owner_events = t.subscribe();
     t.act(&player, level_up());
     assert!(denied(&seen(&mut owner_events, &player)));
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     t.act(
         MASTER_ID,
         ClientMsg::ChangeHp {
@@ -1256,8 +1277,11 @@ fn progression_rests_restore_class_resources_and_sync_linked_tokens() {
             },
         );
     }
-    t.act(&owner, rest(RestKind::Short, &["fighter"], 1));
+    // Отдых группы начинает мастер, игрок в нём только тратит кости хитов.
     t.act(&owner, rest(RestKind::Short, &["warlock"], 0));
+    assert!(denied(&seen(&mut events, &owner)));
+    t.act(MASTER_ID, rest(RestKind::Short, &["fighter", "warlock"], 0));
+    t.act(&owner, rest(RestKind::Short, &["fighter"], 1));
     let c = t.snapshot(&owner, None).characters.heroes();
     let fighter = c.iter().find(|x| x.id == "fighter").unwrap();
     assert_eq!(fighter.sheet.hp.dice_used, 1);
@@ -1509,7 +1533,13 @@ fn death_save_is_persistent_and_only_available_on_the_owners_turn() {
     let mut events = t.subscribe();
     t.act(&owner, save());
     assert!(denied(&seen(&mut events, &owner)));
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     assert!(
         t.snapshot(&owner, None)
             .combat
@@ -1650,6 +1680,7 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
         tx: 735.0,
         ty: 105.0,
         more: None,
+        follow: None,
     };
     let cast = |spell: &str| {
         t.act(
@@ -1711,7 +1742,13 @@ fn battle_area_resolves_immunity_concentration_and_timed_effects() {
     let before = hp("target");
     cast("fireball");
     assert_eq!(hp("target"), before, "без ячейки заклинание не сотворить");
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     cast("web");
     assert_eq!(used()[1], 1, "паутина тратит ячейку 2 круга");
     assert!(
@@ -2204,6 +2241,16 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
             enabled: true,
         }),
     );
+    // У героя нет токена рядом с торговцем: мастер разрешает торговать издалека.
+    t.act(
+        MASTER_ID,
+        intent(SetShopRules {
+            token: token.clone(),
+            buys_all: true,
+            remote: true,
+            announce: false,
+        }),
+    );
     let article = "magic/wand-of-fireballs".to_owned();
     let stock = |quantity, price| {
         intent(SetOffer {
@@ -2220,6 +2267,7 @@ fn economy_trade_and_loot_are_authoritative_and_survive_export() {
             token: token.clone(),
             hero: "buyer".into(),
             article: article.clone(),
+            quantity: None,
         })
     };
     let mut rx = t.subscribe();
@@ -2793,6 +2841,7 @@ fn token_follows_hero_owner_and_sheet_rolls_use_server_numbers() {
             feats: None,
             expertise: None,
             skills: None,
+            masteries: None,
         },
     );
     let before = t.snapshot(MASTER_ID, None).characters.hero(0).clone();
@@ -2827,6 +2876,7 @@ fn master_control_survives_resume_and_preserves_the_current_turn() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     let mut target = draft("Цель", None, false);
@@ -3477,6 +3527,7 @@ fn combat_movement_routes_around_walls_and_only_shares_budget_with_owner() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     t.act(
@@ -3699,6 +3750,7 @@ fn combat_movement_counts_hex_steps_and_persists_hero_speed_budget() {
             MASTER_ID,
             ClientMsg::StartCombat {
                 scene_id: scene.clone(),
+                group: false,
             },
         );
         assert_eq!(t.snapshot(&owner, None).movement.unwrap().remaining, 35);
@@ -3794,6 +3846,7 @@ fn combat_flow_hp_words_and_apply_damage() {
         &anya,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     assert!(denied(&seen(&mut rx, &anya)));
@@ -3802,6 +3855,7 @@ fn combat_flow_hp_words_and_apply_damage() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     let master = t.snapshot(MASTER_ID, None).combat.unwrap();
@@ -4178,6 +4232,7 @@ fn drawings_are_shared_and_erased_by_their_author() {
             points: vec![[10.0, 10.0], [40.0, 30.0]],
             width: 4.0,
             text: String::new(),
+            color: None,
         },
     };
     t.act(&anya, line("a1"));
@@ -4224,6 +4279,7 @@ fn drawings_are_shared_and_erased_by_their_author() {
                 points: vec![[1.0, 1.0]],
                 width: 2.0,
                 text: "здесь".into(),
+                color: None,
             },
         },
     );
@@ -4873,6 +4929,7 @@ fn turn_check_turn_resources_and_hp_only_from_master() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     let turn = || t.snapshot(MASTER_ID, None).combat.unwrap().turn;
@@ -5091,6 +5148,7 @@ fn hero_forms_keep_identity_cost_a_bonus_action_and_survive_reopening() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     let hero_token = t
@@ -5770,7 +5828,13 @@ fn player_attacks_from_hero_token_placed_before_claiming_the_hero() {
     assert!(!denied(&msgs), "атака отклонена: {msgs:?}");
 
     // В бою у героя одно действие за ход — и когда за него бьёт мастер.
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     let attack = || Dnd5eMsg::UseAction {
         hero: "hero".into(),
         action: weapon.clone(),
@@ -5877,4 +5941,98 @@ fn single_target_spells_damage_with_save_heal_and_never_miss() {
     t.act(&anya, cast("healing-word", &foe));
     assert!(!denied(&seen(&mut rx, &anya)));
     assert!(hp(&t) > wounded, "целебное слово лечит цель");
+}
+
+#[test]
+fn master_undoes_last_combat_action() {
+    let (t, _dir) = table();
+    let scene = active(&t);
+    let mut foe = draft("Гоблин", None, false);
+    foe.resources.insert(
+        "hp".into(),
+        rustforge_protocol::combat::TokenHp {
+            current: 10,
+            max: 10,
+            temp: 0,
+        },
+    );
+    create(&t, &scene, foe);
+    let id = t.snapshot(MASTER_ID, None).content.tokens[0].id.clone();
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
+    let hp = |t: &Table| t.snapshot(MASTER_ID, None).content.tokens[0].resources["hp"].current;
+    t.act(
+        MASTER_ID,
+        ClientMsg::ChangeHp {
+            id: id.clone(),
+            change: rustforge_protocol::combat::HpChange::Damage(4),
+        },
+    );
+    assert_eq!(hp(&t), 6);
+    let mut rx = t.subscribe();
+    t.act("someone", ClientMsg::UndoCombat);
+    assert_eq!(hp(&t), 6, "игрок не отменяет");
+    t.act(MASTER_ID, ClientMsg::UndoCombat);
+    assert_eq!(hp(&t), 10);
+    let msgs = seen(&mut rx, MASTER_ID);
+    assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Chat { entry }
+        if matches!(&entry.body, ChatBody::Text { text } if text.contains("отменил")))));
+    t.act(MASTER_ID, ClientMsg::UndoCombat);
+    assert_eq!(hp(&t), 10, "больше отменять нечего");
+}
+
+#[test]
+fn draft_hero_starts_at_chosen_level() {
+    let (t, _d) = table();
+    let anya = t.join("Аня", "", "x").unwrap().player.id;
+    new_hero(&t, &anya, "a", CharacterStart::Blank);
+    let hero = |t: &Table| {
+        t.snapshot(MASTER_ID, None)
+            .characters
+            .heroes()
+            .into_iter()
+            .find(|c| c.id == "a")
+            .unwrap()
+            .system
+    };
+    let mut sheet = hero(&t).sheet;
+    sheet.class = "fighter".into();
+    t.act(
+        &anya,
+        Dnd5eMsg::UpdateCharacter {
+            id: "a".into(),
+            sheet: Box::new(sheet),
+        },
+    );
+    t.act(
+        &anya,
+        Dnd5eMsg::SetStartLevel {
+            id: "a".into(),
+            level: 5,
+        },
+    );
+    let h = hero(&t);
+    assert!(h.draft);
+    assert_eq!(h.sheet.level, 5);
+    assert_eq!(h.sheet.hp_rolls, vec![6; 4], "среднее к10");
+    assert_eq!(h.sheet.xp, 6500);
+    assert!(
+        h.derived
+            .issues
+            .iter()
+            .any(|i| i.text.contains("черту 4 уровня"))
+    );
+    t.act(
+        &anya,
+        Dnd5eMsg::SetStartLevel {
+            id: "a".into(),
+            level: 1,
+        },
+    );
+    assert_eq!(hero(&t).sheet.level, 1);
 }

@@ -17,7 +17,7 @@ art: string,
  */
 group: string, 
 /**
- * Куда надевается: `armor`, `hand`, `shield`, `ring`, `cloak` или пусто.
+ * Куда надевается: `armor`, `hand`, `shield`, `ring`, `neck`, `cloak` или пусто.
  */
 slot: string, 
 /**
@@ -35,4 +35,8 @@ charges: string, usable: boolean, attuned: boolean, attunement: boolean,
 /**
  * Надетое в правой и левой руке (двуручное занимает обе).
  */
-main: boolean, off: boolean, };
+main: boolean, off: boolean, 
+/**
+ * Набор снаряжения: его можно распаковать на отдельные предметы.
+ */
+kit: boolean, };

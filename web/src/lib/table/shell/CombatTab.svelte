@@ -8,10 +8,15 @@
   import type { TableLink, TableState } from '../state.svelte'
   import type { Token } from '../../protocol/Token'
 
-  let { table, link, isMaster, onSelect }: { table: TableState; link: TableLink; isMaster: boolean; onSelect: (id: string) => void } = $props()
+  let { table, link, isMaster, onSelect, onView }: { table: TableState; link: TableLink; isMaster: boolean; onSelect: (id: string) => void; onView?: (sceneId: string) => void } = $props()
+  /** Одинаковые существа ходят на одной инициативе (правилами допустимо). */
+  let group = $state(localStorage.getItem('rustforge.groupInitiative') === 'on')
+  $effect(() => localStorage.setItem('rustforge.groupInitiative', group ? 'on' : 'off'))
 
   const c = $derived(table.combat)
   const here = $derived(!!c && c.sceneId === table.scene?.id)
+  /** Бой идёт на другой сцене (мастер смотрит не ту, где игроки). */
+  const elsewhere = $derived(c && !here ? table.library?.scenes.find((s) => s.id === c.sceneId)?.name ?? 'другой сцене' : null)
   const rows = $derived((c?.order ?? []).map((x) => ({ x, t: table.tokens.find((t) => t.id === x.token) })).filter((r) => !!r.t))
   const movement = $derived(table.turnMovement)
   const myTurn = $derived(table.tokens.some((t) => t.id === c?.turn && table.canMove(t)))
@@ -65,6 +70,9 @@
     {#if c.waiting && !table.prompt}<div class="mv">Решается реакция…</div>{/if}
     <div class="foot">
       {#if isMaster}
+        <button class="b ghost" disabled={!table.combatUndo || c.waiting}
+          title={table.combatUndo ? `Отменить: ${table.combatUndo}` : 'Отменять нечего'}
+          onclick={() => link.send({ type: 'undoCombat' })}><Icon name="undo" size={14} />Отменить</button>
         <button class="b primary" disabled={c.waiting} onclick={() => link.send({ type: 'nextTurn' })}>Следующий ход<Icon name="chevr" size={14} /></button>
       {:else if myTurn}
         <button class="b ember" onclick={() => link.send({ type: 'nextTurn' })}>Конец хода</button>
@@ -72,6 +80,13 @@
         <span class="dim">Ждём своего хода.</span>
       {/if}
     </div>
+  {:else if c && elsewhere}
+    <div class="away">
+      <Icon name="swords" size={16} />
+      <span>Идёт бой на сцене «{elsewhere}» · раунд {c.round}</span>
+      {#if onView}<button class="b sm" onclick={() => onView(c.sceneId)}>Перейти к бою</button>{/if}
+    </div>
+    <p class="empty dim">Новый бой можно начать после окончания этого.</p>
   {:else}
     <p class="empty">Боя нет.</p>
     {#if table.gameSystem?.id === 'dnd5e' && table.calendar && table.scene?.mapKind !== 'world'}
@@ -86,8 +101,9 @@
       {/if}
     {/if}
     {#if isMaster && table.scene && table.scene.mapKind !== 'world'}
-      <div class="foot">
-        <button class="b ember" onclick={() => table.scene && link.send({ type: 'startCombat', sceneId: table.scene.id })} title="В бой войдут все токены этой сцены; инициатива бросится сама">
+      <div class="foot col">
+        <label class="grp" title="Одинаковые существа («Гоблин-воин 1», «Гоблин-воин 2») ходят на одной инициативе"><input type="checkbox" bind:checked={group} /> общая инициатива одинаковым</label>
+        <button class="b ember" onclick={() => table.scene && link.send({ type: 'startCombat', sceneId: table.scene.id, group })} title="В бой войдут все токены этой сцены; инициатива бросится сама">
           <Icon name="swords" size={16} />Начать бой
         </button>
       </div>
@@ -111,6 +127,10 @@
   .mv { padding: 6px 8px; border-top: 1px solid var(--line); font-size: 12.5px; }
   .foot { display: flex; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); }
   .foot :global(.b) { flex: 1; }
+  .away { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 8px 0; padding: 8px; border: 1px solid var(--accent); border-radius: 4px; background: #ff640014; font-size: 12.5px; }
+  .away span { flex: 1; }
+  .foot.col { flex-direction: column; }
+  .grp { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
   .empty { color: var(--dim); text-align: center; margin: 24px 0 10px; }
   .dim { color: var(--dim); }
 </style>

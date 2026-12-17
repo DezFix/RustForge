@@ -85,6 +85,13 @@ pub enum Dnd5eMsg {
     RollLevelHp {
         id: String,
     },
+    /// Начальный уровень героя (1–20) в конструкторе: хиты за уровни —
+    /// среднее кости хитов, опыт — порог уровня; выбор того, что дают
+    /// уровни, делается на шагах конструктора.
+    SetStartLevel {
+        id: String,
+        level: u8,
+    },
     /// Повысить уровень; хиты — среднее или бросок кости хитов (брошенная
     /// заранее кость важнее).
     LevelUp {
@@ -116,6 +123,10 @@ pub enum Dnd5eMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         skills: Option<Vec<crate::srd::Skill>>,
+        /// Всё оружие «Оружейного мастерства» вместе с новым.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        masteries: Option<Vec<String>>,
     },
     /// Бросок с листа героя: формулу считает сервер.
     SheetRoll {
@@ -304,6 +315,7 @@ mod tests {
                 feats: None,
                 expertise: None,
                 skills: None,
+                masteries: None,
             }
         );
         assert_eq!(ClientMsg::from(msg), core);

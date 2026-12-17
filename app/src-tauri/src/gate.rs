@@ -138,17 +138,34 @@ pub fn qr_svg(text: String) -> Result<String, String> {
         .build())
 }
 
-/// IPv4-адреса ПК: сначала локальная сеть, затем виртуальные сети для игры
-/// (Radmin VPN, ZeroTier, Hamachi), служебные адаптеры (WSL, Hyper-V…) — в конце.
+/// Адрес адаптера, через который идёт выход в сеть (основной шлюз).
+/// UDP-сокет только выбирает маршрут: пакеты не отправляются.
+fn primary_ip() -> Option<std::net::Ipv4Addr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(v4) if !v4.is_unspecified() && !v4.is_loopback() => Some(v4),
+        _ => None,
+    }
+}
+
+/// IPv4-адреса ПК: сначала адаптер с выходом в сеть (через шлюз), затем
+/// сети для игры (Radmin VPN, ZeroTier, Hamachi), другие локальные, раздача
+/// интернета с этого ПК и служебные адаптеры (WSL, Hyper-V…) — в конце.
 fn interfaces() -> Vec<NetInterface> {
     let Ok(list) = local_ip_address::list_afinet_netifas() else {
         return Vec::new();
     };
+    let primary = primary_ip();
     let mut out: Vec<(u8, NetInterface)> = list
         .into_iter()
         .filter_map(|(name, ip)| match ip {
             IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_link_local() => {
-                let (rank, label) = classify(&name, v4.octets());
+                let (rank, label) = if Some(v4) == primary {
+                    (0, "Основная сеть (Wi‑Fi или кабель роутера)")
+                } else {
+                    classify(&name, v4.octets())
+                };
                 Some((
                     rank,
                     NetInterface {
@@ -173,18 +190,22 @@ fn classify(name: &str, octets: [u8; 4]) -> (u8, &'static str) {
         return (1, "Radmin VPN");
     }
     if n.contains("zerotier") {
-        return (1, "ZeroTier");
+        return (2, "ZeroTier");
     }
     if n.contains("hamachi") || octets[0] == 25 {
-        return (1, "Hamachi");
+        return (2, "Hamachi");
     }
     if n.contains("tailscale") || (octets[0] == 100 && (64..128).contains(&octets[1])) {
-        return (1, "Tailscale");
+        return (2, "Tailscale");
+    }
+    // 192.168.137.x — «Мобильный хот-спот» Windows: сеть, которую раздаёт сам ПК.
+    if octets[..3] == [192, 168, 137] || n.ends_with('*') || n.contains("* ") {
+        return (4, "Раздача интернета с этого ПК (точка доступа)");
     }
     if is_virtual(&n) {
-        return (2, "Служебный адаптер — игроки сюда не попадут");
+        return (5, "Служебный адаптер — игроки сюда не попадут");
     }
-    (0, "Локальная сеть")
+    (3, "Локальная сеть")
 }
 
 fn is_virtual(name: &str) -> bool {
@@ -232,7 +253,11 @@ mod tests {
             "ZeroTier"
         );
         assert_eq!(classify("Hamachi", [25, 9, 9, 9]).1, "Hamachi");
-        assert_eq!(classify("Wi-Fi", [192, 168, 1, 5]), (0, "Локальная сеть"));
-        assert_eq!(classify("vEthernet (WSL)", [172, 20, 0, 1]).0, 2);
+        assert_eq!(classify("Wi-Fi", [192, 168, 1, 5]), (3, "Локальная сеть"));
+        assert_eq!(classify("vEthernet (WSL)", [172, 20, 0, 1]).0, 5);
+        // Раздача Windows ниже обычной сети и Radmin VPN.
+        let hotspot = classify("Подключение по локальной сети* 2", [192, 168, 137, 1]);
+        assert!(hotspot.0 > classify("Radmin VPN", [26, 1, 2, 3]).0);
+        assert!(hotspot.0 > classify("Ethernet", [192, 168, 3, 20]).0);
     }
 }

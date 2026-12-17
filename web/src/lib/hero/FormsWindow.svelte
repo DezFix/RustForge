@@ -106,7 +106,7 @@
               <button class="b sm ghost" title="Убрать атаку" aria-label="Убрать атаку" onclick={() => patch(f.id, { attacks: f.attacks.filter((_, j) => j !== i) })}><Icon name="close" size={12} /></button>
             </div>
           {/each}
-          <button class="b sm" onclick={() => patch(f.id, { attacks: [...f.attacks, { name: 'Удар', toHit: 4, damage: '1d6+2', damageType: 'дробящий', note: '', ranged: false }] })}><Icon name="plus" size={13} />Атака</button>
+          <button class="b sm" onclick={() => patch(f.id, { attacks: [...f.attacks, { name: 'Удар', toHit: 4, damage: '1d6+2', damageType: 'дробящий', note: '', ranged: false, abilityMod: 0, masteryDc: 0 }] })}><Icon name="plus" size={13} />Атака</button>
           <label class="chk"><input type="checkbox" checked={f.keepWeapons} onchange={(e) => patch(f.id, { keepWeapons: (e.currentTarget as HTMLInputElement).checked })} />Оставить и оружие героя</label>
           <button class="b ember sm" onclick={() => save(forms.filter((x) => x.id !== f.id))}><Icon name="trash" size={13} />Удалить форму</button>
         </div>

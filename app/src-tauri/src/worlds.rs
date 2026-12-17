@@ -287,11 +287,18 @@ impl Worlds {
 
     fn info(&self, id: &str) -> Result<WorldInfo> {
         let dir = self.shelf().dir(id);
-        let modified = std::fs::metadata(dir.join(DB_FILE))
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        // Свежие записи SQLite лежат в журнале (`-wal`), а у нового мира
+        // время создания папки: берётся самое позднее, чтобы «Сначала
+        // недавние» ставили новый и только что открытый мир первым.
+        let wal = format!("{DB_FILE}-wal");
+        let modified = [dir.join(DB_FILE), dir.join(&wal), dir.clone()]
+            .iter()
+            .filter_map(|p| std::fs::metadata(p).ok())
+            .flat_map(|m| [m.modified().ok(), m.created().ok()])
+            .flatten()
+            .filter_map(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as i64)
+            .max()
             .unwrap_or(0);
         let (cur_id, cur) = self
             .current

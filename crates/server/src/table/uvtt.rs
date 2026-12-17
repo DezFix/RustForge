@@ -196,6 +196,7 @@ impl Table {
                     flame: false,
                     disabled: false,
                     hidden: false,
+                    name: None,
                 }
             })
             .collect();

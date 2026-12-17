@@ -478,6 +478,7 @@ fn aura_of_life_covers_allies_and_revives_them() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     super::automation_tests::give_turn(&t, "caster");

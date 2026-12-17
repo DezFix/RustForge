@@ -6,9 +6,9 @@
   const where = $derived(gate.url.replace(/^http:\/\//, ''))
 </script>
 
-<button class="gate-chip" class:open={gate.running} onclick={() => (gate.window = 'gate')} title="Врата для игроков">
+<button class="gate-chip" class:open={gate.running} onclick={() => (gate.window = 'gate')} title="Врата — вход для игроков по ссылке: открыть, закрыть, ссылка и QR-код">
   <span class="dot"></span>
-  {#if gate.running}Врата открыты{#if !compact && where} · {where}{/if} · игроков {gate.players.length}{:else}Врата закрыты{/if}
+  {#if gate.running}Врата открыты{#if !compact && where} · {where}{/if} · игроков {gate.players.length}{:else}Врата закрыты · впустить игроков{/if}
 </button>
 
 <style>

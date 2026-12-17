@@ -262,6 +262,21 @@ pub struct MonsterToken {
     pub initiative: i8,
     /// Атаки для карточки: клик — попадание и урон.
     pub attacks: Vec<MonsterAttack>,
+    /// Прочие умения с ценой в ходу (по словам системы): название, текст,
+    /// какой ресурс хода тратят.
+    #[serde(default)]
+    pub features: Vec<MonsterFeature>,
+}
+
+/// Умение существа для окна действий: «Ловкий побег» за бонусное действие.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MonsterFeature {
+    pub name: String,
+    pub text: String,
+    /// id ресурса хода системы, который тратит умение.
+    pub cost: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

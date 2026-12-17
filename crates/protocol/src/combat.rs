@@ -206,6 +206,11 @@ pub struct PlacedArea {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub more: Option<Vec<[f32; 2]>>,
+    /// Излучение (2024): токен, вокруг которого область; `feet` — от края
+    /// существа, область движется вместе с ним.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub follow: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

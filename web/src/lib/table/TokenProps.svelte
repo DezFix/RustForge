@@ -5,6 +5,7 @@
   import type { TableLink, TableState } from './state.svelte'
   import type { MasterActions } from './actions'
   import { CARRIED_LIGHTS } from './walls'
+  import { dispositionOf } from './board/tokens'
 
   let {
     token,
@@ -137,6 +138,12 @@
     <input type="color" value={aura.color} disabled={!aura.feet} aria-label="Цвет ауры" onchange={(e) => setAura({ color: (e.currentTarget as HTMLInputElement).value })} />
     <button class="b sm" class:on={aura.feet > 0 && aura.public} disabled={!aura.feet} onclick={() => setAura({ public: true })}>Видят все</button>
     <button class="b sm" class:on={aura.feet > 0 && !aura.public} disabled={!aura.feet} onclick={() => setAura({ public: false })}>Только мастер</button>
+  </div>
+  <span class="lab">Отношение к героям <small class="dim">(цвет обводки)</small></span>
+  <div class="aura">
+    {#each [['friendly', 'Свой'], ['neutral', 'Нейтральный'], ['hostile', 'Враг']] as const as [d, name] (d)}
+      <button class="b sm" class:on={dispositionOf(token) === d} aria-pressed={dispositionOf(token) === d} onclick={() => actions.updateToken(token, { disposition: d })}>{name}</button>
+    {/each}
   </div>
   <label class="look" title="Shift + колесо над выбранным токеном — поворот. На правила не влияет">
     <input type="checkbox" checked={token.facing !== undefined} onchange={(e) => actions.updateToken(token, { facing: (e.currentTarget as HTMLInputElement).checked ? 0 : undefined })} />

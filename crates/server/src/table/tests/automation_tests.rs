@@ -88,6 +88,7 @@ fn click(shape: AreaShape, col: i32, row: i32) -> PlacedArea {
         tx: x,
         ty: y,
         more: None,
+        follow: None,
     }
 }
 
@@ -185,6 +186,7 @@ fn command_is_obeyed_on_the_next_turn() {
             MASTER_ID,
             ClientMsg::StartCombat {
                 scene_id: scene.clone(),
+                group: false,
             },
         );
         give_turn(&t, "caster");
@@ -253,6 +255,7 @@ fn summoned_dragon_fights_without_manual_counting() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     give_turn(&t, "caster");
@@ -361,7 +364,13 @@ fn master_marks_cover_dodging_and_burning() {
             },
         );
     }
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     give_turn(&t, "caster");
     give_turn(&t, "foe");
     assert!((1..=4).contains(&hurt(&t, "foe")));

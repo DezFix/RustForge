@@ -1011,6 +1011,7 @@ mod tests {
             flying: false,
             aura: None,
             facing: None,
+            disposition: None,
             health: None,
             system: Default::default(),
             effects: Vec::new(),

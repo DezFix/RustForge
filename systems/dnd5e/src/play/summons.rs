@@ -187,6 +187,7 @@ impl Ctx<'_> {
                 template: None,
                 aura: None,
                 facing: None,
+                disposition: None,
             };
             let id = inner.fresh_id(None)?;
             let mut token = self.host.make_token(&inner, id, draft, &grid)?;

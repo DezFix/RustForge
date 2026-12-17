@@ -17,6 +17,7 @@ fn become_class(t: &Table, class: &str, level: u8) {
     s.feats.retain(|f| f.source == "species");
     (s.skills, s.expertise) = (Vec::new(), Vec::new());
     (s.cantrips, s.spells) = (Vec::new(), Vec::new());
+    s.masteries.clear();
     hero.derived = rustforge_dnd5e::hero::derive(&hero.sheet);
     w.characters[0] = hero.to_record().unwrap();
 }
@@ -36,6 +37,7 @@ fn level_up() -> Dnd5eMsg {
         feats: None,
         expertise: None,
         skills: None,
+        masteries: None,
     }
 }
 

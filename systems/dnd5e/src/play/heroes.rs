@@ -124,6 +124,7 @@ impl Ctx<'_> {
                 master_controlled,
             } => self.set_character_control(actor, &id, master_controlled),
             Dnd5eMsg::RollLevelHp { id } => self.roll_level_hp(actor, &id),
+            Dnd5eMsg::SetStartLevel { id, level } => self.set_start_level(actor, &id, level),
             Dnd5eMsg::LevelUp {
                 id,
                 roll_hp,
@@ -134,8 +135,18 @@ impl Ctx<'_> {
                 feats,
                 expertise,
                 skills,
+                masteries,
             } => self.level_up_character(
-                actor, &id, roll_hp, subclass, cantrips, spells, base, feats, expertise, skills,
+                actor,
+                &id,
+                roll_hp,
+                subclass,
+                cantrips,
+                spells,
+                base,
+                feats,
+                (expertise, skills),
+                masteries,
             ),
             Dnd5eMsg::SheetRoll { id, roll, audience } => {
                 self.sheet_roll(actor, &id, roll, audience)
@@ -563,6 +574,37 @@ impl Ctx<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn set_start_level(&self, actor: &str, id: &str, level: u8) -> R {
+        let mut inner = self.lock();
+        let i = inner.editable(actor, id)?;
+        let mut c = inner.hero(i);
+        if !c.draft {
+            return Err("Начальный уровень выбирается в конструкторе героя.".into());
+        }
+        let class = rules::class(&c.sheet.class).ok_or("Сначала выберите класс.")?;
+        let level = level.clamp(1, crate::hero::MAX_LEVEL);
+        let mut sheet = c.sheet.clone();
+        sheet.level = level;
+        sheet.hp_rolls = vec![average_hp(class.hit_die); usize::from(level - 1)];
+        sheet.level_hp = None;
+        sheet.level_ready = false;
+        sheet.xp = rules::srd()
+            .meta
+            .xp
+            .get(usize::from(level - 1))
+            .copied()
+            .unwrap_or(0);
+        // Выбор, которого уровень больше не даёт (подкласс, черты), отпадёт.
+        c.sheet = sanitize(sheet.clone(), &sheet);
+        c.derived = derive(&c.sheet);
+        inner.set_hero(i, c.clone());
+        inner.persist(|s| s.save_character(&c.id, &c));
+        drop(inner);
+        self.character_changed(&c);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn level_up_character(
         &self,
         actor: &str,
@@ -573,8 +615,11 @@ impl Ctx<'_> {
         spells: Option<Vec<String>>,
         base: Option<[u8; 6]>,
         feats: Option<Vec<crate::sheet::FeatPick>>,
-        expertise: Option<Vec<crate::srd::Skill>>,
-        skills: Option<Vec<crate::srd::Skill>>,
+        (expertise, skills): (
+            Option<Vec<crate::srd::Skill>>,
+            Option<Vec<crate::srd::Skill>>,
+        ),
+        masteries: Option<Vec<String>>,
     ) -> R {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
@@ -656,6 +701,9 @@ impl Ctx<'_> {
             }
             c.sheet.expertise = expertise;
         }
+        if let Some(masteries) = masteries {
+            c.sheet.masteries = masteries;
+        }
         // Выбор проверяется уже по новому уровню, но уровень и хиты остаются
         // теми, что выдал сервер.
         let verified = sanitize(c.sheet.clone(), &levelled);
@@ -664,6 +712,7 @@ impl Ctx<'_> {
             || verified.spells != c.sheet.spells
             || verified.expertise != c.sheet.expertise
             || verified.skills != c.sheet.skills
+            || verified.masteries != c.sheet.masteries
         {
             return Err("Проверьте выбор черты, заклинаний и навыков для нового уровня.".into());
         }

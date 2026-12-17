@@ -67,7 +67,13 @@ fn leaving_combat_on_own_turn_passes_it_to_the_next() {
         token.col = i as i32 * 2;
         put(&t, &scene, id, token);
     }
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     let order: Vec<String> = t
         .snapshot(MASTER_ID, None)
         .combat
@@ -106,6 +112,7 @@ fn scene_with_a_fight_is_not_deleted() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: "arena".into(),
+            group: false,
         },
     );
     let delete = || ClientMsg::DeleteScene {

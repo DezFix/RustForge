@@ -128,7 +128,18 @@
   /** Герой, в которого вселился мастер, и каким обзором он пользуется. */
   const possessed = $derived(isMaster ? table.characters.find((c) => c.masterControlled && c.owner) : undefined)
   let masterView = $state(false)
-  const eyesHero = $derived(possessed && !masterView && !editing && table.eyes?.scene.id === table.scene?.id ? possessed.id : null)
+  /** «Как видит герой»: мастер проверяет подготовку сцены глазами игрока. */
+  let peekHero = $state<string | null>(null)
+  const peekable = $derived(isMaster && table.isActiveScene
+    ? table.tokens.filter((t) => t.character && table.hero(t.character)?.owner).map((t) => table.hero(t.character)!).filter((h, i, all) => all.findIndex((x) => x.id === h.id) === i)
+    : [])
+  function peek(id: string | null) {
+    peekHero = id
+    link.send({ type: 'peekEyes', hero: id })
+  }
+  const eyesHero = $derived(!editing && table.eyes?.scene.id === table.scene?.id
+    ? (possessed && !masterView ? possessed.id : !possessed && peekHero ? peekHero : null)
+    : null)
   // svelte-ignore state_referenced_locally
   const boardTable = throughEyes(table, () => eyesHero)
   let possessedId: string | null | undefined
@@ -273,6 +284,12 @@
       ui.windows.closeKind('props')
       ui.windows.closeKind('economy')
     }
+  })
+  // Лавку или сундук убрали с карты (или выбрано другое) — окно торговли закрывается.
+  $effect(() => {
+    const open = ui.windows.has('economy')
+    const has = !!(shopOf(selToken) || chestOf(selObject))
+    if (open && !has) untrack(() => ui.windows.closeKind('economy'))
   })
   // Цели, ушедшие со сцены, — снять.
   $effect(() => {
@@ -449,6 +466,21 @@
 
   function pickArea(t: ToolDef) {
     if (!t.area) return
+    if (t.follow) {
+      // Излучение ставится сразу вокруг выбранного токена.
+      const sel = ui.selected?.kind === 'token' ? table.tokens.find((x) => x.id === ui.selected?.id) : undefined
+      if (!sel || !table.scene) {
+        table.flash('Излучение: сначала выберите токен на карте, потом эту кнопку.')
+        ui.setTool('circle')
+        return
+      }
+      const label = `Излучение ${ui.areaFeet} фт`
+      setTemplate({ shape: 'sphere', feet: ui.areaFeet }, label)
+      const area = { shape: 'sphere' as const, feet: ui.areaFeet, label, x: 0, y: 0, tx: 0, ty: 0, follow: sel.id }
+      table.placedArea = area
+      link.send({ type: 'areaTemplate', sceneId: table.scene.id, template: area })
+      return
+    }
     setTemplate({ shape: t.area, feet: ui.areaFeet }, `${t.title}, ${ui.areaFeet} фт`)
   }
 
@@ -481,6 +513,16 @@
     ui.windows.open(`actions:${hero ? hero.id : token.id}`, 'actions', title, hero ? { hero: hero.id } : { token: token.id }, { w: 430, h: 600 })
   }
 
+  /** Пересоздать доску (видеокарта сбросила картинку). */
+  let boardEpoch = $state(0)
+
+  /** Двойной щелчок по токену: лист героя или окно действий существа. */
+  function openToken(token: Token) {
+    const hero = table.character(token.character)
+    if (hero && (isMaster || hero.owner === table.me?.id)) return openSheet(hero.id)
+    if (isMaster || (token.owner && token.owner === table.me?.id)) openActions(token)
+  }
+
   function openTokenSettings(token: Token) {
     ui.windows.open(`token:${token.id}`, 'token', `Токен: ${token.name}`, { token: token.id }, { w: 330, h: 520 })
   }
@@ -499,6 +541,18 @@
     const title = table.wikiCatalog?.find((a) => a.id === id)?.title ?? 'Статья'
     // Ссылки внутри статьи листают то же окно, а не плодят новые.
     ui.windows.open('article', 'article', title, { id }, { w: 560, h: 620 })
+  }
+
+  /** Строка света в «Атмосфере» под курсором: источник выделяется на карте, потом выделение возвращается. */
+  let beforeHover: typeof ui.selected | undefined
+  function hoverLight(id: string | null) {
+    if (id) {
+      if (beforeHover === undefined) beforeHover = ui.selected
+      ui.selected = { kind: 'light', id }
+    } else if (beforeHover !== undefined) {
+      ui.selected = beforeHover
+      beforeHover = undefined
+    }
   }
 
   function openAtmosphere(tab: 'weather' | 'sound' | 'light') {
@@ -530,7 +584,28 @@
   }
 
   // ---------- действия на доске ----------
+  /** Несколько выделенных токенов (рамка с Shift, Shift-щелчок). */
+  let multi = $state<string[]>([])
+  const group = $derived(multi.map((id) => table.tokens.find((t) => t.id === id)).filter((t): t is Token => !!t))
+  function groupDo(kind: 'hide' | 'show' | 'join' | 'leave' | 'delete') {
+    if (!master) return
+    if (kind === 'delete' && !confirm(`Удалить выделенные токены (${group.length})?`)) return
+    for (const t of group) {
+      if (kind === 'hide' || kind === 'show') master.actions.updateToken(t, { hidden: kind === 'hide' })
+      else if (kind === 'join') link.send({ type: 'joinCombat', token: t.id })
+      else if (kind === 'leave') link.send({ type: 'leaveCombat', token: t.id })
+      else master.actions.deleteToken(t)
+    }
+    if (kind === 'delete') multi = []
+  }
   function moveToken(t: Token, to: Cell) {
+    // Мастер вне боя тащит группу: остальные сдвигаются на то же число клеток.
+    if (master && !table.inCombat && multi.length > 1 && multi.includes(t.id)) {
+      const dc = to.col - t.col
+      const dr = to.row - t.row
+      for (const g of group) master.actions.moveToken(g, g.col + dc, g.row + dr)
+      return
+    }
     if (master && editing) master.actions.updateToken(t, to)
     else if (table.inCombat) {
       if (table.turnMovement?.token === t.id) link.send({ type: 'moveToken', id: t.id, ...to })
@@ -783,7 +858,7 @@
     const t = textAt
     textAt = null
     if (!t || !t.text.trim() || !table.scene) return
-    link.send({ type: 'draw', sceneId: table.scene.id, id: null, drawing: { shape: 'text', points: [[Math.round(t.at.x), Math.round(t.at.y)]], width: 4, text: t.text } })
+    link.send({ type: 'draw', sceneId: table.scene.id, id: null, drawing: { shape: 'text', points: [[Math.round(t.at.x), Math.round(t.at.y)]], width: 4, text: t.text, color: ui.drawColor || undefined } })
   }
 
   // ---------- клавиши ----------
@@ -865,6 +940,11 @@
     if (e.key === '+' || e.key === '=') board?.zoomBy(1.25)
     if (e.key === '-' || e.key === '_') board?.zoomBy(0.8)
     if (e.key === 'Enter') board?.finishWalls()
+    if (e.key === 'Escape' && board?.wallsPending()) {
+      // Esc посреди стены: поставленные отрезки сохраняются, инструмент остаётся.
+      board.finishWalls()
+      return
+    }
     if (e.key === 'Escape') {
       board?.cancelWalls()
       board?.cancelTokenDrag()
@@ -894,6 +974,30 @@
   })
   const levelling = $derived(table.character(levelHero))
 
+  // Смена хода: выделение переходит на того, чей ход (если им можно управлять), иначе снимается.
+  // У мастера окно действий существа открывается само, окно прошлого существа закрывается.
+  let lastTurn: string | null = null
+  let autoWindow: string | null = null
+  $effect(() => {
+    const turn = table.turnToken
+    if (turn === lastTurn) return
+    lastTurn = turn
+    untrack(() => {
+      const t = turn ? table.tokens.find((x) => x.id === turn) : undefined
+      if (ui.selected?.kind === 'token' || !ui.selected) ui.selected = t && table.canMove(t) ? { kind: 'token', id: t.id } : null
+      if (!isMaster) return
+      if (autoWindow) ui.windows.close(autoWindow)
+      autoWindow = null
+      if (t && !t.character && !t.owner) {
+        const key = `actions:${t.id}`
+        if (!ui.windows.has(key)) {
+          openActions(t)
+          autoWindow = key
+        } else ui.windows.focus(key)
+      }
+    })
+  })
+
   const myTurn = $derived(table.tokens.some((t) => t.id === table.turnToken && table.canMove(t) && !isMaster))
   const heroForBar = $derived(table.character(heroId))
   $effect(() => {
@@ -912,6 +1016,7 @@
         <WorldBoard scene={table.scene} {table} {link} {editing} {isMaster} onEdit={() => setEditing(true)} onDone={() => setEditing(false)} />
       {/key}
     {:else if table.scene}
+      {#key boardEpoch}
       <Board
         bind:this={board}
         table={boardTable}
@@ -919,6 +1024,7 @@
         tool={pendingSound ? 'sound' : tool}
         {editing}
         bind:selected={ui.selected}
+        bind:multi
         targets={ui.targets}
         hudToken={hudToken?.id ?? null}
         onHudRect={(r) => (hudRect = r)}
@@ -948,7 +1054,13 @@
         onDraw={(drawing) => table.scene && link.send({ type: 'draw', sceneId: table.scene.id, id: null, drawing })}
         onEraseDrawing={(id) => link.send({ type: 'eraseDrawing', id })}
         onText={(at, screen) => (textAt = { at, screen, text: '' })}
+        focus={ui.layer}
+        onOpenToken={openToken}
+        onRestart={() => boardEpoch++}
+        drawColor={ui.drawColor}
+        drawWidth={ui.drawWidth}
       />
+      {/key}
       <BoardFx table={boardTable} view={() => board?.view() ?? null} />
     {/if}
     <DiceStage {table} view={() => (isWorld ? null : board?.view() ?? null)} side={ui.collapsed ? 46 : 320} />
@@ -956,6 +1068,19 @@
 
   <!-- Интерфейс поверх доски: пустые места пропускают щелчки к карте. -->
   <div class="hud-layer">
+    {#if isMaster && group.length > 1}
+      <div class="group-bar" role="toolbar" aria-label="Выделенные токены">
+        <b>Выделено: {group.length}</b>
+        <button class="b ghost" onclick={() => groupDo('show')}>Показать</button>
+        <button class="b ghost" onclick={() => groupDo('hide')}>Скрыть</button>
+        {#if table.combat}
+          <button class="b ghost" onclick={() => groupDo('join')}>В инициативу</button>
+          <button class="b ghost" onclick={() => groupDo('leave')}>Из инициативы</button>
+        {/if}
+        <button class="b ghost" onclick={() => groupDo('delete')}>Удалить</button>
+        <button class="b ghost" onclick={() => (multi = [])}>Снять выделение</button>
+      </div>
+    {/if}
     {#if !isMaster && !soundReady && table.soundMix.length}
       <button class="b primary sound-ask" data-sound-control onclick={() => sound?.enable()}><Icon name="sound" size={15} />Мастер включил музыку — включить звук</button>
     {/if}
@@ -970,24 +1095,45 @@
         <SceneControls {ui} {isMaster} onAction={layerAction} onArea={pickArea}>
           {#snippet extra()}
             {#if ui.layer === 'measure'}
-              <label class="opt" title="Размер шаблона, футы"><input type="number" min="5" max="500" step="5" bind:value={ui.areaFeet} aria-label="Размер шаблона, футы" />фт</label>
+              <label class="opt tall" data-tip="Размер шаблона в футах: радиус круга, длина конуса и линии, сторона куба"><input type="number" min="5" max="500" step="5" bind:value={ui.areaFeet} aria-label="Размер шаблона, футы" /><small>фт</small></label>
+            {:else if ui.layer === 'draw'}
+              <label class="opt color" data-tip="Цвет линии">
+                <input type="color" value={ui.drawColor || table.me?.color || '#ffffff'} aria-label="Цвет рисунка"
+                  oninput={(e) => { ui.drawColor = e.currentTarget.value; localStorage.setItem('rf.drawColor', ui.drawColor) }} />
+              </label>
+              {#if ui.drawColor}
+                <button class="opt sq" data-tip="Вернуть мой цвет игрока" aria-label="Вернуть мой цвет" onclick={() => { ui.drawColor = ''; localStorage.removeItem('rf.drawColor') }}><Icon name="undo" size={16} /></button>
+              {/if}
+              {#each [[0.05, 'Тонкая'], [0.1, 'Средняя'], [0.2, 'Толстая']] as const as [w, name] (w)}
+                <button class="opt sq" class:on={ui.drawWidth === w} data-tip="{name} линия" aria-label="{name} линия" aria-pressed={ui.drawWidth === w}
+                  onclick={() => { ui.drawWidth = w; localStorage.setItem('rf.drawWidth', String(w)) }}><span class="lw" style:height="{Math.round(w * 40)}px"></span></button>
+              {/each}
             {:else if ui.layer === 'fog'}
               {#each [1, 3, 5] as n (n)}
-                <button class="opt sq" class:on={ui.fogBrush.size === n} onclick={() => (ui.fogBrush = { ...ui.fogBrush, size: n })} title="Кисть {n} клет." aria-label="Кисть {n} клеток">{n}</button>
+                <button class="opt sq" class:on={ui.fogBrush.size === n} onclick={() => (ui.fogBrush = { ...ui.fogBrush, size: n })} data-tip="Кисть тумана: {n}×{n} клет." aria-label="Кисть {n} клеток">{n}</button>
               {/each}
               {#if master && table.scene}
                 {@const fogOn = table.scene.lighting.fog}
-                <button class="opt" class:on={fogOn} onclick={() => master.actions.setLighting({ fog: !fogOn })}
-                  title={fogOn ? 'Туман у игроков включён — выключить' : 'Туман у игроков выключен — включить'}>{fogOn ? 'туман вкл.' : 'туман выкл.'}</button>
+                <button class="opt sq" class:on={fogOn} onclick={() => master.actions.setLighting({ fog: !fogOn })}
+                  data-tip={fogOn ? 'Туман у игроков включён — выключить' : 'Туман у игроков выключен — включить'} aria-label={fogOn ? 'Туман включён' : 'Туман выключен'} aria-pressed={fogOn}><Icon name={fogOn ? 'fog' : 'eye'} size={18} /></button>
               {/if}
             {/if}
-            <button class="opt sq" onclick={() => board?.fitScene()} title="Показать всю сцену (Home)" aria-label="Показать всю сцену"><Icon name="fit" size={18} /></button>
+            <button class="opt sq" onclick={() => board?.fitScene()} data-tip="Развернуть: показать всю сцену (Home)" aria-label="Показать всю сцену"><Icon name="fit" size={18} /></button>
           {/snippet}
         </SceneControls>
       </div>
     {/if}
     <div class="nav-slot" class:world={isWorld} bind:clientHeight={navHeight}>
       <SceneNav {table} {link} onView={master ? (id) => master.view(id) : undefined} />
+      {#if isMaster && !possessed && !editing && peekable.length}
+        <label class="peek" title="Посмотреть сцену глазами героя: туман, свет и скрытое — как у игрока">
+          <Icon name="eye" size={14} />
+          <select class="f" value={peekHero ?? ''} onchange={(e) => peek((e.currentTarget as HTMLSelectElement).value || null)} aria-label="Как видит герой">
+            <option value="">Обзор мастера</option>
+            {#each peekable as h (h.id)}<option value={h.id}>Как видит {h.name}</option>{/each}
+          </select>
+        </label>
+      {/if}
       {#if isMaster && master && editing}
         <span class="saved">{master.history.savedAt ? 'сохранено' : 'сохраняется само'}
           <button class="opt sq" disabled={!master.history.canUndo} onclick={() => master.history.undo()} title="Отменить (Ctrl+Z)" aria-label="Отменить"><Icon name="undo" size={15} /></button>
@@ -1164,7 +1310,7 @@
       }}
       onSheet={openSheet} onArticle={openArticle} onHeroes={onPickHero ?? (() => (desk = { screen: 'list' }))} onParty={isMaster ? openParty : undefined} onNpc={isMaster ? () => (desk = { screen: 'npc', id: newId() }) : undefined} onRandomNpc={isMaster ? () => ui.windows.open('randomnpc', 'randomnpc', 'Случайный НПЦ', undefined, { w: 520, h: 560 }) : undefined} onEncounter={isMaster ? openEncounter : undefined} onWiki={() => (wikiOpen = true)}
       onScene={() => ui.windows.open('scene', 'scene', 'Настройки сцены', undefined, { w: 340, h: 640 })}
-      onTemplate={(id) => board && dropTemplate(id, board.center().cell)}
+      onTemplate={(id) => (desk = { screen: 'npc', id })}
       onSelectToken={(id) => (ui.selected = { kind: 'token', id })}
       onBoundaries={openBoundaries} onSettings={openSettings} onMedia={isMaster ? openMedia : undefined} onHelp={() => (helpOpen = true)}
       onRecipes={table.gameSystem?.id === 'dnd5e' ? () => ui.windows.open('recipes', 'recipes', 'Книга рецептов', undefined, { w: 420, h: 560 }) : undefined}>
@@ -1267,7 +1413,8 @@
           onChange={(patch, darkness) => master.actions.setAtmosphere(patch, darkness)}
           onLight={(light, patch) => master.actions.updateLight(light, patch)} onWall={(wall, patch) => master.actions.updateWall(wall, patch)}
           onAudio={(a) => sound?.audioAction(a)} onPlace={(track, r) => { pendingRadius = r; pendingSound = track }}
-          onPreview={(track) => { if (track) void sound?.enable(); preview = track }} previewId={preview?.id} />
+          onPreview={(track) => { if (track) void sound?.enable(); preview = track }} previewId={preview?.id}
+          calendar={table.calendar} onHoverLight={hoverLight} />
       {:else if win.kind === 'props' && master && isMaster}
         <div class="pad">
           {#if selToken}
@@ -1388,6 +1535,7 @@
 </div>
 
 <style>
+  .group-bar { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; padding: 6px 10px; background: var(--panel, #1d1914); border: 1px solid var(--brass, #8a6d3b); border-radius: 6px; pointer-events: auto; z-index: 5; }
   .sound-ask { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 40; pointer-events: auto; box-shadow: 0 4px 16px #000a; }
   .hidden { display: none; }
   .screen { height: 100%; position: relative; overflow: hidden; background: #0b0a09; }
@@ -1424,7 +1572,16 @@
   .saved .opt.sq { width: 26px; min-width: 26px; height: 24px; }
   .opt:hover, .opt.on { color: #fff; border-color: var(--accent); }
   .opt input { width: 34px; background: none; border: 0; color: var(--text); font: inherit; text-align: right; }
-  .tl :global(.col .opt) { width: 40px; height: 32px; }
+  .tl :global(.col .opt) { width: 40px; height: 32px; position: relative; }
+  .opt.color input { width: 26px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
+  .opt .lw { display: block; width: 18px; background: currentColor; border-radius: 2px; }
+  .tl :global(.col .opt.tall) { height: 44px; flex-direction: column; gap: 0; }
+  .tl :global(.col .opt.tall input) { width: 34px; text-align: center; }
+  .tl :global(.col .opt.tall small) { font-size: 10px; line-height: 1; }
+  .tl :global(.col .opt[data-tip]:hover::after) {
+    content: attr(data-tip); position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); white-space: nowrap;
+    background: #000e; border: 1px solid var(--line); padding: 3px 8px; border-radius: 4px; color: var(--text); font: 12px var(--sans); pointer-events: none; z-index: 5;
+  }
   .notice { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 6px 16px; background: #000d; border: 1px solid var(--brass); border-radius: 4px; color: var(--brass-hi); font-size: 14px; }
   .hint { position: absolute; left: calc(50% + 60px); top: 48px; transform: translateX(-50%); z-index: 18; padding: 5px 14px; background: #000d; border: 1px solid var(--accent); border-radius: 4px; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 520px); }
   /* Мастер вселился в героя: полоса на месте подсказок, они — строкой ниже. */
@@ -1432,6 +1589,8 @@
   .possess b { color: #ffb27a; font-weight: 600; }
   .possess small { color: var(--muted); }
   .seg { display: inline-flex; }
+  .peek { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--muted); pointer-events: auto; }
+  .peek select { height: 26px; font-size: 12px; width: auto; }
   .seg .b { border-radius: 4px 0 0 4px; }
   .seg .b + .b { border-radius: 0 4px 4px 0; margin-left: -1px; }
   .possessed .hint:not(.tpl), .possessed .notice { top: 94px; }

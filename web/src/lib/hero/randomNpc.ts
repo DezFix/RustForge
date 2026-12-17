@@ -127,9 +127,9 @@ export const TRADES: { id: Trade; title: string; name: Pair; wares: Wares }[] = 
   { id: 'bookseller', title: 'Книжник', name: ['книжник', 'книжница'], wares: [
     ...gear('book', 8), ...gear('parchment', 40), ...gear('spellbook', 2), ...gear('calligraphers-supplies scholars-pack diplomats-pack', 2), ...gear('pouch', 4), ...gear('arcane-focus', 1)] },
   { id: 'grocer', title: 'Бакалейщик', name: ['бакалейщик', 'бакалейщица'], wares: [
-    ...gear('explorers-pack', 4), ...gear('dungeoneers-pack burglars-pack', 2), ...gear('pouch', 10), ...gear('crowbar travelers-clothes healers-kit', 3), ...gear('gaming-set', 3), ...gear('artisans-tools quiver', 2), ...gear('arrows bolts', 4), ...gear('parchment', 10)] },
+    ...gear('explorers-pack', 4), ...gear('dungeoneers-pack burglars-pack', 2), ...gear('pouch', 10), ...gear('crowbar travelers-clothes healers-kit', 3), ...gear('dice-set playing-card-set', 3), ...gear('smiths-tools carpenters-tools quiver', 2), ...gear('arrows bolts', 4), ...gear('parchment', 10)] },
   { id: 'tailor', title: 'Портной', name: ['портной', 'портниха'], wares: [
-    ...gear('travelers-clothes', 8), ...gear('robe', 5), ...gear('pouch', 6), ...gear('padded-armor', 3), ...gear('leather-armor artisans-tools', 2), ...gear('entertainers-pack quiver', 1)] },
+    ...gear('travelers-clothes', 8), ...gear('robe', 5), ...gear('pouch', 6), ...gear('padded-armor', 3), ...gear('leather-armor leatherworkers-tools weavers-tools', 2), ...gear('entertainers-pack quiver', 1)] },
   { id: 'magic', title: 'Волшебные товары', name: ['торговец волшебными товарами', 'торговка волшебными товарами'], wares: [
     ...gear('arcane-focus component-pouch', 3), ...gear('spellbook', 2), ...magic('potions-of-healing spell-scroll', 3),
     ...magic('bag-of-holding cloak-of-protection goggles-of-night rope-of-climbing hat-of-disguise boots-of-elvenkind cloak-of-elvenkind wand-of-magic-missiles wand-of-secrets immovable-rod sending-stones pearl-of-power', 1)] },

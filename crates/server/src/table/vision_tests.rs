@@ -39,6 +39,7 @@ fn draft(name: &str, owner: Option<&str>, col: i32, row: i32) -> TokenDraft {
         template: None,
         aura: None,
         facing: None,
+        disposition: None,
     }
 }
 
@@ -232,6 +233,7 @@ fn atmosphere_hidden_and_disabled_lights_never_reveal_tiles_to_players() {
         flame: true,
         hidden,
         disabled,
+        name: None,
     };
     t.act(
         MASTER_ID,
@@ -481,6 +483,7 @@ fn walls_and_lights_never_reach_players() {
                 flame: false,
                 hidden: false,
                 disabled: false,
+                name: None,
             },
         },
     );
@@ -613,6 +616,7 @@ fn darkness_needs_light_or_darkvision() {
                 flame: true,
                 hidden: false,
                 disabled: false,
+                name: None,
             },
         },
     );
@@ -760,6 +764,7 @@ fn fogged_monsters_stay_out_of_initiative() {
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
+            group: false,
         },
     );
     let order = |viewer: &str| {

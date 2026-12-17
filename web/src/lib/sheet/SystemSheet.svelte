@@ -102,7 +102,7 @@
       {:else}
         <div class="portrait" style:width={`${size}px`} style:height={`${size}px`}>{(record.name || '?').slice(0, 1)}</div>
       {/if}
-      {#if layout.header.badge && r(layout.header.badge)}<span class="badge">{r(layout.header.badge)}</span>{/if}
+      {#if layout.header.badge && r(layout.header.badge)}<span class="badge" title={layout.header.badgeHint ? r(layout.header.badgeHint) : undefined}>{r(layout.header.badge)}</span>{/if}
     </div>
   {/snippet}
   {#snippet stats(list: SheetCell[])}

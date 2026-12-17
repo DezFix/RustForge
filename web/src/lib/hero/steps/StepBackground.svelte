@@ -5,6 +5,14 @@
 
   let { c, actions }: { c: Character; actions: HeroActions } = $props()
   const bg = $derived(findBackground(c.sheet.background))
+  /** Стандартные языки SRD 5.2.1 без Общего: герой выбирает два. */
+  const standard = srd.meta.languages.slice(1, 10)
+  const langs = $derived(c.sheet.languages ?? [])
+  function setLanguage(i: number, value: string) {
+    const next = [...langs]
+    next[i] = value
+    actions.edit(c, { languages: next.filter((l, k) => l && next.indexOf(l) === k) })
+  }
 
   function pick(id: string) {
     if (id === c.sheet.background) return
@@ -29,6 +37,16 @@
     <dt>Черта</dt><dd><b>{findFeat(bg.feat)?.name}.</b> {findFeat(bg.feat)?.summary}{bg.featList ? ` Список: ${srd.classes.find((k) => k.id === bg.featList)?.name.toLowerCase()}.` : ''}</dd>
     <dt>Навыки</dt><dd>{bg.skills.map(skillName).join(', ')}</dd>
     <dt>Инструменты</dt><dd>{bg.tool}</dd>
+    <dt>Языки</dt>
+    <dd class="langs">Общий
+      {#each [0, 1] as i (i)}
+        <select class="f" value={langs[i] ?? ''} aria-label="Язык {i + 1}" onchange={(e) => setLanguage(i, e.currentTarget.value)}>
+          <option value="">— язык на выбор —</option>
+          {#each standard as l (l)}<option value={l} disabled={langs.includes(l) && langs[i] !== l}>{l}</option>{/each}
+        </select>
+      {/each}
+      <small class="dim">По правилам герой знает Общий и ещё два стандартных языка.</small>
+    </dd>
     <dt>Снаряжение</dt>
     <dd>
       {#each bg.equipment as k (k.label)}
@@ -42,5 +60,8 @@
   .facts { margin: 22px 0 0; display: grid; grid-template-columns: 160px 1fr; gap: 8px 16px; font: 13.5px/1.5 var(--sans); }
   dt { color: var(--brass-hi); letter-spacing: .06em; }
   dd { margin: 0; }
+  .langs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .langs select { width: auto; }
+  .langs small { flex-basis: 100%; }
   dd b { font-weight: normal; color: var(--brass-hi); }
 </style>

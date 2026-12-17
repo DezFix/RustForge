@@ -6,6 +6,8 @@ interface Question {
   ok: string
   /** Сколько штук спросить: наибольшее число; нет — обычное «да / нет». */
   max?: number
+  /** Второй вариант согласия («Оставить бой»): ответ `amount = 2`. */
+  alt?: string
   answer: (yes: boolean, amount?: number) => void
 }
 
@@ -23,6 +25,22 @@ export function askAmount(text: string, max: number, ok = 'Передать'): P
       answer: (yes, amount = max) => {
         pending.question = null
         resolve(yes ? Math.max(1, Math.min(max, Math.trunc(amount) || 1)) : null)
+      },
+    }
+  })
+}
+
+/** Выбор из двух вариантов: 1 — `ok`, 2 — `alt`, `null` — отмена. */
+export function askChoice(text: string, ok: string, alt: string): Promise<1 | 2 | null> {
+  pending.question?.answer(false)
+  return new Promise((resolve) => {
+    pending.question = {
+      text,
+      ok,
+      alt,
+      answer: (yes, amount) => {
+        pending.question = null
+        resolve(yes ? (amount === 2 ? 2 : 1) : null)
       },
     }
   })

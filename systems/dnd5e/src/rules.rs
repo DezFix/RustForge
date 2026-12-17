@@ -61,6 +61,13 @@ pub fn feat(id: &str) -> Option<&'static Feat> {
 pub fn item(id: &str) -> Option<&'static Item> {
     srd().items.iter().find(|i| i.id == id)
 }
+pub fn items() -> impl Iterator<Item = &'static Item> {
+    srd().items.iter()
+}
+/// Виды общего предмета: «Лютня», «Флейта»… для «Музыкального инструмента».
+pub fn variants(generic: &str) -> impl Iterator<Item = &'static Item> + '_ {
+    items().filter(move |i| i.variant_of.as_deref() == Some(generic))
+}
 pub fn spell(id: &str) -> Option<&'static Spell> {
     srd()
         .spells

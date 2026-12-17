@@ -547,6 +547,10 @@ pub struct Item {
     /// Содержимое набора (для `pack`).
     #[serde(default)]
     pub contents: Vec<KitItem>,
+    /// Вид общего предмета: «Лютня» — вид «Музыкального инструмента».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub variant_of: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

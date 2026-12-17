@@ -26,6 +26,12 @@ export class HeroActions {
     this.link.send({ type: 'updateCharacter', id: c.id, sheet })
   }
 
+  /** Начальный уровень героя в конструкторе (1–20). */
+  startLevel(c: Character, level: number) {
+    if (c.masterControlled && !this.table.me?.isMaster) return
+    this.link.send({ type: 'setStartLevel', id: c.id, level })
+  }
+
   create(start: 'blank' | 'random'): string {
     const id = newId()
     this.link.send({ type: 'createCharacter', id, start: { kind: start } })

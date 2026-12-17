@@ -60,7 +60,13 @@ fn a_hero_needs_wings_and_the_climb_costs_movement() {
         (token(&t, "caster").elevation, token(&t, "caster").flying),
         (10, true)
     );
-    t.act(MASTER_ID, ClientMsg::StartCombat { scene_id: scene });
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
     give_turn(&t, "caster");
     let left = || {
         let w = t.lock();

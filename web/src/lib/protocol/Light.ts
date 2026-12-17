@@ -19,4 +19,8 @@ color: string,
 /**
  * Живой огонь (факел, свеча, костёр): свет мерцает.
  */
-flame: boolean, disabled: boolean, hidden: boolean, };
+flame: boolean, disabled: boolean, hidden: boolean, 
+/**
+ * Имя для мастера («Факел у входа»); пусто — «Свет N».
+ */
+name?: string, };

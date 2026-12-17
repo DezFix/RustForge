@@ -903,6 +903,50 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         targets: 0,
         per_circle: 0,
     });
+    // «Второе дыхание» воина: бонусное действие, лечит 1к10 + уровень.
+    if let Some(wind) = d.resources.iter().find(|r| r.id == "second-wind") {
+        out.push(HeroAction {
+            id: "second-wind:".into(),
+            group: ActionGroup::Attack,
+            name: wind.name.clone(),
+            detail: format!(
+                "+1к10 + {} хитов · осталось {}/{}",
+                s.level, wind.remaining, wind.max
+            ),
+            aim: ActionAim::None,
+            area: None,
+            ranged: false,
+            level: 0,
+            unavailable: (wind.remaining == 0)
+                .then(|| "«Второе дыхание» исчерпано: нужен отдых.".into()),
+            cost: BONUS.into(),
+            choices: Vec::new(),
+            verb: Some("Выполнить".into()),
+            variants: Vec::new(),
+            targets: 0,
+            per_circle: 0,
+        });
+    }
+    // Стандартные действия 2024.
+    for (id, name, detail) in crate::play::STANDARD {
+        out.push(HeroAction {
+            id: format!("std:{id}"),
+            group: ActionGroup::Attack,
+            name: name.into(),
+            detail: detail.into(),
+            aim: ActionAim::None,
+            area: None,
+            ranged: false,
+            level: 0,
+            unavailable: None,
+            cost: ACTION.into(),
+            choices: Vec::new(),
+            verb: Some("Выполнить".into()),
+            variants: Vec::new(),
+            targets: 0,
+            per_circle: 0,
+        });
+    }
     if let Some(wings) = d
         .resources
         .iter()
