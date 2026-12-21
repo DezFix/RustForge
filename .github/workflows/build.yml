@@ -43,9 +43,9 @@ jobs:
             run: cargo test --workspace --locked
           - name: Установщик
             key: app
-            run: |
-              cd web
-              npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+            # Из корня: tauri ищет app/src-tauri вниз от текущей папки.
+            run: >-
+              web/node_modules/.bin/tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
     steps:
       - uses: actions/checkout@v7
         with:
