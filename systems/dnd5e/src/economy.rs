@@ -70,6 +70,9 @@ pub struct Chest {
     pub locked: bool,
     pub opened: bool,
     pub loot: Vec<Stock>,
+    /// Только у игрока: сундук открыт, но его герой далеко и не видит, что внутри.
+    #[serde(default)]
+    pub unseen: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

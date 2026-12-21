@@ -77,9 +77,12 @@
       ;[base[i], base[j]] = [base[j], base[i]]
     } else {
       const v = Number(data.slice(5))
-      const j = base.indexOf(v)
-      // Значение уже стоит в другом гербе — меняем местами.
-      if (j >= 0 && j !== i) base[j] = base[i]
+      // Одинаковых значений может выпасть несколько: занят ли именно этот
+      // кубик, считаем по пулу. Свободных не осталось — меняем местами.
+      if (!options(i).includes(v)) {
+        const j = base.indexOf(v)
+        if (j >= 0) base[j] = base[i]
+      }
       base[i] = v
     }
     setBase(base)

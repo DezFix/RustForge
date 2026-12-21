@@ -803,6 +803,26 @@ impl GameSystem for RpcSystem {
         }
     }
 
+    fn object_up_close(
+        &self,
+        object: &SceneObject,
+        tokens: &[Token],
+        grid: &rustforge_protocol::Grid,
+    ) -> Option<SceneObject> {
+        if empty(&object.system) || tokens.is_empty() {
+            return None;
+        }
+        // Модуль старой версии такого вызова не знает — игрок видит то же, что все.
+        self.inner
+            .call_plain(RpcCall::ObjectUpClose {
+                object: Box::new(object.clone()),
+                tokens: tokens.to_vec(),
+                grid: grid.clone(),
+            })
+            .ok()
+            .flatten()
+    }
+
     fn check_token(&self, token: &Token) -> R {
         self.inner.call_plain::<Value>(RpcCall::CheckToken {
             token: Box::new(token.clone()),

@@ -147,6 +147,8 @@ export interface SheetAct {
   pick?: { count: number; perCircle: number; level: number }
   /** Варианты на выбор при сотворении («Ослеплённый» или «Оглохший»). */
   variants?: { id: string; name: string }[]
+  /** Помогает цели: ложится на себя и союзников, а не на отмеченного врага. */
+  helpful?: boolean
 }
 
 const VERBS: Record<string, string> = { attack: 'Атаковать', spell: 'Сотворить', item: 'Использовать' }
@@ -168,6 +170,7 @@ export function toAct(raw: Record<string, unknown>): SheetAct {
     ranged: !!raw.ranged,
     choices: Array.isArray(raw.choices) ? (raw.choices as { id: string; name: string }[]) : [],
     variants: Array.isArray(raw.variants) && raw.variants.length ? (raw.variants as { id: string; name: string }[]) : undefined,
+    helpful: !!raw.helpful,
     pick: raw.aim && Number(raw.targets ?? 0) > 0 ? { count: Number(raw.targets), perCircle: Number(raw.perCircle ?? 0), level: Number(raw.level ?? 0) } : undefined,
     verb: typeof raw.verb === 'string' ? raw.verb : raw.id === 'spell:misty-step' ? 'Переместиться' : aim === 'cell' ? 'Призвать' : aim === 'area' ? 'Наложить' : aim === 'token' && group !== 'spell' ? 'Атаковать' : VERBS[group] ?? 'Выполнить',
   }

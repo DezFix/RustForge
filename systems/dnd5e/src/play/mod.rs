@@ -16,7 +16,9 @@ mod traps;
 pub(crate) use battle::BattleChanges;
 pub(crate) use battle::STANDARD;
 pub(crate) use battle::flight::move_speed;
-pub(crate) use economy::{EconomyWorld, META_ECONOMY, merchant_shop, open_placed_merchants};
+pub(crate) use economy::{
+    EconomyWorld, META_ECONOMY, chest_up_close, merchant_shop, open_placed_merchants,
+};
 pub(crate) use heroes::HeroWorld;
 pub(crate) use inventory::InventoryWorld;
 pub(crate) use progress::{META_LEVEL_AFTER_REST, META_SPELL_OPPORTUNITY};

@@ -25,7 +25,7 @@
   const hp = $derived(token ? barValue(token) : null)
   const movement = $derived(table.movement && table.movement.token === token?.id ? table.movement : null)
   const myTurn = $derived(!!token && table.combat?.turn === token.id)
-  const target = $derived(play.ui.targets.map((id) => table.tokens.find((t) => t.id === id)).find((t) => t && t.id !== token?.id))
+  const target = $derived(play.target(token))
   const readOnly = $derived(!!hero?.masterControlled)
   // Запись героя изменилась — список действий от системы тоже мог измениться.
   $effect(() => {

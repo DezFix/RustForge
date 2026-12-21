@@ -13,6 +13,7 @@ mod locks;
 mod mastery;
 mod reaction;
 mod standard;
+pub(crate) use hand::hand_beside;
 pub(crate) use reaction::{Counter, Resume, provoked};
 pub(crate) use standard::STANDARD;
 mod recipe;

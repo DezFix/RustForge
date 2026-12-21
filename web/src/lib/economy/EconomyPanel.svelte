@@ -197,6 +197,8 @@
         <p class="dim"><Icon name="lock" size={16} /> Сундук заперт.</p>
       {:else if !chest.opened}
         <button class="b primary" disabled={!hero && !table.me?.isMaster} onclick={() => send({ kind: 'openChest', chest: id })}>Открыть сундук</button>
+      {:else if chest.unseen}
+        <p class="dim">Подойдите ближе, чтобы увидеть, что внутри.</p>
       {:else}
         {#each chest.loot as row (row.article)}
           <div class="sale grab" role="listitem" draggable="true" title="Перетащите на лист героя, чтобы взять"

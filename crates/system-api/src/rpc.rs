@@ -339,6 +339,12 @@ pub enum RpcCall {
     MaskObject {
         object: Box<SceneObject>,
     },
+    /// Объект глазами игрока, который стоит рядом.
+    ObjectUpClose {
+        object: Box<SceneObject>,
+        tokens: Vec<Token>,
+        grid: rustforge_protocol::Grid,
+    },
     CheckToken {
         token: Box<Token>,
     },

@@ -331,6 +331,7 @@ impl GameSystem for Dnd5e {
                 locked: false,
                 opened: false,
                 loot: Vec::new(),
+                unseen: false,
             }),
         );
         Some(data.0)
@@ -418,12 +419,20 @@ impl GameSystem for Dnd5e {
         if chest.hidden {
             return false;
         }
-        // Добычу видно, только когда сундук открыт.
-        if chest.locked || !chest.opened {
-            chest.loot.clear();
-            play::set_chest(object, Some(&chest));
-        }
+        // Добычу видит только тот, кто стоит у открытого сундука.
+        chest.unseen = chest.opened && !chest.locked;
+        chest.loot.clear();
+        play::set_chest(object, Some(&chest));
         true
+    }
+
+    fn object_up_close(
+        &self,
+        object: &SceneObject,
+        tokens: &[Token],
+        grid: &rustforge_protocol::Grid,
+    ) -> Option<SceneObject> {
+        play::chest_up_close(object, tokens, grid)
     }
 
     fn check_token(&self, token: &Token) -> R {

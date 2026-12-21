@@ -307,6 +307,28 @@ pub struct Mods {
     pub weapon_kind: String,
 }
 
+/// Рецепт только помогает цели: без спасброска и атаки, и каждый эффект —
+/// во благо.
+pub fn helps(r: &Recipe) -> bool {
+    let good = |e: &Effect| match e {
+        Effect::Heal { .. }
+        | Effect::TempHp { .. }
+        | Effect::Cure { .. }
+        | Effect::Light { .. }
+        | Effect::Revive { .. } => true,
+        Effect::Buff(m) => {
+            !m.attackers_advantage
+                && !m.disadvantage_attacks
+                && m.ac >= 0
+                && m.saves >= 0
+                && m.speed >= 0
+        }
+        Effect::Condition { id, .. } => matches!(id.as_str(), "invisible" | "see-invisibility"),
+        Effect::Damage { .. } | Effect::Summon { .. } | Effect::Teleport { .. } => false,
+    };
+    r.check == Check::None && !r.effects.is_empty() && r.effects.iter().all(good)
+}
+
 fn table() -> &'static BTreeMap<String, Recipe> {
     static T: OnceLock<BTreeMap<String, Recipe>> = OnceLock::new();
     T.get_or_init(|| {

@@ -112,3 +112,71 @@ fn macro_gives_no_extra_rights() {
     };
     assert!(reason(&t, &player, run(vec![attack.into()])).is_some());
 }
+
+/// Действие и бонусное действие одним макросом: оба срабатывают и оба
+/// тратят свой ресурс хода.
+#[test]
+fn macro_spends_the_action_and_the_bonus_action() {
+    let (t, _dir, scene, player) = mage(&["fire-bolt", "healing-word"]);
+    foe(&t, &scene, "wolf", 7, 5);
+    t.act(
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+        },
+    );
+    give_turn(&t, "caster");
+    let cast = |spell: &str, target: &str| {
+        ClientMsg::from(Dnd5eMsg::UseAction {
+            hero: "mage".into(),
+            action: format!("spell:{spell}"),
+            target: Some(target.into()),
+            placement: None,
+            cell: None,
+            choice: None,
+        })
+    };
+    let volley = || {
+        run(vec![
+            cast("fire-bolt", "wolf"),
+            cast("healing-word", "caster"),
+        ])
+    };
+    assert_eq!(reason(&t, &player, volley()), None);
+    let left = |id: &str| {
+        let w = t.lock();
+        let budget = w.combat.as_ref().unwrap().resources("caster").to_vec();
+        budget.iter().find(|r| r.id == id).unwrap().left
+    };
+    assert_eq!((left("action"), left("bonus")), (0, 0));
+}
+
+/// Удар по врагу и защита на себя одним макросом: «Щит веры» даёт +2 к КЗ
+/// самому герою, а не врагу, и список действий помечает его помогающим.
+#[test]
+fn macro_puts_the_buff_on_the_hero() {
+    let (t, _dir, scene, player) = mage(&["fire-bolt", "shield-of-faith"]);
+    foe(&t, &scene, "wolf", 7, 5);
+    let cast = |spell: &str, target: &str| {
+        ClientMsg::from(Dnd5eMsg::UseAction {
+            hero: "mage".into(),
+            action: format!("spell:{spell}"),
+            target: Some(target.into()),
+            placement: None,
+            cell: None,
+            choice: None,
+        })
+    };
+    let steps = vec![cast("shield-of-faith", "caster"), cast("fire-bolt", "wolf")];
+    assert_eq!(reason(&t, &player, run(steps)), None);
+    let under = |id: &str| {
+        let w = t.lock();
+        let token = w.active_scene().tokens.iter().find(|x| x.id == id).unwrap();
+        token
+            .effects
+            .iter()
+            .any(|e| e.condition == "shield-of-faith")
+    };
+    assert!(under("caster") && !under("wolf"));
+}

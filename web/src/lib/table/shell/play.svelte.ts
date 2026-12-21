@@ -9,6 +9,7 @@ import type { SheetRoll } from '../../protocol/dnd5e/SheetRoll'
 import type { HeroAction } from '../../protocol/dnd5e/HeroAction'
 import type { Token } from '../../protocol/Token'
 import type { TableLink, TableState } from '../state.svelte'
+import { dispositionOf } from '../board/tokens'
 import { runMacro, type MacroStep } from './macro'
 import type { TableUi } from '../ui.svelte'
 import type { Intent } from '../../intent'
@@ -66,13 +67,21 @@ export class Play {
       ?? this.table.tokens.find((t) => t.character === hero)
   }
 
-  /** Первая выбранная цель, кроме самого героя. */
+  /** Выбранные цели на этой сцене, по порядку отметки. */
+  #marked(): Token[] {
+    return this.ui.targets.flatMap((id) => this.table.tokens.find((t) => t.id === id) ?? [])
+  }
+
+  /** Цель удара: первая отмеченная, кроме самого героя; враг важнее союзника. */
   target(source: Token | undefined): Token | undefined {
-    for (const id of this.ui.targets) {
-      const t = this.table.tokens.find((x) => x.id === id)
-      if (t && t.id !== source?.id) return t
-    }
-    return undefined
+    const others = this.#marked().filter((t) => t.id !== source?.id)
+    return others.find((t) => dispositionOf(t) === 'hostile') ?? others[0]
+  }
+
+  /** Отмеченная цель действия. Лечение и защита не ложатся на врага,
+   *  отмеченного для удара: им подходит союзник или сам герой. */
+  #aimed(source: Token, a: SheetAct): Token | undefined {
+    return a.helpful ? this.#marked().find((t) => t.id === source.id || dispositionOf(t) !== 'hostile') : this.target(source)
   }
 
   /** Разметка листа персонажа от системы мира. */
@@ -161,7 +170,8 @@ export class Play {
     if (a.aim === 'none') return { msg: fill(template, { record, lang, vars: { actor, action: a.id, choice: a.slot } }) as Intent }
     const source = this.tokenOf(actor)
     if (!source) return { error: NO_TOKEN }
-    const target = this.target(source)
+    // В макросе помощь без отмеченного союзника получает сам герой.
+    const target = this.#aimed(source, a) ?? (a.helpful ? source : undefined)
     if (!target) return { error: 'Отметьте цель: значок прицела у токена или клавиша Y.' }
     return { msg: fill(template, { record, lang, vars: { actor, action: a.id, target: target.id, choice: a.slot } }) as Intent }
   }
@@ -246,7 +256,7 @@ export class Play {
         return
       }
     }
-    const target = this.target(source)
+    const target = this.#aimed(source, a)
     if (target) {
       this.link.send(fill(run, { record, lang, vars: { target: target.id } }) as Intent)
       return

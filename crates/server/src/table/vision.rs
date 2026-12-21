@@ -7,7 +7,7 @@
 //!
 //! Зрение у группы общее: игрок видит то, что видит любой токен игроков.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use rustforge_core::vision::{self as geo, Bounds, Pt, Seg};
@@ -392,6 +392,37 @@ impl Table {
                 ));
             }
         }
+        // Каждому игроку: то, что видно только вблизи.
+        let online: Vec<String> = inner
+            .players
+            .iter()
+            .filter(|p| p.conn.is_some())
+            .map(|p| p.stored.id.clone())
+            .collect();
+        inner.shown_close.retain(|id, _| online.contains(id));
+        for player in online {
+            let close = inner.close_objects(&player);
+            let old = inner
+                .shown_close
+                .insert(player.clone(), close.clone())
+                .unwrap_or_default();
+            for object in &inner.shown.objects {
+                // Общий вид объекта только что ушёл всем и затёр вид вблизи.
+                let resent = before.scene.id != scene_id || !before.objects.contains(object);
+                let view = match (close.get(&object.id), old.get(&object.id)) {
+                    (Some(now), was) if resent || was != Some(now) => now,
+                    (None, Some(_)) if !resent => object,
+                    _ => continue,
+                };
+                out.push(Outbound::to(
+                    Visibility::Only(vec![player.clone()]),
+                    ServerMsg::ObjectUpsert {
+                        scene_id: scene_id.clone(),
+                        object: view.clone(),
+                    },
+                ));
+            }
+        }
         inner.sync_movement(&mut out);
         inner.sync_sound(&mut out);
         for o in out {
@@ -422,6 +453,15 @@ impl Table {
         let bytes = render_fog_map(&path, &grid, &revealed)?;
         *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((name.to_owned(), bytes.clone()));
         Some(bytes)
+    }
+}
+
+/// Подменить объекты тем, как их видно вблизи.
+pub(super) fn look_closer(objects: &mut [SceneObject], mut close: HashMap<String, SceneObject>) {
+    for object in objects {
+        if let Some(near) = close.remove(&object.id) {
+            *object = near;
+        }
     }
 }
 
@@ -471,7 +511,40 @@ impl Inner {
     pub(super) fn possessed_view(&self) -> Option<SceneContent> {
         let sd = self.active_scene();
         let eye = self.possessed_token(sd)?;
-        Some(self.content_for(sd, false, Some(&eye)))
+        let mut content = self.content_for(sd, false, Some(&eye));
+        let tokens: Vec<Token> = sd.tokens.iter().filter(|t| t.id == eye).cloned().collect();
+        let close = self.seen_up_close(sd, &content.objects, &tokens);
+        look_closer(&mut content.objects, close);
+        Some(content)
+    }
+
+    /// Объекты активной сцены, в которых игрок вблизи видит больше остальных.
+    pub(super) fn close_objects(&self, player: &str) -> HashMap<String, SceneObject> {
+        let sd = self.active_scene();
+        let tokens: Vec<Token> = sd
+            .tokens
+            .iter()
+            .filter(|t| !t.hidden && self.controls_token(player, t))
+            .cloned()
+            .collect();
+        self.seen_up_close(sd, &self.shown.objects, &tokens)
+    }
+
+    fn seen_up_close(
+        &self,
+        sd: &SceneData,
+        shown: &[SceneObject],
+        tokens: &[Token],
+    ) -> HashMap<String, SceneObject> {
+        if tokens.is_empty() {
+            return HashMap::new();
+        }
+        sd.objects
+            .iter()
+            .filter(|o| shown.iter().any(|s| s.id == o.id))
+            .filter_map(|o| self.system.object_up_close(o, tokens, &sd.scene.grid))
+            .map(|o| (o.id.clone(), o))
+            .collect()
     }
 
     /// Содержимое сцены глазами мастера (всё) или игроков (что видно).

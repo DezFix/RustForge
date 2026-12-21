@@ -30,6 +30,15 @@ pub(super) fn within(grid: &Grid, a: geo::Pt, b: geo::Pt, feet: f32) -> bool {
     d * grid.feet.max(1) as f32 <= feet * grid.size as f32 + 0.01
 }
 
+/// Парит ли «Волшебная рука» заклинателя рядом с объектом.
+pub(crate) fn hand_beside(t: &Token, grid: &Grid, object: &SceneObject) -> bool {
+    t.effects.iter().any(|e| e.condition == HAND)
+        && t.system.get::<Hand>("mageHand").is_some_and(|hand| {
+            let at = (object.x + object.w / 2., object.y + object.h / 2.);
+            within(grid, cell_center(grid, hand.col, hand.row, 1), at, 5.)
+        })
+}
+
 pub(super) fn check_reach(t: &mut Token, grid: &Grid, path: &[[i32; 2]]) -> bool {
     let Some(hand) = t.system.get::<Hand>("mageHand") else {
         return false;
@@ -214,6 +223,7 @@ impl Ctx<'_> {
                         locked: false,
                         opened: true,
                         loot: vec![taken],
+                        unseen: false,
                     }),
                 );
                 hand.bag = Some(bag.id.clone());

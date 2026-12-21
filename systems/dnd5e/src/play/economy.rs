@@ -400,6 +400,7 @@ impl Ctx<'_> {
             locked: false,
             opened: true,
             loot: Vec::new(),
+            unseen: false,
         });
         match chest.loot.iter_mut().find(|s| s.article == article) {
             Some(stock) => stock.quantity = stock.quantity.saturating_add(taken.qty),
@@ -445,6 +446,7 @@ impl Ctx<'_> {
                 locked: false,
                 opened: false,
                 loot: Vec::new(),
+                unseen: false,
             }),
         );
         inner
@@ -908,22 +910,36 @@ fn hero_token_near(
     let Some(sd) = world.scenes.get(scene) else {
         return false;
     };
-    let (cx, cy) = rustforge_system_api::grid::cell_at(
-        &sd.scene.grid,
-        (object.x + object.w / 2.0, object.y + object.h / 2.0),
-    );
-    let target = rustforge_system_api::grid::cell_center(&sd.scene.grid, cx, cy, 1);
-    let reach = sd.scene.grid.size as f32 * 1.5;
     sd.tokens.iter().any(|t| {
         !t.hidden
-            && t.owner.as_deref() == Some(actor)
+            && world.controls_token(actor, t)
             && hero.is_none_or(|id| t.character.as_deref() == Some(id))
-            && {
-                let at =
-                    rustforge_system_api::grid::cell_center(&sd.scene.grid, t.col, t.row, t.size);
-                (at.0 - target.0).hypot(at.1 - target.1) <= reach
-            }
+            && beside(&sd.scene.grid, t, object)
     })
+}
+
+/// Стоит ли токен на соседней с объектом клетке.
+fn beside(grid: &rustforge_protocol::Grid, t: &Token, object: &SceneObject) -> bool {
+    use rustforge_system_api::grid::{cell_at, cell_center};
+    let middle = (object.x + object.w / 2.0, object.y + object.h / 2.0);
+    let (cx, cy) = cell_at(grid, middle);
+    let target = cell_center(grid, cx, cy, 1);
+    let at = cell_center(grid, t.col, t.row, t.size);
+    (at.0 - target.0).hypot(at.1 - target.1) <= grid.size as f32 * 1.5
+}
+
+/// Открытый сундук с содержимым — для того, чей токен (или «Волшебная рука»)
+/// рядом. Остальным содержимое не отправляется.
+pub(crate) fn chest_up_close(
+    object: &SceneObject,
+    tokens: &[Token],
+    grid: &rustforge_protocol::Grid,
+) -> Option<SceneObject> {
+    chest_of(object).filter(|c| c.opened && !c.locked && !c.hidden)?;
+    tokens
+        .iter()
+        .any(|t| beside(grid, t, object) || super::battle::hand_beside(t, grid, object))
+        .then(|| object.clone())
 }
 
 /// Имя мешка, который появляется, когда герой кладёт предмет на землю.

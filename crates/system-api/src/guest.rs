@@ -503,6 +503,14 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
             let seen = sys.mask_object(&mut object);
             to_json((seen, object))
         }
+        (
+            RpcCall::ObjectUpClose {
+                object,
+                tokens,
+                grid,
+            },
+            _,
+        ) => to_json(sys.object_up_close(&object, &tokens, &grid)),
         (RpcCall::CheckToken { token }, _) => sys.check_token(&token).map(|()| Value::Null),
         (RpcCall::Articles, _) => {
             let facets = sys.search_facets();

@@ -382,3 +382,140 @@ fn master_marks_cover_dodging_and_burning() {
         ["half-cover".to_owned(), "burning".to_owned()]
     );
 }
+
+/// Скелет — не зверь, и его статья игрокам закрыта. Призвавшему она нужна:
+/// из неё берутся атаки существа.
+#[test]
+fn player_attacks_with_a_summoned_skeleton() {
+    let (t, _dir, scene, player) = mage(&["animate-dead"]);
+    let other = t.join("Борис", "", "y").unwrap().player.id;
+    foe(&t, &scene, "foe", 8, 5);
+    let attacks = |who: &str| {
+        let mut rx = t.subscribe();
+        t.act(
+            who,
+            ClientMsg::WikiOpen {
+                id: "monster/skeleton".into(),
+            },
+        );
+        seen(&mut rx, who).into_iter().find_map(|m| match m {
+            ServerMsg::WikiArticle { article } => article.usage.token.map(|t| t.attacks),
+            _ => None,
+        })
+    };
+    assert!(attacks(&player).is_none());
+    let mut msg = cast("animate-dead", Some("skeleton"));
+    if let Dnd5eMsg::UseAction { cell, .. } = &mut msg {
+        *cell = Some([7, 5]);
+    }
+    allowed(&t, &player, msg);
+    let skeleton = t
+        .lock()
+        .active_scene()
+        .tokens
+        .iter()
+        .find(|t| t.stat.as_deref() == Some("skeleton"))
+        .unwrap()
+        .id
+        .clone();
+    let list = attacks(&player).expect("атаки своего скелета видны");
+    assert!(attacks(&other).is_none(), "чужому игроку статья закрыта");
+    let strike = list.iter().find(|a| a.bonus.is_some()).unwrap();
+    allowed(
+        &t,
+        &player,
+        Dnd5eMsg::Battle {
+            action: Box::new(BattleAction::Attack {
+                source: skeleton,
+                target: "foe".into(),
+                attack: AttackChoice::Monster(strike.name.clone()),
+            }),
+        },
+    );
+    assert!(
+        t.lock()
+            .chat
+            .iter()
+            .any(|e| matches!(e.body, ChatBody::Strike { .. }))
+    );
+}
+
+/// Содержимое открытого сундука уходит только тому, кто стоит рядом.
+#[test]
+fn open_chest_shows_its_loot_only_up_close() {
+    use rustforge_dnd5e::actions::EconomyAction;
+    use rustforge_dnd5e::economy::Chest;
+    let (t, _dir, scene, player) = mage(&[]);
+    let other = t.join("Борис", "", "y").unwrap().player.id;
+    let economy = |action| Dnd5eMsg::Economy {
+        action: Box::new(action),
+    };
+    for action in [
+        EconomyAction::CreateChest {
+            id: Some("box".into()),
+            scene: scene.clone(),
+            x: 6. * 70. + 35.,
+            y: 5. * 70. + 35.,
+        },
+        EconomyAction::SetLoot {
+            chest: "box".into(),
+            article: "item/halberd".into(),
+            quantity: 1,
+        },
+        EconomyAction::SetChest {
+            chest: "box".into(),
+            name: "Сундук".into(),
+            locked: false,
+            hidden: false,
+        },
+    ] {
+        allowed(&t, MASTER_ID, economy(action));
+    }
+    let chest = |o: &rustforge_protocol::SceneObject| o.system.get::<Chest>("chest").unwrap();
+    // Что пришло игроку последним и что он получит при входе — одно и то же.
+    let updated = |rx: &mut broadcast::Receiver<Arc<Outbound>>, who: &str| {
+        let last = seen(rx, who).into_iter().rev().find_map(|m| match m {
+            ServerMsg::ObjectUpsert { object, .. } => Some(chest(&object)),
+            _ => None,
+        });
+        let joined = chest(&t.snapshot(who, None).content.objects[0]);
+        if let Some(last) = last {
+            assert_eq!(last, joined);
+        }
+        (joined.loot.len(), joined.unseen)
+    };
+    let (mut near, mut far) = (t.subscribe(), t.subscribe());
+    let open = EconomyAction::OpenChest {
+        chest: "box".into(),
+    };
+    allowed(&t, &player, economy(open));
+    assert_eq!(updated(&mut near, &player), (1, false));
+    assert_eq!(updated(&mut far, &other), (0, true));
+    let walk = |col| {
+        allowed(
+            &t,
+            MASTER_ID,
+            ClientMsg::MoveToken {
+                id: "caster".into(),
+                col,
+                row: 5,
+            },
+        );
+    };
+    walk(2);
+    let left = seen(&mut near, &player);
+    assert!(
+        left.iter().any(|m| matches!(
+            m, ServerMsg::ObjectUpsert { object, .. } if chest(object).unseen
+        )),
+        "отошёл — содержимое убрано с экрана"
+    );
+    assert_eq!(updated(&mut near, &player), (0, true));
+    walk(5);
+    assert_eq!(updated(&mut near, &player), (1, false));
+    assert!(
+        seen(&mut far, &other)
+            .iter()
+            .all(|m| !matches!(m, ServerMsg::ObjectUpsert { .. }))
+    );
+}

@@ -247,6 +247,17 @@ pub trait GameSystem: Send + Sync {
     /// Объект глазами игрока: `false` — игрок его не видит (у D&D — тайный сундук).
     fn mask_object(&self, object: &mut SceneObject) -> bool;
 
+    /// Объект глазами игрока, чьи токены `tokens`, если вблизи он видит больше
+    /// остальных (у D&D — содержимое открытого сундука). `None` — как все.
+    fn object_up_close(
+        &self,
+        _object: &SceneObject,
+        _tokens: &[Token],
+        _grid: &rustforge_protocol::Grid,
+    ) -> Option<SceneObject> {
+        None
+    }
+
     /// Проверить данные системы на токене после правки мастером.
     fn check_token(&self, token: &Token) -> R;
 

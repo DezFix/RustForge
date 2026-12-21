@@ -49,7 +49,7 @@ impl Table {
                 Ok(())
             }
             ClientMsg::WikiOpen { id } => {
-                let article = self.visible_article(&id, is_master)?;
+                let article = self.visible_article(&id, actor)?;
                 self.send(Outbound::to(
                     to_me(),
                     ServerMsg::WikiArticle {
@@ -76,7 +76,7 @@ impl Table {
                 Ok(())
             }
             ClientMsg::WikiShow { id } => {
-                let article = for_players(self.visible_article(&id, true)?);
+                let article = for_players(self.visible_article(&id, MASTER_ID)?);
                 self.send(Outbound::to(
                     Visibility::Players,
                     ServerMsg::WikiShown {
@@ -89,12 +89,22 @@ impl Table {
         }
     }
 
-    fn visible_article(&self, id: &str, is_master: bool) -> Result<Article, String> {
-        let article = self
-            .lock()
+    fn visible_article(&self, id: &str, actor: &str) -> Result<Article, String> {
+        let is_master = actor == MASTER_ID;
+        let inner = self.lock();
+        // Существо игрока (призванное или отданное мастером): без статьи
+        // у игрока нет его атак, даже если бестиарий закрыт.
+        let own = |id: &str| {
+            id.strip_prefix("monster/").is_some_and(|stat| {
+                inner.active_scene().tokens.iter().any(|t| {
+                    !t.hidden && t.stat.as_deref() == Some(stat) && inner.controls_token(actor, t)
+                })
+            })
+        };
+        let article = inner
             .wiki
             .get(id)
-            .filter(|a| is_master || a.meta.player_visible())
+            .filter(|a| is_master || a.meta.player_visible() || own(id))
             .cloned()
             .ok_or_else(|| "Такой статьи нет.".to_owned())?;
         Ok(if is_master {
@@ -275,7 +285,7 @@ impl Table {
     /// Запись компендиума — в «Мой мир»: текст, сведения и источник переходят
     /// в статью мира, данные системы (предмет) — как есть, монстр даёт заготовку.
     fn wiki_import(&self, id: &str) -> R {
-        let article = self.visible_article(id, true)?;
+        let article = self.visible_article(id, MASTER_ID)?;
         if article.editable {
             return Err("Это уже статья мира.".into());
         }

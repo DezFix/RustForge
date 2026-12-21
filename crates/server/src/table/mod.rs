@@ -93,6 +93,8 @@ struct Inner {
     world: World,
     /// Активная сцена в том виде, в каком её уже получили игроки.
     shown: SceneContent,
+    /// Что вдобавок к `shown` видит вблизи каждый игрок: содержимое сундуков.
+    shown_close: HashMap<String, HashMap<String, rustforge_protocol::SceneObject>>,
     /// Активная сцена глазами героя, в которого вселился мастер, — как её получил мастер.
     shown_eyes: Option<SceneContent>,
     /// Герой, чьими глазами мастер проверяет сцену («Как видит герой»).
@@ -285,6 +287,7 @@ impl Table {
             world,
             settings,
             shown,
+            shown_close: HashMap::new(),
             shown_eyes: None,
             peek: None,
             shown_sound: HashMap::new(),
@@ -537,8 +540,15 @@ impl Table {
     /// Полное состояние глазами `viewer`: игроку — активная сцена,
     /// мастеру — `scene_id` (или активная, если такой нет).
     pub fn snapshot(&self, viewer: &str, scene_id: Option<&str>) -> TableView {
-        let inner = self.lock();
+        let mut inner = self.lock();
         let is_master = viewer == MASTER_ID;
+        let close = if is_master {
+            HashMap::new()
+        } else {
+            let close = inner.close_objects(viewer);
+            inner.shown_close.insert(viewer.to_owned(), close.clone());
+            close
+        };
         let me = if is_master {
             Me {
                 id: MASTER_ID.into(),
@@ -565,10 +575,12 @@ impl Table {
             .filter_map(|e| view_entry(e, viewer))
             .collect();
         let skip = chat.len().saturating_sub(CHAT_ON_JOIN);
+        let mut content = inner.content_for(sd, is_master, None);
+        vision::look_closer(&mut content.objects, close);
         TableView {
             paused: inner.paused,
             me,
-            content: inner.content_for(sd, is_master, None),
+            content,
             // Вселившийся мастер получает и всю сцену, и вид глазами героя:
             // обзор переключается у него на экране без запросов.
             eyes: is_master

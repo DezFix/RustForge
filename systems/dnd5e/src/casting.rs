@@ -135,6 +135,33 @@ pub fn heals(sp: &crate::srd::Spell) -> bool {
     )
 }
 
+/// Заклинание помогает цели: его кладут на себя и союзников, а не на врага,
+/// отмеченного для удара. «Охраняющая связь» требует другого существа —
+/// сама на заклинателя не ложится.
+pub fn helpful(sp: &crate::srd::Spell) -> bool {
+    if heals(sp)
+        || matches!(
+            sp.id.as_str(),
+            "power-word-heal"
+                | "spare-the-dying"
+                | "bless"
+                | "invisibility"
+                | "greater-invisibility"
+                | "longstrider"
+                | "heroism"
+                | "stoneskin"
+                | "protection-from-poison"
+                | "darkvision"
+                | "shield-of-faith"
+                | "haste"
+                | "barkskin"
+        )
+    {
+        return true;
+    }
+    sp.id != "warding-bond" && crate::magic::recipe(&sp.id).is_some_and(crate::magic::helps)
+}
+
 pub(crate) fn chosen_slot(
     s: &Sheet,
     d: &Derived,
@@ -808,6 +835,9 @@ pub struct HeroAction {
     pub targets: u8,
     #[serde(default)]
     pub per_circle: u8,
+    /// Помогает цели: ложится на себя и союзников, а не на отмеченного врага.
+    #[serde(default)]
+    pub helpful: bool,
 }
 
 /// Ресурсы хода D&D 5e.
@@ -866,6 +896,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             variants: Vec::new(),
             targets: 0,
             per_circle: 0,
+            helpful: false,
         });
     }
     out.push(HeroAction {
@@ -884,6 +915,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         variants: Vec::new(),
         targets: 0,
         per_circle: 0,
+        helpful: false,
     });
     let quick = matches!(s.class.as_str(), "rogue" | "monk") && s.level >= 2;
     out.push(HeroAction {
@@ -902,6 +934,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         variants: Vec::new(),
         targets: 0,
         per_circle: 0,
+        helpful: false,
     });
     // «Второе дыхание» воина: бонусное действие, лечит 1к10 + уровень.
     if let Some(wind) = d.resources.iter().find(|r| r.id == "second-wind") {
@@ -925,6 +958,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             variants: Vec::new(),
             targets: 0,
             per_circle: 0,
+            helpful: false,
         });
     }
     // Стандартные действия 2024.
@@ -945,6 +979,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             variants: Vec::new(),
             targets: 0,
             per_circle: 0,
+            helpful: false,
         });
     }
     if let Some(wings) = d
@@ -974,6 +1009,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             variants: Vec::new(),
             targets: 0,
             per_circle: 0,
+            helpful: false,
         });
     }
     out.push(HeroAction {
@@ -992,6 +1028,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         variants: Vec::new(),
         targets: 0,
         per_circle: 0,
+        helpful: false,
     });
     if let Some(channel) = (s.class == "cleric")
         .then(|| d.resources.iter().find(|r| r.id == "channel-divinity"))
@@ -1018,6 +1055,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             variants: Vec::new(),
             targets: 0,
             per_circle: 0,
+            helpful: false,
         });
     }
     let mut spells: Vec<_> = known_spells(s)
@@ -1133,6 +1171,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             per_circle: crate::magic::recipe(&sp.id)
                 .filter(|_| area.is_none() && summon.is_none())
                 .map_or(0, |r| r.per_circle),
+            helpful: helpful(sp),
         });
     }
     for it in &s.inventory {
@@ -1182,6 +1221,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             variants: Vec::new(),
             targets: 0,
             per_circle: 0,
+            helpful: false,
         });
     }
     out
@@ -1196,6 +1236,39 @@ mod cost_tests {
         assert!(super::area_rule("vitriolic-sphere").unwrap().half);
         assert!(!super::area_rule("acid-splash").unwrap().half);
         assert!(!super::half_on_save("disintegrate"));
+    }
+
+    #[test]
+    fn helpful_spells_are_told_from_harmful_ones() {
+        let helps = |id: &str| helpful(rules::spell(id).unwrap());
+        for id in [
+            "cure-wounds",
+            "healing-word",
+            "shield-of-faith",
+            "haste",
+            "heroism",
+            "invisibility",
+            "mage-armor",
+            "death-ward",
+            "lesser-restoration",
+            "resistance",
+        ] {
+            assert!(helps(id), "{id}");
+        }
+        for id in [
+            "fire-bolt",
+            "magic-missile",
+            "hold-person",
+            "bane",
+            "hex",
+            "hunters-mark",
+            "faerie-fire",
+            "maze",
+            "power-word-kill",
+            "warding-bond",
+        ] {
+            assert!(!helps(id), "{id}");
+        }
     }
 
     use super::*;
