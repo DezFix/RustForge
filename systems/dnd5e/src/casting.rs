@@ -884,7 +884,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             id: format!("weapon:{i}"),
             group: ActionGroup::Attack,
             name: a.name.clone(),
-            detail: format!("{:+} · {} {}", a.to_hit, a.damage, a.damage_type),
+            detail: format!("{:+} · {}", a.to_hit, a.damage_line()),
             aim: ActionAim::Token,
             area: None,
             ranged: a.ranged,

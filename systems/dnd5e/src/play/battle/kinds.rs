@@ -107,6 +107,11 @@ pub(super) fn warded_from(w: &World, from: &Token, to: &Token, condition: &str) 
     buffs(to).any(|m| m.against.contains(&kind) && m.immune.iter().any(|c| c == condition))
 }
 
+/// Иммунитет существа бестиария к состоянию.
+pub(super) fn immune(t: &Token, condition: &str) -> bool {
+    monster(t).is_some_and(|m| crate::abilities::immune_to(m, condition))
+}
+
 /// Мгновенная смерть.
 pub(super) fn slay(w: &World, edits: &mut Changes, pos: (usize, usize)) {
     edits.break_concentration(w, pos);
@@ -301,7 +306,6 @@ pub(super) fn arm_after(
     };
     let foe = creature_type(w, t);
     let left = edits.token(w, pos).hp().map_or(0, |hp| hp.current);
-    let round = w.combat.as_ref().map_or(1, |c| c.round);
     let weak = (1..=25).contains(&left);
     let text = match arm.id {
         "mace-of-disruption" if weak && matches!(foe, Some(Fiend | Undead)) => {
@@ -310,9 +314,9 @@ pub(super) fn arm_after(
                 edits.token(w, pos).effects.push(TimedEffect {
                     condition: "frightened".into(),
                     source: Some(caster.id.clone()),
-                    until_round: round.saturating_add(2),
+                    until_round: terms::next_turn_round(w, &caster.id),
                     drops_temp_hp: false,
-                    spell: Some("mace-of-disruption".into()),
+                    spell: Some(terms::SOURCE_END.into()),
                     circle: 0,
                 });
             } else {

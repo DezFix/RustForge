@@ -1,6 +1,9 @@
 //! Исполнитель рецептов конструктора магии ([`crate::magic`]) для одной цели.
 //! Выбор целей, дальность, ячейка и концентрация — общие с групповыми
 //! заклинаниями (`spell_targets`).
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use super::*;
 use crate::magic::{Check, Effect, Recipe};
 
@@ -23,6 +26,9 @@ pub(super) struct Cast<'a> {
     /// Действует аура по своему поводу (вход, начало, конец хода), а не
     /// само сотворение.
     pub aura: bool,
+    /// Урон, уже брошенный за это сотворение (по номеру эффекта): один бросок
+    /// на всех, кого заклинание задело разом (SRD 5.2.1).
+    pub rolls: &'a RefCell<HashMap<usize, u16>>,
 }
 
 fn hits(n: u16) -> &'static str {
@@ -56,6 +62,7 @@ pub(super) fn apply(
             _ => "не действует".into(),
         });
     }
+    let mut critical = false;
     let passed = match c.recipe.check {
         Check::None => false,
         Check::Save { ability, half: _ } => {
@@ -82,13 +89,22 @@ pub(super) fn apply(
                 .and_then(|h| h.derived.spellcasting.clone())
                 .ok_or("Нет бонуса атаки заклинанием.")?;
             let ac = w.armor(target);
-            let d20 = Formula::parse("1d20")?.roll(&mut w.rng).total;
-            let total = d20 + i32::from(stats.attack);
-            let hit = d20 == 20 || (d20 != 1 && total >= ac);
+            let near = within(&w.scenes[pos.0].scene.grid, c.caster, target, 5);
+            let pressed = c.spell.range != "Касание" && crowded(w, pos.0, c.caster);
+            let kind = kinds::creature_type(w, c.caster);
+            let (adv, dis) = attack_edges(c.caster, kind, target, near, pressed);
+            let dis = dis || has(target, "blur");
+            let bonus = i32::from(stats.attack) - exhaustion(c.caster);
+            let roll = roll_d20(w, bonus, adv, dis, c.caster)?;
+            mastery::spend_marks(w, edits, c.caster, target);
+            let (natural, total) = (kept(&roll), roll.total);
+            let hit = natural == 20 || (natural != 1 && total >= ac);
+            critical =
+                natural == 20 || (hit && near && has_any(target, &["paralyzed", "unconscious"]));
             parts.push(format!(
-                "атака {d20}{:+} = {total} против КЗ {ac} · {}",
-                stats.attack,
-                if d20 == 20 {
+                "атака{} {total} против КЗ {ac} · {}",
+                edge_note(adv, dis),
+                if critical {
                     "критическое попадание"
                 } else if hit {
                     "попадание"
@@ -134,7 +150,7 @@ pub(super) fn apply(
         spell: Some(c.spell.id.clone()),
         circle: c.circle,
     };
-    for e in &c.recipe.effects {
+    for (at, e) in c.recipe.effects.iter().enumerate() {
         match e {
             Effect::Damage {
                 dice,
@@ -148,7 +164,20 @@ pub(super) fn apply(
                     .clone()
                     .or_else(|| crate::casting::spell_formula(c.spell, c.level, Some(c.circle)));
                 let Some(formula) = formula else { continue };
-                let base = roll_amount(w, &formula, *modifier, c)?;
+                let known = c.rolls.borrow().get(&at).copied();
+                let shared = c.recipe.check != Check::Attack;
+                let base = match known.filter(|_| shared) {
+                    Some(n) => n,
+                    None => roll_amount(w, &formula, *modifier, c)?,
+                };
+                c.rolls.borrow_mut().insert(at, base);
+                // Критическое попадание: кости урона — дважды.
+                let base = if critical {
+                    let more = dice_total(&Formula::parse(&formula)?.roll(&mut w.rng));
+                    base.saturating_add(more.clamp(0, i32::from(u16::MAX)) as u16)
+                } else {
+                    base
+                };
                 let amount = adjust_damage(w, target, if passed { base / 2 } else { base }, kind);
                 if amount > 0 && target.hp().is_some() {
                     edits.apply_hp(w, pos, HpChange::Damage(amount), false, notes)?;
@@ -182,8 +211,14 @@ pub(super) fn apply(
             }
             Effect::TempHp { dice, modifier } => {
                 let amount = roll_amount(w, dice, *modifier, c)?;
-                edits.apply_hp(w, pos, HpChange::SetTemp(amount), false, notes)?;
-                parts.push(format!("{amount} временных хитов"));
+                // Временные хиты не складываются: остаётся большее (SRD 5.2.1).
+                let old = edits.token(w, pos).hp().map_or(0, |hp| hp.temp);
+                if amount > old {
+                    edits.apply_hp(w, pos, HpChange::SetTemp(amount), false, notes)?;
+                    parts.push(format!("{amount} временных хитов"));
+                } else {
+                    parts.push(format!("остаются прежние {old} временных хитов"));
+                }
             }
             Effect::Buff(m) => {
                 // Постоянный бафф ауры держит `zones::auras`.
@@ -216,6 +251,10 @@ pub(super) fn apply(
                     _ => id.clone(),
                 };
                 let id = &id;
+                if kinds::immune(target, id) {
+                    parts.push(format!("{}: иммунитет", condition_title(id)));
+                    continue;
+                }
                 if kinds::warded_from(w, c.caster, target, id) {
                     parts.push(format!("{}: защита", condition_title(id)));
                     continue;

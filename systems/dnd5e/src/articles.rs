@@ -488,6 +488,10 @@ pub fn articles() -> Vec<Article> {
             if let Some(r) = &w.range {
                 facts.push(fact("Дистанция", format!("{r} фт")));
             }
+            if !w.properties.is_empty() {
+                let names: Vec<_> = w.properties.iter().map(|p| p.name()).collect();
+                facts.push(fact("Свойства", names.join(", ")));
+            }
             facts.push(fact("Мастерство", w.mastery.clone()));
             usage.roll = Some(w.damage.clone());
         }
@@ -538,7 +542,11 @@ pub fn articles() -> Vec<Article> {
             .join(", ");
         let mut duration = sp.duration.clone();
         if sp.concentration {
-            duration = format!("Концентрация, до {}", duration.to_lowercase());
+            // В данных: «Концентрация, до 1 часа» — или просто срок.
+            let term = duration.to_lowercase();
+            if !term.starts_with("концентрация") {
+                duration = format!("Концентрация, до {term}");
+            }
         }
         let mut facts = vec![
             fact("Время", sp.time.clone()),
@@ -654,6 +662,32 @@ fn magic_template(m: &content::MagicItem) -> crate::inventory::ItemTemplate {
     }
 }
 
+/// Названия заклинаний в тексте существа (курсив) — ссылками, как в вики.
+fn spell_links(m: &Monster, text: &str) -> String {
+    let mut out = String::new();
+    // Чётные куски — вне курсива; `**` — жирный, не граница курсива.
+    let marked = text.replace("**", "\u{1}");
+    for (i, part) in marked.split('*').enumerate() {
+        let spell = (i % 2 == 1)
+            .then(|| content::monster_spell(m, part))
+            .flatten();
+        match spell {
+            Some(sp) => {
+                // Название из вики; склонённое — как в тексте.
+                let shown = if content::inflected(part) {
+                    part
+                } else {
+                    &sp.name
+                };
+                out.push_str(&format!("*[[{}|{shown}]]*", sp.name));
+            }
+            None if i % 2 == 1 => out.push_str(&format!("*{part}*")),
+            None => out.push_str(part),
+        }
+    }
+    out.replace('\u{1}', "**")
+}
+
 fn monster_article(m: &Monster) -> Article {
     let mods: Vec<String> = m
         .abilities
@@ -681,7 +715,9 @@ fn monster_article(m: &Monster) -> Article {
         }
         body.push_str(&format!("\n### {title}\n"));
         for n in list {
-            body.push_str(&format!("- **{}.** {}\n", n.name, n.text));
+            // Перечень внутри текста («- **По желанию:** …») — свои пункты списка.
+            let text = spell_links(m, &n.text).replace(" - **", "\n- **");
+            body.push_str(&format!("- **{}.** {text}\n", n.name));
         }
     };
     block("Особенности", &m.traits, &mut body);
@@ -700,12 +736,18 @@ fn monster_article(m: &Monster) -> Article {
         ),
         fact("Хиты", format!("{} ({})", m.hp, m.hp_dice)),
         fact("Скорость", m.speed.clone()),
+        fact(
+            "Инициатива",
+            format!("{0:+} ({1})", m.initiative(), 10 + m.initiative()),
+        ),
     ];
     for (label, v) in [
         ("Спасброски", &m.saves),
         ("Навыки", &m.skills),
+        ("Уязвимости", &m.vulnerable),
         ("Сопротивления", &m.resist),
         ("Иммунитеты", &m.immune),
+        ("Снаряжение", &m.gear),
     ] {
         if !v.is_empty() {
             facts.push(fact(label, v.clone()));
@@ -713,7 +755,14 @@ fn monster_article(m: &Monster) -> Article {
     }
     facts.push(fact("Чувства", m.senses.clone()));
     facts.push(fact("Языки", m.languages.clone()));
-    facts.push(fact("Опасность", format!("{} ({} опыта)", m.cr, m.xp)));
+    let lair = match m.lair_xp {
+        0 => String::new(),
+        n => format!(", {n} в логове"),
+    };
+    facts.push(fact(
+        "Опасность",
+        format!("{} ({} опыта{lair})", m.cr, m.xp),
+    ));
     let mut out = article(
         format!("monster/{}", m.id),
         WikiSection::Monsters,
@@ -734,7 +783,7 @@ fn monster_article(m: &Monster) -> Article {
                 note: format!("ПО {} · {}", m.cr, m.size.to_lowercase()),
                 hp: m.hp,
                 ac: m.ac,
-                initiative: (i16::from(m.abilities[1]) - 10).div_euclid(2) as i8,
+                initiative: m.initiative(),
                 attacks: m.actions.iter().filter_map(attack_of).collect(),
                 features: m
                     .bonus

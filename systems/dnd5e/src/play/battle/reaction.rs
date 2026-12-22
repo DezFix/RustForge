@@ -276,17 +276,12 @@ pub(super) fn creature_spells(t: &Token) -> Vec<&'static crate::srd::Spell> {
         return Vec::new();
     };
     let mut list: Vec<&'static crate::srd::Spell> = Vec::new();
-    for a in m.actions.iter().chain(&m.bonus).chain(&m.reactions) {
-        if !a.text.contains("сотвор") {
-            continue;
-        }
+    for a in spellcasting(m) {
         let text = a.text.replace("**", "");
         for name in text.split('*').skip(1).step_by(2) {
-            let name = name.trim().to_lowercase();
-            if let Some(sp) = rules::srd()
-                .spells
-                .iter()
-                .find(|s| s.name.to_lowercase() == name)
+            // «Починкой» чинят разъеденные вещи, само существо её не творит.
+            if let Some(sp) = crate::content::monster_spell(m, name)
+                && sp.id != "mending"
                 && !list.iter().any(|s| s.id == sp.id)
             {
                 list.push(sp);
@@ -296,9 +291,25 @@ pub(super) fn creature_spells(t: &Token) -> Vec<&'static crate::srd::Spell> {
     list
 }
 
+/// Действия существа, которыми оно творит заклинания.
+fn spellcasting(
+    m: &'static crate::content::Monster,
+) -> impl Iterator<Item = &'static crate::content::Named> {
+    m.actions
+        .iter()
+        .chain(&m.bonus)
+        .chain(&m.reactions)
+        .chain(&m.legendary)
+        .filter(|a| {
+            ["сотвор", "творит"]
+                .iter()
+                .any(|word| a.text.contains(word))
+        })
+}
+
 /// СЛ заклинаний из текста блока: «(СЛ спасброска 17)».
 fn creature_dc(t: &Token) -> Option<u8> {
-    monster(t)?.actions.iter().find_map(|a| {
+    spellcasting(monster(t)?).find_map(|a| {
         let (_, rest) = a.text.split_once("СЛ спасброска ")?;
         rest.split(|c: char| !c.is_ascii_digit())
             .next()?

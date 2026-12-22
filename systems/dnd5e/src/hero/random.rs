@@ -212,14 +212,30 @@ pub fn random_sheet(rng: &mut fastrand::Rng, taken: &[String]) -> Sheet {
     };
     pool.retain(|sk| !bg_skills.contains(sk));
     rng.shuffle(&mut pool);
+    // Навык вида из короткого списка (эльф: Проницательность, Восприятие или
+    // Выживание) выбирается первым, иначе класс может разобрать весь список.
+    let species_from = species
+        .skill_choice
+        .as_ref()
+        .map(|c| c.from.as_slice())
+        .unwrap_or_default();
+    let mut own: Vec<_> = species_from
+        .iter()
+        .copied()
+        .filter(|sk| !bg_skills.contains(sk))
+        .collect();
+    rng.shuffle(&mut own);
+    own.truncate(1);
+    pool.retain(|sk| !own.contains(sk));
     let class_count = usize::from(class.skills.count).min(pool.len());
     s.skills = pool[..class_count].to_vec();
+    s.skills.extend(own);
     let mut any: Vec<_> = crate::srd::Skill::ALL
         .into_iter()
         .filter(|sk| !bg_skills.contains(sk) && !s.skills.contains(sk))
         .collect();
-    if let Some(c) = species.skill_choice.as_ref().filter(|c| !c.from.is_empty()) {
-        any.retain(|sk| c.from.contains(sk));
+    if !species_from.is_empty() {
+        any.retain(|sk| species_from.contains(sk));
     }
     rng.shuffle(&mut any);
     while s.skills.len() < picks

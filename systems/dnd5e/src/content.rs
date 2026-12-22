@@ -5,6 +5,8 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+use crate::srd::{Ability, Skill};
+
 /// Глава из Markdown-файла. Формат:
 ///
 /// ```text
@@ -100,6 +102,18 @@ pub struct Monster {
     pub resist: String,
     #[serde(default)]
     pub immune: String,
+    /// Уязвимости к урону: «Дробящий», «Огненный».
+    #[serde(default)]
+    pub vulnerable: String,
+    /// Бонус инициативы из блока; нет — модификатор Ловкости.
+    #[serde(default)]
+    pub initiative: Option<i8>,
+    /// Снаряжение: оружие и доспехи блока.
+    #[serde(default)]
+    pub gear: String,
+    /// Опыт за победу в логове; 0 — логова нет.
+    #[serde(default)]
+    pub lair_xp: u32,
     pub senses: String,
     pub languages: String,
     pub cr: String,
@@ -119,6 +133,27 @@ pub struct Monster {
 }
 
 impl Monster {
+    /// Бонус инициативы.
+    pub fn initiative(&self) -> i8 {
+        self.initiative
+            .unwrap_or_else(|| crate::hero::modifier(self.abilities[1]))
+    }
+
+    /// Бонус навыка: из блока или модификатор характеристики.
+    pub fn skill(&self, skill: Skill) -> i32 {
+        named_bonus(&self.skills, crate::rules::skill_name(skill)).unwrap_or_else(|| {
+            let score = self.abilities[skill.ability().index()];
+            i32::from(crate::hero::modifier(score))
+        })
+    }
+
+    /// Бонус спасброска: из блока или модификатор характеристики.
+    pub fn save(&self, ability: Ability) -> i32 {
+        let short = crate::rules::ability_short(ability.index());
+        named_bonus(&self.saves, short)
+            .unwrap_or_else(|| i32::from(crate::hero::modifier(self.abilities[ability.index()])))
+    }
+
     /// Размер токена в клетках.
     pub fn cells(&self) -> u8 {
         match self.size.as_str() {
@@ -128,6 +163,107 @@ impl Monster {
             _ => 1,
         }
     }
+}
+
+/// Как названия заклинаний стоят в текстах бестиария: в переводе SRD они
+/// расходятся со списком заклинаний и склоняются.
+const SPELL_ALIASES: [(&str, &str); 49] = [
+    ("вещий сон", "dream"),
+    ("властное слово — оглушение", "power-word-stun"),
+    ("власть над водами", "control-water"),
+    ("волшебная стрела", "magic-missile"),
+    ("вред", "harm"),
+    ("истинное зрение", "true-seeing"),
+    ("кислотной стрелы", "acid-arrow"),
+    ("легенда", "legend-lore"),
+    ("ледяного ножа", "ice-knife"),
+    ("лечащее слово", "healing-word"),
+    ("маскировку", "disguise-self"),
+    ("ментального шипа", "mind-spike"),
+    ("мечта", "dream"),
+    ("мечту", "dream"),
+    ("направленного снаряда", "guiding-bolt"),
+    ("невидимости", "invisibility"),
+    ("область истины", "zone-of-truth"),
+    ("обнаружение зла и добра", "detect-evil-and-good"),
+    ("общение", "commune"),
+    ("огненная стена", "wall-of-fire"),
+    ("огненную стену", "wall-of-fire"),
+    ("отражение", "mirror-image"),
+    ("очарование чудовища", "charm-monster"),
+    ("палящего луча", "scorching-ray"),
+    ("паутину", "web"),
+    ("перевоплощение", "shapechange"),
+    ("пляшущие огоньки", "dancing-lights"),
+    ("подводное дыхание", "water-breathing"),
+    ("подсматривание", "clairvoyance"),
+    ("посланник с животным", "animal-messenger"),
+    ("приказа", "command"),
+    ("пространственный скачок", "dimension-door"),
+    ("раскалывание", "shatter"),
+    ("раскалывания", "shatter"),
+    ("рассеивание зла и добра", "dispel-evil-and-good"),
+    ("смятение", "confusion"),
+    ("созидание", "creation"),
+    ("стену льда", "wall-of-ice"),
+    ("страха", "fear"),
+    ("тьму", "darkness"),
+    ("убежище", "sanctuary"),
+    ("ужас", "fear"),
+    ("удержания чудовища", "hold-monster"),
+    ("управление погодой", "control-weather"),
+    ("уход в иной мир", "plane-shift"),
+    ("фантазматический убийца", "phantasmal-killer"),
+    ("чудотворство", "thaumaturgy"),
+    ("шаг ветра", "wind-walk"),
+    ("элементализм", "elementalism"),
+];
+
+/// Склонённые варианты из [`SPELL_ALIASES`]: в тексте их не заменить на
+/// название, не сломав фразу.
+pub fn inflected(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    [
+        "кислотной стрелы",
+        "ледяного ножа",
+        "маскировку",
+        "ментального шипа",
+        "направленного снаряда",
+        "невидимости",
+        "палящего луча",
+        "паутину",
+        "приказа",
+        "стену льда",
+        "страха",
+        "тьму",
+        "удержания чудовища",
+    ]
+    .contains(&name.as_str())
+}
+
+/// Заклинание, которое текст существа называет `name` (без звёздочек).
+pub fn monster_spell(m: &Monster, name: &str) -> Option<&'static crate::srd::Spell> {
+    let name = name.trim().to_lowercase();
+    // У они в оригинале — Sleep, а не Dream.
+    if m.id == "oni" && name == "сон" {
+        return crate::rules::spell("sleep");
+    }
+    let alias = SPELL_ALIASES.iter().find(|(alias, _)| *alias == name);
+    match alias {
+        Some((_, id)) => crate::rules::spell(id),
+        None => crate::rules::srd()
+            .spells
+            .iter()
+            .find(|s| s.name.to_lowercase() == name),
+    }
+}
+
+/// Число после названия в списке «Скрытность +6, История −1».
+fn named_bonus(list: &str, name: &str) -> Option<i32> {
+    list.split(',').find_map(|part| {
+        let rest = part.trim().strip_prefix(name)?.trim();
+        rest.replace('−', "-").parse().ok()
+    })
 }
 
 pub fn monsters() -> &'static [Monster] {

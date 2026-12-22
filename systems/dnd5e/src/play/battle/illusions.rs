@@ -170,7 +170,7 @@ impl Ctx<'_> {
                 Audience::Master,
                 ChatBody::Roll {
                     label: Some(format!(
-                        "{} · Расследование · {} · {}",
+                        "{} · Анализ · {} · {}",
                         t.name,
                         image.label,
                         if ok {

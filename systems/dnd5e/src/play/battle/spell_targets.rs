@@ -389,6 +389,7 @@ impl Ctx<'_> {
             (0, 0)
         };
         let (shared, shared_max) = shared;
+        let rolls = Default::default();
         for (ti, t, count) in selected {
             let pos = (si, ti);
             let audience = if public && w.player_sees(&t.id) {
@@ -474,6 +475,7 @@ impl Ctx<'_> {
                         round,
                         variant: form,
                         aura: false,
+                        rolls: &rolls,
                     };
                     super::recipe::apply(&mut w, &mut edits, &mut notes, pos, &t, &cast)?
                 }
@@ -509,12 +511,9 @@ impl Ctx<'_> {
                     };
                     let immune = (id == "sleep"
                         && w.hero_on(&t).is_some_and(|h| h.sheet.species == "elf"))
-                        || monster(&t).is_some_and(|m| match effect {
-                            "incapacitated" => m.immune.to_lowercase().contains("истощен"),
-                            "stunned" => m.immune.to_lowercase().contains("ошелом"),
-                            "paralyzed" => m.immune.to_lowercase().contains("парализ"),
-                            _ => false,
-                        });
+                        // «Усыпление» не действует и на тех, кому не грозит истощение.
+                        || (id == "sleep" && kinds::immune(&t, "exhaustion"))
+                        || kinds::immune(&t, effect);
                     if saved {
                         "успешный спасбросок".into()
                     } else if immune {
@@ -537,7 +536,7 @@ impl Ctx<'_> {
                             target.conditions.retain(|v| v != "poisoned");
                             target.effects.retain(|e| e.condition != "poisoned");
                         }
-                        let owner = (sp.concentration || id == "power-word-stun")
+                        let owner = (sp.concentration || id == "power-word-stun" || stop)
                             .then(|| source.to_owned());
                         target
                             .effects
@@ -657,6 +656,7 @@ impl Ctx<'_> {
                 records.push(record);
             }
         }
+        super::terms::turn_changed(w, &mut edits, ended, started);
         super::zones::turn_changed(w, &mut edits, &mut records, ended, started)?;
         if let Some(id) = started {
             self.cross_fields(w, id, &[], true)?;

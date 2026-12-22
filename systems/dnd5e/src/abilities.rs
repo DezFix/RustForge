@@ -16,6 +16,21 @@ pub struct Inflicted {
     pub id: &'static str,
     /// Сколько раундов держится; `None` — пока не снимут.
     pub rounds: Option<u32>,
+    pub term: Term,
+}
+
+/// Чьим ходом кончается состояние.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Term {
+    /// Через `rounds` раундов, в начале хода существа.
+    #[default]
+    Rounds,
+    /// До начала следующего хода цели.
+    OwnStart,
+    /// До конца следующего хода цели.
+    OwnEnd,
+    /// До конца следующего хода существа.
+    SourceEnd,
 }
 
 /// Способность со спасброском: дыхание, паутина, взгляд.
@@ -183,11 +198,34 @@ fn area(target: &str) -> Option<(Area, u16)> {
     None
 }
 
+/// Чьим ходом кончается: «своего», «её следующего хода» — цели, «следующего
+/// хода дьявола» — самого существа.
+fn term(tail: &str) -> Term {
+    let own = |rest: &str| {
+        let word = rest.split_whitespace().next().unwrap_or_default();
+        matches!(word, "своего" | "её" | "его")
+    };
+    if let Some((_, rest)) = tail.split_once("до начала ") {
+        if own(rest) {
+            Term::OwnStart
+        } else {
+            Term::Rounds
+        }
+    } else if let Some((_, rest)) = tail.split_once("до конца ") {
+        if own(rest) {
+            Term::OwnEnd
+        } else {
+            Term::SourceEnd
+        }
+    } else {
+        Term::Rounds
+    }
+}
+
 fn rounds(tail: &str) -> Option<u32> {
-    if tail.contains("до начала") && tail.contains("следующего хода") {
+    if ["до начала", "до конца"].iter().any(|x| tail.contains(x)) && tail.contains("хода")
+    {
         Some(1)
-    } else if tail.contains("до конца") && tail.contains("хода") {
-        Some(2)
     } else {
         let count = |word: &str| number_before(tail, word).map(u32::from);
         count(" минут")
@@ -273,6 +311,7 @@ pub fn save_ability(n: &Named) -> Option<SaveAbility> {
                 found.conditions.push(Inflicted {
                     id,
                     rounds: rounds(&sentence[i..]),
+                    term: term(&sentence[i..]),
                 });
                 handled = true;
             }

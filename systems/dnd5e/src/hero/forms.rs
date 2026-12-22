@@ -2,16 +2,19 @@
 //! выбирает «Сменить форму». В форме меняются характеристики, КЗ, скорость,
 //! тёмное зрение, атаки и облик токена; личность, инвентарь, опыт, хиты и место
 //! в инициативе остаются героя (как «Дикий облик» SRD 5.2: хиты, Инт, Мдр, Хар,
-//! владения и бонус мастерства — свои).
+//! владения и бонус мастерства — свои; спасбросок или навык из блока зверя —
+//! только если он выше своего).
 
 use crate::content::{self, Monster};
-use crate::sheet::{Attack, Derived, Explain, HeroForm, Sheet};
+use crate::sheet::{Attack, DamagePart, Derived, Explain, HeroForm, Sheet};
+use crate::srd::Skill;
 use rustforge_protocol::Portrait;
 
 /// Больше форм у одного героя не бывает.
 pub const MAX_FORMS: usize = 12;
 const MAX_ATTACKS: usize = 6;
 const MAX_TEXT: usize = 40;
+const MAX_EXTRA: usize = 3;
 
 /// Текущая форма героя.
 pub fn active(sheet: &Sheet) -> Option<&HeroForm> {
@@ -52,7 +55,31 @@ pub fn apply(form: Option<&HeroForm>, d: &mut Derived) {
     if !form.keep_weapons {
         d.attacks.clear();
     }
-    d.attacks.splice(0..0, form.attacks.iter().cloned());
+    let mut attacks = form.attacks.clone();
+    if let Some(m) = beast(&form.beast) {
+        for save in &mut d.saves {
+            save.bonus = save.bonus.max(m.save(save.ability) as i8);
+        }
+        for line in &mut d.skills {
+            line.bonus = line.bonus.max(m.skill(line.skill) as i8);
+        }
+        let passive = |d: &Derived| {
+            let line = d.skills.iter().find(|s| s.skill == Skill::Perception);
+            line.map_or(0, |s| i32::from(s.bonus))
+        };
+        d.passive_perception = d.passive_perception.max((10 + passive(d)) as _);
+        // Формы, сохранённые до появления второго урона.
+        let own = from_beast(String::new(), m).attacks;
+        for a in attacks.iter_mut().filter(|a| a.extra.is_empty()) {
+            if let Some(b) = own
+                .iter()
+                .find(|b| (&b.name, &b.damage) == (&a.name, &a.damage))
+            {
+                a.extra = b.extra.clone();
+            }
+        }
+    }
+    d.attacks.splice(0..0, attacks);
 }
 
 /// Облик токена в форме.
@@ -85,6 +112,7 @@ pub fn from_beast(id: String, m: &Monster) -> HeroForm {
                 ranged: a.text.contains("Дальнобойная"),
                 arm: None,
                 mastery: None,
+                extra: extra_damage(&a.text),
                 ability_mod: 0,
                 mastery_dc: 0,
             })
@@ -149,6 +177,11 @@ pub fn clean(forms: Vec<HeroForm>) -> Vec<HeroForm> {
             f.attacks.truncate(MAX_ATTACKS);
             f.attacks.retain(|a| valid_damage(&a.damage));
             for a in &mut f.attacks {
+                a.extra.truncate(MAX_EXTRA);
+                a.extra.retain(|part| valid_damage(&part.damage));
+                for part in &mut a.extra {
+                    part.damage_type = cut(&part.damage_type);
+                }
                 a.name = cut(&a.name);
                 a.to_hit = a.to_hit.clamp(-5, 30);
                 a.damage_type = cut(&a.damage_type);
@@ -202,6 +235,21 @@ fn fixed_damage(text: &str) -> Option<String> {
     (n.parse::<u16>().ok()? > 0).then(|| (*n).to_owned())
 }
 
+/// «… плюс 7 (2d6) урона Ядом» → второй урон атаки.
+fn extra_damage(text: &str) -> Vec<DamagePart> {
+    let parts = crate::abilities::damage(text).into_iter().skip(1);
+    parts
+        .map(|(damage, kind)| DamagePart {
+            damage,
+            damage_type: if kind.contains("яд") {
+                "яд".into()
+            } else {
+                damage_type(&kind)
+            },
+        })
+        .collect()
+}
+
 /// «… (1d6 + 2) Колющего урона» или «… 1 Колющего урона» → «колющий».
 fn damage_type(text: &str) -> String {
     let Some(i) = text.find(" урона") else {
@@ -246,6 +294,51 @@ mod tests {
     }
 
     #[test]
+    fn beast_attacks_keep_the_second_damage() {
+        let f = from_beast("s".into(), beast("giant-spider").unwrap());
+        let bite = &f.attacks[0];
+        assert_eq!(bite.extra.len(), 1, "{bite:?}");
+        assert_eq!(bite.damage_line(), "1d8+3 колющий + 2d6 яд");
+        for m in content::monsters() {
+            for a in from_beast("x".into(), m).attacks {
+                for part in a.extra {
+                    assert!(valid_damage(&part.damage), "{}: {part:?}", m.id);
+                    assert!(!part.damage_type.contains("урон"), "{}: {part:?}", m.id);
+                }
+            }
+        }
+    }
+
+    /// Дикий облик (2024): спасбросок и навык — лучшее из своего и блока зверя.
+    #[test]
+    fn wild_shape_takes_the_better_of_hero_and_beast() {
+        let wolf = beast("wolf").unwrap();
+        let form = from_beast("w".into(), wolf);
+        let sheet = Sheet {
+            base: [8, 10, 12, 10, 18, 10],
+            forms: vec![form],
+            form: "w".into(),
+            ..Default::default()
+        };
+        let own = crate::hero::derive(&Sheet {
+            form: String::new(),
+            ..sheet.clone()
+        });
+        let d = crate::hero::derive(&sheet);
+        for (i, a) in crate::srd::Ability::ALL.into_iter().enumerate() {
+            assert!(i32::from(d.saves[i].bonus) >= wolf.save(a));
+            if i > 2 {
+                assert!(d.saves[i].bonus >= own.saves[i].bonus);
+            }
+        }
+        let stealth = |d: &Derived| {
+            let line = d.skills.iter().find(|s| s.skill == Skill::Stealth);
+            i32::from(line.unwrap().bonus)
+        };
+        assert_eq!(stealth(&d), wolf.skill(Skill::Stealth));
+    }
+
+    #[test]
     fn every_bundled_beast_gives_a_usable_form() {
         for id in ["brown-bear", "giant-eagle", "cat", "owl", "warhorse"] {
             let f = from_beast(id.into(), beast(id).unwrap());
@@ -271,6 +364,7 @@ mod tests {
                     ranged: false,
                     arm: None,
                     mastery: None,
+                    extra: Vec::new(),
                     ability_mod: 0,
                     mastery_dc: 0,
                 },
@@ -283,6 +377,7 @@ mod tests {
                     ranged: false,
                     arm: None,
                     mastery: None,
+                    extra: Vec::new(),
                     ability_mod: 0,
                     mastery_dc: 0,
                 },

@@ -1319,7 +1319,8 @@ fn is_ground(feet: &u16) -> bool {
     *feet == 0
 }
 
-/// Отношение токена к героям (только цвет обводки, на правила не влияет).
+/// Отношение токена к героям: цвет обводки; система может не считать врагом
+/// того, кто отмечен союзником или нейтральным.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

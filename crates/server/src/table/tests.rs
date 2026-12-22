@@ -15,6 +15,7 @@ use rustforge_dnd5e::{Dnd5eEvent, Dnd5eMsg};
 use super::movement::TrapScene;
 use super::{Outbound, Table};
 
+mod audit_tests;
 mod automation_tests;
 mod flight_tests;
 mod forge_tests;

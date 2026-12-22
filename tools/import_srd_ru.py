@@ -30,13 +30,14 @@ SIZE_STEMS = ["крошечн", "маленьк", "средн", "больш", "�
 
 def split_size(sub):
     """«Большая аберрация» → («Большой», «аберрация»); «средний или маленький
-    гуманоид» — первый размер, тип без изменений."""
+    гуманоид» → («Средний или Маленький», «гуманоид»)."""
     words = sub.split()
     first = words[0].lower() if words else ""
     for stem, size in zip(SIZE_STEMS, SIZE):
         if first.startswith(stem):
-            if len(words) > 2 and words[1].lower() == "или":
-                return size, sub
+            if len(words) > 3 and words[1].lower() == "или":
+                other, _ = split_size(" ".join(words[2:]))
+                return f"{size} или {other}", " ".join(words[3:])
             return size, " ".join(words[1:])
     return "Средний", sub
 SCHOOL = {
@@ -294,6 +295,9 @@ def parse_monster(ru, en, text):
     # «ОО 13 000, или 15 000 в логове»: тысячи отделены пробелом.
     xp_m = re.search(r"ОО\s*(\d[\d\s  ]*)", cr_raw)
     xp = int(re.sub(r"\D", "", xp_m.group(1))) if xp_m else 0
+    lair_m = re.search(r"или\s*(\d[\d\s  ]*)в логове", cr_raw)
+    lair_xp = int(re.sub(r"\D", "", lair_m.group(1))) if lair_m else 0
+    init_m = re.match(r"[+-]\d+", field("Инициатива").replace("−", "-"))
 
     sections = {"Особенности": "traits", "Действия": "actions", "Бонусные действия": "bonus", "Реакции": "reactions", "Легендарные действия": "legendary"}
     parsed = {k: [] for k in sections.values()}
@@ -316,10 +320,15 @@ def parse_monster(ru, en, text):
     first = parsed["traits"][0]["text"] if parsed["traits"] else ""
     if not first and parsed["actions"]:
         first = parsed["actions"][0]["text"]
+    # Первая фраза броска — «Рукопашная атака: +5, досягаемость 5 футов.»:
+    # вместо неё — перечень действий.
+    if re.match(r"\W*(Рукопашная|Дальнобойная|Спасбросок) ", first):
+        names = [re.sub(r"\s*\(.*?\)", "", a["name"]).strip().lower() for a in parsed["actions"]]
+        first = f"Действия: {', '.join(names)}."
     summary = one_sentence(first) or f"{size} {kind}, {align}."
 
     color = COLORS[sum(map(ord, kind)) % len(COLORS)]
-    return {
+    monster = {
         "id": slug(en),
         "name": ru,
         "size": size,
@@ -330,15 +339,19 @@ def parse_monster(ru, en, text):
         "hp": hp,
         "hpDice": dice,
         "speed": field("Скорость"),
+        "initiative": int(init_m.group(0)) if init_m else None,
         "abilities": abilities,
         "saves": save_text,
         "skills": field("Навыки"),
         "resist": field("Сопротивления"),
         "immune": field("Иммунитеты"),
+        "vulnerable": field("Уязвимости").replace("*", ""),
         "senses": field("Чувства"),
         "languages": field("Языки"),
+        "gear": field("Снаряжение"),
         "cr": cr,
         "xp": xp,
+        "lairXp": lair_xp,
         "summary": summary,
         "traits": parsed["traits"],
         "actions": parsed["actions"],

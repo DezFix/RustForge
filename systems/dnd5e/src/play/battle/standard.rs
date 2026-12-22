@@ -3,7 +3,6 @@
 //! воина. Что можно посчитать — считает сервер; остальное тратит действие и
 //! пишет в хронику, решение за мастером.
 use super::*;
-use crate::srd::Skill;
 
 /// Стандартное действие: id, название, что делает (для строки списка).
 pub(crate) const STANDARD: [(&str, &str, &str); 8] = [
@@ -27,7 +26,7 @@ pub(crate) const STANDARD: [(&str, &str, &str); 8] = [
         "Подготовка",
         "отложить действие до условия — реакцией",
     ),
-    ("search", "Поиск", "проверка Мудрости (Внимательность)"),
+    ("search", "Поиск", "проверка Мудрости (Восприятие)"),
     ("study", "Изучение", "проверка Интеллекта (Анализ)"),
     ("influence", "Влияние", "проверка Харизмы (Убеждение)"),
     (
@@ -80,7 +79,8 @@ impl Ctx<'_> {
                 me.effects.push(TimedEffect {
                     condition: "dodging".into(),
                     source: None,
-                    until_round: round.saturating_add(1),
+                    // Снимает его начало своего хода, срок — с запасом.
+                    until_round: round.saturating_add(2),
                     drops_temp_hp: false,
                     spell: None,
                     circle: 0,
@@ -88,26 +88,10 @@ impl Ctx<'_> {
                 text.push_str(": до начала следующего хода атаки по нему с помехой");
             }
             if let Some(skill) = skill {
-                let bonus = w
-                    .hero_on(&t)
-                    .and_then(|h| {
-                        h.derived
-                            .skills
-                            .iter()
-                            .find(|s| s.skill == skill)
-                            .map(|s| i32::from(s.bonus))
-                    })
-                    .unwrap_or(0);
-                let roll = roll_d20(&mut w, bonus, false, false, &t)?;
-                let label = rules::srd()
-                    .meta
-                    .skills
-                    .iter()
-                    .find(|s| s.id == skill)
-                    .map_or(String::new(), |s| s.name.clone());
-                text.push_str(&format!(" · {label}: {}", roll.total));
+                let (total, edge) = check(&mut w, &t, skill)?;
+                text.push_str(&format!(" · {}: {total}{edge}", rules::skill_name(skill)));
                 if kind == "hide" {
-                    text.push_str(if roll.total >= 15 {
+                    text.push_str(if total >= 15 {
                         " — спрятался (СЛ 15), мастер скрывает токен"
                     } else {
                         " — не удалось (нужно 15)"

@@ -10,6 +10,9 @@ pub(super) const SAPPED: &str = "mastery-sap";
 /// Метка «Замедления»: скорость цели −10 фт.
 pub(super) const SLOWED: &str = "mastery-slow";
 
+/// Чем наложены метки (вместо заклинания).
+const MARK: &str = "mastery";
+
 /// Свойство мастерства атаки: название, модификатор характеристики, СЛ.
 #[derive(Debug, Clone)]
 pub(crate) struct Mastery {
@@ -46,20 +49,22 @@ pub(super) fn after_hit(
     {
         return Ok(());
     }
-    let round = w.combat.as_ref().map_or(1, |c| c.round);
-    let mark = |condition: &str| TimedEffect {
+    let until_round = terms::next_turn_round(w, &caster.id);
+    // Не заклинание: потеря концентрации метку не снимает.
+    let mark = |condition: &str, term: &str| TimedEffect {
         condition: condition.into(),
         source: Some(caster.id.clone()),
-        until_round: round.saturating_add(1),
+        until_round,
         drops_temp_hp: false,
-        spell: None,
+        spell: Some(term.into()),
         circle: 0,
     };
     let text = match m.name.as_str() {
         "Опрокидывание" => {
             let (ok, roll) = save(w, t, Ability::Con, m.dc)?;
+            let immune = kinds::immune(t, "prone");
             let target = edits.token(w, pos);
-            if !ok && !target.conditions.iter().any(|c| c == "prone") {
+            if !ok && !immune && !target.conditions.iter().any(|c| c == "prone") {
                 target.conditions.push("prone".into());
             }
             format!(
@@ -67,7 +72,11 @@ pub(super) fn after_hit(
                 t.name,
                 kinds::rolled(ok, roll),
                 m.dc,
-                if ok { "устоял" } else { "Лежащий" }
+                match (ok, immune) {
+                    (true, _) => "устоял",
+                    (_, true) => "иммунитет",
+                    _ => "Лежащий",
+                }
             )
         }
         "Толчок" if t.size <= 2 => {
@@ -78,13 +87,13 @@ pub(super) fn after_hit(
         "Ослабление" => {
             let target = edits.token(w, pos);
             target.effects.retain(|e| e.condition != SAPPED);
-            target.effects.push(mark(SAPPED));
+            target.effects.push(mark(SAPPED, MARK));
             format!("{} · Ослабление: помеха на следующий бросок атаки", t.name)
         }
         "Замедление" if damaged => {
             let target = edits.token(w, pos);
             target.effects.retain(|e| e.condition != SLOWED);
-            target.effects.push(mark(SLOWED));
+            target.effects.push(mark(SLOWED, MARK));
             format!("{} · Замедление: скорость −10 фт", t.name)
         }
         "Изматывание" if damaged => {
@@ -92,7 +101,7 @@ pub(super) fn after_hit(
             target
                 .effects
                 .retain(|e| e.condition != VEXED || e.source.as_deref() != Some(&caster.id));
-            target.effects.push(mark(VEXED));
+            target.effects.push(mark(VEXED, terms::SOURCE_END));
             format!(
                 "{} · Изматывание: следующая атака {} по цели — с преимуществом",
                 t.name, caster.name

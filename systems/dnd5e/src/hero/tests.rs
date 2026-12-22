@@ -190,7 +190,7 @@ fn slots_tables() {
 #[test]
 fn random_heroes_are_complete() {
     let mut rng = fastrand::Rng::with_seed(7);
-    for _ in 0..200 {
+    for _ in 0..4000 {
         let s = random_sheet(&mut rng, &[]);
         let d = derive(&s);
         assert!(

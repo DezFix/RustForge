@@ -2,7 +2,7 @@
 //! сам бросает урон и спасброски, снимает хиты и накладывает состояния.
 //! Так же действуют призванные существа — по командам хозяина.
 use super::*;
-use crate::abilities::{self, SaveAbility};
+use crate::abilities::{self, SaveAbility, Term};
 use crate::summons::{SUMMON, Summon};
 
 /// Куда направлена способность.
@@ -36,6 +36,19 @@ pub(super) fn repeat_save(e: &TimedEffect) -> Option<(Ability, u8)> {
     .into_iter()
     .find(|a| a.index() == index)?;
     Some((ability, dc.parse().ok()?))
+}
+
+fn own_turn(term: Term) -> bool {
+    matches!(term, Term::OwnStart | Term::OwnEnd)
+}
+
+fn term_mark(term: Term) -> &'static str {
+    match term {
+        Term::Rounds => REPEAT,
+        Term::OwnStart => terms::OWN_START,
+        Term::OwnEnd => terms::OWN_END,
+        Term::SourceEnd => terms::SOURCE_END,
+    }
 }
 
 /// Действие существа по названию из бестиария.
@@ -358,19 +371,27 @@ impl Ctx<'_> {
                         if !token.conditions.iter().any(|x| x == c.id) {
                             token.conditions.push(c.id.into());
                         }
+                        if c.id == "grappled" {
+                            token.system.set(terms::GRAPPLER, Some(&source));
+                        }
                     } else {
                         token
                             .effects
                             .retain(|e| e.condition != c.id || e.source.as_deref() != Some(source));
                         token.effects.push(TimedEffect {
                             condition: c.id.into(),
-                            until_round: c.rounds.map_or(u32::MAX, |n| round.saturating_add(n)),
+                            until_round: match c.rounds {
+                                None => u32::MAX,
+                                Some(_) if own_turn(c.term) => terms::own_until(&w, &t.id),
+                                Some(1) => terms::next_turn_round(&w, source),
+                                Some(n) => round.saturating_add(n),
+                            },
                             source: Some(source.into()),
                             drops_temp_hp: false,
                             spell: Some(if rule.repeat {
                                 format!("{REPEAT}{}:{dc}", rule.save.index())
                             } else {
-                                REPEAT.into()
+                                term_mark(c.term).into()
                             }),
                             circle: 0,
                         });

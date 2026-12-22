@@ -438,6 +438,15 @@ pub struct SkillLine {
     pub bonus: i8,
 }
 
+/// Часть урона атаки со своим видом.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct DamagePart {
+    pub damage: String,
+    pub damage_type: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "dnd5e/")]
@@ -447,6 +456,10 @@ pub struct Attack {
     /// Формула урона: «1d8+3».
     pub damage: String,
     pub damage_type: String,
+    /// Второй урон атаки: «плюс 2d6 яд» у зверя.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<DamagePart>>", optional)]
+    pub extra: Vec<DamagePart>,
     /// «дальнобойное 150/600», «фехтовальное».
     pub note: String,
     pub ranged: bool,
@@ -464,6 +477,17 @@ pub struct Attack {
     /// СЛ спасброска от свойства мастерства: 8 + модификатор + мастерство.
     #[serde(default)]
     pub mastery_dc: u8,
+}
+
+impl Attack {
+    /// Весь урон для подписи: «1d8+4 колющий + 2d6 яд».
+    pub fn damage_line(&self) -> String {
+        let mut line = format!("{} {}", self.damage, self.damage_type);
+        for part in &self.extra {
+            line.push_str(&format!(" + {} {}", part.damage, part.damage_type));
+        }
+        line
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

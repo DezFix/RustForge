@@ -77,10 +77,13 @@ pub fn sheet_formula(
                 .attacks
                 .get(usize::from(*index))
                 .ok_or("Нет такой атаки.")?;
-            (
-                a.damage.clone(),
-                format!("{} — урон, {}", a.name, a.damage_type),
-            )
+            let mut formula = a.damage.clone();
+            let mut kinds = a.damage_type.clone();
+            for part in &a.extra {
+                formula.push_str(&format!("+{}", part.damage));
+                kinds.push_str(&format!(" и {}", part.damage_type));
+            }
+            (formula, format!("{} — урон, {kinds}", a.name))
         }
         SheetRoll::SpellAttack => {
             let s = d

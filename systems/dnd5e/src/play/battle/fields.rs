@@ -132,7 +132,8 @@ impl Ctx<'_> {
                     continue;
                 }
                 let (passed, _) = save(w, &t, Ability::Dex, *dc)?;
-                if !passed {
+                let immune = !passed && kinds::immune(&t, "restrained");
+                if !passed && !immune {
                     let target = edits.token(w, pos);
                     target.effects.retain(|e| {
                         e.condition != "restrained" || e.source.as_ref() != Some(source)
@@ -159,7 +160,11 @@ impl Ctx<'_> {
                         text: format!(
                             "{} · Паутина · спасбросок Ловкости против СЛ {dc} · {}",
                             t.name,
-                            if passed { "успех" } else { "опутан" }
+                            match (passed, immune) {
+                                (true, _) => "успех",
+                                (_, true) => "иммунитет",
+                                _ => "опутан",
+                            }
                         ),
                     },
                     records.len() as u32,

@@ -1012,6 +1012,7 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
             notes.push(format!("мастерство: {}", w.mastery.to_lowercase()));
         }
         Attack {
+            extra: Vec::new(),
             mastery: mastered.then(|| w.mastery.clone()),
             ability_mod: ability.clamp(-10, 10) as i8,
             mastery_dc: (8 + ability + p).clamp(0, 30) as u8,
@@ -1079,6 +1080,7 @@ fn attacks(ctx: &Ctx, mods: &[i8; 6], prof: u8) -> Vec<Attack> {
         ranged: false,
         arm: None,
         mastery: None,
+        extra: Vec::new(),
         ability_mod: 0,
         mastery_dc: 0,
     });

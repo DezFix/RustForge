@@ -57,9 +57,10 @@ pub(super) fn active(w: &World, si: usize) -> Vec<Active> {
 }
 
 /// Зона не трогает это существо: «Опутывание» — заклинателя, «Духовные
-/// стражи» — заклинателя и героев (по правилам он сам указывает, кого щадить).
+/// стражи» — заклинателя и сторону игроков: героев, их спутников и призванных
+/// существ (по правилам он сам указывает, кого щадить).
 fn spared(z: &Active, t: &Token) -> bool {
-    t.id == z.caster || (z.spell == "spirit-guardians" && t.character.is_some())
+    t.id == z.caster || (z.spell == "spirit-guardians" && ability::players_side(t))
 }
 
 fn label(condition: &str) -> &str {
@@ -559,6 +560,7 @@ fn touch(
         round,
         variant: None,
         aura: true,
+        rolls: &Default::default(),
     };
     let mut notes = vec![];
     let line = recipe::apply(w, edits, &mut notes, pos, &t, &cast)?;

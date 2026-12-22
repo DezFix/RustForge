@@ -291,3 +291,103 @@ fn monster_tokens_have_attacks() {
         (Some("16d6"), Some("Лвк Сл 17"))
     );
 }
+
+/// Все заклинания, которые названы в действиях существ, находятся в списке:
+/// ни одного нераспознанного курсива.
+#[test]
+fn monster_spells_are_recognised_and_linked() {
+    let mut casters = 0;
+    for m in crate::content::monsters() {
+        let mut found = false;
+        for a in m.actions.iter().chain(&m.bonus).chain(&m.reactions) {
+            let listed = ["Сотворение заклинаний", "Колдовство"]
+                .iter()
+                .any(|name| a.name.starts_with(name));
+            if !listed {
+                continue;
+            }
+            let text = a.text.replace("**", "");
+            for name in text.split('*').skip(1).step_by(2) {
+                assert!(
+                    crate::content::monster_spell(m, name).is_some(),
+                    "{}: «{name}»",
+                    m.name
+                );
+                found = true;
+            }
+        }
+        casters += usize::from(found);
+    }
+    assert!(casters >= 44, "заклинателей {casters}");
+    let w = wiki();
+    let lord = w.get("monster/mummy-lord").unwrap();
+    assert!(lord.body.contains("\n- **По желанию:** "), "{}", lord.body);
+    assert!(!lord.body.contains(" - **"), "{}", lord.body);
+    let priest = w.get("monster/priest").unwrap();
+    assert!(
+        priest.body.contains("*[[Тауматургия|Тауматургия]]*"),
+        "{}",
+        priest.body
+    );
+    let oni = w.get("monster/oni").unwrap();
+    assert!(oni.body.contains("[[Усыпление|"), "{}", oni.body);
+}
+
+fn fact_of(id: &str, label: &str) -> Option<String> {
+    let w = wiki();
+    let article = w.get(id).unwrap();
+    article
+        .facts
+        .iter()
+        .find(|f| f.label == label)
+        .map(|f| f.value.clone())
+}
+
+#[test]
+fn articles_show_srd_facts_once() {
+    let fact = |id: &str, label: &str| fact_of(id, label).unwrap_or_default();
+    assert_eq!(fact("monster/lich", "Инициатива"), "+17 (27)");
+    assert_eq!(
+        fact("monster/lich", "Опасность"),
+        "21 (33000 опыта, 41000 в логове)"
+    );
+    assert_eq!(fact("monster/skeleton", "Уязвимости"), "Дробящий");
+    assert_eq!(
+        fact("monster/skeleton", "Снаряжение"),
+        "Короткий лук, короткий меч"
+    );
+    assert_eq!(
+        fact("item/dagger", "Свойства"),
+        "фехтовальное, лёгкое, метательное"
+    );
+    assert!(fact("spell/bless", "Длительность").starts_with("Концентрация, до 1 мин"));
+    let w = wiki();
+    for m in crate::content::monsters() {
+        let id = format!("monster/{}", m.id);
+        assert!(
+            !m.kind.contains(" или "),
+            "{id}: размер попал в тип: {}",
+            m.kind
+        );
+        let line = w.get(&id).unwrap().body.lines().next().unwrap().to_owned();
+        assert!(line.matches("средний").count() < 2, "{line}");
+        assert!(
+            !m.summary.starts_with("Рукопашная атака:"),
+            "{id}: {}",
+            m.summary
+        );
+    }
+    for sp in &crate::rules::srd().spells {
+        let line = fact_of_spell(&w, &sp.id);
+        assert!(
+            line.to_lowercase().matches("концентрация").count() < 2,
+            "{line}"
+        );
+    }
+}
+
+fn fact_of_spell(w: &rustforge_wiki::Wiki, id: &str) -> String {
+    let article = w.get(&format!("spell/{id}")).unwrap();
+    let fact = article.facts.iter().find(|f| f.label == "Длительность");
+    fact.map(|f| f.value.clone()).unwrap_or_default()
+}

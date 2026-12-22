@@ -233,7 +233,9 @@ impl GameSystem for Dnd5e {
                 .and_then(|a| a.usage.token.as_ref())
                 .map_or(0, |m| i32::from(m.initiative))
         };
-        format!("1d20{bonus:+}")
+        let plain = format!("1d20{bonus:+}");
+        play::battle::sheet_modifier(token, &actions::SheetRoll::Initiative, &plain)
+            .map_or(plain, |(formula, _)| formula)
     }
 
     fn is_condition(&self, id: &str) -> bool {

@@ -288,6 +288,22 @@ pub enum WeaponProperty {
     Versatile,
 }
 
+impl WeaponProperty {
+    pub fn name(self) -> &'static str {
+        match self {
+            WeaponProperty::Ammunition => "боеприпасы",
+            WeaponProperty::Finesse => "фехтовальное",
+            WeaponProperty::Heavy => "тяжёлое",
+            WeaponProperty::Light => "лёгкое",
+            WeaponProperty::Loading => "перезарядка",
+            WeaponProperty::Reach => "досягаемость",
+            WeaponProperty::Thrown => "метательное",
+            WeaponProperty::TwoHanded => "двуручное",
+            WeaponProperty::Versatile => "универсальное",
+        }
+    }
+}
+
 /// Владение оружием: простое, воинское, воинское с одним из свойств.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

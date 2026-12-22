@@ -6,7 +6,7 @@ use rustforge_protocol::{
     Audience, ChatBody, MASTER_ID, Note, NoteMechanism, ServerMsg, Token, combat::HpChange,
 };
 
-use super::battle::{adjust_damage, save};
+use super::battle::{adjust_damage, check, save};
 use super::*;
 use crate::rules;
 use crate::srd::Skill;
@@ -183,7 +183,6 @@ impl Ctx<'_> {
             .iter()
             .map(|&[col, row]| cell_center(&grid, col, row, t.size))
             .collect();
-        let sheet = inner.hero_on(&t);
         let mut found = Vec::new();
         let mut records = Vec::new();
         // Ловушки в порядке, в каком герой к ним подходит: заметил — встал.
@@ -224,18 +223,9 @@ impl Ctx<'_> {
                 let Some(rule) = trap_of(n) else { continue };
                 let Some(dc) = rule.detect_dc else { continue };
                 let mut checked: Vec<String> = n.system.get(CHECKED).unwrap_or_default();
-                let bonus = sheet.as_ref().map_or(0, |c| {
-                    c.derived
-                        .skills
-                        .iter()
-                        .find(|s| s.skill == rule.detect_skill)
-                        .map_or(0, |s| i32::from(s.bonus))
-                });
-                let roll = Formula::parse(&format!("1d20{bonus:+}"))?
-                    .roll(&mut inner.rng)
-                    .total;
-                let seen = roll >= i32::from(dc);
                 let mut note = n.clone();
+                let (roll, edge) = check(inner, &t, rule.detect_skill)?;
+                let seen = roll >= i32::from(dc);
                 checked.push(t.id.clone());
                 note.system.set(CHECKED, Some(&checked));
                 if seen {
@@ -251,7 +241,7 @@ impl Ctx<'_> {
                     Audience::Master,
                     ChatBody::Text {
                         text: format!(
-                            "Тихая проверка: {} — {} {roll} против СЛ {dc}, {} ловушку «{}».",
+                            "Тихая проверка: {} — {} {roll}{edge} против СЛ {dc}, {} ловушку «{}».",
                             t.name,
                             rules::skill_name(rule.detect_skill),
                             if seen {
@@ -287,18 +277,7 @@ impl Ctx<'_> {
                 && !t.conditions.iter().any(|c| c == "prone")
             {
                 // Скользкий лёд: проверка Ловкости (Акробатика) СЛ 10, при провале — «Сбит с ног».
-                let bonus = sheet
-                    .as_ref()
-                    .and_then(|c| {
-                        c.derived
-                            .skills
-                            .iter()
-                            .find(|s| s.skill == crate::srd::Skill::Acrobatics)
-                    })
-                    .map_or(0, |s| i32::from(s.bonus));
-                let roll = Formula::parse(&format!("1d20{bonus:+}"))?
-                    .roll(&mut inner.rng)
-                    .total;
+                let (roll, edge) = check(inner, &t, Skill::Acrobatics)?;
                 slipped = roll < 10;
                 records.push(entry(
                     inner,
@@ -310,7 +289,7 @@ impl Ctx<'_> {
                     },
                     ChatBody::Text {
                         text: format!(
-                            "{} на льду: Ловкость (Акробатика) {roll} против СЛ 10 — {}.",
+                            "{} на льду: Ловкость (Акробатика) {roll}{edge} против СЛ 10 — {}.",
                             t.name,
                             if slipped {
                                 "падение"
@@ -329,17 +308,10 @@ impl Ctx<'_> {
                 break;
             }
         }
-        let perception = sheet.as_ref().map_or(0, |c| {
-            c.derived
-                .skills
-                .iter()
-                .find(|s| s.skill == Skill::Perception)
-                .map_or(0, |s| i32::from(s.bonus))
-        });
         let reach = SECRET_RADIUS * per_foot + grid.size as f32 / 2.0;
         let mut doors = Vec::new();
         for wi in 0..inner.scenes[si].walls.len() {
-            let w = &inner.scenes[si].walls[wi];
+            let w = inner.scenes[si].walls[wi].clone();
             if !w.hidden_door() {
                 continue;
             }
@@ -352,11 +324,9 @@ impl Ctx<'_> {
             {
                 continue;
             }
-            let roll = Formula::parse(&format!("1d20{perception:+}"))?
-                .roll(&mut inner.rng)
-                .total;
+            let (roll, edge) = check(inner, &t, Skill::Perception)?;
             let seen = roll >= SECRET_DC;
-            let mut wall = w.clone();
+            let mut wall = w;
             checked.push(t.id.clone());
             wall.system.set(SECRET_CHECKED, Some(&checked));
             if seen && let Some(door) = wall.door.as_mut() {
@@ -368,7 +338,7 @@ impl Ctx<'_> {
                 Audience::Master,
                 ChatBody::Text {
                     text: format!(
-                        "Тихая проверка: {} — {} {roll} против СЛ {SECRET_DC}, {} тайную дверь.",
+                        "Тихая проверка: {} — {} {roll}{edge} против СЛ {SECRET_DC}, {} тайную дверь.",
                         t.name,
                         rules::skill_name(Skill::Perception),
                         if seen {
