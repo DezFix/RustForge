@@ -198,6 +198,10 @@ pub struct SchoolInfo {
 pub struct Trait {
     pub name: String,
     pub text: String,
+    /// Сопротивление этим видам урона действует всегда.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub resist: Vec<String>,
 }
 
 /// Выбор навыков: `count` из `from` (пустой `from` — любые).
@@ -257,6 +261,10 @@ pub struct Lineage {
     /// Заговоры, которые даёт наследие (id заклинаний).
     #[serde(default)]
     pub cantrips: Vec<String>,
+    /// Сопротивление этим видам урона действует всегда.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub resist: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -417,6 +425,9 @@ pub struct Class {
     /// Прибавка к скорости без тяжёлого доспеха по уровням.
     #[serde(default)]
     pub speed_bonus: Vec<LevelValue>,
+    /// Что даёт класс, взятый вторым.
+    #[serde(default)]
+    pub multiclass: Multiclass,
     /// Уровни, на которых даётся черта (увеличение характеристик).
     pub feat_levels: Vec<u8>,
     /// Компетентность: сколько навыков на каком уровне.
@@ -431,6 +442,21 @@ pub struct Class {
     /// Как называется подкласс: «Путь варвара», «Божественный домен».
     pub subclass_label: String,
     pub subclasses: Vec<Subclass>,
+}
+
+/// Класс, взятый вторым (SRD 5.2.1): требования и урезанный список владений.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export, export_to = "dnd5e/")]
+pub struct Multiclass {
+    /// Достаточно любой из основных характеристик (воин), а не всех.
+    pub any: bool,
+    /// Воинское оружие.
+    pub martial: bool,
+    pub armor: Vec<ArmorKind>,
+    /// Навыков на выбор из списка класса.
+    pub skills: u8,
+    pub tools: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

@@ -30,6 +30,7 @@ fn level_up() -> Dnd5eMsg {
     Dnd5eMsg::LevelUp {
         id: "mage".into(),
         roll_hp: false,
+        class: String::new(),
         subclass: None,
         cantrips: None,
         spells: None,
@@ -38,10 +39,11 @@ fn level_up() -> Dnd5eMsg {
         expertise: None,
         skills: None,
         masteries: None,
+        options: None,
     }
 }
 
-fn refused(t: &Table, actor: &str, msg: Dnd5eMsg) {
+pub(super) fn refused(t: &Table, actor: &str, msg: Dnd5eMsg) {
     let mut rx = t.subscribe();
     t.act(actor, msg);
     assert!(denied(&seen(&mut rx, actor)));
@@ -51,7 +53,10 @@ fn refused(t: &Table, actor: &str, msg: Dnd5eMsg) {
 fn the_hit_die_of_a_level_is_thrown_once() {
     let (t, _dir, _scene, player) = mage(&[]);
     become_class(&t, "fighter", 1);
-    let roll = || Dnd5eMsg::RollLevelHp { id: "mage".into() };
+    let roll = || Dnd5eMsg::RollLevelHp {
+        id: "mage".into(),
+        class: String::new(),
+    };
     allowed(&t, &player, roll());
     let thrown = sheet(&t).level_hp.expect("бросок не записан");
     assert_eq!(sheet(&t).level, 1, "до «Повысить» уровень прежний");

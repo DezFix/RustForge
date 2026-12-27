@@ -212,6 +212,13 @@ impl Store {
         })
     }
 
+    pub fn log_session(&self, at: i64, event: &rustforge_protocol::campaign::SessionEvent) -> Res {
+        self.op(StoreOp::LogSession {
+            at,
+            event: event.clone(),
+        })
+    }
+
     pub fn append_chat(&self, entry: &ChatEntry) -> Res {
         self.op(StoreOp::AppendChat {
             entry: Box::new(entry.clone()),
@@ -269,7 +276,7 @@ struct GuestHost<'a> {
     outbound: Mutex<Vec<Outbound>>,
     combat: AtomicBool,
     library: AtomicBool,
-    start_combat: Mutex<Option<String>>,
+    start_combat: Mutex<Option<(String, Option<crate::CombatWait>)>>,
 }
 
 impl GuestHost<'_> {
@@ -322,8 +329,9 @@ impl Host for GuestHost<'_> {
         crate::tokens::make_token(world, self.system, id, draft, grid)
     }
 
-    fn ensure_combat(&self, scene_id: &str) -> R {
-        *self.start_combat.lock().unwrap_or_else(|e| e.into_inner()) = Some(scene_id.to_owned());
+    fn ensure_combat(&self, scene_id: &str, first: Option<crate::CombatWait>) -> R {
+        *self.start_combat.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((scene_id.to_owned(), first));
         Ok(())
     }
 }
@@ -397,6 +405,7 @@ fn build_world(data: WorldData, system: &Arc<dyn GameSystem>, codec: &StateCodec
             })
             .collect(),
         active: data.active,
+        split: data.split,
         templates: data.templates,
         characters: data.characters,
         items: data.items,
@@ -450,6 +459,7 @@ fn export_world(world: World, codec: &StateCodec) -> (WorldData, Vec<StoreOp>) {
             })
             .collect(),
         active: world.active,
+        split: world.split,
         templates: world.templates,
         characters: world.characters,
         items: world.items,
@@ -492,6 +502,8 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
         (RpcCall::Resources, _) => to_json(sys.resources()),
         (RpcCall::IsDown { token }, _) => to_json(sys.is_down(&token)),
         (RpcCall::TrapFires { note, token }, _) => to_json(sys.trap_fires(&note, &token)),
+        (RpcCall::QuestReward { reward }, _) => sys.quest_reward(&reward).and_then(to_json),
+        (RpcCall::ZoneRule { rule }, _) => sys.zone_rule(&rule).and_then(to_json),
         (RpcCall::EmptyContainer, _) => to_json(sys.empty_container()),
         (RpcCall::CanAct { token }, _) => to_json(sys.can_act(&token)),
         (RpcCall::HeroCard { hero }, _) => to_json(sys.hero_card(&hero)),
@@ -591,12 +603,14 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
                 library: AtomicBool::new(false),
                 start_combat: Mutex::default(),
             };
+            let mut value = Value::Null;
             let result = match call {
                 RpcCall::Act { actor, msg } => sys.act(&host, &actor, msg),
                 RpcCall::EndCombat => sys.end_combat(&host, &mut host.world()),
                 RpcCall::NewRound { scene, round } => {
                     sys.new_round(&host, &mut host.world(), &scene, round)
                 }
+                RpcCall::TurnEnding { ended } => sys.turn_ending(&host, &mut host.world(), &ended),
                 RpcCall::TurnChanged { ended, started } => sys.turn_changed(
                     &host,
                     &mut host.world(),
@@ -605,6 +619,23 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
                 ),
                 RpcCall::TrapSprung { scene, note, token } => {
                     sys.trap_sprung(&host, &mut host.world(), &scene, &note, &token)
+                }
+                RpcCall::QuestDone {
+                    title,
+                    reward,
+                    heroes,
+                } => sys.quest_done(&host, &mut host.world(), &title, &reward, &heroes),
+                RpcCall::ZoneFires {
+                    scene,
+                    token,
+                    title,
+                    rule,
+                } => sys.zone_fires(&host, &mut host.world(), &scene, &token, &title, &rule),
+                RpcCall::Leaving { token } => sys
+                    .leaving(&host, &mut host.world(), &token)
+                    .map(|asked| value = Value::Bool(asked)),
+                RpcCall::Arrived { token, from, far } => {
+                    sys.arrived(&host, &mut host.world(), &token, from, far)
                 }
                 RpcCall::TokenMoved { scene, token, path } => {
                     sys.token_moved(&host, &mut host.world(), &scene, &token, &path)
@@ -643,7 +674,7 @@ pub fn handle(system: &Arc<dyn GameSystem>, codec: &StateCodec, req: RpcRequest)
                 .into_inner()
                 .unwrap_or_else(|e| e.into_inner());
             world = Some(cell.into_inner().unwrap_or_else(|e| e.into_inner()));
-            result.map(|()| Value::Null)
+            result.map(|()| value)
         }
     };
     if let Some(w) = world {

@@ -19,7 +19,15 @@
     "kind": "buff",
     "allSaves": true,
     "advantageAttacks": true,
-    "attackersDisadvantage": true
+    "attackersDisadvantage": true,
+    "advantageChecks": [
+     "str",
+     "dex",
+     "con",
+     "int",
+     "wis",
+     "cha"
+    ]
    }
   ]
  },
@@ -69,7 +77,8 @@
   "effects": [
    {
     "kind": "buff",
-    "acBase": 13
+    "acBase": 13,
+    "bare": true
    }
   ]
  },
@@ -94,8 +103,8 @@
  "true-seeing": {
   "effects": [
    {
-    "kind": "condition",
-    "id": "see-invisibility"
+    "kind": "buff",
+    "truesight": 120
    }
   ]
  },
@@ -123,7 +132,8 @@
   "effects": [
    {
     "kind": "condition",
-    "id": "charmed"
+    "id": "charmed",
+    "untilHurt": true
    }
   ],
   "only": [
@@ -138,7 +148,8 @@
   "effects": [
    {
     "kind": "condition",
-    "id": "charmed"
+    "id": "charmed",
+    "untilHurt": true
    }
   ]
  },
@@ -150,7 +161,8 @@
   "effects": [
    {
     "kind": "condition",
-    "id": "charmed"
+    "id": "charmed",
+    "untilHurt": true
    }
   ],
   "only": [
@@ -172,7 +184,8 @@
     "id": "incapacitated",
     "repeat": "wis"
    }
-  ]
+  ],
+  "hurtSave": true
  },
  "lesser-restoration": {
   "effects": [
@@ -218,10 +231,22 @@
     "id": "charmed"
    },
    {
+    "kind": "condition",
+    "id": "speed-zero"
+   },
+   {
     "kind": "buff",
-    "attackersAdvantage": true
+    "attackersAdvantage": true,
+    "disadvantageAttacks": true,
+    "hinderSaves": [
+     "dex"
+    ]
    }
-  ]
+  ],
+  "onSave": {
+   "id": "speed-zero",
+   "ownEnd": true
+  }
  },
  "flesh-to-stone": {
   "check": {
@@ -234,6 +259,12 @@
     "id": "restrained",
     "repeat": "con"
    }
+  ],
+  "onSave": {
+   "id": "speed-zero"
+  },
+  "except": [
+   "construct"
   ]
  },
  "banishment": {
@@ -464,12 +495,41 @@
  },
  "enlarge-reduce": {
   "check": {
-   "kind": "save"
+   "kind": "save",
+   "ability": "con",
+   "willing": true
   },
   "effects": [
    {
-    "kind": "buff",
-    "weaponDice": "1d4"
+    "kind": "forms",
+    "forms": [
+     {
+      "id": "grow",
+      "title": "Увеличение",
+      "mods": {
+       "weaponDice": "1d4",
+       "advantageChecks": [
+        "str"
+       ],
+       "advantageSaves": [
+        "str"
+       ]
+      }
+     },
+     {
+      "id": "shrink",
+      "title": "Уменьшение",
+      "mods": {
+       "weaponMinus": "1d4",
+       "hinderChecks": [
+        "str"
+       ],
+       "hinderSaves": [
+        "str"
+       ]
+      }
+     }
+    ]
    }
   ]
  },
@@ -501,7 +561,8 @@
   "effects": [
    {
     "kind": "condition",
-    "id": "charmed"
+    "id": "charmed",
+    "untilHurt": true
    }
   ]
  },
@@ -515,7 +576,8 @@
   "effects": [
    {
     "kind": "condition",
-    "id": "charmed"
+    "id": "charmed",
+    "untilHurt": true
    }
   ]
  },
@@ -530,8 +592,8 @@
   },
   "effects": [
    {
-    "kind": "cure",
-    "ids": [
+    "kind": "buff",
+    "immune": [
      "charmed",
      "frightened"
     ]
@@ -546,10 +608,20 @@
    "kind": "save",
    "ability": "con"
   },
+  "onSave": {
+   "id": "mastery-sap"
+  },
   "effects": [
    {
     "kind": "buff",
-    "disadvantageAttacks": true
+    "weakAttacks": true,
+    "hinderChecks": [
+     "str"
+    ],
+    "hinderSaves": [
+     "str"
+    ],
+    "damageMinus": "1d8"
    }
   ]
  },
@@ -580,7 +652,7 @@
   "effects": [
    {
     "kind": "condition",
-    "id": "incapacitated",
+    "id": "confused",
     "repeat": "wis"
    }
   ]
@@ -597,7 +669,8 @@
     "or": [
      "frightened",
      "poisoned"
-    ]
+    ],
+    "untilHurt": true
    }
   ]
  },
@@ -621,7 +694,13 @@
   "effects": [
    {
     "kind": "condition",
-    "id": "charmed"
+    "id": "charmed",
+    "untilHurt": true
+   },
+   {
+    "kind": "condition",
+    "id": "incapacitated",
+    "untilHurt": true
    }
   ]
  },
@@ -635,6 +714,12 @@
     "kind": "condition",
     "id": "charmed"
    }
+  ],
+  "only": [
+   "celestial",
+   "elemental",
+   "fey",
+   "fiend"
   ]
  },
  "imprisonment": {
@@ -659,18 +744,13 @@
  "resilient-sphere": {
   "check": {
    "kind": "save",
-   "ability": "dex"
+   "ability": "dex",
+   "willing": true
   },
   "effects": [
    {
     "kind": "condition",
-    "id": "restrained"
-   },
-   {
-    "kind": "buff",
-    "resist": [
-     "all"
-    ]
+    "id": "sealed"
    }
   ]
  },
@@ -735,7 +815,17 @@
   "effects": [
    {
     "kind": "damage",
-    "type": "огн"
+    "type": "огн",
+    "kinds": [
+     "огн",
+     "кислот",
+     "холод",
+     "электр",
+     "яд",
+     "псих",
+     "зву"
+    ],
+    "burst": true
    }
   ]
  },
@@ -743,7 +833,20 @@
   "effects": [
    {
     "kind": "buff",
-    "saveDice": "1d4"
+    "soften": true,
+    "resistChoice": [
+     "кислот",
+     "дробящ",
+     "холод",
+     "огн",
+     "электр",
+     "некрот",
+     "колющ",
+     "яд",
+     "излучен",
+     "рубящ",
+     "зву"
+    ]
    }
   ]
  },
@@ -760,8 +863,9 @@
   "count": 3,
   "effects": [
    {
-    "kind": "tempHp",
-    "dice": "5"
+    "kind": "maxHp",
+    "dice": "5",
+    "perCircle": 5
    }
   ]
  },
@@ -800,19 +904,25 @@
     ]
    },
    {
-    "kind": "heal",
+    "kind": "maxHp",
     "dice": "2d10"
    }
-  ]
+  ],
+  "rounds": 14400
  },
  "globe-of-invulnerability": {
   "target": "caster",
+  "area": {
+   "shape": "sphere",
+   "feet": 10,
+   "aura": {
+    "who": "all",
+    "caster": true
+   }
+  },
   "effects": [
    {
-    "kind": "buff",
-    "resist": [
-     "all"
-    ]
+    "kind": "buff"
    }
   ]
  },
@@ -820,8 +930,7 @@
   "target": "caster",
   "effects": [
    {
-    "kind": "buff",
-    "attackersDisadvantage": true
+    "kind": "buff"
    }
   ]
  },
@@ -831,16 +940,6 @@
    {
     "kind": "condition",
     "id": "invisible"
-   }
-  ]
- },
- "true-strike": {
-  "target": "caster",
-  "rounds": 1,
-  "effects": [
-   {
-    "kind": "buff",
-    "advantageAttacks": true
    }
   ]
  },
@@ -938,7 +1037,7 @@
    "feet": 100,
    "difficult": true,
    "zone": {
-    "start": true
+    "end": true
    }
   },
   "effects": [
@@ -959,8 +1058,11 @@
   },
   "effects": [
    {
-    "kind": "condition",
-    "id": "restrained"
+    "kind": "lift",
+    "feet": 100
+   },
+   {
+    "kind": "buff"
    }
   ]
  },
@@ -988,10 +1090,7 @@
   },
   "area": {
    "shape": "sphere",
-   "feet": 300,
-   "zone": {
-    "start": true
-   }
+   "feet": 300
   },
   "effects": [
    {
@@ -1018,7 +1117,12 @@
      "str",
      "dex",
      "con"
-    ]
+    ],
+    "immune": [
+     "prone"
+    ],
+    "harmless": true,
+    "fly": 10
    }
   ]
  },
@@ -1064,7 +1168,7 @@
   "effects": [
    {
     "kind": "buff",
-    "speed": 30
+    "quickDash": true
    }
   ]
  },
@@ -1087,7 +1191,7 @@
    "feet": 15,
    "zone": {
     "enter": true,
-    "start": true
+    "end": true
    }
   },
   "effects": [
@@ -1157,6 +1261,223 @@
      "fiend",
      "undead"
     ]
+   }
+  ]
+ },
+ "enhance-ability": {
+  "perCircle": 1,
+  "effects": [
+   {
+    "kind": "forms",
+    "forms": [
+     {
+      "id": "str",
+      "title": "Сила",
+      "mods": {
+       "advantageChecks": [
+        "str"
+       ]
+      }
+     },
+     {
+      "id": "dex",
+      "title": "Ловкость",
+      "mods": {
+       "advantageChecks": [
+        "dex"
+       ]
+      }
+     },
+     {
+      "id": "int",
+      "title": "Интеллект",
+      "mods": {
+       "advantageChecks": [
+        "int"
+       ]
+      }
+     },
+     {
+      "id": "wis",
+      "title": "Мудрость",
+      "mods": {
+       "advantageChecks": [
+        "wis"
+       ]
+      }
+     },
+     {
+      "id": "cha",
+      "title": "Харизма",
+      "mods": {
+       "advantageChecks": [
+        "cha"
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "pass-without-trace": {
+  "target": "caster",
+  "area": {
+   "shape": "sphere",
+   "feet": 30,
+   "aura": {
+    "who": "allies",
+    "caster": true
+   }
+  },
+  "effects": [
+   {
+    "kind": "buff",
+    "skills": {
+     "stealth": 10
+    }
+   }
+  ]
+ },
+ "glibness": {
+  "target": "caster",
+  "effects": [
+   {
+    "kind": "buff",
+    "charismaFloor": 15
+   }
+  ]
+ },
+ "feather-fall": {
+  "target": "many",
+  "count": 5,
+  "effects": [
+   {
+    "kind": "buff",
+    "softFall": true
+   }
+  ]
+ },
+ "shillelagh": {
+  "target": "caster",
+  "effects": [
+   {
+    "kind": "forms",
+    "forms": [
+     {
+      "id": "force",
+      "title": "Урон силовым полем"
+     },
+     {
+      "id": "own",
+      "title": "Обычный урон оружия"
+     }
+    ]
+   }
+  ]
+ },
+ "levitate": {
+  "check": {
+   "kind": "save",
+   "ability": "con",
+   "willing": true
+  },
+  "effects": [
+   {
+    "kind": "lift",
+    "feet": 20
+   },
+   {
+    "kind": "buff"
+   }
+  ]
+ },
+ "dispel-magic": {
+  "effects": [
+   {
+    "kind": "dispel"
+   }
+  ]
+ },
+ "remove-curse": {
+  "effects": [
+   {
+    "kind": "uncurse"
+   }
+  ]
+ },
+ "ensnaring-strike": {
+  "check": {
+   "kind": "save",
+   "ability": "str"
+  },
+  "effects": [
+   {
+    "kind": "condition",
+    "id": "restrained"
+   },
+   {
+    "kind": "ongoing",
+    "dice": "1d6",
+    "type": "колющ"
+   }
+  ]
+ },
+ "searing-smite": {
+  "effects": [
+   {
+    "kind": "damage",
+    "type": "огн"
+   },
+   {
+    "kind": "buff"
+   },
+   {
+    "kind": "ongoing",
+    "dice": "1d6",
+    "type": "огн",
+    "end": "con"
+   }
+  ]
+ },
+ "shining-smite": {
+  "effects": [
+   {
+    "kind": "damage",
+    "type": "излучен"
+   },
+   {
+    "kind": "buff",
+    "attackersAdvantage": true
+   }
+  ]
+ },
+ "spider-climb": {
+  "perCircle": 1,
+  "effects": [
+   {
+    "kind": "buff"
+   }
+  ]
+ },
+ "jump": {
+  "perCircle": 1,
+  "effects": [
+   {
+    "kind": "buff"
+   }
+  ]
+ },
+ "tongues": {
+  "effects": [
+   {
+    "kind": "buff"
+   }
+  ]
+ },
+ "nondetection": {
+  "effects": [
+   {
+    "kind": "buff"
    }
   ]
  }

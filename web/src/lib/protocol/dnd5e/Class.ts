@@ -5,6 +5,7 @@ import type { Casting } from "./Casting";
 import type { Feature } from "./Feature";
 import type { Kit } from "./Kit";
 import type { LevelValue } from "./LevelValue";
+import type { Multiclass } from "./Multiclass";
 import type { SaveGrant } from "./SaveGrant";
 import type { SkillChoice } from "./SkillChoice";
 import type { Subclass } from "./Subclass";
@@ -31,6 +32,10 @@ unarmored: Ability | null,
  * Прибавка к скорости без тяжёлого доспеха по уровням.
  */
 speedBonus: Array<LevelValue>, 
+/**
+ * Что даёт класс, взятый вторым.
+ */
+multiclass: Multiclass, 
 /**
  * Уровни, на которых даётся черта (увеличение характеристик).
  */

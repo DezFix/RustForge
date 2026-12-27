@@ -1,6 +1,7 @@
 //! Приложение мастера: окно (Tauri) + миры + стол + локальный сервер «Врата».
 
 mod gate;
+mod moving;
 mod sharing;
 mod table;
 mod updates;
@@ -36,6 +37,18 @@ pub fn run() {
             worlds::storage_info,
             worlds::storage_open,
             worlds::storage_move,
+            worlds::storage_move_default,
+            worlds::storage_keep,
+            worlds::storage_usage,
+            worlds::storage_target,
+            worlds::world_backups,
+            worlds::world_restore,
+            worlds::world_from_backup,
+            worlds::world_drop_blank,
+            worlds::example_ready,
+            worlds::world_example,
+            worlds::prefs_get,
+            worlds::prefs_set,
             worlds::world_create,
             worlds::world_open,
             worlds::world_delete,

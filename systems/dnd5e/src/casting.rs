@@ -1,7 +1,7 @@
 //! Заклинания и действия героя: формы областей, ячейки и общий список
 //! действий для листа, хотбара и окна «Действия».
 
-use rustforge_protocol::wiki::{Area, AreaShape};
+pub use rustforge_protocol::wiki::{Area, AreaShape};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -115,6 +115,8 @@ pub fn target_range(sp: &crate::srd::Spell, level: u8) -> Option<u16> {
         "holy-aura" => Some(30),
         // Досягаемость длинного оружия; само попадание проверяется отдельно.
         "divine-smite" => Some(10),
+        // И стрела, и меч: попадание по цели проверяется отдельно.
+        "ensnaring-strike" | "searing-smite" | "shining-smite" => Some(600),
         _ if sp.range == "Касание" || sp.range == "На себя" => Some(5),
         _ => None,
     }
@@ -208,9 +210,11 @@ pub(crate) fn spell_formula(sp: &crate::srd::Spell, level: u8, slot: Option<u8>)
         | "conjure-minor-elementals"
         | "conjure-woodland-beings"
         | "delayed-blast-fireball"
+        | "dissonant-whispers"
         | "divine-smite"
         | "fireball"
         | "flame-blade"
+        | "flaming-sphere"
         | "glyph-of-warding"
         | "guiding-bolt"
         | "heat-metal"
@@ -671,7 +675,7 @@ fn recipe_zone(id: &str) -> Option<Zone> {
         on_start: when.start,
         on_end: when.end,
         aura: false,
-        breaks_focus: false,
+        breaks_focus: id == "earthquake",
         drifts: false,
     })
 }
@@ -686,6 +690,20 @@ pub(crate) fn gift(s: &Sheet, sp: &crate::srd::Spell) -> bool {
 pub(crate) fn free_initiate(s: &Sheet, sp: &crate::srd::Spell) -> bool {
     if gift(s, sp) {
         return sp.level >= 1;
+    }
+    match crate::options::free(s, sp) {
+        Some(crate::options::Free::AtWill) => return true,
+        Some(crate::options::Free::Pool(id)) => {
+            let spent = s.resources_spent.get(&id).copied().unwrap_or(0);
+            let max = crate::options::pools(s)
+                .iter()
+                .find(|p| p.id == id)
+                .map_or(0, |p| p.max);
+            if spent < max {
+                return true;
+            }
+        }
+        None => {}
     }
     sp.level == 1
         && (s.background_feat.spells.contains(&sp.id)
@@ -706,7 +724,65 @@ pub(crate) fn spell_slot(
     if gift(s, sp) || (requested.unwrap_or(0) == 0 && free_initiate(s, sp)) {
         return Ok(None);
     }
+    if crate::options::arcanum(s, &sp.id) {
+        return Err("Арканум уже сотворён: нужен долгий отдых.".into());
+    }
     chosen_slot(s, d, sp.level, requested)
+}
+
+/// Умение мастера: кнопка среди умений, а исполняет её рецепт.
+fn own_action(s: &Sheet, d: &Derived, o: crate::own::Owned) -> Option<HeroAction> {
+    let id = o.key();
+    let sp = rules::spell(&id)?;
+    let recipe = crate::magic::recipe(&id)?;
+    let area = area_rule(&id);
+    let left = d.resources.iter().find(|r| r.id == id);
+    let mut detail = Vec::new();
+    if let Some(ability) = sp.save {
+        let dc = stats(s, d, &id).map_or(0, |s| s.dc);
+        detail.push(format!("{} СЛ {dc}", rules::ability_name(ability.index())));
+    }
+    if recipe.target != crate::magic::Target::Caster {
+        detail.push(sp.range.clone());
+    }
+    detail.extend(left.map(|r| format!("осталось {}/{}", r.remaining, r.max)));
+    let cost = spell_cost(sp);
+    detail.extend(cost_note(cost).map(str::to_owned));
+    Some(HeroAction {
+        group: ActionGroup::Feature,
+        name: sp.name.clone(),
+        detail: detail.join(" · "),
+        aim: match recipe.target {
+            _ if area.is_some() => ActionAim::Area,
+            crate::magic::Target::Caster => ActionAim::None,
+            _ => ActionAim::Token,
+        },
+        area: area.as_ref().map(|r| Area {
+            shape: r.shape,
+            feet: r.feet,
+            count: None,
+        }),
+        ranged: sp.range != "Касание",
+        level: 0,
+        unavailable: left
+            .filter(|r| r.remaining == 0)
+            .map(|_| o.exhausted().to_owned()),
+        cost: cost.into(),
+        choices: Vec::new(),
+        verb: None,
+        variants: Vec::new(),
+        targets: match area {
+            Some(_) => 0,
+            None => crate::magic::targets(recipe, 0, 0),
+        },
+        per_circle: 0,
+        helpful: helpful(sp),
+        or_cost: Vec::new(),
+        needs: None,
+        toggle: None,
+        amount: 0,
+        id: format!("spell:{id}"),
+    })
 }
 
 /// Все заклинания героя: класс, предыстория, черты, народ.
@@ -716,13 +792,17 @@ pub fn known_spells(s: &Sheet) -> Vec<String> {
         .and_then(|sp| sp.lineages.iter().find(|l| l.id == s.lineage))
         .map(|l| l.cantrips.clone())
         .unwrap_or_default();
+    let own = |c: &crate::sheet::ExtraClass| [c.cantrips.clone(), c.spells.clone()].concat();
+    let more: Vec<String> = s.multi.iter().flat_map(own).collect();
     for id in s
         .cantrips
         .iter()
         .chain(&s.spells)
+        .chain(&more)
         .chain(&s.background_feat.spells)
         .chain(s.feats.iter().flat_map(|f| &f.spells))
         .chain(&lineage)
+        .chain(&crate::options::spells(s))
         .chain(&s.granted)
     {
         if !out.contains(id) {
@@ -730,6 +810,38 @@ pub fn known_spells(s: &Sheet) -> Vec<String> {
         }
     }
     out
+}
+
+/// Класс, которым герой творит заклинание: у кого оно подготовлено, а если у
+/// нескольких — тот, чья Сложность выше.
+pub fn caster<'a>(s: &Sheet, d: &'a Derived, spell: &str) -> Option<&'a crate::sheet::Caster> {
+    let listed = |class: &str| {
+        let (cantrips, spells) = s.class_spells(class);
+        cantrips.iter().chain(spells).any(|id| id == spell)
+    };
+    let by = crate::options::source(s, spell);
+    d.casters
+        .iter()
+        .filter(|c| listed(&c.class) || by == Some(c.class.as_str()))
+        .max_by_key(|c| c.dc)
+}
+
+/// СЛ и атака заклинания: по характеристике его класса.
+pub fn stats(s: &Sheet, d: &Derived, spell: &str) -> Option<crate::sheet::SpellStats> {
+    let by = caster(s, d, spell);
+    // Своё умение и заклинание от него — по характеристике умения.
+    if by.is_none()
+        && let Some(own) = crate::own::stats(s, d, spell)
+    {
+        return Some(own);
+    }
+    let mut stats = d.spellcasting.clone()?;
+    if d.casters.len() > 1
+        && let Some(c) = by
+    {
+        (stats.ability, stats.dc, stats.attack) = (c.ability, c.dc, c.attack);
+    }
+    Some(stats)
 }
 
 /// Свободные ячейки круга `level` (1–9).
@@ -767,6 +879,8 @@ pub enum ActionGroup {
     Attack,
     Spell,
     Item,
+    /// Умения класса, вида и черт.
+    Feature,
 }
 
 /// На что направлено действие.
@@ -838,6 +952,61 @@ pub struct HeroAction {
     /// Помогает цели: ложится на себя и союзников, а не на отмеченного врага.
     #[serde(default)]
     pub helpful: bool,
+    /// Чем ещё можно заплатить, кроме `cost`: атака — запасом «Дополнительной
+    /// атаки» или «Ускорения», Рывок плута — обычным действием.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub or_cost: Vec<String>,
+    /// Ресурс хода, без которого действия нет: его открывает другая атака.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub needs: Option<String>,
+    /// Переключатель «на этот ход»: начало id эффекта на токене героя.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub toggle: Option<String>,
+    /// Счётчик: сколько единиц запаса можно вложить («Возложение рук»).
+    #[serde(default, skip_serializing_if = "nothing")]
+    #[ts(as = "Option<u8>", optional)]
+    pub amount: u8,
+}
+
+fn nothing(n: &u8) -> bool {
+    *n == 0
+}
+
+impl HeroAction {
+    /// Действие без цели и вариантов: остальные поля дополняет вызывающий.
+    pub fn new(
+        group: ActionGroup,
+        id: impl Into<String>,
+        name: impl Into<String>,
+        detail: impl Into<String>,
+        cost: &str,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            group,
+            name: name.into(),
+            detail: detail.into(),
+            aim: ActionAim::None,
+            area: None,
+            ranged: false,
+            level: 0,
+            unavailable: None,
+            cost: cost.into(),
+            choices: Vec::new(),
+            verb: None,
+            variants: Vec::new(),
+            targets: 0,
+            per_circle: 0,
+            helpful: false,
+            or_cost: Vec::new(),
+            needs: None,
+            toggle: None,
+            amount: 0,
+        }
+    }
 }
 
 /// Ресурсы хода D&D 5e.
@@ -860,7 +1029,10 @@ pub fn spell_cost(sp: &crate::srd::Spell) -> &'static str {
 
 /// Чем платит предмет: зелье пьют бонусным действием, остальное — действие.
 pub fn item_cost(t: &crate::inventory::ItemTemplate, item: &str) -> &'static str {
-    if t.kind.to_lowercase() == "зелье" || item.contains("potion") {
+    if t.kind == crate::inventory::BERRIES
+        || t.kind.to_lowercase() == "зелье"
+        || item.contains("potion")
+    {
         BONUS
     } else {
         ACTION
@@ -876,29 +1048,167 @@ fn cost_note(cost: &str) -> Option<&'static str> {
     }
 }
 
+/// Атаки, которые открывает другая атака: вторая рука и «Рассечение».
+fn extra_attacks(s: &Sheet, d: &Derived, out: &mut Vec<HeroAction>) {
+    use crate::play::turn::{CLEAVE, OFFHAND};
+    let held = crate::hero::held_light(s);
+    let mut add =
+        |id: String, name: String, a: &crate::sheet::Attack, damage: &str, cost, needs: &str| {
+            out.push(HeroAction {
+                id,
+                group: ActionGroup::Attack,
+                name,
+                detail: format!("{:+} · {damage} {}", a.to_hit, a.damage_type),
+                aim: ActionAim::Token,
+                area: None,
+                ranged: a.ranged,
+                level: 0,
+                unavailable: None,
+                cost,
+                choices: Vec::new(),
+                verb: None,
+                variants: Vec::new(),
+                targets: 0,
+                per_circle: 0,
+                helpful: false,
+                or_cost: Vec::new(),
+                needs: Some(needs.into()),
+                toggle: None,
+                amount: 0,
+            });
+        };
+    for (i, a) in d.attacks.iter().enumerate() {
+        if let Some(damage) = a
+            .offhand
+            .as_ref()
+            .filter(|_| held.len() == 2 && held.contains(&a.name))
+        {
+            // «Надрез» освобождает бонусное действие.
+            let nick = a.mastery.as_deref() == Some("Надрез");
+            let cost = if nick { OFFHAND } else { BONUS }.to_owned();
+            add(
+                format!("offhand:{i}"),
+                format!("{} · вторая рука", a.name),
+                a,
+                damage,
+                cost,
+                OFFHAND,
+            );
+        }
+        if let Some(damage) = &a.cleave {
+            add(
+                format!("cleave:{i}"),
+                format!("Рассечение · {}", a.name),
+                a,
+                damage,
+                CLEAVE.to_owned(),
+                CLEAVE,
+            );
+        }
+    }
+}
+
+/// «Меткий удар»: чем бить и каким уроном.
+fn guided_strikes(d: &Derived) -> Vec<String> {
+    d.attacks
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.name != crate::hero::UNARMED)
+        .flat_map(|(i, _)| [format!("{i}:radiant"), format!("{i}:own")])
+        .collect()
+}
+
+fn guided_title(d: &Derived, id: &str) -> Option<String> {
+    let (index, kind) = id.split_once(':')?;
+    let a = d.attacks.get(index.parse::<usize>().ok()?)?;
+    let kind = match kind {
+        "radiant" => "излучение",
+        "own" => a.damage_type.as_str(),
+        _ => return None,
+    };
+    Some(format!("{} · {kind}", a.name))
+}
+
+/// Можно ли подготовить это заклинание: время «Действие», понятная цель и
+/// никакого выбора при сотворении.
+pub fn can_ready(a: &HeroAction) -> bool {
+    a.group == ActionGroup::Spell
+        && a.cost == ACTION
+        && a.id != "spell:polymorph"
+        && a.variants.is_empty()
+        && matches!(a.aim, ActionAim::None | ActionAim::Token | ActionAim::Area)
+}
+
+/// Что можно сделать безоружным ударом вместо урона.
+fn unarmed_options(a: &crate::sheet::Attack) -> Vec<ActionChoice> {
+    if a.name != crate::hero::UNARMED {
+        return Vec::new();
+    }
+    [
+        ("hit", "Урон"),
+        ("grapple", "Захват"),
+        ("push", "Оттолкнуть"),
+        ("prone", "Сбить с ног"),
+    ]
+    .map(|(id, name)| ActionChoice {
+        id: id.into(),
+        name: name.into(),
+    })
+    .into()
+}
+
 /// Список действий героя: оружие, заклинания, расходники.
 pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
     let mut out = Vec::new();
     for (i, a) in d.attacks.iter().enumerate() {
+        let ammo = a.ammo.as_deref().and_then(crate::rules::item);
         out.push(HeroAction {
             id: format!("weapon:{i}"),
             group: ActionGroup::Attack,
             name: a.name.clone(),
-            detail: format!("{:+} · {}", a.to_hit, a.damage_line()),
+            detail: if a.name == crate::hero::UNARMED {
+                let dc = 8 + a.to_hit;
+                format!(
+                    "{:+} · {} · захват и толчок СЛ {dc}",
+                    a.to_hit,
+                    a.damage_line()
+                )
+            } else {
+                let left = match (ammo, a.shots) {
+                    (Some(i), Some(n)) => format!(" · {}: {n}", i.name.to_lowercase()),
+                    _ => String::new(),
+                };
+                format!("{:+} · {}{left}", a.to_hit, a.damage_line())
+            },
             aim: ActionAim::Token,
             area: None,
             ranged: a.ranged,
             level: 0,
-            unavailable: None,
+            unavailable: ammo
+                .filter(|_| a.shots == Some(0))
+                .map(|i| format!("Нет боеприпасов: {}.", i.name.to_lowercase())),
             cost: ACTION.into(),
-            choices: Vec::new(),
+            choices: unarmed_options(a),
             verb: None,
             variants: Vec::new(),
             targets: 0,
             per_circle: 0,
             helpful: false,
+            or_cost: vec!["multiattack".into(), "haste".into()],
+            needs: None,
+            toggle: None,
+            amount: 0,
         });
     }
+    extra_attacks(s, d, &mut out);
+    let quick = crate::hero::nimble(s);
+    let or_action = || {
+        if quick {
+            vec![ACTION.into()]
+        } else {
+            Vec::new()
+        }
+    };
     out.push(HeroAction {
         id: "dash:".into(),
         group: ActionGroup::Attack,
@@ -909,15 +1219,18 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         ranged: false,
         level: 0,
         unavailable: None,
-        cost: ACTION.into(),
+        cost: if quick { BONUS } else { ACTION }.into(),
         choices: Vec::new(),
         verb: Some("Выполнить".into()),
         variants: Vec::new(),
         targets: 0,
         per_circle: 0,
         helpful: false,
+        or_cost: or_action(),
+        needs: None,
+        toggle: None,
+        amount: 0,
     });
-    let quick = matches!(s.class.as_str(), "rogue" | "monk") && s.level >= 2;
     out.push(HeroAction {
         id: "disengage:".into(),
         group: ActionGroup::Attack,
@@ -935,6 +1248,10 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         targets: 0,
         per_circle: 0,
         helpful: false,
+        or_cost: or_action(),
+        needs: None,
+        toggle: None,
+        amount: 0,
     });
     // «Второе дыхание» воина: бонусное действие, лечит 1к10 + уровень.
     if let Some(wind) = d.resources.iter().find(|r| r.id == "second-wind") {
@@ -944,7 +1261,9 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             name: wind.name.clone(),
             detail: format!(
                 "+1к10 + {} хитов · осталось {}/{}",
-                s.level, wind.remaining, wind.max
+                s.class_level("fighter"),
+                wind.remaining,
+                wind.max
             ),
             aim: ActionAim::None,
             area: None,
@@ -959,10 +1278,119 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             targets: 0,
             per_circle: 0,
             helpful: false,
+            or_cost: Vec::new(),
+            needs: None,
+            toggle: None,
+            amount: 0,
         });
     }
+    // Ярость варвара: бонусное действие, держится, пока он атакует.
+    if let Some(rage) = d.resources.iter().find(|r| r.id == "rage") {
+        out.push(HeroAction {
+            id: "rage:".into(),
+            group: ActionGroup::Attack,
+            name: rage.name.clone(),
+            detail: format!(
+                "сопротивление дробящему, колющему и рубящему урону · осталось {}/{}",
+                rage.remaining, rage.max
+            ),
+            aim: ActionAim::None,
+            area: None,
+            ranged: false,
+            level: 0,
+            // Последняя ярость уже потрачена, но продлить её ещё можно:
+            // решает сервер.
+            unavailable: None,
+            cost: BONUS.into(),
+            choices: Vec::new(),
+            verb: Some("Выполнить".into()),
+            variants: Vec::new(),
+            targets: 0,
+            per_circle: 0,
+            helpful: false,
+            or_cost: Vec::new(),
+            needs: None,
+            toggle: None,
+            amount: 0,
+        });
+    }
+    // Из захвата выбираются действием, а отпустить можно в любой момент.
+    // Клиент показывает эти строки, только когда они к месту.
+    let hold = |id: &str, name: &str, detail: &str, aim, cost: &str| HeroAction {
+        id: id.into(),
+        group: ActionGroup::Attack,
+        name: name.into(),
+        detail: detail.into(),
+        aim,
+        area: None,
+        ranged: false,
+        level: 0,
+        unavailable: None,
+        cost: cost.into(),
+        choices: Vec::new(),
+        verb: Some(name.into()),
+        variants: Vec::new(),
+        targets: 0,
+        per_circle: 0,
+        helpful: false,
+        or_cost: Vec::new(),
+        needs: None,
+        toggle: None,
+        amount: 0,
+    };
+    out.push(hold(
+        "escape:",
+        "Высвободиться",
+        "Атлетика или Акробатика против СЛ захвата",
+        ActionAim::None,
+        ACTION,
+    ));
+    out.push(hold(
+        "release:",
+        "Отпустить",
+        "схваченного, без затрат хода",
+        ActionAim::Token,
+        "",
+    ));
+    // «Помощь»: два разных выбора — враг рядом или союзник с навыком.
+    let mut distract = hold(
+        "help:distract",
+        "Помощь: отвлечь врага",
+        "враг в 5 фт · следующая атака союзника по нему с преимуществом",
+        ActionAim::Token,
+        ACTION,
+    );
+    distract.verb = Some("Отвлечь".into());
+    out.push(distract);
+    let mut assist = hold(
+        "help:check",
+        "Помощь: проверка",
+        "следующая проверка союзника этим навыком с преимуществом",
+        ActionAim::Token,
+        ACTION,
+    );
+    assist.verb = Some("Помочь".into());
+    assist.helpful = true;
+    assist.choices = d
+        .skills
+        .iter()
+        .filter(|l| l.prof != crate::sheet::Proficiency::None)
+        .filter_map(|l| {
+            Some(ActionChoice {
+                id: serde_json::to_value(l.skill).ok()?.as_str()?.to_owned(),
+                name: rules::skill_name(l.skill).to_owned(),
+            })
+        })
+        .collect();
+    assist.unavailable = assist
+        .choices
+        .is_empty()
+        .then(|| "Помогают навыком, которым владеют: у героя таких нет.".into());
+    out.push(assist);
     // Стандартные действия 2024.
+    let sly = crate::play::cunning(s);
     for (id, name, detail) in crate::play::STANDARD {
+        let quick = sly && id == "hide";
         out.push(HeroAction {
             id: format!("std:{id}"),
             group: ActionGroup::Attack,
@@ -973,13 +1401,28 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             ranged: false,
             level: 0,
             unavailable: None,
-            cost: ACTION.into(),
+            cost: if quick { BONUS } else { ACTION }.into(),
             choices: Vec::new(),
-            verb: Some("Выполнить".into()),
+            verb: Some(
+                if id == "ready" {
+                    "Выбрать…"
+                } else {
+                    "Выполнить"
+                }
+                .into(),
+            ),
             variants: Vec::new(),
             targets: 0,
             per_circle: 0,
             helpful: false,
+            or_cost: if quick {
+                vec![ACTION.into()]
+            } else {
+                Vec::new()
+            },
+            needs: None,
+            toggle: None,
+            amount: 0,
         });
     }
     if let Some(wings) = d
@@ -1010,6 +1453,10 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             targets: 0,
             per_circle: 0,
             helpful: false,
+            or_cost: Vec::new(),
+            needs: None,
+            toggle: None,
+            amount: 0,
         });
     }
     out.push(HeroAction {
@@ -1029,12 +1476,18 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
         targets: 0,
         per_circle: 0,
         helpful: false,
+        or_cost: Vec::new(),
+        needs: None,
+        toggle: None,
+        amount: 0,
     });
-    if let Some(channel) = (s.class == "cleric")
+    if let Some(channel) = s
+        .is("cleric", 2)
         .then(|| d.resources.iter().find(|r| r.id == "channel-divinity"))
         .flatten()
     {
-        let dc = d.spellcasting.as_ref().map_or(0, |c| c.dc);
+        let cleric = d.casters.iter().find(|c| c.class == "cleric");
+        let dc = cleric.map_or(0, |c| c.dc);
         out.push(HeroAction {
             id: "turn:".into(),
             group: ActionGroup::Attack,
@@ -1048,7 +1501,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             ranged: false,
             level: 0,
             unavailable: (channel.remaining == 0)
-                .then(|| "«Божественный канал» исчерпан: нужен отдых.".into()),
+                .then(|| "«Проведение божественной силы» исчерпано: нужен отдых.".into()),
             cost: ACTION.into(),
             choices: Vec::new(),
             verb: Some("Изгнать".into()),
@@ -1056,8 +1509,14 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             targets: 0,
             per_circle: 0,
             helpful: false,
+            or_cost: Vec::new(),
+            needs: None,
+            toggle: None,
+            amount: 0,
         });
     }
+    out.extend(crate::deeds::actions(s, d));
+    out.extend(crate::own::deeds(s).filter_map(|o| own_action(s, d, o)));
     let mut spells: Vec<_> = known_spells(s)
         .iter()
         .filter_map(|id| rules::spell(id))
@@ -1109,7 +1568,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
                 .is_some_and(|r| r.target == crate::magic::Target::Caster)
             {
                 ActionAim::None
-            } else if sp.attack && sp.damage.is_some() || targeted(sp) {
+            } else if sp.attack && sp.damage.is_some() || targeted(sp) || sp.id == "true-strike" {
                 ActionAim::Token
             } else {
                 ActionAim::None
@@ -1126,6 +1585,8 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             level: sp.level,
             unavailable: if sp.ritual {
                 None
+            } else if sp.id == "true-strike" && guided_strikes(d).is_empty() {
+                Some("Нужно оружие.".into())
             } else {
                 spell_slot(s, d, sp, None).err()
             },
@@ -1134,7 +1595,7 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
                 crate::summons::choices(rule)
             } else if sp.level > 0 {
                 let free = free_initiate(s, sp);
-                let only_free = gift(s, sp);
+                let only_free = gift(s, sp) || crate::options::arcanum(s, &sp.id);
                 (0..=9)
                     .filter(|&l| {
                         (l == 0 && free) || (!only_free && l >= sp.level && free_slots(s, d, l) > 0)
@@ -1156,13 +1617,17 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
                 Vec::new()
             },
             verb: crate::magic::teleport(&sp.id).map(|_| "Переместиться".into()),
-            variants: crate::magic::variants(&sp.id)
-                .into_iter()
-                .map(|id| ActionChoice {
-                    name: crate::magic::variant_title(&id),
-                    id,
-                })
-                .collect(),
+            variants: if sp.id == "true-strike" {
+                guided_strikes(d)
+            } else {
+                crate::magic::variants(&sp.id)
+            }
+            .into_iter()
+            .map(|id| ActionChoice {
+                name: guided_title(d, &id).unwrap_or_else(|| crate::magic::variant_title(&id)),
+                id,
+            })
+            .collect(),
             targets: crate::magic::recipe(&sp.id)
                 .filter(|_| {
                     area.is_none() && summon.is_none() && crate::magic::teleport(&sp.id).is_none()
@@ -1172,6 +1637,10 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
                 .filter(|_| area.is_none() && summon.is_none())
                 .map_or(0, |r| r.per_circle),
             helpful: helpful(sp),
+            or_cost: Vec::new(),
+            needs: None,
+            toggle: None,
+            amount: 0,
         });
     }
     for it in &s.inventory {
@@ -1222,6 +1691,10 @@ pub fn hero_actions(s: &Sheet, d: &Derived) -> Vec<HeroAction> {
             targets: 0,
             per_circle: 0,
             helpful: false,
+            or_cost: Vec::new(),
+            needs: None,
+            toggle: None,
+            amount: 0,
         });
     }
     out
@@ -1279,6 +1752,8 @@ mod cost_tests {
             |id: &str, level, slot| spell_formula(rules::spell(id).unwrap(), level, slot).unwrap();
         assert_eq!(roll("fire-bolt", 11, None), "3d10");
         assert_eq!(roll("fireball", 12, Some(5)), "10d6");
+        assert_eq!(roll("dissonant-whispers", 5, Some(3)), "5d6");
+        assert_eq!(roll("flaming-sphere", 7, Some(4)), "4d6");
         assert_eq!(roll("healing-word", 5, Some(3)), "6d4");
         assert_eq!(roll("magic-missile", 5, Some(3)), "5d4+5");
         let s = Sheet {

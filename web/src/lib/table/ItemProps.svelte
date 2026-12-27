@@ -9,13 +9,14 @@
 
   let {
     walls = [],
+    objects = [],
     object,
     note,
     actions,
     onClose,
     trap,
   }: {
-    walls?: Wall[]; object?: SceneObject; note?: Note; actions: MasterActions; onClose?: () => void
+    walls?: Wall[]; objects?: SceneObject[]; object?: SceneObject; note?: Note; actions: MasterActions; onClose?: () => void
     /** Правила ловушки от игровой системы (под переключателем «Взвести»). */
     trap?: Snippet<[Note]>
   } = $props()
@@ -34,6 +35,13 @@
     return Math.round(Number((e.currentTarget as HTMLInputElement).value))
   }
 
+  /** На передний (1) или задний (−1) план среди объектов сцены. */
+  function reorder(side: 1 | -1) {
+    if (!object) return
+    const rest = objects.filter((o) => o.id !== object.id).map((o) => (o.order ?? 0) * side)
+    actions.updateObject(object, { order: side * (Math.max(0, ...rest) + 1) })
+  }
+
   function scale(k: number) {
     if (object) actions.updateObject(object, { w: Math.max(4, Math.round(object.w * k)), h: Math.max(4, Math.round(object.h * k)) })
   }
@@ -47,6 +55,21 @@
     <label><span class="lab">Y</span><input class="f" type="number" value={object.y} onchange={(e) => actions.updateObject(object, { y: num(e) })} /></label>
     <label><span class="lab">Ширина</span><input class="f" type="number" min="4" value={object.w} onchange={(e) => actions.updateObject(object, { w: Math.max(4, num(e)) })} /></label>
     <label><span class="lab">Высота</span><input class="f" type="number" min="4" value={object.h} onchange={(e) => actions.updateObject(object, { h: Math.max(4, num(e)) })} /></label>
+  </div>
+  <div class="two">
+    <label><span class="lab">Поворот, °</span><input class="f" type="number" min="0" max="359" step="15" value={object.rotation ?? 0} onchange={(e) => actions.updateObject(object, { rotation: ((num(e) % 360) + 360) % 360 })} /></label>
+    <p class="muted small tip">На карте: квадраты меняют размер, кружок поворачивает. С Shift — без пропорций и шага.</p>
+  </div>
+  <button class="b wide gap" class:on={object.hidden} onclick={() => actions.updateObject(object, { hidden: !object.hidden })}>
+    <Icon name={object.hidden ? 'eyeoff' : 'eye'} size={16} />{object.hidden ? 'Скрыт от игроков' : 'Виден игрокам'}
+  </button>
+  <button class="b wide gap" class:on={object.roof} onclick={() => actions.updateObject(object, { roof: !object.roof })}
+    title="Рисуется над токенами и исчезает для игрока, когда его герой внутри">
+    <Icon name="up" size={16} />{object.roof ? 'Крыша: над токенами' : 'Сделать крышей или кроной'}
+  </button>
+  <div class="row gap">
+    <button class="b grow" onclick={() => reorder(1)} title="Нарисовать поверх остальных объектов">Вперёд</button>
+    <button class="b grow" onclick={() => reorder(-1)} title="Нарисовать под остальными объектами">Назад</button>
   </div>
   <div class="row">
     <button class="b grow" onclick={() => scale(0.8)} title="Уменьшить"><Icon name="minus" size={15} /></button>
@@ -106,5 +129,7 @@
   .fld { display: block; margin-bottom: 10px; }
   .area { height: 120px; padding: 8px 10px; resize: vertical; line-height: 1.4; }
   .wide { width: 100%; }
+  .gap { margin-bottom: 8px; }
+  .tip { align-self: end; margin: 0; }
   p { margin: 0 0 8px; }
 </style>

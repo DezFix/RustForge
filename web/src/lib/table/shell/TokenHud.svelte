@@ -4,11 +4,13 @@
      справа — состояния, «в бою», «Действия», запрос броска. -->
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
+  import { stands, zoneTitle } from '../zones'
   import type { Token } from '../../protocol/Token'
   import type { ScreenRect } from '../Board.svelte'
   import type { TableLink, TableState } from '../state.svelte'
   import type { MasterActions } from '../actions'
-  import { TOKEN_STATES, hex } from '../conditions'
+  import Exhaustion from '../Exhaustion.svelte'
+  import StateButtons from '../StateButtons.svelte'
   import type { TableUi } from '../ui.svelte'
   import { summonOf } from '../../economy/data'
   import { confirmAction } from '../../ui/ask.svelte'
@@ -55,7 +57,9 @@
   const editable = $derived(isMaster && hp?.id === 'hp')
   const label = (id: string) => table.gameSystem?.resources.find((r) => r.id === id)?.label ?? id
   const inCombat = $derived(!!table.combat?.order.some((x) => x.token === token.id))
-  const fight = $derived(!!table.combat && table.combat.sceneId === table.scene?.id)
+  const fight = $derived(table.inCombat)
+  /** Переход, на котором стоит токен. */
+  const passage = $derived(table.zones.find((z) => z.what.kind === 'passage' && !z.off && stands(z, token)))
   const targeted = $derived(ui.targets.includes(token.id))
   let palette = $state(false)
   let heightOpen = $state(false)
@@ -157,13 +161,8 @@
         <button class="hb" class:on={palette || token.conditions.length > 0} data-tip="Состояния" aria-label="Состояния" aria-expanded={palette} onclick={() => (palette = !palette)}><Icon name="sparkle" /></button>
         {#if palette}
           <div class="palette" role="group" aria-label="Состояния">
-            {#each TOKEN_STATES as c (c.id)}
-              {@const on = token.conditions.includes(c.id)}
-              <button class:on style="--c:{hex(c.color)}" title={c.name} aria-label={c.name} aria-pressed={on}
-                onclick={() => link.send({ type: 'setCondition', id: token.id, condition: c.id, on: !on })}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d={c.path} /></svg>
-              </button>
-            {/each}
+            <StateButtons {token} {table} {link} />
+            {#if table.gameSystem?.id === 'dnd5e'}<div class="ex"><Exhaustion {token} {link} /></div>{/if}
           </div>
         {/if}
       </div>
@@ -193,12 +192,16 @@
         {/if}
       </div>
     {/if}
+    {#if passage && (isMaster || mine)}
+      <button class="hb" data-tip="Переход: {zoneTitle(passage)}" aria-label="Переход: {zoneTitle(passage)}"
+        onclick={() => link.send({ type: 'askPassage', zone: passage.id, token: token.id })}><Icon name="stairs" /></button>
+    {/if}
     {#if summon && (isMaster || mine)}
       <button class="hb" data-tip="Отпустить существо" aria-label="Отпустить существо"
         onclick={() => link.send({ type: 'dismiss', token: token.id })}><Icon name="close" /></button>
     {/if}
     {#if isMaster || mine}
-      <button class="hb" data-tip="Действия: атака, заклинание, предмет" aria-label="Действия" onclick={() => onActions(token)}><Icon name="bolt" /></button>
+      <button class="hb" data-tour="hud-actions" data-tip="Действия: атака, заклинание, предмет" aria-label="Действия" onclick={() => onActions(token)}><Icon name="bolt" /></button>
     {/if}
     {#if hero && sheet && (isMaster || mine) && (isMaster || sheet.forms.length > 0)}
       <div class="wrap">
@@ -224,7 +227,7 @@
 </div>
 
 <style>
-  .hud { position: fixed; z-index: 15; pointer-events: none; }
+  .hud { position: fixed; z-index: 9; pointer-events: none; }
   .colL, .colR { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 3px; pointer-events: auto; }
   .hb :global(svg) { width: 16px; height: 16px; }
   /* Колонки лежат на краю самого токена и почти не заходят на соседние клетки:
@@ -248,10 +251,8 @@
   .hb:hover, .hb.on { color: #fff; border-color: var(--accent); }
   .hb[data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); white-space: nowrap; background: #000e; border: 1px solid var(--line); padding: 2px 7px; border-radius: 4px; color: var(--text); font-size: 12px; z-index: 3; }
   .wrap { position: relative; }
-  .palette { position: absolute; left: calc(100% + 6px); top: 0; display: grid; grid-template-columns: repeat(4, 30px); gap: 3px; padding: 4px; background: #000d; border: 1px solid var(--line); border-radius: 6px; }
-  .palette button { width: 30px; height: 30px; display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--dim); cursor: pointer; padding: 0; }
-  .palette button.on { color: var(--c); border-color: var(--c); }
-  .palette svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .palette { position: absolute; left: calc(100% + 6px); top: 0; display: grid; grid-template-columns: repeat(6, 30px); gap: 6px; padding: 8px; z-index: 2; background: #000d; border: 1px solid var(--line); border-radius: 6px; }
+  .palette .ex { grid-column: 1 / -1; padding: 4px 2px 2px; border-top: 1px solid var(--line); }
   .menu { position: absolute; left: calc(100% + 6px); top: 0; min-width: 170px; display: flex; flex-direction: column; padding: 4px; background: #000d; border: 1px solid var(--line); border-radius: 6px; }
   .height { position: absolute; left: calc(100% + 6px); top: 0; display: grid; gap: 6px; padding: 8px; background: #000d; border: 1px solid var(--line); border-radius: 6px; z-index: 2; }
   .height div { display: flex; align-items: center; gap: 6px; white-space: nowrap; }

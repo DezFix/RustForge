@@ -129,6 +129,7 @@ pub fn world_article(items: &[ItemRecord], id: &str, d: &WikiDraft) -> Article {
                 String::new()
             },
         ),
+        ("Даёт", crate::worn::gives(&item)),
     ] {
         if !value.is_empty() {
             article.facts.push(fact(label, value));
@@ -510,6 +511,7 @@ pub fn articles() -> Vec<Article> {
                 facts.push(fact("Скрытность", "помеха"));
             }
         }
+        facts.extend(crate::crafts::fact(&i.id).map(|text| fact("Ремесло", text)));
         let summary = if i.summary.is_empty() {
             subtitle.clone()
         } else {

@@ -121,17 +121,15 @@ pub fn random_sheet(rng: &mut fastrand::Rng, taken: &[String]) -> Sheet {
     let mut langs = super::standard_languages().to_vec();
     rng.shuffle(&mut langs);
     s.languages = langs.into_iter().take(2).collect();
+    let ctx = Ctx::new(&s);
     let mut weapons: Vec<String> = rules::items()
         .filter(|i| {
-            i.variant_of.is_none()
-                && i.weapon
-                    .as_ref()
-                    .is_some_and(|w| super::mastery_allowed(Some(class), w))
+            i.variant_of.is_none() && i.weapon.as_ref().is_some_and(|w| ctx.mastery_allowed(w))
         })
         .map(|i| i.id.clone())
         .collect();
     rng.shuffle(&mut weapons);
-    weapons.truncate(usize::from(super::mastery_picks(Some(&class.id), 1)));
+    weapons.truncate(usize::from(ctx.mastery_picks()));
     s.masteries = weapons;
     // «На выбор» в наборах (игровой набор, инструменты) — случайный вид.
     for generic in ["gaming-set", "musical-instrument", "artisans-tools"] {
@@ -252,12 +250,15 @@ pub fn random_sheet(rng: &mut fastrand::Rng, taken: &[String]) -> Sheet {
     // Снаряжение.
     apply_kits(&mut s);
 
+    // Варианты умений — до заклинаний: «Чудотворец» даёт ещё один заговор.
+    crate::options::fill(&mut s, |n| rng.usize(..n));
+
     // Заклинания класса и черт.
     let ctx = Ctx::new(&s);
-    let max = ctx.max_spell_level();
+    let max = ctx.max_spell_level(&class.id);
     let (cantrips_max, prepared_max) = (
-        usize::from(ctx.cantrips_max()),
-        usize::from(ctx.prepared_max()),
+        usize::from(ctx.cantrips_max(&class.id)),
+        usize::from(ctx.prepared_max(&class.id)),
     );
     let list = |level: std::ops::RangeInclusive<u8>, class: &str| -> Vec<String> {
         srd.spells

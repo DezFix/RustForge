@@ -154,6 +154,11 @@ impl Monster {
             .unwrap_or_else(|| i32::from(crate::hero::modifier(self.abilities[ability.index()])))
     }
 
+    /// Бонус мастерства по показателю опасности.
+    pub fn proficiency(&self) -> i32 {
+        2 + (self.cr.parse::<i32>().unwrap_or(0) - 1).max(0) / 4
+    }
+
     /// Размер токена в клетках.
     pub fn cells(&self) -> u8 {
         match self.size.as_str() {

@@ -56,6 +56,14 @@ pub(super) fn active(w: &World, si: usize) -> Vec<Active> {
         .collect()
 }
 
+/// Несёт ли заклинатель область с собой: эманация двигается вместе с ним.
+pub(crate) fn carries_area(w: &World, pos: (usize, usize)) -> bool {
+    let id = &w.scenes[pos.0].tokens[pos.1].id;
+    active(w, pos.0)
+        .iter()
+        .any(|z| z.caster == *id && z.zone.aura)
+}
+
 /// Зона не трогает это существо: «Опутывание» — заклинателя, «Духовные
 /// стражи» — заклинателя и сторону игроков: героев, их спутников и призванных
 /// существ (по правилам он сам указывает, кого щадить).
@@ -103,25 +111,22 @@ pub(super) fn resolve(
     let Some(hero) = w.hero_on(&caster) else {
         return Ok(());
     };
-    let Some(dc) = hero.derived.spellcasting.as_ref().map(|s| s.dc) else {
+    if hero.derived.spellcasting.is_none() {
         return Ok(());
-    };
+    }
+    let dc = class::spells::dc(&caster, &hero, z.spell);
     let level = hero.sheet.level;
     let Some(sp) = rules::spell(z.spell) else {
         return Ok(());
     };
     let round = w.combat.as_ref().map_or(1, |c| c.round);
-    let (passed, roll) = save(w, &t, z.zone.save, dc)?;
+    let (passed, roll) = gear::spell_save(w, &t, z.zone.save, dc)?;
     let mut damage = 0;
     if !z.zone.damage.is_empty()
         && let Some(formula) = crate::casting::spell_formula(sp, level, Some(z.circle))
     {
         let base = Formula::parse(&formula)?.roll(&mut w.rng).total.max(0) as u16;
-        let n = match (passed, z.zone.half) {
-            (false, _) => base,
-            (true, true) => base / 2,
-            (true, false) => 0,
-        };
+        let n = class::save::halved(w, &t, z.zone.save, passed, z.zone.half, base);
         damage = adjust_damage(w, &t, n, z.zone.damage);
     }
     let target = edits.token(w, pos);
@@ -533,7 +538,7 @@ fn touch(
     let Some(hero) = w.hero_on(&a.caster) else {
         return Ok(());
     };
-    let Some(stats) = hero.derived.spellcasting.clone() else {
+    let Some(stats) = hero.system.stats(&a.spell.id) else {
         return Ok(());
     };
     let round = w.combat.as_ref().map_or(1, |c| c.round);
@@ -560,6 +565,7 @@ fn touch(
         round,
         variant: None,
         aura: true,
+        critical: false,
         rolls: &Default::default(),
     };
     let mut notes = vec![];

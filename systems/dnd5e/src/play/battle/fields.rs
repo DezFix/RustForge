@@ -16,29 +16,35 @@ pub(super) fn silent(w: &World, t: &Token) -> bool {
         .any(|a| includes(a, px, center(grid, t)))
 }
 
+/// Есть ли у заклинания вербальный компонент.
+pub(super) fn spoken(sp: &crate::srd::Spell) -> bool {
+    sp.components
+        .split('(')
+        .next()
+        .unwrap_or("")
+        .split(',')
+        .any(|c| c.trim() == "В")
+}
+
 pub(super) fn check_voice(w: &World, t: &Token, spell: &str) -> R {
-    if rules::spell(spell).is_some_and(|s| {
-        s.components
-            .split('(')
-            .next()
-            .unwrap_or("")
-            .split(',')
-            .any(|c| c.trim() == "В")
-    }) && silent(w, t)
-    {
+    if rules::spell(spell).is_some_and(spoken) && silent(w, t) {
         return Err("В области «Тишины» нельзя произнести вербальный компонент.".into());
     }
     Ok(())
 }
 
 impl Ctx<'_> {
-    pub(crate) fn cross_fields(
-        &self,
-        w: &mut World,
-        id: &str,
-        path: &[[i32; 2]],
-        start: bool,
-    ) -> R {
+    /// Токен прошёл по клеткам: зоны заклинаний, паутина, шипы.
+    pub(crate) fn walk_fields(&self, w: &mut World, id: &str, path: &[[i32; 2]]) -> R {
+        let deed = Deed::Zones {
+            token: id.into(),
+            path: path.to_vec(),
+        };
+        self.judge_in(w, deed).map(|_| ())
+    }
+
+    /// Вход в зоны заклинаний и движение своей ауры.
+    pub(super) fn enter_zones(&self, w: &mut World, id: &str, path: &[[i32; 2]]) -> R {
         let Some(pos) = w.find_token(id) else {
             return Ok(());
         };
@@ -51,10 +57,10 @@ impl Ctx<'_> {
         {
             let mut edits = Changes::default();
             if super::hand::check_reach(edits.token(w, pos), &grid, path) {
-                self.commit_battle(w, edits, &[], None)?;
+                resist::refundable(|| self.commit_battle(w, edits, &[], None))?;
             }
         }
-        if !start && path.len() > 1 {
+        if path.len() > 1 {
             let mut edits = Changes::default();
             let mut records = Vec::new();
             super::zones::moved(w, &mut edits, &mut records, id, path)?;
@@ -62,10 +68,22 @@ impl Ctx<'_> {
                 self.commit_battle(w, edits, &records, None)?;
             }
         }
+        Ok(())
+    }
+
+    /// Паутина и шипы на пути; `start` — существо начинает в них ход.
+    pub(super) fn cross_fields(
+        &self,
+        w: &mut World,
+        id: &str,
+        path: &[[i32; 2]],
+        start: bool,
+    ) -> R {
         let Some(pos) = w.find_token(id) else {
             return Ok(());
         };
         let sd = &w.scenes[pos.0];
+        let grid = sd.scene.grid.clone();
         let t = sd.tokens[pos.1].clone();
         let fields: Vec<_> = sd
             .tokens
@@ -80,7 +98,12 @@ impl Ctx<'_> {
                 if t.elevation > if area_is(a, "web") { 20 } else { 0 } {
                     return None;
                 }
-                let dc = w.hero_on(s)?.derived.spellcasting.as_ref()?.dc;
+                let id = if area_is(a, "web") {
+                    "web"
+                } else {
+                    "spike-growth"
+                };
+                let dc = w.hero_on(s)?.system.stats(id)?.dc;
                 Some((s.id.clone(), a.clone(), focus.until_round, dc))
             })
             .collect();

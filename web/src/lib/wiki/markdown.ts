@@ -15,7 +15,8 @@ function inline(src: string): string {
     if (ref) return `<a class="wl" href="#" data-kind="${ref[1]}" data-id="${ref[2]}">${(label ?? ref[2]).trim()}</a>`
     return `<a class="wl" href="#" data-wiki="${target.trim()}">${(label ?? target).trim()}</a>`
   })
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+  // «**_Мультиатака._**» — то же выделение, что и без подчёркиваний.
+  s = s.replace(/\*\*_([^*]+)_\*\*/g, '<b>$1</b>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
   s = s.replace(/\*([^*]+)\*/g, '<i>$1</i>')
   return s
 }
@@ -26,6 +27,7 @@ export function renderMarkdown(md: string): string {
   let para: string[] = []
   let list: string[] = []
   let table: string[][] = []
+  let quote: string[] = []
   const flush = () => {
     if (para.length) out.push(`<p>${inline(para.join(' '))}</p>`)
     if (list.length) out.push(`<ul>${list.map((l) => `<li>${inline(l)}</li>`).join('')}</ul>`)
@@ -37,17 +39,29 @@ export function renderMarkdown(md: string): string {
           .join('')}</tbody></table>`,
       )
     }
+    if (quote.length) {
+      // Цитата из одного абзаца — строкой, иначе (блок характеристик) — со своей разметкой.
+      const many = quote.length > 1 && quote.some((l) => !l || /^[#|]/.test(l))
+      out.push(`<blockquote>${many ? `\n${renderMarkdown(quote.join('\n'))}\n` : inline(quote.join(' ').trim())}</blockquote>`)
+    }
     para = []
     list = []
     table = []
+    quote = []
   }
   for (const raw of lines) {
     const line = raw.trim()
+    if (line === '>' || line.startsWith('> ')) {
+      if (para.length || list.length || table.length) flush()
+      quote.push(line.slice(2))
+      continue
+    }
+    if (quote.length) flush()
     if (!line) {
       flush()
       continue
     }
-    const h = /^(#{1,4})\s+(.*)$/.exec(line)
+    const h = /^(#{1,6})\s+(.*)$/.exec(line)
     if (h) {
       flush()
       const level = Math.min(4, h[1].length + 1)
@@ -64,11 +78,6 @@ export function renderMarkdown(md: string): string {
     if (li) {
       if (para.length || table.length) flush()
       list.push(li[1])
-      continue
-    }
-    if (line.startsWith('> ')) {
-      flush()
-      out.push(`<blockquote>${inline(line.slice(2))}</blockquote>`)
       continue
     }
     if (list.length || table.length) flush()

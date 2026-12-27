@@ -1,4 +1,5 @@
 // Временные пометки на доске: линейки, шаблоны областей, пинги, вспышки боя.
+import { tr } from '../../i18n/screen'
 import { Container, Graphics, Text } from 'pixi.js'
 import type { Grid } from '../../protocol/Grid'
 import type { BattleVisual } from '../../protocol/dnd5e/BattleVisual'
@@ -20,7 +21,7 @@ export function drawRuler(ctx: BoardCtx, layer: Container, grid: Grid, p: [numbe
   g.circle(b.x, b.y, w * 1.6).fill({ color })
   const cells = cellDistance(grid, { col: p[0], row: p[1] }, { col: p[2], row: p[3] })
   const label = new Text({
-    text: `${cells * grid.feet} фт`,
+    text: tr(`${cells * grid.feet} фт`),
     style: { fontFamily: SERIF, fontSize: Math.max(cell * 0.3, 16 / k), fill: 0xf0d388, stroke: { color: 0x000000, width: Math.max(4, 4 / k) } },
   })
   label.anchor.set(0.5, 1.2)
@@ -51,7 +52,7 @@ export function drawPath(ctx: BoardCtx, layer: Container, grid: Grid, path: [num
   if (!reachable || path.length < 2) {
     for (let dc = 0; dc < size; dc++) for (let dr = 0; dr < size; dr++) mark(to[0] + dc, to[1] + dr, red, 0.28)
     const end = cellCenter(grid, to[0], to[1], size)
-    const label = new Text({ text: 'Не пройти', style: { ...style, fill: 0xff9a8a } })
+    const label = new Text({ text: tr('Не пройти'), style: { ...style, fill: 0xff9a8a } })
     label.anchor.set(0.5, 1.2)
     label.position.set(end.x, end.y - (size * grid.size) / 2)
     layer.addChild(g, label)
@@ -74,7 +75,7 @@ export function drawPath(ctx: BoardCtx, layer: Container, grid: Grid, path: [num
   }
   const end = pts[pts.length - 1]
   g.circle(end.x, end.y, w * 1.8).fill({ color: gold })
-  const label = new Text({ text: `${feet} фт`, style: { ...style, fill: 0xf0d388 } })
+  const label = new Text({ text: tr(`${feet} фт`), style: { ...style, fill: 0xf0d388 } })
   label.anchor.set(0.5, 1.2)
   label.position.set(end.x, end.y - (size * grid.size) / 2)
   layer.addChild(g, label)
@@ -118,7 +119,7 @@ export function drawArea(ctx: BoardCtx, layer: Container, grid: Grid, shape: str
     return
   }
   const text = new Text({
-    text: label.endsWith(' фт') ? label : `${label} · ${feet} фт`,
+    text: tr(label.endsWith(' фт') ? label : `${label} · ${feet} фт`),
     style: { fontFamily: SERIF, fontSize: Math.max(ctx.cell() * 0.28, 15 / kk), fill: 0xffe0b0, stroke: { color: 0x000000, width: Math.max(4, 4 / kk) } },
   })
   text.anchor.set(0.5)

@@ -1,0 +1,168 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RustForge — макет: умения классов</title><style>
+:root {
+  --ink:#0b0a09; --brass:#c9aa71; --brass-hi:#e6cf9c; --text:#e8e2da; --muted:#9d958d; --dim:#6f6862;
+  --accent:#ff6400; --panel-solid:#232120; --panel-2:#2c2a28; --line:#4a4542; --line-hi:#7a6f68; --bad:#c9473b;
+  --serif:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif; --sans:'Signika','Segoe UI',system-ui,sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--ink); color: var(--text); font: 14px/1.4 var(--sans); }
+button { font: inherit; color: inherit; }
+.b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 4px; cursor: pointer; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font: 13px var(--sans); white-space: nowrap; }
+.b:hover:not(:disabled) { border-color: var(--line-hi); } .b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b:disabled { opacity: .45; cursor: default; } .b.primary { border-color: var(--accent); color: #fff; } .b.on { background: #ff640022; border-color: var(--accent); color: #fff; }
+.b.ghost { background: none; border-color: transparent; color: var(--muted); } .b.sm { height: 24px; padding: 0 7px; font-size: 12px; }
+.dim { color: var(--dim); } .muted { color: var(--muted); } .sp { flex: 1; } .small { font-size: 12px; }
+.g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 1200px; margin: auto; }
+@media (max-width: 860px) { .g { grid-template-columns: 1fr; } }
+section { border: 1px solid var(--line); border-radius: 6px; background: #12100f; padding: 12px 14px; }
+h2 { font: 600 18px var(--serif); margin: 0 0 4px; color: var(--brass-hi); } section > p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.w { background: var(--panel-solid); border: 1px solid var(--line-hi); border-radius: 6px; overflow: hidden; }
+.w > header { background: #000a; border-bottom: 1px solid var(--line); padding: 6px 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; } .w > div { padding: 10px; }
+.card { border-color: var(--accent); }
+.pips { display: inline-flex; gap: 4px; } .pips i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--accent); background: var(--accent); } .pips i.off { background: none; opacity: .5; }
+.act { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); } .act:last-of-type { border: 0; }
+.act > div { flex: 1; min-width: 0; } .act small { display: block; color: var(--muted); font-size: 12px; } .act.off > div { opacity: .5; }
+.cb { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 4px; } .cb.active { border-color: var(--accent); background: #ff640014; }
+.cb .t { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--brass); background: #45598a; display: grid; place-items: center; font: 600 15px var(--serif); } .cb .e { background: #7a2a1f; }
+.cb .n { flex: 1; } .cb small { display: block; color: var(--dim); font-size: 11.5px; } .init { width: 38px; text-align: center; font-weight: 700; background: #0006; border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.say { margin-top: 6px; padding: 7px 10px; border-left: 2px solid var(--brass); background: #0005; font-size: 13px; } .say.m { border-color: var(--dim); color: var(--muted); }
+.ask { margin-top: 12px; padding: 8px 10px; border: 1px dashed var(--accent); border-radius: 4px; font-size: 13px; } .ask b { color: #ffb27a; }
+.sec { margin: 0; font: 600 11.5px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; }
+.seg { display: inline-flex; flex-wrap: wrap; } .seg button { background: var(--panel-2); border: 1px solid var(--line); margin-left: -1px; color: var(--muted); font: 12px var(--sans); padding: 3px 8px; cursor: pointer; } .seg button.on { position: relative; border-color: var(--accent); color: #fff; background: #ff640022; }
+.full { grid-column: 1 / -1; } h5 { margin: 10px 0 2px; font: 600 12px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; }
+.bar { height: 3px; background: #0008; } .bar i { display: block; height: 100%; width: 70%; background: var(--accent); }
+.w p { margin: 0 0 8px; } .w p b { color: #ffb27a; } .pick { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); } .pick small { display: block; color: var(--muted); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 10px; } .cols > div { border-top: 2px solid var(--brass); padding-top: 6px; font-size: 13px; } .cols b { display: block; margin-bottom: 4px; } .cols ul { margin: 0; }
+.map { position: relative; height: 210px; border-radius: 4px; background: #2a2724; background-image: linear-gradient(#0004 1px, transparent 1px), linear-gradient(90deg, #0004 1px, transparent 1px); background-size: 30px 30px; overflow: hidden; }
+.map .au { position: absolute; left: 90px; top: 30px; width: 150px; height: 150px; border-radius: 50%; border: 1px dashed var(--brass); background: #c9aa7114; }
+.map .tk { position: absolute; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--brass); background: #45598a; display: grid; place-items: center; font: 600 13px var(--serif); } .map .tk.e { background: #7a2a1f; border-color: #a33; }
+[hidden] { display: none !important; }
+</style></head><body><div class="g">
+
+<section><h2>1. До удара: переключатели</h2><p>Окно «Действия». То, что по правилам решают до броска. Включите и нажмите «Атаковать».</p>
+  <div class="w"><header>Действия: Грумм <span class="muted small">варвар 9</span></header><div>
+    <div class="row small">Ваш ход · осталось: <b style="color:#ffb27a">действие, бонусное действие, 40 фт</b></div>
+    <h5>На этот ход</h5>
+    <div class="act"><div>Безрассудная атака<small>преимущество вам и врагам по вам, до вашего следующего хода</small></div><button class="b sm" id="reck" aria-pressed="false">Включить</button></div>
+    <div class="act" id="brow"><div>Жестокий удар<small id="btext">нужна безрассудная атака</small>
+      <span class="seg" id="bseg" style="margin-top:4px"><button class="on">Толчок</button><button>Подсечка</button></span></div><button class="b sm" id="brut" aria-pressed="false">Включить</button></div>
+    <h5>Действие</h5>
+    <div class="act"><div>Секира<small id="axe"></small></div><button class="b sm primary" id="hit1">Атаковать</button></div>
+  </div></div>
+  <ul><li>Так же: «Точное прицеливание» плута, метамагия перед заклинанием, замена свойства оружия у воина.</li>
+  <li>Раздел «На этот ход» есть только у тех, кому есть что включать.</li></ul>
+</section>
+
+<section><h2>2. После попадания: карточка</h2><p>То, что по правилам решают, уже попав. Место и вид те же, что у реакций.</p>
+  <div class="row" style="margin-bottom:10px"><span class="seg" id="who"><button class="on" data-w="paladin">Паладин</button><button data-w="monk">Монах</button><button data-w="rogue">Плут</button></span></div>
+  <div class="w card"><header><span id="h2h"></span><span class="sp"></span><span class="small muted" id="h2p"></span></header><div>
+    <p id="h2t"></p><div id="h2o"></div>
+    <div class="row" style="margin-top:8px"><button class="b sm" data-say="без добавок">Просто урон</button><button class="b sm ghost" data-say="больше не спрашивать до конца хода">Не спрашивать до конца хода</button><span class="sp"></span><span class="small dim">14 с</span></div>
+  </div><div class="bar" style="padding:0"><i></i></div></div>
+  <ul><li>Карточки нет, если тратить нечего или умение уже использовано в этом ходу.</li>
+  <li>Время на ответ берётся из настройки реакций. Молчание означает «Просто урон».</li></ul>
+</section>
+
+<section><h2>3. После провала: карточка</h2><p>Кость вдохновения, «Упорный», «Тактический ум», «Удача тёмного» предлагаются, только когда бросок не удался.</p>
+  <div class="w card"><header>Провал: Каэль</header><div>
+    <p>Спасбросок Мудрости <b>12</b>: не хватило. Огненный страх дракона.</p>
+    <div class="act"><div>Упорный<small>перебросить с бонусом +9 · осталось 1 из 1</small></div><button class="b sm primary" data-say3="Каэль · Упорный: 12 → 21, успех">Перебросить</button></div>
+    <div class="act"><div>Кость вдохновения от Лиры<small>прибавить 1к8 к броску</small></div><button class="b sm" data-say3="Каэль · Кость вдохновения: 12 + 5 = 17, успех">Прибавить</button></div>
+    <div class="row" style="margin-top:8px"><button class="b sm" data-say3="Каэль: провал, испуган">Принять провал</button><span class="sp"></span><span class="small dim">14 с</span></div>
+  </div><div class="bar" style="padding:0"><i></i></div></div>
+  <ul><li>Сложность игроку не показывается, если мастер её скрыл: только «не хватило».</li></ul>
+</section>
+
+<section><h2>4. Умения-действия</h2><p>В том же списке, что «Второе дыхание», рядом со своей ценой в ходу. Новая вкладка «Умения» собирает их вместе.</p>
+  <div class="w"><header>Действия: Селена <span class="muted small">паладин 7</span></header><div>
+    <span class="seg"><button>Всё</button><button>Бой</button><button class="on">Умения</button><button>Заклинания</button><button>Предметы</button></span>
+    <h5>Бонусное действие</h5>
+    <div class="act"><div>Возложение рук<small>запас 35 из 35 · касание</small>
+      <span class="row" style="margin-top:4px"><button class="b sm" id="lm" aria-label="Меньше">−</button><b id="lv">10</b> хитов<button class="b sm" id="lp" aria-label="Больше">+</button><button class="b sm ghost" id="lf">сколько не хватает</button></span>
+      <label class="row small muted" style="margin-top:4px"><input type="checkbox" id="lc"> снять отравление (5 из запаса)</label></div><button class="b sm primary" id="lay">Исцелить</button></div>
+    <h5>Без затрат хода</h5>
+    <div class="act"><div>Священное оружие<small>+3 к атакам на 10 минут · канал 2 из 2</small></div><button class="b sm">Выполнить</button></div>
+  </div></div>
+</section>
+
+<section><h2>5. Выбор при повышении уровня</h2><p>Новый шаг «Умения». Сейчас метамагию, воззвания, добычу охотника и подобное выбрать негде: герой знает о них только из текста.</p>
+  <div class="w"><header>Новый уровень: 2 <span class="muted small">чародей</span></header><div>
+    <div class="row"><span class="sec">Метамагия</span><span class="sp"></span><span class="small muted" id="mc"></span></div><div id="meta"></div>
+  </div></div>
+  <ul><li>У готовых героев в листе появится строка «Не выбрано: метамагия, 2» с кнопкой «Выбрать». До выбора они играют как раньше.</li>
+  <li>То же окно нужно жрецу, друиду, следопыту, колдуну, волшебнику.</li></ul>
+</section>
+
+<section><h2>6. Аура на карте</h2><p>Тонкий круг вокруг паладина. Союзник внутри получает бонус сам, вышел и потерял.</p>
+  <div class="map"><div class="au"></div><span class="tk" style="left:151px;top:91px">С</span><span class="tk" style="left:181px;top:61px">Л</span><span class="tk" style="left:301px;top:121px">К</span><span class="tk e" style="left:211px;top:91px">О</span></div>
+  <ul><li>Лира внутри: спасброски +3, испугать её нельзя. Каэль снаружи: без бонуса.</li>
+  <li>Если паладин недееспособен, круг исчезает.</li></ul>
+</section>
+
+<section class="full"><h2>7. Что получит каждый класс</h2><p>«Само» работает без щелчков. Вместе с классом сразу и его подкласс из SRD.</p>
+  <span class="seg" id="cls"></span><div class="cols" id="tab"></div>
+</section>
+
+<section class="full"><h2>Летопись и решения</h2><div id="log"></div>
+  <div class="ask"><b>Решить 1.</b> Скрытую атаку предлагаю добавлять саму к первому подходящему попаданию за ход: по правилам она почти всегда выгодна. Спрашивать только с 5 уровня, когда её кости меняют на «Хитрый удар».</div>
+  <div class="ask"><b>Решить 2.</b> Карточки после попадания и провала держат бой, как реакции. Иначе урон пришлось бы пересчитывать задним числом.</div>
+  <div class="ask"><b>Решить 3.</b> Порядок: воин и жрец (они в ваших мирах), затем плут, варвар, волшебник, паладин, монах, следопыт, бард, друид, чародей, колдун, в конце виды и черты.</div>
+</section>
+</div><script>
+const $ = (id) => document.getElementById(id)
+const say = (t) => { $('log').insertAdjacentHTML('afterbegin', `<div class="say">${t}</div>`); while ($('log').children.length > 5) $('log').lastChild.remove() }
+let reck = false, brut = false, eff = 'Толчок'
+function one() {
+  if (!reck) brut = false
+  for (const [id, on] of [['reck', reck], ['brut', brut]]) { $(id).textContent = on ? 'Включено' : 'Включить'; $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on) }
+  $('brut').disabled = !reck; $('brow').classList.toggle('off', !reck)
+  $('btext').textContent = reck ? 'вместо преимущества одной атаки: +1к10 и эффект' : 'нужна безрассудная атака'
+  $('axe').textContent = '+9 · 1к12+8 рубящий (ярость +3)' + (brut ? ' · +1к10, ' + eff.toLowerCase() : reck ? ' · с преимуществом' : '')
+}
+$('reck').onclick = () => { reck = !reck; one() }
+$('brut').onclick = () => { brut = !brut; one() }
+$('bseg').onclick = (e) => { if (e.target.tagName !== 'BUTTON') return; [...$('bseg').children].forEach((b) => b.classList.toggle('on', b === e.target)); eff = e.target.textContent; one() }
+$('hit1').onclick = () => { say(brut ? `Грумм · Секира → Огр: попадание, 21 урона · Жестокий удар: ${eff.toLowerCase()}` : `Грумм · Секира → Огр${reck ? ' с преимуществом' : ''}: попадание, 15 урона`); brut = false; one() }
+const H = {
+  paladin: ['Попадание: Селена → Огр', 'ячейки 1 круг: 4 · 2 круг: 3', '<b>10</b> урона мечом. Добавить?', [['Божественная кара', '1 круг: +2к8 излучением', 'Кара · 1'], ['Божественная кара', '2 круг: +3к8 излучением', 'Кара · 2']]],
+  monk: ['Попадание: Тэн → Огр', 'очки сосредоточенности 5 из 5', '<b>8</b> урона безоружным ударом. Добавить?', [['Ошеломляющий удар', '1 очко · спасбросок Телосложения СЛ 14, раз в ход', 'Ошеломить']]],
+  rogue: ['Попадание: Мирен → Огр', 'скрытая атака 3к6', '<b>7</b> урона кинжалом и скрытая атака. Обменять 1к6 на эффект?', [['Яд', 'спасбросок Телосложения СЛ 15 · отравление', '−1к6'], ['Подсечка', 'спасбросок Ловкости СЛ 15 · сбит с ног', '−1к6'], ['Отход', 'после удара отойти на половину скорости без ответных атак', '−1к6']]],
+}
+let w = 'paladin'
+function two() { const [h, p, t, o] = H[w]; $('h2h').textContent = h; $('h2p').textContent = p; $('h2t').innerHTML = t
+  $('h2o').innerHTML = o.map(([n, s, b], i) => `<div class="act"><div>${n}<small>${s}</small></div><button class="b sm${i ? '' : ' primary'}" data-say="${n}, ${s}">${b}</button></div>`).join('') }
+$('who').onclick = (e) => { if (!e.target.dataset.w) return; w = e.target.dataset.w; [...$('who').children].forEach((b) => b.classList.toggle('on', b === e.target)); two() }
+document.body.addEventListener('click', (e) => { const d = e.target.dataset; if (d.say) say(`${H[w][0].replace('Попадание: ', '')} · ${d.say}`); if (d.say3) say(d.say3) })
+let lay = 10
+const three = () => { $('lv').textContent = lay }
+$('lm').onclick = () => { lay = Math.max(0, lay - 1); three() }; $('lp').onclick = () => { lay = Math.min($('lc').checked ? 30 : 35, lay + 1); three() }; $('lf').onclick = () => { lay = 14; three() }
+$('lc').onchange = () => { lay = Math.min(lay, $('lc').checked ? 30 : 35); three() }
+$('lay').onclick = () => say(`Селена · Возложение рук → Грумм: +${lay} хитов${$('lc').checked ? ', отравление снято' : ''}`)
+const M = [['Аккуратное заклинание', '1 очко · союзники в области сами проходят спасбросок'], ['Далёкое заклинание', '1 очко · дальность вдвое больше'], ['Ускоренное заклинание', '2 очка · бонусным действием вместо действия'], ['Усиленное заклинание', '1 очко · перебросить часть костей урона'], ['Удвоенное заклинание', '1 очко · ещё одна цель']]
+let got = [0]
+function four() { $('mc').textContent = `выбрано ${got.length} из 2`; $('meta').innerHTML = M.map(([n, t], i) => `<label class="pick"><input type="checkbox" data-m="${i}"${got.includes(i) ? ' checked' : ''}${!got.includes(i) && got.length > 1 ? ' disabled' : ''}><span>${n}<small>${t}</small></span></label>`).join('') }
+$('meta').onchange = (e) => { const i = +e.target.dataset.m; got = got.includes(i) ? got.filter((x) => x !== i) : [...got, i]; four() }
+// Само · кнопка или переключатель · карточка · выбор при повышении · остаётся текстом
+const C = {
+  'Воин': ['Дополнительные атаки|Критическое попадание на 19–20 и 18–20|Изученные атаки|Выдающийся атлет|Героический воин|Выживший', 'Всплеск действий|Второе дыхание (есть), с 5 ур. с отходом на половину скорости|Тактический мастер: замена свойства оружия', 'Тактический ум|Упорный', 'Второй боевой стиль чемпиона', ''],
+  'Жрец': ['Испепеление нежити вместе с изгнанием|Благословенные удары|Ученик жизни|Благословенный целитель|Высшее исцеление', 'Божественная искра: лечить или ранить|Изгнание нежити (есть)|Сохранение жизни: раздать хиты союзникам|Божественное вмешательство', '', 'Божественный порядок|Вид благословенных ударов', 'Великое вмешательство: исход «Исполнения желаний» решает мастер'],
+  'Плут': ['Скрытая атака|Увёртливость|Надёжный талант|Скользкий разум|Неуловимость|Рефлексы вора: второй ход в первом раунде', 'Хитрое действие (есть)|Точное прицеливание|Быстрые руки', 'Невероятное уклонение (есть)|Хитрый и коварные удары|Удача', '', 'Воровской жаргон: язык|Свитки чужих классов: вместе с предметами, раздел 4'],
+  'Варвар': ['Бонус ярости к урону|Преимущество Силы в ярости|Чувство опасности|Дикий инстинкт|Бешенство|Бездумная ярость|Неукротимая ярость|Неукротимая мощь', 'Ярость (есть), с 7 ур. с прыжком на половину скорости|Безрассудная атака|Жестокий удар|Пугающее присутствие', 'Возмездие', 'Навык «Знания дикости»', ''],
+  'Волшебник': ['Мощный заговор|Лепка заклинаний|Усиленное воплощение', 'Перегрузка|Мастерство заклинаний и фирменные заклинания без ячейки|Магическое восстановление (есть)', '', 'Навык «Учёного»|Мастерство и фирменные заклинания', ''],
+  'Паладин': ['Ауры защиты, отваги и преданности на союзников|Расширение ауры|Сияющие удары|Кара защиты', 'Возложение рук|Божественное чувство|Отречение врагов|Священное оружие|Святой нимб', 'Божественная кара', '', ''],
+  'Монах': ['Увёртливость|Самовосстановление|Совершенная сосредоточенность|Владение всеми спасбросками', 'Удар рукой бонусным действием|Шквал ударов, терпеливая защита, шаг ветра|Целостность тела|Превосходная защита', 'Отражение атак|Ошеломляющий удар|Техника открытой ладони|Дрожащая ладонь|Медленное падение|Переброс спасброска|Необычный метаболизм в начале боя', '', 'Бег по стенам и воде: карта не различает такие поверхности'],
+  'Следопыт': ['Неумолимый и точный охотник|Убийца врагов|Убийца колоссов|Оборонительная тактика|Слепое зрение', '«Метка охотника» без ячейки|Неутомимый|Покров природы|Убийца орд: второй удар', 'Превосходная добыча|Превосходная защита', 'Добыча и тактика охотника', ''],
+  'Бард': ['Мастер на все руки (есть)|Превосходное вдохновение|Вторая цель слов силы', 'Бардовское вдохновение союзнику|Ячейка в кость вдохновения', 'Кость вдохновения у союзника|Контрочарование|Острые слова|Непревзойдённое мастерство', 'Магические открытия', ''],
+  'Друид': ['Стихийная ярость|Защита природы|Звериные заклинания|Восстановление облика архидруида', 'Дикий облик и дикий спутник|Дикое возрождение|Помощь земли|Естественное восстановление|Святилище природы', '', 'Первобытный порядок|Известные облики|Местность круга|Вид стихийной ярости', 'Друидический язык'],
+  'Чародей': ['Стихийное сродство|Драконья стойкость (есть)|Тайный апофеоз', 'Врождённое чародейство|Метамагия перед заклинанием|Обмен очков и ячеек|Крылья (есть)', 'Метамагия, которую решают после броска', 'Варианты метамагии|Стихия дракона', ''],
+  'Колдун': ['Благословение тёмного|Стойкость исчадия|Пассивные воззвания, например мучительный взрыв', 'Магическая хитрость|Таинственный арканум|Воззвания с заклинанием', 'Удача тёмного|Бросок в ад', 'Воззвания|Арканум|Вид урона для стойкости', 'Воззвания на разговор и разведку: решает мастер'],
+  'Виды и черты': ['Удача полурослика|Гномья хитрость|Наследие фей|Неукротимость орка|Сражение большим оружием|Свирепый атакующий', 'Оружие дыхания|Большая форма|Прилив адреналина|Знание камня', 'Дары великанов голиафа|Дар судьбы', '', 'Транс эльфа'],
+}
+let c = 'Воин'
+function five() { $('cls').innerHTML = Object.keys(C).map((k) => `<button${k === c ? ' class="on"' : ''}>${k}</button>`).join('')
+  $('tab').innerHTML = ['Само', 'Кнопка или переключатель', 'Карточка после броска', 'Выбор при повышении', 'Остаётся текстом'].map((t, i) => C[c][i] ? `<div><b>${t}</b><ul>${C[c][i].split('|').map((x) => `<li>${x}</li>`).join('')}</ul></div>` : '').join('') }
+$('cls').onclick = (e) => { if (e.target.tagName === 'BUTTON') { c = e.target.textContent; five() } }
+one(); two(); three(); four(); five(); say('Грумм впадает в ярость · осталось 3')
+</script></body></html>

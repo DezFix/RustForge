@@ -105,6 +105,17 @@ function dev(): Backend {
         }
         case 'update_install':
           throw 'В отладке обновление недоступно: соберите приложение.'
+        // Настройки мастера в отладке хранит браузер.
+        case 'prefs_get': {
+          const saved = JSON.parse(localStorage.getItem('rustforge.prefs') ?? '{}') as Record<string, unknown>
+          return { masterName: '', lang: null, welcome: false, ...saved } as T
+        }
+        case 'prefs_set': {
+          const saved = JSON.parse(localStorage.getItem('rustforge.prefs') ?? '{}') as Record<string, unknown>
+          localStorage.setItem('rustforge.prefs', JSON.stringify({ ...saved, ...a }))
+          if ('masterName' in a) await send({ cmd: 'send', msg: { type: 'setMasterName', name: a.masterName } })
+          return undefined as T
+        }
         case 'gate_status':
         case 'gate_open':
         case 'gate_close':

@@ -795,8 +795,11 @@ impl GameSystem for WasmSystem {
                 approved: true,
                 folder: None,
                 look: None,
+                aura: 0,
             },
             darkvision: card.darkvision,
+            pierces_darkness: 0,
+            sure_footed: false,
             resources: card
                 .hp
                 .map(|hp| [(HP.to_owned(), from_sdk_hp(hp))].into())

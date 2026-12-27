@@ -98,7 +98,7 @@
       <span class="lab">Владелец</span>
       <select class="f" value={token.owner ?? ''} disabled={!!token.character} title={token.character ? 'Владелец — тот, кто играет героем' : ''}
         onchange={(e) => actions.updateToken(token, { owner: (e.currentTarget as HTMLSelectElement).value || null })}>
-        <option value="">Мастер</option>
+        <option value="">{table.masterName}</option>
         {#each table.roster as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
       </select>
     </label>

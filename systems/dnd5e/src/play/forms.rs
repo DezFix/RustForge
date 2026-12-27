@@ -9,6 +9,11 @@ use crate::hero::{derive, forms};
 use crate::sheet::HeroForm;
 use rustforge_protocol::MASTER_ID;
 
+/// Форма «Дикого облика», а не назначенная мастером.
+pub(super) fn wild(form: &str) -> bool {
+    form.starts_with(crate::options::WILD)
+}
+
 impl Ctx<'_> {
     /// Сменить форму (`None` — свой облик). В бою — бонусное действие.
     pub(crate) fn change_form(&self, actor: &str, hero: &str, form: Option<String>) -> R {
@@ -26,11 +31,14 @@ impl Ctx<'_> {
             if !want.is_empty() && !c.sheet.forms.iter().any(|f| f.id == want) {
                 return Err("У героя нет такой формы.".into());
             }
+            if wild(&want) && c.pool("wild-shape") == 0 {
+                return Err("«Дикий облик» исчерпан: нужен отдых.".into());
+            }
             if c.derived.hp == 0 {
                 return Err("Герой без сознания не может сменить форму.".into());
             }
             inner
-                .active_scene()
+                .scene_for(actor)
                 .tokens
                 .iter()
                 .filter(|t| t.character.as_deref() == Some(hero))
@@ -48,6 +56,11 @@ impl Ctx<'_> {
         let i = inner.editable(actor, hero)?;
         let c = inner.edit_hero(i, |c| {
             c.sheet.form = want.to_owned();
+            if wild(want) {
+                let spent = c.sheet.resources_spent.entry("wild-shape".into());
+                *spent.or_default() += 1;
+                c.sheet.hp.temp = c.sheet.hp.temp.max(u16::from(c.sheet.level));
+            }
             if let Some(f) = forms::active(&c.sheet) {
                 c.sheet.hp.temp = c.sheet.hp.temp.max(f.temp_hp);
             }

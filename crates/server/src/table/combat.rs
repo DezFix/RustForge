@@ -43,9 +43,11 @@ impl Table {
                 })
             }
             _ if !is_master => Err("Это может только мастер.".into()),
-            ClientMsg::StartCombat { scene_id, group } => {
-                self.start_combat_grouped(&scene_id, group)
-            }
+            ClientMsg::StartCombat {
+                scene_id,
+                group,
+                surprised,
+            } => self.start_combat_with(&scene_id, group, surprised),
             ClientMsg::RollInitiative => self.roll_all_initiative(),
             ClientMsg::EndCombat => {
                 let mut inner = self.lock();
@@ -65,7 +67,7 @@ impl Table {
                 Ok(())
             }),
             ClientMsg::JoinCombat { token } => {
-                let roll = self.lock().roll_initiative(&token);
+                let roll = self.lock().roll_initiative(&token, false);
                 let resources = self.lock().turn_resources(&token);
                 self.edit_combat(|c| {
                     if !c.order.iter().any(|x| x.token == token) {
@@ -93,7 +95,7 @@ impl Table {
                     .as_ref()
                     .is_some_and(|c| c.order.len() > 1 && c.current() == Some(token.as_str()));
                 if passes {
-                    self.next_turn(MASTER_ID)?;
+                    self.skip_turn()?;
                 }
                 self.edit_combat(|c| {
                     if let Some(x) = c.order.iter().find(|x| x.token == token) {
@@ -105,6 +107,12 @@ impl Table {
                     }
                     c.order.retain(|x| x.token != token);
                     c.budgets.remove(&token);
+                    c.queue.retain(|w| w.token != token);
+                    if let Some(between) = &mut c.passing
+                        && between.mover.as_ref() == Some(&token)
+                    {
+                        between.mover = None;
+                    }
                     Ok(())
                 })
             }
@@ -113,11 +121,12 @@ impl Table {
     }
 
     pub(super) fn start_combat(&self, scene_id: &str) -> R {
-        self.start_combat_grouped(scene_id, false)
+        self.start_combat_with(scene_id, false, Vec::new())
     }
 
-    /// Начать бой; `group` — одинаковые существа ходят на одной инициативе.
-    pub(super) fn start_combat_grouped(&self, scene_id: &str, group: bool) -> R {
+    /// Начать бой; `group` — одинаковые существа ходят на одной инициативе,
+    /// `surprised` — кто застигнут врасплох.
+    fn start_combat_with(&self, scene_id: &str, group: bool, mut surprised: Vec<String>) -> R {
         let mut inner = self.lock();
         let sd = inner.scene(scene_id).ok_or("Такой сцены нет.")?;
         if sd.scene.map_kind == rustforge_protocol::travel::MapKind::World {
@@ -141,24 +150,27 @@ impl Table {
         let system = inner.system.clone();
         system.end_combat(self, &mut inner.world)?;
         // Общая инициатива: «Гоблин-воин 1» и «Гоблин-воин 2» — один бросок.
-        let mut shared: std::collections::HashMap<String, i32> = Default::default();
+        // Застигнутые врасплох бросают отдельно от остальных.
+        let mut shared: std::collections::HashMap<(String, bool), i32> = Default::default();
+        surprised.retain(|id| ids.contains(id));
         let order = ids
             .into_iter()
             .map(|id| {
+                let late = surprised.contains(&id);
                 let kin = inner
                     .token(&id)
                     .filter(|t| group && t.character.is_none())
-                    .map(|t| kin_name(&t.name));
+                    .map(|t| (kin_name(&t.name), late));
                 let initiative = match kin {
                     Some(kin) => match shared.get(&kin) {
                         Some(&v) => v,
                         None => {
-                            let v = inner.roll_initiative(&id);
+                            let v = inner.roll_initiative(&id, late);
                             shared.insert(kin, v);
                             v
                         }
                     },
-                    None => inner.roll_initiative(&id),
+                    None => inner.roll_initiative(&id, late),
                 };
                 Combatant {
                     token: id,
@@ -180,6 +192,9 @@ impl Table {
             waiting: None,
             queue: Vec::new(),
             walk: None,
+            loose: None,
+            passing: None,
+            surprised,
         };
         sort(&mut c, &inner);
         c.turn = c
@@ -204,13 +219,16 @@ impl Table {
         let Some(mut c) = inner.combat.take() else {
             return Err("Боя нет.".into());
         };
+        // Лишний ход, который система дала участнику, начинается заново.
+        let mut seen = std::collections::HashSet::new();
         c.order.retain(|x| {
-            inner
-                .token(&x.token)
-                .is_some_and(|t| inner.system.can_act(t))
+            seen.insert(x.token.clone())
+                && inner
+                    .token(&x.token)
+                    .is_some_and(|t| inner.system.can_act(t))
         });
         for x in &mut c.order {
-            x.initiative = inner.roll_initiative(&x.token);
+            x.initiative = inner.roll_initiative(&x.token, c.surprised.contains(&x.token));
         }
         sort(&mut c, &inner);
         c.turn = c
@@ -241,8 +259,14 @@ impl Table {
                 .iter()
                 .filter_map(|x| {
                     let t = inner.token(&x.token)?;
-                    (hidden_too || inner.player_sees(&t.id))
-                        .then(|| format!("{} {}", t.name, x.initiative))
+                    (hidden_too || inner.player_sees(&t.id)).then(|| {
+                        let late = if c.surprised.contains(&x.token) {
+                            " (врасплох)"
+                        } else {
+                            ""
+                        };
+                        format!("{} {}{late}", t.name, x.initiative)
+                    })
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -275,12 +299,18 @@ impl Table {
             return Err("Боя нет.".into());
         };
         let current = c.order.get(c.turn).map(|x| x.token.clone());
+        // Который это ход участника: система могла дать ему два.
+        let earlier = c.order.iter().take(c.turn);
+        let nth = earlier
+            .filter(|x| Some(&x.token) == current.as_ref())
+            .count();
         let result = f(&mut c);
         sort(&mut c, &inner);
         // Ход остаётся у того же токена.
-        let next = current
-            .as_ref()
-            .and_then(|id| c.order.iter().position(|x| &x.token == id));
+        let next = current.as_ref().and_then(|id| {
+            let own = c.order.iter().enumerate().filter(|(_, x)| &x.token == id);
+            own.map(|(i, _)| i).take(nth + 1).last()
+        });
         c.turn = next.unwrap_or(0);
         if next.is_none()
             && let Some(id) = c.current().map(str::to_owned)
@@ -303,16 +333,89 @@ impl Table {
         if let Some(wait) = inner.awaiting() {
             return Err(wait.reason.clone());
         }
+        if let Some(t) = c
+            .passing
+            .as_ref()
+            .and_then(|_| c.mover())
+            .and_then(|id| inner.token(id))
+        {
+            return Err(format!("Сначала закончите движение: {}.", t.name));
+        }
         if actor != MASTER_ID {
+            if let Some(t) = c.loose.as_ref().and_then(|id| inner.token(id)) {
+                return Err(format!("Подождите: {} движется реакцией.", t.name));
+            }
             let current = c.order.get(c.turn).and_then(|x| inner.token(&x.token));
             if current.is_none_or(|t| !inner.controls_token(actor, t)) {
                 return Err("Сейчас не ваш ход.".into());
             }
         }
-        let mut c = inner.combat.take().expect("бой есть");
-        (c.waiting, c.walk) = (None, None);
+        let ended = c.current().map(str::to_owned);
+        let c = inner.combat.as_mut().expect("бой есть");
+        (c.waiting, c.walk, c.loose, c.passing) = (None, None, None, None);
         c.queue.clear();
-        let ended = c.order.get(c.turn).map(|x| x.token.clone());
+        if let Some(id) = &ended {
+            let system = inner.system.clone();
+            system.turn_ending(self, &mut inner.world, id)?;
+            // Кто-то вмешается — ход передаст `settle_prompt`.
+            if inner.combat.as_ref().is_some_and(|c| c.passing.is_some()) {
+                drop(inner);
+                self.send_combat();
+                return Ok(());
+            }
+        }
+        self.advance(inner, ended.as_deref())
+    }
+
+    /// Передать ход дальше без вмешательства между ходами.
+    fn skip_turn(&self) -> R {
+        let mut inner = self.lock();
+        let c = inner.combat.as_mut().ok_or("Боя нет.")?;
+        // Промежуток после хода: его конец система уже обработала.
+        let ended = match &c.passing {
+            Some(_) => None,
+            None => c.current().map(str::to_owned),
+        };
+        (c.waiting, c.walk, c.loose, c.passing) = (None, None, None, None);
+        c.queue.clear();
+        self.advance(inner, ended.as_deref())
+    }
+
+    /// Все решили и никто не движется — законченный ход переходит дальше.
+    /// `true` — перешёл.
+    pub(super) fn pass_turn(&self) -> bool {
+        let mut inner = self.lock();
+        if inner.awaiting().is_some() {
+            return false;
+        }
+        let Some(c) = &inner.combat else {
+            return false;
+        };
+        let moves = c.mover().is_some_and(|id| inner.token(id).is_some());
+        if c.passing.is_none() || moves {
+            return false;
+        }
+        let c = inner.combat.as_mut().expect("бой есть");
+        // Того, кого спрашивали, убрали со сцены — черёд следующего.
+        if c.waiting.is_some() && !c.queue.is_empty() {
+            c.waiting = Some(c.queue.remove(0));
+            inner.save_combat();
+            drop(inner);
+            return self.pass_turn();
+        }
+        (c.waiting, c.walk, c.loose, c.passing) = (None, None, None, None);
+        c.queue.clear();
+        if let Err(e) = self.advance(inner, None) {
+            tracing::warn!("ход не передан: {e}");
+            self.deny(MASTER_ID, Err(e));
+        }
+        true
+    }
+
+    /// Сдвинуть очередь. `ended` — чей ход кончается сейчас; `None` — его
+    /// конец уже обработан.
+    fn advance(&self, mut inner: std::sync::MutexGuard<'_, Inner>, ended: Option<&str>) -> R {
+        let mut c = inner.combat.take().expect("бой есть");
         let mut new_round = false;
         // Пропускаем токены, которых уже нет на сцене.
         for _ in 0..c.order.len().max(1) {
@@ -357,7 +460,10 @@ impl Table {
         if new_round {
             system.new_round(self, &mut inner.world, &scene, round)?;
         }
-        system.turn_changed(self, &mut inner.world, ended.as_deref(), started.as_deref())?;
+        system.turn_changed(self, &mut inner.world, ended, started.as_deref())?;
+        if let Some(id) = &started {
+            self.turn_zones(&mut inner, id);
+        }
         drop(inner);
         self.send_combat();
         if new_round {
@@ -461,7 +567,7 @@ impl Table {
             .filter(|id| {
                 inner.token(id).is_some()
                     && (actor == MASTER_ID
-                        || (inner.token_scene(id) == Some(inner.active.clone())
+                        || (inner.token_scene(id).as_deref() == Some(inner.scene_id_for(actor))
                             && inner.player_sees(id)))
             })
             .cloned()
@@ -471,6 +577,9 @@ impl Table {
         }
         let system = inner.system.clone();
         drop(inner);
+        if button.starts_with(super::zones::BUTTON) {
+            return self.zone_button(actor, &e, button);
+        }
         system.chat_button(self, actor, &e, button, &targets)
     }
 }
@@ -485,7 +594,13 @@ impl Inner {
 
     /// Идёт ли бой на одной из сцен, подходящих под `matches`.
     pub(super) fn fight_on(&self, matches: impl Fn(&str) -> bool) -> bool {
-        self.combat.as_ref().is_some_and(|c| matches(&c.scene_id))
+        self.combat.as_ref().is_some_and(|c| {
+            matches(&c.scene_id)
+                || self
+                    .scenes
+                    .iter()
+                    .any(|sd| matches(&sd.scene.id) && sd.tokens.iter().any(|t| c.in_order(&t.id)))
+        })
     }
 
     /// Ресурсы хода токена по правилам системы.
@@ -504,10 +619,15 @@ impl Inner {
     }
 
     /// Бросок инициативы токена по формуле системы (плохая формула — к20).
-    pub(super) fn roll_initiative(&mut self, token: &str) -> i32 {
+    pub(super) fn roll_initiative(&mut self, token: &str, surprised: bool) -> i32 {
         let formula = self
             .token(token)
-            .map(|t| self.system.initiative_formula(&self.world, t))
+            .cloned()
+            .map(|mut t| {
+                let late = surprised.then_some(true);
+                t.system.set(rustforge_system_api::SURPRISED, late.as_ref());
+                self.system.initiative_formula(&self.world, &t)
+            })
             .unwrap_or_default();
         let formula = rustforge_core::dice::Formula::parse(&formula)
             .or_else(|_| rustforge_core::dice::Formula::parse("1d20"))

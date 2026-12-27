@@ -10,12 +10,14 @@
   import { HeroActions } from '../hero/heroes'
   import { uploadItemImage } from '../hero/items'
   import WikiArtwork from './WikiArtwork.svelte'
-  import { findSpell } from '../hero/srd'
+  import ShowDialog from '../campaign/ShowDialog.svelte'
+  import { findSpell, spellsOf, withSpells } from '../hero/srd'
   import { renderMarkdown } from './markdown'
+  import { copyText, shownArticle, shownMeta } from '../i18n/wiki'
   import { SECTIONS, WORLD_SECTIONS } from './sections'
 
   let {
-    article,
+    article: raw,
     table,
     link,
     isMaster,
@@ -37,6 +39,9 @@
     onSheet?: (id: string) => void
   } = $props()
 
+  /** Текст — на языке интерфейса, механика и запросы к серверу — из `raw`. */
+  const article = $derived(shownArticle(raw))
+
   /** Страница записи журнала; у статей без страниц — весь текст. */
   let pageId = $state('')
   const pages = $derived(article.pages ?? [])
@@ -46,9 +51,13 @@
   const u = $derived(article.use)
   const heroes = $derived(table.characters.filter((c) => article.meta.inventoryItem || !c.draft))
   let heroPick = $state(false)
+  let showing = $state(false)
   let uploading = $state(false)
   let note = $state<{ id: string; x: number; y: number } | null>(null)
-  const preview = $derived(table.wikiCatalog?.find((m) => m.id === note?.id))
+  const preview = $derived.by(() => {
+    const m = table.wikiCatalog?.find((m) => m.id === note?.id)
+    return m && shownMeta(m)
+  })
   let page: HTMLElement
 
   // Подсказкам у ссылок нужно оглавление.
@@ -59,7 +68,7 @@
   function byTitle(title: string): ArticleMeta | undefined {
     const norm = (s: string) => s.trim().toLowerCase().replaceAll('ё', 'е')
     const t = norm(title)
-    return table.wikiCatalog?.find((m) => norm(m.title) === t)
+    return table.wikiCatalog?.find((m) => norm(shownMeta(m).title) === t)
   }
 
   /** Статья по ссылке: по id (`[[@item:…]]`) или по названию. */
@@ -105,12 +114,13 @@
     const sp = u.spell ? findSpell(u.spell) : undefined
     if (!c || !sp) return
     const kind = sp.level === 0 ? 'cantrips' : 'spells'
-    if (c.sheet[kind].includes(sp.id) || c.sheet.granted.includes(sp.id)) return table.flash('Это заклинание уже у героя.')
-    const sc = c.derived.spellcasting
-    const fits = !!sc && sp.classes.includes(c.sheet.class)
-      && (sp.level === 0 ? c.sheet.cantrips.length < sc.cantripsMax : sp.level <= sc.maxLevel && c.sheet.spells.length < sc.preparedMax)
-    if (fits) {
-      new HeroActions(table, link).edit(c, { [kind]: [...c.sheet[kind], sp.id] })
+    if ([c.sheet, ...(c.sheet.multi ?? [])].some((x) => x[kind].includes(sp.id)) || c.sheet.granted.includes(sp.id)) return table.flash('Это заклинание уже у героя.')
+    // Класс героя, которому заклинание подходит по списку, кругу и числу подготовленных.
+    const by = c.derived.casters.find((k) => sp.classes.includes(k.class)
+      && (sp.level === 0 ? spellsOf(c.sheet, k.class).cantrips.length < k.cantripsMax
+        : sp.level <= k.maxLevel && spellsOf(c.sheet, k.class).spells.length < k.preparedMax))
+    if (by) {
+      new HeroActions(table, link).edit(c, withSpells(c.sheet, by.class, kind, [...spellsOf(c.sheet, by.class)[kind], sp.id]))
       table.flash(`«${sp.name}» — герою ${c.sheet.name}.`)
     } else {
       // Дар мастера: вне списка класса и лимитов, одно применение без ячейки.
@@ -120,7 +130,7 @@
   }
 
   function roll() {
-    if (u.roll) link.send({ type: 'roll', formula: u.roll, label: article.meta.title, audience: { kind: 'public' } })
+    if (u.roll) link.send({ type: 'roll', formula: u.roll, label: raw.meta.title, audience: { kind: 'public' } })
   }
 
   async function uploadArt(e: Event) {
@@ -139,6 +149,11 @@
   }
 </script>
 
+{#if showing}
+  <ShowDialog {table} {link} title={raw.meta.title} article={article.meta.id}
+    page={pages.length > 1 && current ? { id: current.id, title: current.title } : undefined} onClose={() => (showing = false)} />
+{/if}
+
 <article class="page parch" bind:this={page} onmouseover={over} onmouseleave={() => (note = null)} onfocusin={over} onfocusout={() => (note = null)} onclick={click} onkeydown={() => {}} role="presentation">
   <div class="pagebar">
     {#if isMaster && (u.spell || article.meta.inventoryItem) && heroes.length}
@@ -152,10 +167,10 @@
       </span>
     {/if}
     {#if u.roll}<button class="pb2" onclick={roll}><Icon name="dice" size={15} />Бросить {u.roll}</button>{/if}
-    {#if u.area && onTemplate}<button class="pb2" onclick={() => onTemplate(u.area!, article.meta.title, u.spell ?? undefined)}><Icon name="ping" size={15} />Шаблон на карту</button>{/if}
+    {#if u.area && onTemplate}<button class="pb2" onclick={() => onTemplate(u.area!, raw.meta.title, u.spell ?? undefined)}><Icon name="ping" size={15} />Шаблон на карту</button>{/if}
     {#if u.token && isMaster && onToken}<button class="pb2" onclick={() => onToken(u.token!)}><Icon name="token" size={15} />Токен на карту</button>{/if}
-    {#if isMaster}<button class="pb2" onclick={() => link.send({ type: 'wikiShow', id: article.meta.id })}><Icon name="broadcast" size={15} />Показать игрокам</button>{/if}
-    {#if isMaster && article.meta.pack}<button class="pb2" onclick={() => link.send({ type: 'wikiImport', id: article.meta.id })} title="Скопировать в «Мой мир»: статью можно будет править"><Icon name="download" size={15} />В мой мир</button>{/if}
+    {#if isMaster}<button class="pb2" onclick={() => (showing = true)}><Icon name="broadcast" size={15} />Показать…</button>{/if}
+    {#if isMaster && article.meta.pack}<button class="pb2" onclick={() => link.send({ type: 'wikiImport', id: article.meta.id, text: copyText(article.meta.id) })} title="Скопировать в «Мой мир»: статью можно будет править"><Icon name="download" size={15} />В мой мир</button>{/if}
     {#if isMaster && article.editable && onEdit}<button class="pb2" onclick={onEdit}><Icon name="quill" size={15} />Править</button>{/if}
     {#if isMaster}
       <label class="pb2 upload">
@@ -169,7 +184,7 @@
   <div class="heading">
     <WikiArtwork {link} meta={article.meta} size={128} />
     <div>
-      <h1>{article.meta.title}</h1>
+      <h1 translate={article.editable ? 'no' : undefined}>{article.meta.title}</h1>
       <div class="sub">{article.meta.subtitle}{#if article.editable && !article.meta.visible}<span class="hidden-tag"> · скрыта от игроков</span>{/if}</div>
     </div>
   </div>
@@ -187,8 +202,8 @@
     </nav>
   {/if}
   {#if current?.secret}<div class="secret-tag">Секрет мастера — игроки эту страницу не получают.</div>{/if}
-  {#if current?.title && pages.length === 1}<h2 class="ptitle">{current.title}</h2>{/if}
-  <div class="text">{@html html}</div>
+  {#if current?.title && pages.length === 1}<h2 class="ptitle" translate="no">{current.title}</h2>{/if}
+  <div class="text" translate={article.editable ? 'no' : undefined}>{@html html}</div>
   {#if article.source}
     <details class="attr">
       <summary>Источник и лицензия</summary>
@@ -231,7 +246,7 @@
   .stats small { display: block; font-variant: small-caps; letter-spacing: .1em; color: var(--rubric); font-size: 12px; }
   .text { max-width: 780px; }
   .text :global(p) { font: 16.5px/1.62 var(--serif); margin: 0 0 12px; color: #2a1a0e; }
-  .text :global(p:first-child::first-letter) { float: left; font-size: 64px; line-height: .85; margin: 6px 8px 0 0; color: var(--rubric); font-family: var(--serif); }
+  .text > :global(p:first-child::first-letter) { float: left; font-size: 64px; line-height: .85; margin: 6px 8px 0 0; color: var(--rubric); font-family: var(--serif); }
   .text :global(h2), .text :global(h3), .text :global(h4) { color: var(--rubric); font-variant: small-caps; letter-spacing: .06em; margin: 18px 0 6px; font-size: 20px; }
   .text :global(ul) { font: 16px/1.55 var(--serif); color: #2a1a0e; padding-left: 22px; margin: 0 0 12px; }
   .text :global(li) { margin-bottom: 4px; }

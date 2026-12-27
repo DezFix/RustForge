@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { both } from '../../i18n/screen'
   import type { Character } from '../character'
   import type { FeatPick } from '../../protocol/dnd5e/FeatPick'
   import type { Spell } from '../../protocol/dnd5e/Spell'
   import type { HeroActions } from '../heroes'
-  import { classSpells, findBackground, findClass, findFeat, findSpecies, findSpell, schoolName } from '../srd'
+  import { classSpells, spellsOf, withSpells, findBackground, findClass, findFeat, findSpecies, findSpell, schoolName } from '../srd'
 
   let { c, actions }: { c: Character; actions: HeroActions } = $props()
   const s = $derived(c.sheet)
@@ -13,14 +14,13 @@
   const lineage = $derived(findSpecies(s.species)?.lineages.find((l) => l.id === s.lineage))
   let query = $state('')
 
-  const casting = $derived(!!cl?.spellcasting)
-  const levels = $derived(sc ? Array.from({ length: sc.maxLevel }, (_, i) => i + 1) : [])
-  const match = (sp: Spell) => !query.trim() || sp.name.toLowerCase().includes(query.trim().toLowerCase())
+  const casters = $derived(c.derived.casters)
+  const match = (sp: Spell) => !query.trim() || both(sp.name).toLowerCase().includes(query.trim().toLowerCase())
 
-  function toggle(kind: 'cantrips' | 'spells', id: string, max: number) {
-    const list = s[kind]
-    if (list.includes(id)) actions.edit(c, { [kind]: list.filter((x) => x !== id) })
-    else if (list.length < max) actions.edit(c, { [kind]: [...list, id] })
+  function toggle(classId: string, kind: 'cantrips' | 'spells', id: string, max: number) {
+    const list = spellsOf(s, classId)[kind]
+    if (list.includes(id)) actions.edit(c, withSpells(s, classId, kind, list.filter((x) => x !== id)))
+    else if (list.length < max) actions.edit(c, withSpells(s, classId, kind, [...list, id]))
   }
 
   /** Черты «Посвящённый в магию»: предыстории и вида/уровней. */
@@ -56,30 +56,35 @@
   <p class="hint">От наследия «{lineage.name}»: {lineage.cantrips.map((id) => findSpell(id)?.name).join(', ')} — всегда с вами.</p>
 {/if}
 
-{#if casting && sc && cl}
-  {#if sc.cantripsMax > 0}
-    <div class="sect">Заговоры · {s.cantrips.length} из {sc.cantripsMax}</div>
+{#each sc ? casters : [] as k (k.class)}
+  {@const own = spellsOf(s, k.class)}
+  {@const of = casters.length > 1 ? `${k.name} · ` : ''}
+  {#if k.cantripsMax > 0}
+    <div class="sect">{of}Заговоры · {own.cantrips.length} из {k.cantripsMax}</div>
     <div class="list">
-      {#each classSpells(cl.id, [0]).filter(match) as sp (sp.id)}
-        {@const on = s.cantrips.includes(sp.id)}
-        {@render spellRow(sp, on, !on && s.cantrips.length >= sc.cantripsMax, () => toggle('cantrips', sp.id, sc.cantripsMax))}
+      {#each classSpells(k.class, [0]).filter(match) as sp (sp.id)}
+        {@const on = own.cantrips.includes(sp.id)}
+        {@render spellRow(sp, on, !on && own.cantrips.length >= k.cantripsMax, () => toggle(k.class, 'cantrips', sp.id, k.cantripsMax))}
       {/each}
     </div>
   {/if}
-  <div class="sect">Подготовленные заклинания · {s.spells.length} из {sc.preparedMax}</div>
-  <p class="hint">Доступны круги до {sc.maxLevel}-го. Ячейки: {sc.slots.map((n, i) => (n ? `${i + 1} кр. ×${n}` : '')).filter(Boolean).join(', ')}.</p>
-  {#each levels as l (l)}
-    {@const list = classSpells(cl.id, [l]).filter(match)}
+  <div class="sect">{of}Подготовленные заклинания · {own.spells.length} из {k.preparedMax}</div>
+  <p class="hint">Доступны круги до {k.maxLevel}-го. Ячейки: {sc?.slots.map((n, i) => (n ? `${i + 1} кр. ×${n}` : '')).filter(Boolean).join(', ')}.</p>
+  {#each Array.from({ length: k.maxLevel }, (_, i) => i + 1) as l (l)}
+    {@const list = classSpells(k.class, [l]).filter(match)}
     {#if list.length}
       <div class="lvl">{l} круг</div>
       <div class="list">
         {#each list as sp (sp.id)}
-          {@const on = s.spells.includes(sp.id)}
-          {@render spellRow(sp, on, !on && s.spells.length >= sc.preparedMax, () => toggle('spells', sp.id, sc.preparedMax))}
+          {@const on = own.spells.includes(sp.id)}
+          {@render spellRow(sp, on, !on && own.spells.length >= k.preparedMax, () => toggle(k.class, 'spells', sp.id, k.preparedMax))}
         {/each}
       </div>
     {/if}
   {/each}
+{/each}
+{#if sc && casters.length}
+  <!-- Списки классов уже показаны. -->
 {:else if cl}
   <p class="hint">Класс «{cl.name}» не творит заклинаний{cl.id === 'paladin' || cl.id === 'ranger' ? '' : ' сам по себе'}.</p>
 {:else}

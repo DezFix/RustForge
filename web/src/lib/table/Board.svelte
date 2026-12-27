@@ -1,8 +1,8 @@
 <script lang="ts" module>
   /** Инструменты доски. В игре: select/target/ruler/ping/рисунки; в слоях правки мастера — остальные. */
-  export type Tool = 'select' | 'target' | 'ruler' | 'ping' | 'token' | 'object' | 'chest' | 'note' | 'calibrate' | 'wall' | 'door' | 'light' | 'mechanism' | 'sound' | 'fog' | 'surface' | 'erase'
+  export type Tool = 'select' | 'target' | 'ruler' | 'ping' | 'token' | 'object' | 'chest' | 'note' | 'calibrate' | 'wall' | 'door' | 'light' | 'mechanism' | 'zone' | 'point' | 'sound' | 'fog' | 'surface' | 'erase'
     | 'drawFree' | 'drawRect' | 'drawEllipse' | 'drawText' | 'drawErase'
-  export type Selection = { kind: 'token' | 'object' | 'note' | 'wall' | 'light' | 'mechanism'; id: string } | null
+  export type Selection = { kind: 'token' | 'object' | 'note' | 'wall' | 'light' | 'mechanism' | 'zone'; id: string } | null
   /** Кисть тумана: открыть или закрыть, поперечник в клетках. */
   export interface FogBrush { reveal: boolean; size: number }
   export interface Cell { col: number; row: number }
@@ -22,11 +22,12 @@
   import { chestOf, shopOf } from '../economy/data'
   import { onMount } from 'svelte'
   import type { PlacedArea } from '../protocol/PlacedArea'
-  import { automatedAreas, lifeStatus, tokenConditions } from './battle'
+  import { automatedAreas, lifeStatus, OUT, tokenConditions } from './battle'
   import { wikiArtUrl } from '../wiki/art'
   import { Application, Circle, Container, FederatedPointerEvent, Graphics, Sprite, Texture } from 'pixi.js'
   import type { Light } from '../protocol/Light'
   import type { Mechanism } from '../protocol/Mechanism'
+  import type { Zone } from '../protocol/Zone'
   import type { Wall } from '../protocol/Wall'
   import type { WallBlocks } from '../protocol/WallBlocks'
   import type { WallDraft } from '../protocol/WallDraft'
@@ -39,10 +40,13 @@
   import type { TableLink, TableState } from './state.svelte'
   import { cellAt, cellCenter, cellDistance, gridExtent, hexCorners, type Pt } from './grid'
   import { BoardLoop } from './board/loop'
+  import { pinchZoom } from './board/pinch'
   import { Textures } from './board/textures'
   import { CYAN, clear, ensure, prune, type BoardCtx, type View } from './board/views'
+  import { exhaustionOf, stealthOf } from './combat'
   import { TokenMotion, drawPiece, drawToken, stepCells } from './board/tokens'
-  import { DOOR, WALL, drawDoor, drawLight, drawMechanism, drawNote, drawTrapMark, drawObject, drawSound, drawWalls, wallAt } from './board/props'
+  import { DOOR, WALL, drawDoor, drawLight, drawMechanism, drawZone, drawNote, drawTrapMark, drawObject, drawSound, drawWalls, reshape, wallAt, within, type Box, type Handle } from './board/props'
+  import type { Grid } from '../protocol/Grid'
   import { Atmosphere, sceneSize } from './board/atmosphere'
   import { BattleEffects, drawArea, drawPath, drawPings, drawRuler } from './board/marks'
   import { drawDrawing, hitDrawing } from './board/drawings'
@@ -59,7 +63,8 @@
     onTarget,
     onMoveToken,
     onGuideHand,
-    onMoveObject,
+    onShapeObject,
+    gridPreview = null,
     onMoveNote,
     onPlace,
     onDropTemplate,
@@ -75,6 +80,9 @@
     onSelectSound,
     onMoveLight,
     onUseMechanism,
+    onZone,
+    onMoveZone,
+    onZoneClick,
     onFog,
     surfaceKind = null,
     onSurface,
@@ -101,9 +109,13 @@
     hudToken?: string | null
     onHudRect?: (rect: ScreenRect | null) => void
     onTarget?: (id: string) => void
-    onMoveToken: (t: Token, to: Cell) => void
+    /** `quiet` — с Alt: зоны молчат (мастер). */
+    onMoveToken: (t: Token, to: Cell, quiet?: boolean) => void
     onGuideHand: (caster: Token, to: Cell, moved: boolean) => void
-    onMoveObject?: (o: SceneObject, x: number, y: number) => void
+    /** Объект передвинули, растянули или повернули. */
+    onShapeObject?: (o: SceneObject, box: Partial<Box>) => void
+    /** Сетка из окна сцены, ещё не применённая. */
+    gridPreview?: Grid | null
     onMoveNote?: (n: Note, x: number, y: number) => void
     /** Щелчок инструментом token/object/note/…: клетка и точка. */
     onPlace?: (tool: Tool, cell: Cell, at: Pt) => void
@@ -127,6 +139,11 @@
     onMoveLight?: (l: Light, x: number, y: number) => void
     /** Щелчок по механизму в игре. */
     onUseMechanism?: (m: Mechanism) => void
+    /** Нарисована новая зона: прямоугольник клеток. */
+    onZone?: (box: { col: number; row: number; w: number; h: number }) => void
+    onMoveZone?: (z: Zone, col: number, row: number) => void
+    /** Щелчок по переходу в игре; `true` — щелчок принят, `false` — уходит карте. */
+    onZoneClick?: (z: Zone) => boolean
     /** Мазок кистью тумана. */
     onFog?: (cells: [number, number][], reveal: boolean) => void
     /** Что рисует кисть поверхности (`null` — стереть). */
@@ -158,9 +175,12 @@
   let world: Container
   let mapSprite: Sprite
   let gridG: Graphics
+  let floorG: Graphics
   let movementG: Graphics
   let objectLayer: Container
   let chestLayer: Container
+  /** Крыши и кроны: выше токенов и тумана. */
+  let roofLayer: Container
   let battleLayer: Container
   let soundLayer: Container
   let handLayer: Container
@@ -174,6 +194,7 @@
   let doorLayer: Container
   let lightLayer: Container
   let mechanismLayer: Container
+  let zoneLayer: Container
   let linkG: Graphics
   let drawG: Graphics
   let effects: BattleEffects
@@ -185,6 +206,7 @@
   let fittedScene = ''
   /** Мастер или игрок сам двигал или масштабировал вид — не вписываем заново. */
   let userMoved = false
+  let stopPinch: (() => void) | undefined
 
   /** Своя линейка (рисуется сразу, остальным уходит с троттлингом). */
   let myRuler = $state<[number, number, number, number] | null>(null)
@@ -200,6 +222,9 @@
     link.send({ type: 'previewPath', id: t.id, col: t.to[0], row: t.to[1] })
   }
   let calib = $state<{ a: Pt; b: Pt } | null>(null)
+  /** Рамка новой зоны (клетки) или зона, которую двигают. */
+  let zoneBox = $state<{ from: Cell; to: Cell } | null>(null)
+  let zoneShift = $state<{ id: string; dc: number; dr: number } | null>(null)
   /** Рамка выделения нескольких токенов. */
   let box = $state<{ a: Pt; b: Pt } | null>(null)
   let dragId = $state<string | null>(null)
@@ -213,6 +238,7 @@
   const doorViews = new Map<string, View>()
   const lightViews = new Map<string, View>()
   const mechanismViews = new Map<string, View>()
+  const zoneViews = new Map<string, View>()
   const trapViews = new Map<string, View>()
   const soundViews = new Map<string, View>()
   const drawingViews = new Map<string, View>()
@@ -241,9 +267,12 @@
       world = new Container()
       mapSprite = new Sprite()
       gridG = new Graphics()
+      floorG = new Graphics()
       movementG = new Graphics()
       objectLayer = new Container()
       chestLayer = new Container()
+      roofLayer = new Container()
+      objectLayer.sortableChildren = roofLayer.sortableChildren = true
       battleLayer = new Container()
       const battleG = new Graphics()
       battleLayer.eventMode = 'none'
@@ -263,13 +292,14 @@
       doorLayer = new Container()
       lightLayer = new Container()
       mechanismLayer = new Container()
+      zoneLayer = new Container()
       linkG = new Graphics()
       linkG.eventMode = 'none'
       drawG = new Graphics()
       wallG.eventMode = 'none'
       drawG.eventMode = 'none'
       movementG.eventMode = 'none'
-      world.addChild(mapSprite, objectLayer, gridG, atmo.tint, atmo.dark, drawingLayer, atmo.fog, movementG, mechanismLayer, wallG, linkG, doorLayer, lightLayer, chestLayer, soundLayer, tplLayer, tokenLayer, handLayer, noteLayer, overlay, battleLayer, drawG, pingG)
+      world.addChild(floorG, mapSprite, objectLayer, gridG, atmo.tint, atmo.dark, drawingLayer, atmo.fog, movementG, zoneLayer, mechanismLayer, wallG, linkG, doorLayer, lightLayer, chestLayer, soundLayer, tplLayer, tokenLayer, handLayer, roofLayer, noteLayer, overlay, battleLayer, drawG, pingG)
       a.stage.addChild(world)
       a.stage.eventMode = 'static'
       a.stage.hitArea = a.screen
@@ -281,6 +311,7 @@
         if (mode.kind === 'tokenDrag' && mode.pointer === e.pointerId) cancelTokenDrag()
       })
       a.canvas.addEventListener('wheel', onWheel, { passive: false })
+      stopPinch = pinchZoom(host, a.canvas, { start: dropGesture, move: pinch })
       a.canvas.addEventListener('contextmenu', (e) => e.preventDefault())
       // Свернули окно — видеокарта может сбросить контекст WebGL, и доска
       // остаётся пустой. Тогда она пересоздаётся сама, без перезагрузки страницы.
@@ -327,6 +358,7 @@
       destroyed = true
       loop.detach()
       textures.stop()
+      stopPinch?.()
       if (app) app.destroy(true, { children: true })
       app = null
     }
@@ -360,12 +392,13 @@
   $effect(() => {
     const s = table.scene
     const ed = editing
+    const draft = gridPreview
     if (!app || !s) return
     if (s.id !== fittedScene) {
       fitted = false
       userMoved = false
     }
-    drawGrid(s, ed)
+    drawGrid(draft ? { ...s, grid: draft } : s, ed || !!draft)
     loadMap(s)
     if (!fitted) fit(s)
   })
@@ -376,7 +409,7 @@
     // Видимость слоёв — удобство мастера; игроки видят всё, кроме заметок.
     mapSprite.visible = !isMaster || l.background.visible
     objectLayer.visible = !isMaster || l.objects.visible
-    chestLayer.visible = objectLayer.visible
+    roofLayer.visible = chestLayer.visible = objectLayer.visible
     handLayer.visible = tokenLayer.visible = !isMaster || l.tokens.visible
     noteLayer.visible = isMaster && l.notes.visible
   })
@@ -544,6 +577,49 @@
       }
     }
   })
+
+  // ---------- зоны ----------
+  $effect(() => {
+    const list = table.zones
+    // Зоны правятся в своей группе инструментов и не мешают щелчкам в других.
+    const ed = editing && focus === 'zones'
+    const play = !editing
+    const sel = selected?.kind === 'zone' ? selected.id : null
+    const master = isMaster
+    const shift = zoneShift
+    const s = table.scene
+    if (!app || !s) return
+    const seen = new Set<string>()
+    for (const z of list) {
+      // Открытое событие игроку показывать нечем: у него нет вида.
+      if (!master && z.what.kind !== 'passage') continue
+      seen.add(z.id)
+      const v = ensure(zoneViews, zoneLayer, z.id, (e) => onZoneDown(e, z.id))
+      const key = [z.name, z.w, z.h, z.hidden, z.off, z.what.kind, ed, sel === z.id, master, s.grid.size].join('|')
+      if (v.key !== key) {
+        v.key = key
+        drawZone(ctx, v.root, z, sel === z.id, master, ed)
+      }
+      v.root.eventMode = ed || (play && z.what.kind === 'passage') ? 'static' : 'none'
+      v.root.cursor = ed ? 'move' : 'pointer'
+      const [dc, dr] = shift?.id === z.id ? [shift.dc, shift.dr] : [0, 0]
+      v.root.position.set(s.grid.offsetX + (z.col + dc) * s.grid.size, s.grid.offsetY + (z.row + dr) * s.grid.size)
+    }
+    prune(zoneViews, seen)
+  })
+
+  function onZoneDown(e: FederatedPointerEvent, id: string) {
+    if (table.summonPick || table.areaTemplate || table.attackPick || drawTool) return
+    if (removable(e, { kind: 'zone', id })) return
+    if (e.button !== 0 || e.altKey || tool !== 'select') return
+    const z = table.zones.find((x) => x.id === id)
+    if (!z) return
+    if (editing) {
+      e.stopPropagation()
+      selected = { kind: 'zone', id }
+      mode = { kind: 'zoneDrag', id, start: cellAt(grid(), world.toLocal(e.global)) }
+    } else if (onZoneClick?.(z)) e.stopPropagation()
+  }
 
   // Найденные ловушки — метки у игроков (мастер видит заметки-ловушки).
   $effect(() => {
@@ -817,7 +893,9 @@
     const g = s.grid
     const { w, h } = gridExtent(g)
     gridG.clear()
-    if (!s.map) gridG.rect(0, 0, w, h).fill({ color: 0x2a2724 })
+    // Пол сцены без карты — под объектами, сетка — над ними.
+    floorG.clear()
+    if (!s.map) floorG.rect(0, 0, w, h).fill({ color: 0x2a2724 })
     if (g.kind === 'none' && !ed) return
     if (g.kind === 'hexRows' || g.kind === 'hexCols') {
       for (let c = 0; c < g.cols; c++) {
@@ -877,7 +955,12 @@
       const asset = t.image ?? (t.stat ? table.monsterArt[t.stat] : undefined)
       const artUrl = t.stat ? wikiArtUrl(`monster/${t.stat}`) : undefined
       const hpKey = t.bars.map((id) => { const v = t.resources[id]; return v ? `${id}:${v.current}/${v.max}/${v.temp}` : id }).join(',') + (t.health ?? '')
-      const key = [t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id || group.has(t.id), meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id), table.setting('core', 'tokenNames', true), t.elevation, t.facing, t.aura?.feet, t.aura?.color, s.grid.feet, t.disposition, t.character].join('|')
+      const stealth = stealthOf(table, t)
+      const note = stealth === undefined ? undefined : `прячется · ${stealth}`
+      // Аура паладина гаснет, когда он недееспособен.
+      const downed = lifeStatus(t) !== null || tokenConditions(t).some((id) => OUT.includes(id))
+      const heroAura = downed ? 0 : heroCard?.aura ?? 0
+      const key = [heroAura, t.name, t.size, t.color, t.owner, t.hidden, !!shopOf(t), sel === t.id || group.has(t.id), meId, s.grid.size, s.grid.kind, ed, pkey, asset, artUrl, hpKey, lifeStatus(t), tokenConditions(t).join(','), turn === t.id, aimed.has(t.id), table.setting('core', 'tokenNames', true), t.elevation, t.facing, t.aura?.feet, t.aura?.color, s.grid.feet, t.disposition, t.character, exhaustionOf(t), note].join('|')
       const v = ensure(tokenViews, tokenLayer, t.id, (e) => onTokenDown(e, t.id))
       if (v.key !== key) {
         const builtIn = () => artUrl ? textures.image(`wiki:${artUrl}`, () => artUrl) : null
@@ -889,7 +972,7 @@
           v.root.scale.y = 1
         } else if (v.fallStarted === undefined) v.root.scale.y = 0.82
         v.kneeling = kneeling
-        drawToken(ctx, v.root, t, { selected: sel === t.id || group.has(t.id), mine: t.owner === meId, turn: turn === t.id, targeted: aimed.has(t.id), barColor }, v.art)
+        drawToken(ctx, v.root, t, { selected: sel === t.id || group.has(t.id), mine: t.owner === meId, turn: turn === t.id, targeted: aimed.has(t.id), barColor, weary: exhaustionOf(t), note, aura: heroAura }, v.art)
         v.key = key
       }
       v.root.eventMode = locked ? 'none' : 'static'
@@ -951,19 +1034,39 @@
     const sel = selected?.kind === 'object' ? selected.id : null
     const drag = dragId
     const active = isMaster && editing && !layers?.objects.locked
+    const changed = sizing
+    const dark = table.scene?.lighting.darkness ?? 0
+    // Под чьей крышей стоят свои токены: игроку она не мешает.
+    const inside = isMaster || !table.scene ? [] : table.tokens.filter((t) => table.isMine(t)).map((t) => cellCenter(grid(), t.col, t.row, t.size))
     if (!app) return
     const seen = new Set<string>()
-    for (const o of list) {
+    // Ночь темнит крыши так же, как землю.
+    roofLayer.tint = Math.round(255 * (1 - dark * 0.6)) * 0x010101
+    for (const raw of list) {
+      const o = changed?.id === raw.id ? { ...raw, ...changed.box } : raw
       seen.add(o.id)
-      const v = ensure(objectViews, chestOf(o) ? chestLayer : objectLayer, o.id, (e) => onObjectDown(e, o.id))
-      const key = [o.asset, o.w, o.h, chestOf(o)?.name, chestOf(o)?.locked, chestOf(o)?.opened, chestOf(o)?.hidden, sel === o.id].join('|')
+      const layer = chestOf(o) ? chestLayer : o.roof ? roofLayer : objectLayer
+      const v = ensure(objectViews, layer, o.id, (e) => onObjectDown(e, o.id))
+      if (v.root.parent !== layer) layer.addChild(v.root)
+      const handles = active && sel === o.id
+      const key = [o.asset, o.w, o.h, o.hidden, o.roof, chestOf(o)?.name, chestOf(o)?.locked, chestOf(o)?.opened, chestOf(o)?.hidden, sel === o.id, handles].join('|')
       if (v.key !== key) {
         v.key = key
-        drawObject(textures, v.root, o, sel === o.id)
+        drawObject(textures, v.root, o, sel === o.id, handles ? (e, h) => onHandleDown(e, o.id, h) : undefined)
+      }
+      v.root.zIndex = o.order ?? 0
+      v.root.pivot.set(o.w / 2, o.h / 2)
+      v.root.angle = o.rotation ?? 0
+      if (o.roof && !chestOf(o)) {
+        v.root.visible = !inside.some((p) => within(o, p))
+        // Мастеру видно, что под крышей.
+        v.root.alpha = !isMaster ? 1 : sel === o.id ? 0.85 : 0.4
+      } else {
+        v.root.visible = true
       }
       v.root.eventMode = active || (!editing && chestOf(o)) ? 'static' : 'none'
       v.root.cursor = editing ? 'move' : 'pointer'
-      if (drag !== o.id) v.root.position.set(o.x, o.y)
+      if (drag !== o.id) v.root.position.set(o.x + o.w / 2, o.y + o.h / 2)
     }
     prune(objectViews, seen)
   })
@@ -997,6 +1100,7 @@
     const others = Object.entries(table.rulers)
     const mine = myRuler
     const c = calib ?? box
+    const fresh = zoneBox
     const color = table.me?.color ?? '#e6cf9c'
     void table.scene?.grid
     if (!app || !table.scene) return
@@ -1009,6 +1113,13 @@
     if (target && pv && pv.token === target.id && pv.to[0] === target.to[0] && pv.to[1] === target.to[1]) {
       drawPath(ctx, overlay, grid(), pv.path, target.size, pv.feet, pv.reachable, pv.to)
     }
+    if (fresh) {
+      const r = zoneRect(fresh)
+      const { size, offsetX, offsetY } = grid()
+      overlay.addChild(new Graphics().rect(offsetX + r.col * size, offsetY + r.row * size, r.w * size, r.h * size)
+        .fill({ color: CYAN, alpha: 0.18 })
+        .stroke({ width: 2 / (world.scale.x || 1), color: CYAN }))
+    }
     if (c) {
       const g = new Graphics()
       const x = Math.min(c.a.x, c.b.x)
@@ -1019,6 +1130,15 @@
       overlay.addChild(g)
     }
   })
+
+  /** Прямоугольник клеток рамки, обрезанный краями сцены. */
+  function zoneRect(b: { from: Cell; to: Cell }) {
+    const g = grid()
+    const fit = (n: number, max: number) => Math.max(0, Math.min(max - 1, n))
+    const [x1, x2] = [fit(Math.min(b.from.col, b.to.col), g.cols), fit(Math.max(b.from.col, b.to.col), g.cols)]
+    const [y1, y2] = [fit(Math.min(b.from.row, b.to.row), g.rows), fit(Math.max(b.from.row, b.to.row), g.rows)]
+    return { col: x1, row: y1, w: x2 - x1 + 1, h: y2 - y1 + 1 }
+  }
 
   function handOf(t: Token) {
     if (!t.effects?.some(e => e.condition === 'mage-hand')) return
@@ -1216,10 +1336,13 @@
   type Mode =
     | { kind: 'none' }
     | { kind: 'pan'; sx: number; sy: number; wx: number; wy: number }
-    | { kind: 'tokenDrag'; hand?: boolean; id: string; pointer: number; scene: string; editing: boolean; tool: Tool; dx: number; dy: number; ghost: Container }
-    | { kind: 'drag'; what: DragKind; id: string; dx: number; dy: number; moved: boolean }
+    | { kind: 'tokenDrag'; hand?: boolean; quiet?: boolean; id: string; pointer: number; scene: string; editing: boolean; tool: Tool; dx: number; dy: number; ghost: Container }
+    | { kind: 'drag'; what: DragKind; id: string; dx: number; dy: number; moved: boolean; x: number; y: number }
+    | { kind: 'handle'; id: string; handle: Handle; from: Box }
     | { kind: 'ruler'; start: Cell }
     | { kind: 'calib' }
+    | { kind: 'zone' }
+    | { kind: 'zoneDrag'; id: string; start: Cell }
     | { kind: 'box' }
     | { kind: 'fog' }
     | { kind: 'surface' }
@@ -1233,12 +1356,13 @@
   function startDrag(e: FederatedPointerEvent, what: DragKind, id: string, v: View | undefined) {
     if (!v || mode.kind === 'tokenDrag') return
     const p = world.toLocal(e.global)
-    mode = { kind: 'drag', what, id, dx: v.root.x - p.x, dy: v.root.y - p.y, moved: false }
+    mode = { kind: 'drag', what, id, dx: v.root.x - p.x, dy: v.root.y - p.y, moved: false, x: v.root.x, y: v.root.y }
     dragId = id
-    v.root.parent?.addChild(v.root) // наверх своего слоя
+    // Порядок объектов задан мастером; остальное — наверх своего слоя.
+    if (what !== 'object') v.root.parent?.addChild(v.root)
   }
 
-  function startTokenDrag(e: FederatedPointerEvent, token: Token, view: View, hand = false) {
+  function startTokenDrag(e: FederatedPointerEvent, token: Token, view: View, hand = false, quiet = false) {
     const ghost = new Container({ eventMode: 'none', visible: false })
     if (hand) handPiece(ghost, true)
     else drawToken(ctx, ghost, token, { selected: true, mine: false, turn: false, targeted: false }, view.art ?? null)
@@ -1247,7 +1371,7 @@
     world.addChild(ghost)
     const p = world.toLocal(e.global)
     mode = {
-      kind: 'tokenDrag', hand, id: token.id, pointer: e.pointerId, scene: sceneId(), editing, tool, ghost,
+      kind: 'tokenDrag', hand, quiet, id: token.id, pointer: e.pointerId, scene: sceneId(), editing, tool, ghost,
       dx: view.root.x - p.x, dy: view.root.y - p.y,
     }
   }
@@ -1269,6 +1393,38 @@
     if (mode.kind === 'tokenDrag'
       && (mode.scene !== scene || mode.tool !== currentTool || mode.editing !== inEditor)) cancelTokenDrag()
   })
+
+  /** Второй палец: начатое первым не доводится до конца. */
+  function dropGesture() {
+    if (mode.kind === 'tokenDrag') return cancelTokenDrag()
+    if (mode.kind === 'drag') {
+      const views = { object: objectViews, note: noteViews, light: lightViews }[mode.what]
+      views.get(mode.id)?.root.position.set(mode.x, mode.y)
+      dragId = null
+    } else if (mode.kind === 'handle') {
+      sizing = null
+    } else if (mode.kind === 'ruler') {
+      myRuler = null
+      link.send({ type: 'ruler', sceneId: sceneId(), points: null })
+    }
+    calib = null
+    box = null
+    zoneBox = null
+    zoneShift = null
+    fogCells = []
+    surfaceCells = []
+    sketch = null
+    mode = { kind: 'none' }
+  }
+
+  /** Точка под пальцами остаётся под ними, масштаб меняется с расстоянием. */
+  function pinch(from: Pt, to: Pt, k: number) {
+    userMoved = true
+    const point = world.toLocal(from)
+    const scale = Math.min(4, Math.max(0.15, world.scale.x * k))
+    world.scale.set(scale)
+    world.position.set(to.x - point.x * scale, to.y - point.y * scale)
+  }
 
   /** Правая или средняя кнопка, а также левая по пустому месту — двигают карту. */
   function startPan(e: FederatedPointerEvent) {
@@ -1325,6 +1481,16 @@
       return
     }
     if (removable(e, { kind: 'token', id })) return
+    // Мастер с зажатым Alt: щелчок — метка, перетаскивание — молчаливая перестановка.
+    if (e.altKey && isMaster && !editing && tool === 'select') {
+      const t = table.tokens.find((x) => x.id === id)
+      const view = tokenViews.get(id)
+      if (t && view && table.canWalk(t)) {
+        e.stopPropagation()
+        startTokenDrag(e, t, view, false, true)
+      }
+      return
+    }
     if (e.altKey || (tool !== 'select' && tool !== 'token')) return
     e.stopPropagation()
     // Мастер: Shift-щелчок добавляет токен к выделению или убирает из него.
@@ -1357,6 +1523,16 @@
     e.stopPropagation()
     selected = { kind: 'object', id }
     if (editing) startDrag(e, 'object', id, objectViews.get(id))
+  }
+
+  /** Размер и поворот выбранного объекта, пока ручку тянут. */
+  let sizing = $state<{ id: string; box: Box } | null>(null)
+
+  function onHandleDown(e: FederatedPointerEvent, id: string, handle: Handle) {
+    const o = table.objects.find((x) => x.id === id)
+    if (!o || e.button !== 0 || tool !== 'select' || mode.kind === 'tokenDrag') return
+    e.stopPropagation()
+    mode = { kind: 'handle', id, handle, from: { x: o.x, y: o.y, w: o.w, h: o.h, rotation: o.rotation ?? 0 } }
   }
 
   function onNoteDown(e: FederatedPointerEvent, id: string) {
@@ -1499,6 +1675,11 @@
       myRuler = [c.col, c.row, c.col, c.row]
       return
     }
+    if (tool === 'zone') {
+      mode = { kind: 'zone' }
+      zoneBox = { from: c, to: c }
+      return
+    }
     if (tool === 'calibrate') {
       mode = { kind: 'calib' }
       calib = { a: local, b: local }
@@ -1537,6 +1718,8 @@
       const views = { object: objectViews, note: noteViews, light: lightViews }[mode.what]
       views.get(mode.id)?.root.position.set(p.x + mode.dx, p.y + mode.dy)
       mode.moved = true
+    } else if (mode.kind === 'handle') {
+      sizing = { id: mode.id, box: reshape(mode.from, mode.handle, world.toLocal(e.global), e.shiftKey) }
     } else if (mode.kind === 'ruler') {
       const c = cellAt(grid(), world.toLocal(e.global))
       const next: [number, number, number, number] = [mode.start.col, mode.start.row, c.col, c.row]
@@ -1549,6 +1732,13 @@
       }
     } else if (mode.kind === 'calib' && calib) {
       calib = { a: calib.a, b: world.toLocal(e.global) }
+    } else if (mode.kind === 'zone' && zoneBox) {
+      const c = cellAt(grid(), world.toLocal(e.global))
+      if (c.col !== zoneBox.to.col || c.row !== zoneBox.to.row) zoneBox = { from: zoneBox.from, to: c }
+    } else if (mode.kind === 'zoneDrag') {
+      const c = cellAt(grid(), world.toLocal(e.global))
+      const next = { id: mode.id, dc: c.col - mode.start.col, dr: c.row - mode.start.row }
+      if (next.dc !== (zoneShift?.dc ?? 0) || next.dr !== (zoneShift?.dr ?? 0)) zoneShift = next
     } else if (mode.kind === 'box' && box) {
       box = { a: box.a, b: world.toLocal(e.global) }
     } else if (mode.kind === 'fog') {
@@ -1581,12 +1771,13 @@
         onGuideHand(caster, to, to.col !== hand.col || to.row !== hand.row)
         return
       }
-      if (outside || !moved || drag.scene !== sceneId() || drag.editing !== editing || drag.tool !== tool) return
+      if (outside || (!moved && !drag.quiet) || drag.scene !== sceneId() || drag.editing !== editing || drag.tool !== tool) return
       const token = table.tokens.find((t) => t.id === drag.id)
       if (token && (editing ? table.canMove(token) : table.canWalk(token))) {
         const p = world.toLocal(e.global)
         const to = cellAt(grid(), { x: p.x + drag.dx, y: p.y + drag.dy }, token.size)
-        if (to.col !== token.col || to.row !== token.row) onMoveToken(token, to)
+        if (moved && (to.col !== token.col || to.row !== token.row)) onMoveToken(token, to, drag.quiet || e.altKey)
+        else if (drag.quiet) link.send({ type: 'mapPing', sceneId: sceneId(), x: token.col, y: token.row })
       }
       return
     }
@@ -1595,7 +1786,7 @@
       if (m.what === 'object' && m.moved) {
         const o = table.objects.find((x) => x.id === m.id)
         const v = objectViews.get(m.id)
-        if (o && v) onMoveObject?.(o, Math.round(v.root.x), Math.round(v.root.y))
+        if (o && v) onShapeObject?.(o, { x: Math.round(v.root.x - o.w / 2), y: Math.round(v.root.y - o.h / 2) })
       } else if (m.what === 'note' && m.moved) {
         const n = table.notes.find((x) => x.id === m.id)
         const v = noteViews.get(m.id)
@@ -1606,6 +1797,11 @@
         if (l && v) onMoveLight?.(l, Math.round(v.root.x), Math.round(v.root.y))
       }
       dragId = null
+    } else if (mode.kind === 'handle') {
+      const { id } = mode
+      const o = table.objects.find((x) => x.id === id)
+      if (o && sizing) onShapeObject?.(o, sizing.box)
+      sizing = null
     } else if (mode.kind === 'ruler') {
       myRuler = null
       link.send({ type: 'ruler', sceneId: sceneId(), points: null })
@@ -1614,6 +1810,15 @@
       calib = null
       const rect = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) }
       if (rect.w > 4 && rect.h > 4) onCalibrate?.(rect)
+    } else if (mode.kind === 'zone' && zoneBox) {
+      const r = zoneRect(zoneBox)
+      zoneBox = null
+      if (!outside) onZone?.(r)
+    } else if (mode.kind === 'zoneDrag') {
+      const shift = zoneShift
+      const z = table.zones.find((x) => x.id === shift?.id)
+      zoneShift = null
+      if (z && shift && !outside && (shift.dc || shift.dr)) onMoveZone?.(z, z.col + shift.dc, z.row + shift.dr)
     } else if (mode.kind === 'box' && box) {
       const { a, b } = box
       box = null

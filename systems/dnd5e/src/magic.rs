@@ -54,6 +54,33 @@ pub struct Recipe {
     /// домашнем правиле мира; по SRD 5.2.1 это только рукопашный удар.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub opportunity: bool,
+    /// Что получает цель при успешном спасброске («Луч слабости»: помеха на
+    /// следующую атаку).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_save: Option<OnSave>,
+    /// Урон даёт цели новый спасбросок с преимуществом («Безудержный смех»).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hurt_save: bool,
+}
+
+/// Состояние при успешном спасброске: до начала следующего хода заклинателя.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OnSave {
+    pub id: String,
+    /// Дольше: до конца следующего хода цели.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_end: bool,
+}
+
+/// Одно из действий заклинания на выбор заклинателя («Увеличение»).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Form {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub mods: Mods,
 }
 
 /// Область заклинания из конструктора.
@@ -156,6 +183,9 @@ pub enum Check {
         ability: Option<Ability>,
         #[serde(default)]
         half: bool,
+        /// Согласная цель (своя сторона) спасбросок не делает («Увеличение»).
+        #[serde(default)]
+        willing: bool,
     },
     /// Атака заклинанием против КЗ цели; промах — без эффекта.
     Attack,
@@ -176,7 +206,38 @@ pub enum Effect {
         /// Прибавить модификатор заклинательной характеристики (оружие заклинания).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         modifier: bool,
+        /// Вид урона на выбор заклинателя («Чародейская вспышка»).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kinds: Vec<String>,
+        /// Каждая выпавшая 8 добавляет кость, не больше модификатора.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        burst: bool,
     },
+    /// Урон в начале каждого хода цели, пока на ней держится эффект.
+    /// `end` — после урона спасбросок, успех снимает эффект.
+    Ongoing {
+        dice: String,
+        #[serde(rename = "type")]
+        kind: String,
+        #[serde(default)]
+        end: Option<Ability>,
+    },
+    /// Максимум и текущие хиты выше на `dice` («Подмога»): за каждый круг
+    /// ячейки выше базового — ещё `per_circle`.
+    #[serde(rename_all = "camelCase")]
+    MaxHp {
+        dice: String,
+        #[serde(default)]
+        per_circle: u16,
+    },
+    /// Цель висит в воздухе на этой высоте, пока держится эффект.
+    Lift { feet: u16 },
+    /// Одно действие из списка на выбор заклинателя.
+    Forms { forms: Vec<Form> },
+    /// Закончить заклинания на цели («Рассеивание магии»).
+    Dispel,
+    /// Снять проклятия («Снятие проклятия»).
+    Uncurse,
     /// Лечение: кости заклинания или свои; `modifier` — прибавить
     /// модификатор заклинательной характеристики.
     Heal {
@@ -204,6 +265,13 @@ pub enum Effect {
         /// Другие состояния на выбор заклинателя («Слепота/глухота»).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         or: Vec<String>,
+        /// Кончается от любого урона («Очарование личности»).
+        #[serde(
+            default,
+            rename = "untilHurt",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        until_hurt: bool,
     },
     /// Снять первое найденное из перечисленных состояний.
     Cure { ids: Vec<String> },
@@ -305,26 +373,91 @@ pub struct Mods {
     /// Тип этого лишнего урона: «силов», «излучен»…
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub weapon_kind: String,
+    /// Преимущество на проверки этих характеристик.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub advantage_checks: Vec<Ability>,
+    /// Помеха на проверки этих характеристик.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hinder_checks: Vec<Ability>,
+    /// Помеха на спасброски этих характеристик.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hinder_saves: Vec<Ability>,
+    /// Помеха на атаки Силой («Луч слабости»).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub weak_attacks: bool,
+    /// Бонус к навыкам («Бесследное передвижение»: Скрытность +10).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skills: BTreeMap<crate::srd::Skill, i8>,
+    /// На проверках Харизмы выпавшее число не меньше этого («Бойкость»).
+    #[serde(default, skip_serializing_if = "no_floor")]
+    pub charisma_floor: u8,
+    /// Столько вычитается из каждого броска урона существа: «1d8».
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub damage_minus: String,
+    /// То же, но только из урона оружием, и урон не меньше 1.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub weapon_minus: String,
+    /// `resist_choice` не делит урон пополам, а снимает 1к4 раз за ход
+    /// («Сопротивление»).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub soften: bool,
+    /// Истинное зрение, фт.
+    #[serde(default, skip_serializing_if = "no_sight")]
+    pub truesight: u16,
+    /// Рывок бонусным действием («Поспешное отступление»).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quick_dash: bool,
+    /// Не действует, пока на существе надет доспех («Доспехи мага»).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bare: bool,
+    /// Падение без урона («Падение пёрышком»).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub soft_fall: bool,
+    /// Ни атак, ни заклинаний («Газообразная форма»).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub harmless: bool,
+    /// Скорость полёта, фт.
+    #[serde(default, skip_serializing_if = "no_sight")]
+    pub fly: u16,
+}
+
+fn no_floor(v: &u8) -> bool {
+    *v == 0
+}
+
+fn no_sight(v: &u16) -> bool {
+    *v == 0
 }
 
 /// Рецепт только помогает цели: без спасброска и атаки, и каждый эффект —
 /// во благо.
 pub fn helps(r: &Recipe) -> bool {
+    let kind = |m: &Mods| {
+        !m.attackers_advantage
+            && !m.disadvantage_attacks
+            && !m.weak_attacks
+            && m.hinder_checks.is_empty()
+            && m.ac >= 0
+            && m.saves >= 0
+            && m.speed >= 0
+    };
     let good = |e: &Effect| match e {
         Effect::Heal { .. }
         | Effect::TempHp { .. }
         | Effect::Cure { .. }
         | Effect::Light { .. }
+        | Effect::MaxHp { .. }
+        | Effect::Uncurse
         | Effect::Revive { .. } => true,
-        Effect::Buff(m) => {
-            !m.attackers_advantage
-                && !m.disadvantage_attacks
-                && m.ac >= 0
-                && m.saves >= 0
-                && m.speed >= 0
-        }
+        Effect::Buff(m) => kind(m),
+        Effect::Forms { forms } => forms.iter().all(|f| kind(&f.mods)),
         Effect::Condition { id, .. } => matches!(id.as_str(), "invisible" | "see-invisibility"),
-        Effect::Damage { .. } | Effect::Summon { .. } | Effect::Teleport { .. } => false,
+        Effect::Damage { .. }
+        | Effect::Ongoing { .. }
+        | Effect::Lift { .. }
+        | Effect::Dispel
+        | Effect::Summon { .. }
+        | Effect::Teleport { .. } => false,
     };
     r.check == Check::None && !r.effects.is_empty() && r.effects.iter().all(good)
 }
@@ -426,6 +559,7 @@ pub fn homebrew_list() -> Vec<Homebrew> {
         |_| Vec::new(),
         |map| {
             map.values()
+                .filter(|(s, _)| !crate::own::is(&s.id))
                 .map(|(s, r)| Homebrew {
                     spell: (*s).clone(),
                     recipe: (*r).clone(),
@@ -582,6 +716,8 @@ pub fn variants(id: &str) -> Vec<String> {
                             .collect(),
                     ),
                     Effect::Buff(m) if !m.resist_choice.is_empty() => Some(m.resist_choice.clone()),
+                    Effect::Forms { forms } => Some(forms.iter().map(|f| f.id.clone()).collect()),
+                    Effect::Damage { kinds, .. } if !kinds.is_empty() => Some(kinds.clone()),
                     _ => None,
                 })
                 .or_else(|| {
@@ -600,9 +736,27 @@ pub fn variant_title(id: &str) -> String {
         "огн" => "Огонь",
         "электр" => "Электричество",
         "зву" => "Звук",
+        "силов" => "Силовое поле",
+        "излучен" => "Излучение",
+        "некрот" => "Некротическая энергия",
+        "псих" => "Психическая энергия",
+        "яд" => "Яд",
+        "колющ" => "Колющий",
+        "дробящ" => "Дробящий",
+        "рубящ" => "Рубящий",
         "line" => "Прямая стена",
         _ if id.starts_with("ring:") => return format!("Кольцо радиусом {} фт", &id[5..]),
-        _ => return condition_title(id),
+        _ => {
+            let mut forms = table().values().flat_map(|r| &r.effects).flat_map(|e| {
+                let Effect::Forms { forms } = e else {
+                    return &[][..];
+                };
+                forms
+            });
+            return forms
+                .find(|f| f.id == id)
+                .map_or_else(|| condition_title(id), |f| f.title.clone());
+        }
     };
     damage.to_owned()
 }
@@ -626,6 +780,12 @@ pub fn condition_title(id: &str) -> String {
         "stunned" => "Ошеломлённый",
         "unconscious" => "Без сознания",
         "see-invisibility" => "Истинное зрение",
+        "speed-zero" => "Скорость 0",
+        "speed-half" => "Скорость вдвое меньше",
+        "armor-minus" => "−2 к КЗ",
+        "confused" => "Смятение",
+        "sealed" => "В упругой сфере",
+        "legend-ward" => "Мерцающий щит",
         "command:approach" => "Подойди",
         "command:drop" => "Брось",
         "command:flee" => "Беги",
@@ -654,9 +814,12 @@ pub fn targets(r: &Recipe, base: u8, circle: u8) -> u8 {
 /// Числа баффа, который висит на токене эффектом с этим id.
 pub fn mods(effect: &str) -> Option<&'static Mods> {
     // `protection-from-energy:огн` — рецепт тот же, вид урона после двоеточия.
-    let effect = effect.split(':').next().unwrap_or(effect);
-    recipe(effect)?.effects.iter().find_map(|e| match e {
+    let (id, form) = effect
+        .split_once(':')
+        .map_or((effect, ""), |(id, form)| (id, form));
+    recipe(id)?.effects.iter().find_map(|e| match e {
         Effect::Buff(m) => Some(m),
+        Effect::Forms { forms } => forms.iter().find(|f| f.id == form).map(|f| &f.mods),
         _ => None,
     })
 }
@@ -694,6 +857,13 @@ impl Recipe {
     pub fn aura(&self) -> Option<(&RecipeArea, Aura)> {
         let area = self.area.as_ref()?;
         Some((area, area.aura?))
+    }
+
+    /// Заклинание держит цель в воздухе.
+    pub fn lifts(&self) -> bool {
+        self.effects
+            .iter()
+            .any(|e| matches!(e, Effect::Lift { .. }))
     }
 
     /// Бафф держится всё время внутри ауры, без проверки и без повода.

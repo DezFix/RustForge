@@ -15,6 +15,10 @@ pub enum RestKind {
 pub struct RestTarget {
     pub hero: String,
     pub dice: u8,
+    /// Кости хитов других размеров (герой с несколькими классами): «10» → 2.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[ts(as = "Option<std::collections::BTreeMap<String, u8>>", optional)]
+    pub other_dice: std::collections::BTreeMap<String, u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub recovery: Option<Vec<u8>>,
@@ -25,4 +29,8 @@ pub struct RestTarget {
 pub struct DefeatedFoe {
     pub name: String,
     pub xp: u32,
+    /// Существо справочника.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stat: Option<String>,
 }

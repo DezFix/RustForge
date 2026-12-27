@@ -103,6 +103,14 @@
     if (ready && !muted && table.whisperSound) engine.whisper()
   })
 
+  let cued = untrack(() => table.cue?.n ?? 0)
+  $effect(() => {
+    const cue = table.cue
+    if (!cue || cue.n === cued) return
+    cued = cue.n
+    if (ready && !muted) void engine.cue(cue.asset, cue.volume).catch(() => {})
+  })
+
   let heard = 0
   $effect(() => {
     const effect = table.battleVisuals.at(-1)

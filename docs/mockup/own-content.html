@@ -1,0 +1,94 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RustForge — макет: своё содержимое и мультикласс</title><style>
+:root {
+  --ink:#0b0a09; --brass:#c9aa71; --brass-hi:#e6cf9c; --text:#e8e2da; --muted:#9d958d; --dim:#6f6862;
+  --accent:#ff6400; --panel-solid:#232120; --panel-2:#2c2a28; --line:#4a4542; --line-hi:#7a6f68; --bad:#c9473b;
+  --serif:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif; --sans:'Signika','Segoe UI',system-ui,sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--ink); color: var(--text); font: 14px/1.4 var(--sans); }
+button { font: inherit; color: inherit; }
+.b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 4px; cursor: pointer; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font: 13px var(--sans); white-space: nowrap; }
+.b:hover:not(:disabled) { border-color: var(--line-hi); } .b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b:disabled { opacity: .45; cursor: default; } .b.primary { border-color: var(--accent); color: #fff; } .b.on { background: #ff640022; border-color: var(--accent); color: #fff; }
+.b.ghost { background: none; border-color: transparent; color: var(--muted); } .b.sm { height: 24px; padding: 0 7px; font-size: 12px; }
+.dim { color: var(--dim); } .muted { color: var(--muted); } .sp { flex: 1; } .small { font-size: 12px; }
+.g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 1200px; margin: auto; }
+@media (max-width: 860px) { .g { grid-template-columns: 1fr; } }
+section { border: 1px solid var(--line); border-radius: 6px; background: #12100f; padding: 12px 14px; }
+h2 { font: 600 18px var(--serif); margin: 0 0 4px; color: var(--brass-hi); } section > p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.w { background: var(--panel-solid); border: 1px solid var(--line-hi); border-radius: 6px; overflow: hidden; }
+.w > header { background: #000a; border-bottom: 1px solid var(--line); padding: 6px 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; } .w > div { padding: 10px; }
+.pips { display: inline-flex; gap: 4px; } .pips i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--accent); background: var(--accent); } .pips i.off { background: none; opacity: .5; }
+.act { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); } .act:last-of-type { border: 0; }
+.act > div { flex: 1; min-width: 0; } .act small { display: block; color: var(--muted); font-size: 12px; } .act.off > div { opacity: .5; }
+.cb { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 4px; } .cb.active { border-color: var(--accent); background: #ff640014; }
+.cb .t { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--brass); background: #45598a; display: grid; place-items: center; font: 600 15px var(--serif); } .cb .e { background: #7a2a1f; }
+.cb .n { flex: 1; } .cb small { display: block; color: var(--dim); font-size: 11.5px; } .init { width: 38px; text-align: center; font-weight: 700; background: #0006; border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.say { margin-top: 6px; padding: 7px 10px; border-left: 2px solid var(--brass); background: #0005; font-size: 13px; } .say.m { border-color: var(--dim); color: var(--muted); }
+.ask { margin-top: 12px; padding: 8px 10px; border: 1px dashed var(--accent); border-radius: 4px; font-size: 13px; } .ask b { color: #ffb27a; }
+.sec { margin: 0; font: 600 11.5px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; }
+[hidden] { display: none !important; }
+.f { height: 30px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--line); background: #0006; color: var(--text); font: 13px var(--sans); min-width: 0; } .f.n { width: 62px; text-align: center; } textarea.f { height: auto; padding: 6px 8px; width: 100%; }
+.b:disabled { cursor: not-allowed; } .tag { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); } .tag.ok { color: #8fc27a; border-color: #4f7a3f; } .tag.no { color: #e58a7e; border-color: var(--bad); } .tag.ac { color: #ffb27a; border-color: var(--accent); }
+.it { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); } .it:last-child { border: 0; } .it > .m { flex: 1; min-width: 0; } .it small { display: block; color: var(--muted); font-size: 12px; } .it .p { width: 28px; height: 28px; border-radius: 4px; background: #3a2f22; border: 1px solid var(--brass); display: grid; place-items: center; font: 600 13px var(--serif); flex: none; }
+.w + .w { margin-top: 12px; } .fld { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; } .fld > span:first-child { width: 110px; color: var(--muted); font-size: 13px; } .fld .f { flex: 1; } .fld .f.n { flex: none; }
+.map { position: relative; height: 210px; border: 1px solid var(--line-hi); border-radius: 6px; overflow: hidden; background: repeating-linear-gradient(0deg,#0004 0 1px,transparent 1px 35px),repeating-linear-gradient(90deg,#0004 0 1px,transparent 1px 35px),#3b352c; }
+.map .tk { position: absolute; width: 31px; height: 31px; border-radius: 50%; border: 2px solid var(--brass); background: #45598a; display: grid; place-items: center; font: 600 14px var(--serif); } .map .zn { position: absolute; border: 2px dashed var(--accent); background: #ff640022; font-size: 12px; padding: 3px 6px; color: #ffcfae; }
+.seg { display: inline-flex; } .seg .b { border-radius: 0; margin-left: -1px; } .seg .b:first-child { border-radius: 4px 0 0 4px; } .seg .b:last-child { border-radius: 0 4px 4px 0; }
+label.c { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; } .done { text-decoration: line-through; color: var(--dim); }
+.intro { max-width: 1200px; margin: 0 auto 14px; color: var(--muted); } .intro b { color: var(--text); }
+table.t { width: 100%; border-collapse: collapse; font-size: 13px; } table.t td, table.t th { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; } table.t th { color: var(--brass); font-weight: 600; font-size: 12px; }
+</style></head><body><p class="intro">Раздел 7 плана. Импорт из Long Story Short сюда не вошёл: для него нужен <b>образец файла</b> героя.</p><div class="g">
+<section><h2>1. Конструктор подкласса</h2><p>Боковая панель → «Своё содержимое» → «Новый…». Вид, предыстория и черта собираются в таком же окне.</p>
+  <div class="w"><header>Подкласс: Хранитель маяка<span class="sp"></span><span class="tag">черновик</span></header><div>
+    <div class="fld"><span>Класс</span><select class="f" aria-label="Класс"><option>Жрец</option><option>Воин</option></select></div>
+    <div class="fld"><span>Описание</span><textarea class="f" rows="2" aria-label="Описание">Служители огня, что ведут корабли сквозь туман.</textarea></div>
+    <p class="sec" style="margin-top:12px">Умения по уровням</p><div id="feats"></div>
+    <div class="row" style="margin-top:8px"><button class="b" id="addf">+ Умение</button><span class="sp"></span><button class="b primary">Сохранить</button></div>
+  </div></div>
+  <ul><li>Подкласс получают на 3-м уровне, дальше — на уровнях, где их даёт класс. Лишние уровни в списке не показываются.</li><li>Готовое появляется у игроков при создании героя и повышении уровня с меткой «мир».</li></ul>
+</section>
+<section><h2>2. Умение из готовых блоков</h2><p>Блоки складываются. Внизу сразу видно, что прочтёт игрок.</p>
+  <div class="w"><header>Луч маяка</header><div>
+    <div class="fld"><span>Когда</span><span class="seg"><button class="b sm on">Действие</button><button class="b sm">Бонусное</button><button class="b sm">Реакция</button><button class="b sm">Всегда</button></span></div>
+    <div class="fld"><span>Запас</span><select class="f" id="uses" aria-label="Запас"><option>бонус мастерства</option><option>1</option><option>2</option><option>без ограничений</option></select><select class="f" id="rest" aria-label="Отдых"><option>долгий отдых</option><option>короткий отдых</option></select></div>
+    <p class="sec" style="margin-top:12px">Что делает</p><div id="blocks"></div>
+    <div class="row" style="margin-top:8px"><select class="f" id="bk" style="flex:1" aria-label="Блок"><option>Урон</option><option>Лечение</option><option>Спасбросок</option><option>Состояние</option><option>Бонус к броску</option><option>Дать заклинание</option><option>Владение</option><option>Только текст</option></select><button class="b" id="addb">Добавить блок</button></div>
+    <div class="say" id="read"></div>
+  </div></div>
+  <ul><li>Что блоками не выразить, пишется текстом: умение видно в листе, решает мастер.</li></ul>
+</section>
+<section><h2>3. Кто что видит</h2><p>Список своего содержимого у мастера.</p>
+  <div class="w"><header>Своё содержимое<span class="sp"></span><button class="b sm primary">+ Новый…</button></header><div>
+    <div class="it"><span class="p">Х</span><div class="m">Хранитель маяка<small>подкласс жреца · используют: Селена</small></div><span class="tag ok">открыт игрокам</span><button class="b sm">Править</button></div>
+    <div class="it"><span class="p">Д</span><div class="m">Дитя тумана<small>вид</small></div><span class="tag">черновик</span><button class="b sm">Править</button></div>
+    <div class="it"><span class="p">К</span><div class="m">Контрабандист<small>предыстория</small></div><span class="tag ok">открыта игрокам</span><button class="b sm">Править</button></div>
+  </div></div>
+  <div class="ask"><b>Решить:</b> правка умения меняет его у героев сразу, а удалить используемое нельзя: сначала приложение покажет, у кого оно есть. Предлагаю так, чтобы лист героя никогда не терял умения.</div>
+</section>
+<section><h2>4. Мультикласс</h2><p>Повышение уровня: первым шагом — какой класс растёт. Проверьте разные кнопки.</p>
+  <div class="w"><header>Лира · 5-й уровень</header><div>
+    <div id="mc"></div>
+    <div class="say" id="mct"></div>
+    <div class="row" style="margin-top:8px"><button class="b primary" id="mcb" style="flex:1">Дальше</button></div>
+  </div></div>
+  <ul><li>Требование SRD: не ниже 13 в основной характеристике и нынешнего, и нового класса. Что не подходит, видно с причиной.</li><li>Ячейки заклинаний — по общей таблице, кости хитов — отдельно по классам, владения — урезанный список нового класса.</li><li>В листе: «Плут 4 / Воин 1».</li></ul>
+  <div class="ask"><b>Решить:</b> мультикласс в редакции 2024 — часть обычных правил. Предлагаю включить всем и дать мастеру переключатель мира «Запретить мультикласс».</div>
+</section>
+</div><script>
+const $ = (id) => document.getElementById(id)
+const rub = (r) => r.onclick = (e) => { const b = e.target.closest(".b"); if (b) [...r.children].forEach((x) => x.classList.toggle("on", x === b)) }
+document.querySelectorAll(".seg").forEach(rub)
+let F = [[3, 'Луч маяка', 'действие, урон излучением'], [6, 'Сквозь туман', 'всегда, видит в тумане на 60 футов']]
+const feats = () => { $('feats').innerHTML = F.map(([l, n, t]) => `<div class="it"><span class="p">${l}</span><div class="m">${n}<small>${t}</small></div><button class="b sm">Править</button></div>`).join('') }
+$('addf').onclick = () => { const l = [3, 6, 17][Math.min(F.length, 2)]; F.push([l, 'Новое умение', 'ещё не заполнено']); feats() }; feats()
+const T = { 'Урон': '2к8 излучением', 'Лечение': '1к8 + Мудрость хитов', 'Спасбросок': 'Телосложение против СЛ заклинаний, при успехе половина', 'Состояние': '«Ослеплённый» до конца следующего хода', 'Бонус к броску': '+1к4 к проверке', 'Дать заклинание': '«Свет», всегда подготовлено', 'Владение': 'Навигация', 'Только текст': 'решает мастер' }
+let B = ['Спасбросок', 'Урон', 'Состояние']
+const blocks = () => { $('blocks').innerHTML = B.map((b, i) => `<div class="it"><span class="tag ac">${b}</span><div class="m">${T[b]}</div><button class="b sm ghost" data-i="${i}" aria-label="Убрать">×</button></div>`).join(''); $('read').innerHTML = `<b>Луч маяка.</b> ${B.map((b) => `${b.toLowerCase()}: ${T[b]}`).join('; ') || 'пока ничего не делает'}. Запас: ${$('uses').value}${$('uses').value.startsWith('без') ? '' : `, восстанавливает ${$('rest').value}`}.` }
+$('addb').onclick = () => { B.push($('bk').value); blocks() }; $('blocks').onclick = (e) => { const b = e.target.closest('button'); if (b) { B.splice(b.dataset.i, 1); blocks() } }; $('uses').onchange = $('rest').onchange = blocks; blocks()
+const M = [['Плут 4 → 5', 'Невероятное уклонение, скрытая атака 3к6', ''], ['Воин 1', 'Второе дыхание, боевой стиль, лёгкие и средние доспехи, щиты, воинское оружие', ''], ['Волшебник 1', '', 'нужен Интеллект 13, у Лиры 10'], ['Варвар 1', '', 'нужна Сила 13, у Лиры 8']]; let mc = 0
+const multi = () => { $('mc').innerHTML = M.map(([n, , no], i) => `<label class="it"><input type="radio" name="mc" value="${i}"${i === mc ? ' checked' : ''}${no ? ' disabled' : ''}><div class="m">${n}</div>${no ? `<span class="tag no">${no}</span>` : ''}</label>`).join(''); $('mct').textContent = `Получит: ${M[mc][1]}. Хиты: ${mc ? '1к10' : '1к8'} + Телосложение.` }
+$('mc').onchange = (e) => { mc = +e.target.value; multi() }; multi()
+</script></body></html>

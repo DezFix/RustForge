@@ -1,6 +1,7 @@
 <!-- Главная мастера в виде Foundry (макет foundry.html, экран «Главная мастера»):
-     вкладки «Миры» и «Игровые системы». Медиатека — у каждого мира, в окне на столе. -->
+     вкладки «Миры», «Игровые системы» и «Настройки». Медиатека — у каждого мира, в окне на столе. -->
 <script lang="ts">
+  import { locale } from '../i18n/lang'
   import { onMount } from 'svelte'
   import Icon from '../ui/Icon.svelte'
   import Modal from '../ui/Modal.svelte'
@@ -10,20 +11,26 @@
   import type { LanOffer } from '../protocol/LanOffer'
   import type { SystemEntry } from '../protocol/SystemEntry'
   import type { MasterTable } from './link'
+  import Backups from './Backups.svelte'
   import GateChip from './GateChip.svelte'
+  import SettingsTab from './SettingsTab.svelte'
+  import StorageBar from './StorageBar.svelte'
   import UpdateBar from './UpdateBar.svelte'
+  import Welcome from './Welcome.svelte'
   import { gate } from './gate.svelte'
+  import { prefs } from './prefs.svelte'
+  import { plural } from '../plural'
   import {
-    exportWorld, importWorld, installSystem, shareDiscover, shareImport, shareStart, shareStop,
-    pickWorldPlace, storageInfo, systemRemove, systemsList, worldCreate, worldDelete, worldOpen, worldPicture, worldsList,
+    dropBlankWorld, exportWorld, importWorld, installSystem, shareDiscover, shareImport, shareStart, shareStop,
+    pickWorldPlace, storageInfo, systemRemove, systemsList, worldCreate, worldDelete, worldExample, worldOpen, worldPicture, worldsList,
   } from './worlds'
   import { confirmAction } from '../ui/ask.svelte'
 
-  let { master, onPlay }: { master: MasterTable; onPlay: () => void } = $props()
+  let { master, onPlay, onTutorial }: { master: MasterTable; onPlay: () => void; onTutorial: () => void } = $props()
 
   const table = $derived(master.table)
   const lib = $derived(table.library)
-  type Tab = 'worlds' | 'systems'
+  type Tab = 'worlds' | 'systems' | 'settings'
   let tab = $state<Tab>('worlds')
   let worlds = $state<WorldInfo[]>([])
   let systems = $state<SystemEntry[]>([])
@@ -36,7 +43,8 @@
   let newWorld = $state<{ name: string; campaign: string; system: string; picture: File | null; place: string | null } | null>(null)
   /** Общая папка миров (в отладке её нет — и места не выбрать). */
   let sharedPlace = $state<string | null>(null)
-  let editing = $state<{ name: string } | null>(null)
+  let editing = $state<{ world: WorldInfo; name: string } | null>(null)
+  let copies = $state<WorldInfo | null>(null)
   let lan = $state(false)
   let published = $state<LanOffer | null>(null)
   let offers = $state<LanOffer[] | null>(null)
@@ -51,6 +59,7 @@
   onMount(() => {
     gate.start()
     void refresh()
+    prefs.load().catch(() => {})
   })
   // Название, картинка или состав открытого мира поменялись — обновить карточки.
   $effect(() => {
@@ -105,7 +114,7 @@
   })
   const edit = (w: WorldInfo) => run(async () => {
     await ensureOpen(w)
-    editing = { name: w.name }
+    editing = { world: w, name: w.name }
   })
 
   function openNewWorld() {
@@ -120,6 +129,7 @@
       const w = await worldCreate(form.name.trim() || 'Новый мир', form.system, form.campaign, form.place)
       await worldOpen(w.id)
       if (form.picture) await setPicture(form.picture)
+      await dropBlankWorld().catch(() => {})
     })
   }
 
@@ -150,6 +160,13 @@
     const w = await importWorld()
     if (w) table.flash(`Мир «${w.name}» добавлен в библиотеку.`)
   })
+  /** Мир-пример: на полку, открыть, к столу — и обучение на нём. */
+  const example = () => run(async () => {
+    const w = await worldExample()
+    await worldOpen(w.id)
+    await dropBlankWorld().catch(() => {})
+    onTutorial()
+  })
   const discover = () => run(async () => {
     offers = await shareDiscover()
   })
@@ -174,11 +191,9 @@
 
   const covers = ['/art/world-keep.webp', '/art/world-city.webp', '/art/world-ruins.webp']
   const cover = (id: string) => covers[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % covers.length]
-  const plural = (n: number, one: string, few: string, many: string) =>
-    `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`
   function when(ms: number) {
     const days = Math.floor((Date.now() - ms) / 86_400_000)
-    return days <= 0 ? 'сегодня' : days === 1 ? 'вчера' : days < 14 ? `${plural(days, 'день', 'дня', 'дней')} назад` : new Date(ms).toLocaleDateString('ru')
+    return days <= 0 ? 'сегодня' : days === 1 ? 'вчера' : days < 14 ? `${plural(days, 'день', 'дня', 'дней')} назад` : new Date(ms).toLocaleDateString(locale)
   }
 </script>
 
@@ -188,6 +203,7 @@
     <nav class="snav">
       <button class:on={tab === 'worlds'} onclick={() => (tab = 'worlds')}>Миры</button>
       <button class:on={tab === 'systems'} onclick={() => (tab = 'systems')}>Игровые системы</button>
+      <button class:on={tab === 'settings'} onclick={() => (tab = 'settings')}>Настройки</button>
     </nav>
     <span class="sp"></span>
     <GateChip />
@@ -195,6 +211,7 @@
     <button class="b sm primary" onclick={onPlay} disabled={!lib}><Icon name="play" size={14} />К столу</button>
   </div>
   <UpdateBar />
+  <StorageBar onSettings={() => (tab = 'settings')} onMoved={refresh} />
 
   <div class="stage">
     {#if tab === 'worlds'}
@@ -225,7 +242,7 @@
             {/if}
             <button class="b primary play" onclick={() => play(w)} disabled={busy}>Запустить</button>
             <div class="info">
-              <h3>{w.name}</h3>
+              <h3 translate="no">{w.name}</h3>
               <small>{plural(w.campaigns, 'кампания', 'кампании', 'кампаний')} · {plural(w.scenes, 'сцена', 'сцены', 'сцен')} · {w.open ? 'открыт сейчас' : when(w.modified)}</small>
             </div>
           </div>
@@ -262,6 +279,8 @@
       {:else}
         <p class="note">Систем не найдено.</p>
       {/each}
+    {:else}
+      <SettingsTab onChanged={refresh} onTutorial={onTutorial} onError={(text) => table.flash(text)} />
     {/if}
   </div>
   {#if table.notice}<div class="notice" role="status">{table.notice}</div>{/if}
@@ -331,10 +350,19 @@
       </label>
     </div>
     {#snippet foot()}
+      {#if !isDevMaster}<button class="b" onclick={() => { copies = editing?.world ?? null; editing = null }} title="Вернуть мир таким, каким он был раньше">Копии мира…</button><span class="sp"></span>{/if}
       <button class="b" onclick={() => (editing = null)}>Отмена</button>
       <button class="b primary" onclick={saveEdit}>Сохранить</button>
     {/snippet}
   </Modal>
+{/if}
+
+{#if copies}
+  <Backups world={copies} onClose={() => (copies = null)} onDone={(text) => { copies = null; table.flash(text); void refresh() }} />
+{/if}
+
+{#if prefs.ready && prefs.welcome}
+  <Welcome onExample={example} onNew={openNewWorld} onImport={doImport} onChanged={refresh} onError={(text) => table.flash(text)} />
 {/if}
 
 {#if lan}

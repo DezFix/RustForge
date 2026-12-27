@@ -2,6 +2,7 @@
      и уровней. Можно начать с существа из бестиария. Хранится заготовкой токена:
      видит только мастер, на карту ставится перетаскиванием из «Персонажей». -->
 <script lang="ts">
+  import { both, same, tr } from '../i18n/screen'
   import Icon from '../ui/Icon.svelte'
   import Cropper from './Cropper.svelte'
   import Medallion from './Medallion.svelte'
@@ -79,7 +80,7 @@
   })
   const norm = (s: string) => s.toLowerCase().replaceAll('ё', 'е')
   const monsters = $derived((table.wikiCatalog ?? []).filter((a) => a.id.startsWith('monster/')))
-  const found = $derived(query.trim() ? monsters.filter((a) => norm(a.title).includes(norm(query.trim()))).slice(0, 8) : [])
+  const found = $derived(query.trim() ? monsters.filter((a) => norm(both(a.title)).includes(norm(query.trim()))).slice(0, 8) : [])
   const monster = $derived(stat ? table.wikiCache[`monster/${stat}`]?.use.token : undefined)
   $effect(() => {
     if (stat && !table.wikiCache[`monster/${stat}`]) link.send({ type: 'wikiOpen', id: `monster/${stat}` })
@@ -130,7 +131,7 @@
   ])
   let attackQuery = $state('')
   function addReadyAttack() {
-    const a = readyAttacks.find((x) => x.name.toLowerCase() === attackQuery.trim().toLowerCase())
+    const a = readyAttacks.find((x) => same(x.name, attackQuery))
     if (!a) return
     const { from: _from, ...atk } = a
     attacks.push(atk)
@@ -145,7 +146,7 @@
   const spellName = (id: string) => allSpells.find((s) => s.id === id)?.name ?? id
   let spellQuery = $state('')
   function addSpell() {
-    const s = allSpells.find((x) => x.name.toLowerCase() === spellQuery.trim().toLowerCase())
+    const s = allSpells.find((x) => same(x.name, spellQuery))
     if (s && !spells.includes(s.id)) spells.push(s.id)
     spellQuery = ''
   }
@@ -154,7 +155,7 @@
   const wares = $derived((table.wikiCatalog ?? []).filter((a) => a.inventoryItem))
   let goodQuery = $state('')
   function addGood() {
-    const a = wares.find((x) => x.title.toLowerCase() === goodQuery.trim().toLowerCase())
+    const a = wares.find((x) => same(x.title, goodQuery))
     if (a && !goods.some((g) => g.article === a.id)) goods.push({ article: a.id, name: a.title, quantity: 5, price: 0 })
     goodQuery = ''
   }
@@ -277,7 +278,7 @@
         onchange={addReadyAttack} onkeydown={(ev) => ev.key === 'Enter' && (ev.preventDefault(), addReadyAttack())} />
       <button class="b sm ghost" onclick={addAttack} title="Пустая строка — заполнить вручную"><Icon name="plus" size={13} />Своя атака</button>
     </div>
-    <datalist id="npc-attacks">{#each readyAttacks as a (a.from + a.name)}<option value={a.name}>{a.from} · {a.damage} {a.kind}</option>{/each}</datalist>
+    <datalist id="npc-attacks">{#each readyAttacks as a (a.from + a.name)}<option value={tr(a.name)}>{a.from} · {a.damage} {a.kind}</option>{/each}</datalist>
   </div>
 
   <h4 class="sect">Заклинания</h4>
@@ -290,7 +291,7 @@
   </div>
   <input class="f pick" list="npc-spells" bind:value={spellQuery} placeholder="+ Заклинание: огненный шар, лечение ран…" aria-label="Добавить заклинание"
     onchange={addSpell} onkeydown={(ev) => ev.key === 'Enter' && (ev.preventDefault(), addSpell())} />
-  <datalist id="npc-spells">{#each allSpells as s (s.id)}<option value={s.name}>{s.sub}</option>{/each}</datalist>
+  <datalist id="npc-spells">{#each allSpells as s (s.id)}<option value={tr(s.name)}>{s.sub}</option>{/each}</datalist>
 
   <h4 class="sect">Торговля</h4>
   <label class="check"><input type="checkbox" bind:checked={merchant} /> Торговец — на карте сразу стоит лавкой с этими товарами</label>
@@ -308,7 +309,7 @@
       {/each}
       <input class="f pick" list="npc-goods" bind:value={goodQuery} placeholder="+ Товар из вики: верёвка, зелье лечения…" aria-label="Добавить товар"
         onchange={addGood} onkeydown={(ev) => ev.key === 'Enter' && (ev.preventDefault(), addGood())} />
-      <datalist id="npc-goods">{#each wares as a (a.id)}<option value={a.title}>{a.subtitle}</option>{/each}</datalist>
+      <datalist id="npc-goods">{#each wares as a (a.id)}<option value={tr(a.title)}>{a.subtitle}</option>{/each}</datalist>
     </div>
   {/if}
 

@@ -4,4 +4,8 @@ export type Lineage = { id: string, name: string, summary: string, speed: number
 /**
  * Заговоры, которые даёт наследие (id заклинаний).
  */
-cantrips: Array<string>, };
+cantrips: Array<string>, 
+/**
+ * Сопротивление этим видам урона действует всегда.
+ */
+resist?: Array<string>, };

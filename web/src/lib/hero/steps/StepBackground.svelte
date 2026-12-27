@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Character } from '../character'
   import type { HeroActions } from '../heroes'
+  import { isOwn, offered } from '../../own/own.svelte'
   import { abilityName, findBackground, findFeat, findItem, skillName, srd } from '../srd'
 
   let { c, actions }: { c: Character; actions: HeroActions } = $props()
@@ -22,9 +23,9 @@
 </script>
 
 <div class="cards">
-  {#each srd.backgrounds as b (b.id)}
+  {#each srd.backgrounds.filter((x) => offered(x.id, c.sheet.background)) as b (b.id)}
     <button class="choice" class:on={b.id === c.sheet.background} onclick={() => pick(b.id)}>
-      <b>{b.name}</b>
+      <b>{b.name}{#if isOwn(b.id)}<span class="tag">мир</span>{/if}</b>
       <small>{b.summary}</small>
       <small class="dim">{b.skills.map(skillName).join(', ')} · {findFeat(b.feat)?.name}</small>
     </button>

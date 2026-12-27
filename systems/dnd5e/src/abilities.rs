@@ -51,11 +51,24 @@ pub struct SaveAbility {
     pub conditions: Vec<Inflicted>,
     /// Повторный спасбросок в конце каждого хода цели.
     pub repeat: bool,
+    /// Ширина линии, фт.
+    pub width: u16,
+    /// Кого не задевает («не являющееся нежитью»).
+    pub spares: Option<crate::creature::CreatureType>,
+    /// Уровни истощения при провале.
+    pub exhaustion: u8,
     /// Отталкивание при провале, фт.
     pub push: u16,
     /// Что остаётся решить мастеру.
     pub note: String,
 }
+
+/// Последствия провала, у которых нет своего состояния.
+const RIDERS: [(&str, &str); 3] = [
+    ("скорость цели равна 0", "speed-zero"),
+    ("скорость цели уменьшена вдвое", "speed-half"),
+    ("штраф -2 к кд", "armor-minus"),
+];
 
 const STEMS: [(&str, &str); 17] = [
     ("ослепл", "blinded"),
@@ -195,6 +208,17 @@ fn area(target: &str) -> Option<(Area, u16)> {
             .and_then(|(_, r)| number(r))?;
         return shape(AreaShape::Sphere, number(rest)?, range);
     }
+    // «В 20-футовой сфере с центром в точке … в пределах 90 футов».
+    if target.contains("-футовой сфере с центром") {
+        let range = target
+            .rsplit_once("в пределах ")
+            .and_then(|(_, r)| number(r))?;
+        return shape(
+            AreaShape::Sphere,
+            number_before(target, "-футовой сфере")?,
+            range,
+        );
+    }
     None
 }
 
@@ -283,6 +307,14 @@ pub fn save_ability(n: &Named) -> Option<SaveAbility> {
         half,
         conditions: Vec::new(),
         repeat: fail.contains("повторяет спасбросок в конце каждого"),
+        width: target
+            .split_once("шириной ")
+            .and_then(|(_, r)| number(r))
+            .unwrap_or(5),
+        spares: target
+            .contains("не являющееся нежитью")
+            .then_some(crate::creature::CreatureType::Undead),
+        exhaustion: 0,
         push: 0,
         note: String::new(),
     };
@@ -297,6 +329,27 @@ pub fn save_ability(n: &Named) -> Option<SaveAbility> {
         if lower.contains("отталкива") && lower.contains("фут") {
             found.push = number_before(&lower, " фут").unwrap_or(0);
             handled = true;
+        }
+        if let Some(n) = number_before(&lower, "уровень истощения") {
+            found.exhaustion = n as u8;
+            handled = true;
+        }
+        for (phrase, id) in RIDERS {
+            if let Some(i) = lower.find(phrase) {
+                found.conditions.push(Inflicted {
+                    id,
+                    rounds: rounds(&lower[i..]),
+                    term: term(&lower[i..]),
+                });
+                handled = true;
+            }
+        }
+        // Остаток фразы с уроном: переселяет, мешает концентрации.
+        if ["демиплан", "с помехой спасброски"]
+            .iter()
+            .any(|x| lower.contains(x))
+        {
+            notes.push(sentence);
         }
         for (i, _) in sentence.match_indices('«') {
             let name = sentence[i..].split('»').next().unwrap_or_default();

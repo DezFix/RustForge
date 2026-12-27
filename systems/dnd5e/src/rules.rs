@@ -47,16 +47,20 @@ pub fn gallery() -> &'static [GalleryPortrait] {
 }
 
 pub fn species(id: &str) -> Option<&'static Species> {
-    srd().species.iter().find(|s| s.id == id)
+    let srd = srd().species.iter().find(|s| s.id == id);
+    srd.or_else(|| crate::own::species(id))
 }
+/// Класс SRD вместе с подклассами мастера.
 pub fn class(id: &str) -> Option<&'static Class> {
-    srd().classes.iter().find(|c| c.id == id)
+    crate::own::class(id).or_else(|| srd().classes.iter().find(|c| c.id == id))
 }
 pub fn background(id: &str) -> Option<&'static Background> {
-    srd().backgrounds.iter().find(|b| b.id == id)
+    let srd = srd().backgrounds.iter().find(|b| b.id == id);
+    srd.or_else(|| crate::own::background(id))
 }
 pub fn feat(id: &str) -> Option<&'static Feat> {
-    srd().feats.iter().find(|f| f.id == id)
+    let srd = srd().feats.iter().find(|f| f.id == id);
+    srd.or_else(|| crate::own::feat(id))
 }
 pub fn item(id: &str) -> Option<&'static Item> {
     srd().items.iter().find(|i| i.id == id)

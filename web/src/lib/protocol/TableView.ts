@@ -5,14 +5,18 @@ import type { Boundary } from "./Boundary";
 import type { ChatEntry } from "./ChatEntry";
 import type { CombatPrompt } from "./CombatPrompt";
 import type { CombatView } from "./CombatView";
+import type { Encounter } from "./Encounter";
 import type { GameSystemInfo } from "./GameSystemInfo";
+import type { Handout } from "./Handout";
 import type { HeroSummary } from "./HeroSummary";
 import type { Library } from "./Library";
 import type { Me } from "./Me";
 import type { MediaLibrary } from "./MediaLibrary";
 import type { MovementView } from "./MovementView";
 import type { Note } from "./Note";
+import type { PartyNotes } from "./PartyNotes";
 import type { PlayerPublic } from "./PlayerPublic";
+import type { Quest } from "./Quest";
 import type { RollTable } from "./RollTable";
 import type { SceneContent } from "./SceneContent";
 import type { SettingValues } from "./SettingValues";
@@ -40,6 +44,10 @@ eyes?: SceneContent,
  */
 notes: Array<Note>, 
 /**
+ * Как зовут мастера за столом.
+ */
+masterName: string, 
+/**
  * Кампании и сцены (игрокам — `None`).
  */
 library: Library | null, 
@@ -50,7 +58,19 @@ templates: Array<Actor<TemplateData>>,
 /**
  * Таблицы случайных результатов (игрокам — пусто).
  */
-rollTables: Array<RollTable>, roster: Array<PlayerPublic>, 
+rollTables: Array<RollTable>, 
+/**
+ * Сохранённые встречи (игрокам — пусто).
+ */
+encounters: Array<Encounter>, 
+/**
+ * Задания (игрокам — только открытое).
+ */
+quests: Array<Quest>, 
+/**
+ * Показанное и оставленное в журнале (игроку — только своё).
+ */
+handouts: Array<Handout>, partyNotes: PartyNotes, roster: Array<PlayerPublic>, 
 /**
  * Все герои мира кратко.
  */
@@ -80,7 +100,7 @@ chat: Array<ChatEntry>,
  */
 gameSystem: GameSystemInfo, 
 /**
- * Картинка, показанная всем участникам.
+ * Картинка, показанная получателю.
  */
 shownImage?: string, 
 /**

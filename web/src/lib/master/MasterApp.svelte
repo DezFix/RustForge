@@ -16,6 +16,7 @@
   let view = $state<'home' | 'table'>('home')
   let screen = $state<TableScreen>()
   let desk = $state<HeroView | null>(null)
+  let tour = $state<'off' | 'ask' | 'on'>('off')
 
   function play() {
     screen?.setEditing(false)
@@ -25,11 +26,11 @@
 
 <!-- Оба экрана живут всё время: доска не пересоздаётся при переключении. -->
 <div class="app" class:hidden={view !== 'home'}>
-  <Home {master} onPlay={play} />
+  <Home {master} onPlay={play} onTutorial={() => { tour = 'on'; play() }} />
 </div>
 
 <div class="app" class:hidden={view !== 'table'}>
-  <TableScreen bind:this={screen} table={master.table} link={master.link} {master} bind:desk>
+  <TableScreen bind:this={screen} table={master.table} link={master.link} {master} bind:desk bind:tour gateOpen={gate.running}>
     {#snippet settings()}
       <GateChip compact />
       <button class="b sm primary" onclick={() => (gate.window = 'invite')}>Пригласить игроков</button>

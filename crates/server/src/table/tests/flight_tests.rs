@@ -65,6 +65,7 @@ fn a_hero_needs_wings_and_the_climb_costs_movement() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "caster");

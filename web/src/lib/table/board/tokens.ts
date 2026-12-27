@@ -1,4 +1,5 @@
 // Слой токенов: рисунок фишки и шаги по клеткам.
+import { tr } from '../../i18n/screen'
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js'
 import { shopOf } from '../../economy/data'
 import type { Token } from '../../protocol/Token'
@@ -16,6 +17,12 @@ export interface TokenLook {
   targeted: boolean
   /** Цвет полосы по id ресурса (объявляет система). */
   barColor?: (id: string) => number
+  /** Число на значке истощения. */
+  weary?: number
+  /** «скрыта · 19»: прячется, число знают владелец и мастер. */
+  note?: string
+  /** Радиус ауры умения класса, футы. */
+  aura?: number
 }
 
 /** Отношение токена: заданное мастером или по умолчанию (герои и их существа — свои, торговцы — нейтральные). */
@@ -47,7 +54,7 @@ export function drawPiece(ctx: BoardCtx, root: Container, t: Pick<Token, 'size' 
   if (look.mine && !look.selected) g.circle(0, 0, r + 5).stroke({ width: 1.5, color: 0xf0d388, alpha: 0.6 })
   root.addChild(g)
   const letter = new Text({
-    text: (t.name.trim()[0] ?? '?').toUpperCase(),
+    text: (tr(t.name).trim()[0] ?? '?').toUpperCase(),
     style: { fontFamily: SERIF, fontSize: Math.max(10, r * 0.95), fill: 0xffffff, stroke: { color: 0x000000, width: 3 } },
   })
   letter.anchor.set(0.5)
@@ -67,7 +74,7 @@ export function drawPiece(ctx: BoardCtx, root: Container, t: Pick<Token, 'size' 
     }).catch(() => {})
   }
   const plate = new Text({
-    text: t.name,
+    text: tr(t.name),
     style: { fontFamily: SANS, fontSize: Math.max(10, cell * 0.22), fill: 0xebe0cb, stroke: { color: 0x000000, width: 3 } },
   })
   plate.anchor.set(0.5, 0)
@@ -78,7 +85,14 @@ export function drawPiece(ctx: BoardCtx, root: Container, t: Pick<Token, 'size' 
 }
 
 /** Аура: круг от края токена; щелчки сквозь неё проходят. */
-function drawAura(ctx: BoardCtx, root: Container, t: Token) {
+function drawAura(ctx: BoardCtx, root: Container, t: Token, classAura = 0) {
+  if (classAura > 0) {
+    // Аура паладина: тонкий круг, чтобы не спорить с аурой мастера.
+    const far = (t.size / 2 + classAura / Math.max(1, ctx.feet())) * ctx.cell()
+    const ring = new Graphics().circle(0, 0, far).stroke({ width: 1.5, color: 0xc9aa71, alpha: 0.75 })
+    ring.eventMode = 'none'
+    root.addChildAt(ring, 0)
+  }
   if (!t.aura) return
   const cell = ctx.cell()
   const radius = (t.size / 2 + t.aura.feet / Math.max(1, ctx.feet())) * cell
@@ -108,7 +122,7 @@ function drawFacing(root: Container, r: number, degrees: number) {
 function drawHeight(root: Container, r: number, cell: number, feet: number) {
   const tag = new Container({ eventMode: 'none' })
   const text = new Text({
-    text: `▲ ${feet} фт`,
+    text: tr(`▲ ${feet} фт`),
     style: { fontFamily: SANS, fontSize: Math.max(11, cell * 0.2), fontWeight: '600', fill: 0xd9ecff },
   })
   text.anchor.set(0.5)
@@ -121,7 +135,7 @@ function drawHeight(root: Container, r: number, cell: number, feet: number) {
 
 export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenLook, art: Promise<Texture | null> | null) {
   const { r, cell } = drawPiece(ctx, root, t, look, art)
-  drawAura(ctx, root, t)
+  drawAura(ctx, root, t, look.aura)
   if (t.facing !== undefined) drawFacing(root, r, t.facing)
   if (shopOf(t)) {
     const coin = new Graphics()
@@ -165,13 +179,19 @@ export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenL
     icon.scale.set(k)
     icon.position.set(-12 * k, -12 * k)
     badge.addChild(icon)
+    if (id === 'exhaustion' && look.weary) {
+      const n = new Text({ text: String(look.weary), style: { fontFamily: SANS, fontSize: br * 1.2, fontWeight: '700', fill: info.color, stroke: { color: 0x1a120c, width: 4 } } })
+      n.anchor.set(0.5)
+      n.position.set(br * 0.8, -br * 0.8)
+      badge.addChild(n)
+    }
     badge.position.set(bx, by)
     root.addChild(badge)
   })
   const life = lifeStatus(t)
   if (life) {
     const badge = new Text({
-      text: life === 'Без сознания' ? 'На колене' : life,
+      text: tr(life === 'Без сознания' ? 'На колене' : life),
       style: { fontFamily: SANS, fontSize: Math.max(11, cell * 0.2), fill: life === 'Мёртв' ? 0xff9992 : 0xffde9a, stroke: { color: 0x201510, width: 4 } },
     })
     badge.anchor.set(0.5, 0.5)
@@ -190,11 +210,11 @@ export function drawToken(ctx: BoardCtx, root: Container, t: Token, look: TokenL
     tg.stroke({ width: 3, color: ACCENT })
     root.addChild(tg)
   }
-  root.alpha = t.hidden ? 0.5 : 1
-  if (t.hidden) {
+  root.alpha = t.hidden ? 0.5 : look.note ? 0.7 : 1
+  if (t.hidden || look.note) {
     const tag = new Text({
-      text: 'скрыт',
-      style: { fontFamily: SANS, fontSize: Math.max(9, cell * 0.15), fill: 0xcbb8ff, stroke: { color: 0x000000, width: 3 } },
+      text: tr(t.hidden ? 'скрыт' : look.note!),
+      style: { fontFamily: SANS, fontSize: t.hidden ? Math.max(9, cell * 0.15) : Math.max(13, cell * 0.2), fill: 0xcbb8ff, stroke: { color: 0x000000, width: 3 } },
     })
     tag.anchor.set(0.5, 1)
     tag.position.set(0, -r - 6)

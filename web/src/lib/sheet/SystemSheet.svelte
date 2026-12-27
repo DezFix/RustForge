@@ -15,7 +15,7 @@
   import { BAG_MIME, ITEM_MIME, TRADE_MIME, giveBag, readBag, readTrade } from '../table/shell/catalog'
   import { fill, get, render, set, toAct, tr, when, type Scope, type SheetAct, type SheetCtx } from './layout'
 
-  let { record, sheets, link, readOnly = false, isMaster = false, heroes = [], acts: given, onAct, itemActs, status }: {
+  let { record, sheets, link, readOnly = false, isMaster = false, heroes = [], acts: given, onAct, itemActs, itemTab, status, effects = [] }: {
     /** Запись персонажа целиком (поля ядра и данные системы). */
     record: { id: string; name: string; img?: string | null } & Record<string, unknown>
     sheets: SystemSheets
@@ -29,8 +29,11 @@
     onAct?: (a: SheetAct) => void
     /** Кнопки карточки предмета от стола. */
     itemActs?: SheetCtx['itemActs']
+    itemTab?: SheetCtx['itemTab']
     /** Состояния с токена: под именем в колонке листа. */
     status?: Snippet
+    /** Эффекты на токене: какие переключатели умений включены. */
+    effects?: string[]
   } = $props()
 
   const layout = $derived(sheets.actor!)
@@ -46,7 +49,7 @@
   const portrait = $derived(layout.header.portrait ? get(record, layout.header.portrait) : record.img)
   const ctx = $derived<SheetCtx>({
     link, actor: record.id, readOnly, isMaster, heroes: heroes.filter((h) => h.id !== record.id),
-    layout, item: sheets.item, acts, onAct, itemActs,
+    layout, item: sheets.item, acts, effects, onAct, itemActs, itemTab,
   })
 
   const t = (text: string) => tr(text, sheets.lang)
@@ -153,7 +156,7 @@
         <SheetFields fields={current.fields} {scope} {data} {ctx} edit={layout.edit ? edit : undefined} />
         {#if current.actions}
           <h5>Действия</h5>
-          <ActionList actor={record.id} {acts} {readOnly} onUse={onAct} groups={layout.actions?.groups ?? []} />
+          <ActionList actor={record.id} {acts} {effects} {readOnly} onUse={onAct} groups={layout.actions?.groups ?? []} />
           {#if !acts.length}<p class="dim">Действий нет.</p>{/if}
         {/if}
       </div>

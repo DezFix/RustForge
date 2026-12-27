@@ -10,6 +10,9 @@ type Voice = {
   pan?: StereoPannerNode
 }
 
+/** Сколько секунд звучит фоновая дорожка, запущенная зоной. */
+const CUE_SECONDS = 20
+
 /** Локальный Web Audio-плеер. Сервер решает, какие записи доступны. */
 export class SceneSound {
   #context: AudioContext | null = null
@@ -155,10 +158,32 @@ export class SceneSound {
     void media.play().catch(fail)
   }
 
-  async #start(voice: Voice, ended: (track: AudibleTrack) => void) {
+  /** Разовый звук зоны: проиграть один раз поверх остального. */
+  async cue(asset: string, volume: number) {
+    const ctx = this.#context
+    if (!ctx || !this.#output || ctx.state !== 'running') return
+    const buffer = await this.#decode(asset)
+    if (!this.#output) return
+    const src = ctx.createBufferSource()
+    const gain = ctx.createGain()
+    src.buffer = buffer
+    gain.gain.value = volume / 100
+    src.connect(gain).connect(this.#output)
+    src.onended = () => {
+      src.disconnect()
+      gain.disconnect()
+    }
+    // Фоновые дорожки длинные: зона даёт только их начало и мягко гасит.
+    const long = isAmbient(asset) && buffer.duration > CUE_SECONDS
+    src.start()
+    if (long) {
+      gain.gain.setTargetAtTime(0, ctx.currentTime + CUE_SECONDS - 2, 0.5)
+      src.stop(ctx.currentTime + CUE_SECONDS)
+    }
+  }
+
+  #decode(asset: string): Promise<AudioBuffer> {
     const ctx = this.#context!
-    const output = this.#output!
-    const asset = voice.track.asset
     let pending = this.#buffers.get(asset)
     if (!pending) {
       const bytes = isAmbient(asset)
@@ -169,7 +194,14 @@ export class SceneSound {
       pending.catch(() => this.#buffers.delete(asset))
       if (this.#buffers.size > 5) this.#buffers.delete(this.#buffers.keys().next().value!)
     }
-    const decoded = await pending
+    return pending
+  }
+
+  async #start(voice: Voice, ended: (track: AudibleTrack) => void) {
+    const ctx = this.#context!
+    const output = this.#output!
+    const asset = voice.track.asset
+    const decoded = await this.#decode(asset)
     const track = voice.track
     if (this.#voices.get(track.id) !== voice) return
     const elapsed = track.startedAt == null ? 0 : Math.max(0, (Date.now() - track.startedAt) / 1000)

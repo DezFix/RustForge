@@ -23,8 +23,8 @@ impl Table {
         let scene_id = if actor == MASTER_ID {
             inner.scene(scene_id).ok_or("Такой сцены нет.")?;
             scene_id.to_owned()
-        } else if scene_id == inner.active {
-            inner.active.clone()
+        } else if scene_id == inner.scene_id_for(actor) {
+            scene_id.to_owned()
         } else {
             return Err("Рисовать можно только на сцене, где сейчас игра.".into());
         };
@@ -74,7 +74,7 @@ impl Table {
         let scene_id = if actor == MASTER_ID {
             scene_id.to_owned()
         } else {
-            inner.active.clone()
+            inner.scene_id_for(actor).to_owned()
         };
         let sd = inner.scene_mut(&scene_id).ok_or("Такой сцены нет.")?;
         let everyone = all && actor == MASTER_ID;

@@ -15,8 +15,20 @@ pub(super) enum Aim<'a> {
     },
 }
 
+/// Способность со спасброском, которую сейчас применяют.
+pub(super) struct Feat<'a> {
+    pub name: &'a str,
+    /// Как назвать в летописи.
+    pub head: &'a str,
+    pub rule: SaveAbility,
+    /// Сначала телепортироваться сюда: область считается от нового места.
+    pub leap: Option<[i32; 2]>,
+    /// Чем платит герой, когда цели и место уже проверены.
+    pub price: Vec<resist::Price>,
+}
+
 /// Ресурс оставшихся атак «Мультиатаки» в этом ходу.
-const MULTI: &str = "multiattack";
+pub(super) const MULTI: &str = "multiattack";
 /// Метка эффекта от способности существа. С повторным спасброском —
 /// `save:<характеристика>:<СЛ>`.
 const REPEAT: &str = "save:";
@@ -24,6 +36,7 @@ const REPEAT: &str = "save:";
 /// Характеристика и СЛ повторного спасброска от способности существа.
 pub(super) fn repeat_save(e: &TimedEffect) -> Option<(Ability, u8)> {
     let (ability, dc) = e.spell.as_deref()?.strip_prefix(REPEAT)?.split_once(':')?;
+    let dc = dc.strip_suffix(class::deeds::HURT).unwrap_or(dc);
     let index: usize = ability.parse().ok()?;
     let ability = [
         Ability::Str,
@@ -36,6 +49,13 @@ pub(super) fn repeat_save(e: &TimedEffect) -> Option<(Ability, u8)> {
     .into_iter()
     .find(|a| a.index() == index)?;
     Some((ability, dc.parse().ok()?))
+}
+
+/// Эффект, который снимает первый же урон.
+pub(super) fn till_hurt(e: &TimedEffect) -> bool {
+    e.spell
+        .as_deref()
+        .is_some_and(|s| s.ends_with(class::deeds::HURT))
 }
 
 fn own_turn(term: Term) -> bool {
@@ -72,7 +92,7 @@ pub(super) fn save_rule(w: &World, t: &Token, name: &str) -> Option<SaveAbility>
 pub(super) fn summoner(w: &World, t: &Token) -> Option<(Summon, i32, u8)> {
     let s: Summon = t.system.get(SUMMON)?;
     let hero = w.hero_by_id(&s.hero)?;
-    let stats = hero.derived.spellcasting.as_ref()?;
+    let stats = hero.system.stats(&s.spell)?;
     let (attack, dc) = (i32::from(stats.attack), stats.dc);
     Some((s, attack, dc))
 }
@@ -134,6 +154,33 @@ pub(super) fn aim_from(
     Ok(())
 }
 
+/// Линия шире пяти футов — несколько соседних.
+fn widen(area: &mut PlacedArea, width: u16, px: f32) {
+    let more = (width / 5).saturating_sub(1);
+    let (dx, dy) = (area.tx - area.x, area.ty - area.y);
+    let long = dx.hypot(dy);
+    if more == 0 || long < f32::EPSILON {
+        return;
+    }
+    let side = (-dy / long * 5. * px, dx / long * 5. * px);
+    let first = -f32::from(more) / 2.;
+    let shift = |n: f32| (side.0 * n, side.1 * n);
+    let (x, y) = (area.x, area.y);
+    area.more = Some(
+        (1..=more)
+            .map(|i| {
+                let (sx, sy) = shift(first + f32::from(i));
+                [x + sx, y + sy]
+            })
+            .collect(),
+    );
+    let (sx, sy) = shift(first);
+    area.x += sx;
+    area.y += sy;
+    area.tx += sx;
+    area.ty += sy;
+}
+
 impl Ctx<'_> {
     /// Какой ресурс стоит действие существа: «Мультиатака» даёт несколько
     /// атак за одно действие.
@@ -154,6 +201,11 @@ impl Ctx<'_> {
         let Some(m) = monster(t) else { return };
         let circle = t.system.get::<Summon>(SUMMON).map_or(0, |s| s.circle);
         let more = abilities::attacks_per_action(m, circle).saturating_sub(1);
+        self.grant_attacks(&mut w, source, "мультиатака", more);
+    }
+
+    /// Дать на этот ход ещё `more` атак, уже оплаченных действием.
+    pub(super) fn grant_attacks(&self, w: &mut World, source: &str, label: &str, more: u16) {
         let Some(mut combat) = w.combat.clone().filter(|c| c.in_order(source)) else {
             return;
         };
@@ -163,29 +215,53 @@ impl Ctx<'_> {
         let budget = combat.budgets.entry(source.to_owned()).or_default();
         budget.retain(|r| r.id != MULTI);
         budget.push(rustforge_protocol::combat::TurnResource::new(
-            MULTI,
-            "мультиатака",
-            more,
+            MULTI, label, more,
         ));
         let edits = Changes {
             combat: Some(combat),
             ..Default::default()
         };
-        if let Err(e) = self.commit_battle(&mut w, edits, &[], None) {
+        if let Err(e) = self.commit_battle(w, edits, &[], None) {
             tracing::warn!("мультиатака не записана: {e}");
         }
     }
 
     /// Применить способность со спасброском: цели, броски, урон, состояния.
     pub(super) fn creature_ability(&self, actor: &str, source: &str, name: &str, aim: Aim) -> R {
+        let rule = {
+            let w = self.lock();
+            let (_, caster) = w.battle_source(actor, source)?;
+            save_rule(&w, &caster, name)
+                .ok_or("Эту способность сервер не считает: примените её вручную.")?
+        };
+        let feat = Feat {
+            name,
+            head: name,
+            rule,
+            leap: None,
+            price: Vec::new(),
+        };
+        self.perform_feat(actor, source, feat, aim)
+    }
+
+    pub(super) fn perform_feat(&self, actor: &str, source: &str, feat: Feat, aim: Aim) -> R {
+        let Feat {
+            name,
+            head,
+            rule,
+            leap,
+            price,
+        } = feat;
         let mut w = self.lock();
-        let (si, caster) = w.battle_source(actor, source)?;
+        let (si, mut caster) = w.battle_source(actor, source)?;
+        if let Some([col, row]) = leap {
+            (caster.col, caster.row) = (col, row);
+        }
         let summon: Option<Summon> = caster.system.get(SUMMON);
         if summon.as_ref().is_some_and(|s| s.spell == "find-familiar") {
             return Err("Фамильяр не может атаковать.".into());
         }
-        let rule = save_rule(&w, &caster, name)
-            .ok_or("Эту способность сервер не считает: примените её вручную.")?;
+        limited::check(&caster, name)?;
         let dc = match rule.dc {
             Some(dc) => dc,
             None => {
@@ -258,6 +334,9 @@ impl Ctx<'_> {
                 {
                     return Err("Центр области слишком далеко или за стеной.".into());
                 }
+                if shape.shape == AreaShape::Line {
+                    widen(&mut area, rule.width, px);
+                }
                 let origin = if own { from } else { (area.x, area.y) };
                 let mut heroes = HashSet::new();
                 for (ti, t) in w.scenes[si].tokens.iter().enumerate() {
@@ -265,6 +344,7 @@ impl Ctx<'_> {
                     if (own && t.id == caster.id)
                         || !includes(&area, px, at)
                         || geo::blocked(origin, at, &walls)
+                        || (rule.spares.is_some() && kinds::creature_type(&w, t) == rule.spares)
                         || (rule.enemies && players_side(t) == players_side(&caster))
                         || t.character
                             .as_ref()
@@ -276,7 +356,7 @@ impl Ctx<'_> {
                 }
                 if let Some(request) = preview {
                     let seen = |id: &str| {
-                        actor == MASTER_ID || (scene_id == w.active && w.player_sees(id))
+                        actor == MASTER_ID || (w.watched(&scene_id) && w.player_sees(id))
                     };
                     let targets = targets
                         .iter()
@@ -314,27 +394,41 @@ impl Ctx<'_> {
         let round = w
             .combat
             .as_ref()
-            .filter(|c| c.scene_id == scene_id)
+            .filter(|_| w.fight_here(&scene_id))
             .map_or(1, |c| c.round);
         let mut edits = Changes::default();
         spell_targets::reveal(&w, &mut edits, &caster);
+        limited::spend(&w, &mut edits, source, name);
+        if let Some([col, row]) = leap {
+            let t = edits.token(&w, w.find_token(source).ok_or(NO_TOKEN)?);
+            (t.col, t.row) = (col, row);
+            spell_targets::let_go(t);
+        }
         let (mut open, mut secret) = (Vec::new(), Vec::new());
         let (mut open_marks, mut marks) = (Vec::new(), Vec::new());
         let mut reports = Vec::new();
+        for due in &price {
+            resist::charge(&w, &mut edits, &mut reports, source, due)?;
+        }
+        let states: Vec<&str> = rule
+            .conditions
+            .iter()
+            .filter_map(|c| class::save::state(c.id))
+            .collect();
+        let _against = class::save::against(&states);
+        let _by = class::save::by(kinds::creature_type(&w, &caster));
         let mut failed = false;
         for (ti, t) in &targets {
             let pos = (si, *ti);
             let at = center(&grid, t);
+            // Область исходит от самого существа.
+            let t = &cover::sheltered(&w, si, cover::From::Creature(&caster), t);
             let (passed, value) = save(&mut w, t, rule.save, dc)?;
             failed |= !passed;
             let damage: u16 = rolled
                 .iter()
                 .map(|(n, _, kind)| {
-                    let n = match (passed, rule.half) {
-                        (false, _) => *n,
-                        (true, true) => n / 2,
-                        (true, false) => 0,
-                    };
+                    let n = class::save::halved(&w, t, rule.save, passed, rule.half, *n);
                     adjust_damage(&w, t, n, kind)
                 })
                 .sum();
@@ -353,9 +447,7 @@ impl Ctx<'_> {
             if !passed {
                 for c in &rule.conditions {
                     let title = crate::magic::condition_title(c.id);
-                    if monster(t).is_some_and(|m| abilities::immune_to(m, c.id))
-                        || kinds::warded_from(&w, &caster, t, c.id)
-                    {
+                    if kinds::immune_now(&w, t, c.id) || kinds::warded_from(&w, &caster, t, c.id) {
                         parts.push(format!("{title}: иммунитет"));
                         continue;
                     }
@@ -372,7 +464,8 @@ impl Ctx<'_> {
                             token.conditions.push(c.id.into());
                         }
                         if c.id == "grappled" {
-                            token.system.set(terms::GRAPPLER, Some(&source));
+                            let dc = grapple::escape_dc(&w, &caster, name);
+                            grapple::seize(token, source, dc, rule.range.max(5));
                         }
                     } else {
                         token
@@ -398,6 +491,13 @@ impl Ctx<'_> {
                     }
                     parts.push(title);
                 }
+                if rule.exhaustion > 0 {
+                    let now = exhaustion::add(&w, &mut edits, pos, rule.exhaustion);
+                    parts.push(now.map_or_else(
+                        || "Истощение: иммунитет".into(),
+                        |n| format!("истощение {n}"),
+                    ));
+                }
                 if rule.push > 0 {
                     push_away(&w, &mut edits, pos, from, rule.push);
                     parts.push(format!("отталкивание до {} фт", rule.push));
@@ -408,7 +508,7 @@ impl Ctx<'_> {
                 hit: !passed,
             };
             let line = parts.join(" · ");
-            if scene_id == w.active && w.player_sees(&t.id) {
+            if w.watched(&scene_id) && w.player_sees(&t.id) {
                 open.push(line);
                 open_marks.push(mark.clone());
             } else {
@@ -416,8 +516,8 @@ impl Ctx<'_> {
             }
             marks.push(mark);
         }
-        let public = scene_id == w.active && w.player_sees(source);
-        let mut head = format!("{} · {name}", caster.name);
+        let public = w.watched(&scene_id) && w.player_sees(source);
+        let mut head = format!("{} · {head}", caster.name);
         if !self.reacting.get() && super::off_turn(&w, source) {
             head.push_str(" · вне хода");
         }

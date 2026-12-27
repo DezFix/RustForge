@@ -85,6 +85,7 @@ fn hostile_aura_burns_foes_once_a_turn_and_walks_with_the_caster() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "caster");
@@ -129,6 +130,7 @@ fn friendly_aura_buffs_inside_and_heals_at_the_start_of_the_turn() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "caster");
@@ -192,6 +194,7 @@ fn marked_spell_answers_a_leaving_foe_only_under_the_house_rule() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     let leave = || {

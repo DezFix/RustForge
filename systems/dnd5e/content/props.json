@@ -1,0 +1,133 @@
+[
+  {"id": "ac", "name": "Класс защиты", "values": [
+    {"id": "1", "name": "+1", "gift": {"ac": 1}},
+    {"id": "2", "name": "+2", "gift": {"ac": 2}},
+    {"id": "3", "name": "+3", "gift": {"ac": 3}}
+  ]},
+  {"id": "saves", "name": "Спасброски", "values": [
+    {"id": "1", "name": "+1", "gift": {"saves": 1}},
+    {"id": "2", "name": "+2", "gift": {"saves": 2}},
+    {"id": "3", "name": "+3", "gift": {"saves": 3}}
+  ]},
+  {"id": "strike", "name": "Атака и урон этим оружием", "values": [
+    {"id": "1", "name": "+1", "gift": {"strike": 1}},
+    {"id": "2", "name": "+2", "gift": {"strike": 2}},
+    {"id": "3", "name": "+3", "gift": {"strike": 3}}
+  ]},
+  {"id": "spells", "name": "Атака и СЛ заклинаний", "values": [
+    {"id": "1", "name": "+1", "gift": {"spellAttack": 1, "spellDc": 1}},
+    {"id": "2", "name": "+2", "gift": {"spellAttack": 2, "spellDc": 2}},
+    {"id": "3", "name": "+3", "gift": {"spellAttack": 3, "spellDc": 3}}
+  ]},
+  {"id": "score", "name": "Характеристика", "values": [
+    {"id": "str-19", "name": "Сила 19", "gift": {"scores": [{"ability": "str", "at": 19}]}},
+    {"id": "str-21", "name": "Сила 21", "gift": {"scores": [{"ability": "str", "at": 21}]}},
+    {"id": "dex-19", "name": "Ловкость 19", "gift": {"scores": [{"ability": "dex", "at": 19}]}},
+    {"id": "dex-21", "name": "Ловкость 21", "gift": {"scores": [{"ability": "dex", "at": 21}]}},
+    {"id": "con-19", "name": "Телосложение 19", "gift": {"scores": [{"ability": "con", "at": 19}]}},
+    {"id": "con-21", "name": "Телосложение 21", "gift": {"scores": [{"ability": "con", "at": 21}]}},
+    {"id": "int-19", "name": "Интеллект 19", "gift": {"scores": [{"ability": "int", "at": 19}]}},
+    {"id": "int-21", "name": "Интеллект 21", "gift": {"scores": [{"ability": "int", "at": 21}]}},
+    {"id": "wis-19", "name": "Мудрость 19", "gift": {"scores": [{"ability": "wis", "at": 19}]}},
+    {"id": "wis-21", "name": "Мудрость 21", "gift": {"scores": [{"ability": "wis", "at": 21}]}},
+    {"id": "cha-19", "name": "Харизма 19", "gift": {"scores": [{"ability": "cha", "at": 19}]}},
+    {"id": "cha-21", "name": "Харизма 21", "gift": {"scores": [{"ability": "cha", "at": 21}]}},
+    {"id": "str-plus", "name": "Сила +2 (до 20)", "gift": {"scores": [{"ability": "str", "add": 2, "max": 20}]}},
+    {"id": "dex-plus", "name": "Ловкость +2 (до 20)", "gift": {"scores": [{"ability": "dex", "add": 2, "max": 20}]}},
+    {"id": "con-plus", "name": "Телосложение +2 (до 20)", "gift": {"scores": [{"ability": "con", "add": 2, "max": 20}]}},
+    {"id": "int-plus", "name": "Интеллект +2 (до 20)", "gift": {"scores": [{"ability": "int", "add": 2, "max": 20}]}},
+    {"id": "wis-plus", "name": "Мудрость +2 (до 20)", "gift": {"scores": [{"ability": "wis", "add": 2, "max": 20}]}},
+    {"id": "cha-plus", "name": "Харизма +2 (до 20)", "gift": {"scores": [{"ability": "cha", "add": 2, "max": 20}]}}
+  ]},
+  {"id": "speed", "name": "Скорость", "values": [
+    {"id": "5", "name": "+5 футов", "gift": {"speed": 5}},
+    {"id": "10", "name": "+10 футов", "gift": {"speed": 10}},
+    {"id": "15", "name": "+15 футов", "gift": {"speed": 15}}
+  ]},
+  {"id": "move", "name": "Способ движения", "values": [
+    {"id": "fly", "name": "полёт со своей скоростью", "gift": {"flySame": true}},
+    {"id": "swim", "name": "плавание со своей скоростью", "gift": {"swimSame": true}},
+    {"id": "climb", "name": "лазание со своей скоростью", "gift": {"climbSame": true}},
+    {"id": "soft", "name": "падение без урона", "gift": {"soft": true}}
+  ]},
+  {"id": "sight", "name": "Зрение", "values": [
+    {"id": "dark-60", "name": "тёмное зрение 60 футов", "gift": {"darkvision": 60}},
+    {"id": "dark-120", "name": "тёмное зрение 120 футов", "gift": {"darkvision": 120}},
+    {"id": "true-30", "name": "истинное зрение 30 футов", "gift": {"truesight": 30}}
+  ]},
+  {"id": "resist", "name": "Сопротивление урону", "values": [
+    {"id": "fire", "name": "огонь", "gift": {"resist": ["огонь"]}},
+    {"id": "cold", "name": "холод", "gift": {"resist": ["холод"]}},
+    {"id": "lightning", "name": "электричество", "gift": {"resist": ["электричество"]}},
+    {"id": "thunder", "name": "звук", "gift": {"resist": ["звук"]}},
+    {"id": "acid", "name": "кислота", "gift": {"resist": ["кислота"]}},
+    {"id": "poison", "name": "яд", "gift": {"resist": ["яд"]}},
+    {"id": "radiant", "name": "излучение", "gift": {"resist": ["излучение"]}},
+    {"id": "necrotic", "name": "некротический", "gift": {"resist": ["некротический"]}},
+    {"id": "psychic", "name": "психический", "gift": {"resist": ["психический"]}},
+    {"id": "force", "name": "силовое поле", "gift": {"resist": ["силовое поле"]}},
+    {"id": "bludgeoning", "name": "дробящий", "gift": {"resist": ["дробящий"]}},
+    {"id": "piercing", "name": "колющий", "gift": {"resist": ["колющий"]}},
+    {"id": "slashing", "name": "рубящий", "gift": {"resist": ["рубящий"]}}
+  ]},
+  {"id": "immune", "name": "Иммунитет к урону", "values": [
+    {"id": "fire", "name": "огонь", "gift": {"immune": ["огонь"]}},
+    {"id": "cold", "name": "холод", "gift": {"immune": ["холод"]}},
+    {"id": "lightning", "name": "электричество", "gift": {"immune": ["электричество"]}},
+    {"id": "thunder", "name": "звук", "gift": {"immune": ["звук"]}},
+    {"id": "acid", "name": "кислота", "gift": {"immune": ["кислота"]}},
+    {"id": "poison", "name": "яд", "gift": {"immune": ["яд"]}},
+    {"id": "radiant", "name": "излучение", "gift": {"immune": ["излучение"]}},
+    {"id": "necrotic", "name": "некротический", "gift": {"immune": ["некротический"]}},
+    {"id": "psychic", "name": "психический", "gift": {"immune": ["психический"]}},
+    {"id": "force", "name": "силовое поле", "gift": {"immune": ["силовое поле"]}},
+    {"id": "bludgeoning", "name": "дробящий", "gift": {"immune": ["дробящий"]}},
+    {"id": "piercing", "name": "колющий", "gift": {"immune": ["колющий"]}},
+    {"id": "slashing", "name": "рубящий", "gift": {"immune": ["рубящий"]}}
+  ]},
+  {"id": "condition", "name": "Иммунитет к состоянию", "values": [
+    {"id": "charmed", "name": "Очарованный", "gift": {"conditions": ["charmed"]}},
+    {"id": "frightened", "name": "Испуганный", "gift": {"conditions": ["frightened"]}},
+    {"id": "poisoned", "name": "Отравленный", "gift": {"conditions": ["poisoned"]}},
+    {"id": "paralyzed", "name": "Парализованный", "gift": {"conditions": ["paralyzed"]}},
+    {"id": "petrified", "name": "Окаменевший", "gift": {"conditions": ["petrified"]}},
+    {"id": "stunned", "name": "Ошеломлённый", "gift": {"conditions": ["stunned"]}},
+    {"id": "blinded", "name": "Ослеплённый", "gift": {"conditions": ["blinded"]}},
+    {"id": "deafened", "name": "Оглохший", "gift": {"conditions": ["deafened"]}},
+    {"id": "grappled", "name": "Схваченный", "gift": {"conditions": ["grappled"]}},
+    {"id": "restrained", "name": "Опутанный", "gift": {"conditions": ["restrained"]}},
+    {"id": "prone", "name": "Лежащий", "gift": {"conditions": ["prone"]}}
+  ]},
+  {"id": "edge", "name": "Преимущество на навык", "values": [
+    {"id": "acrobatics", "name": "Акробатика", "gift": {"edges": ["acrobatics"]}},
+    {"id": "animalHandling", "name": "Уход за животными", "gift": {"edges": ["animalHandling"]}},
+    {"id": "arcana", "name": "Магия", "gift": {"edges": ["arcana"]}},
+    {"id": "athletics", "name": "Атлетика", "gift": {"edges": ["athletics"]}},
+    {"id": "deception", "name": "Обман", "gift": {"edges": ["deception"]}},
+    {"id": "history", "name": "История", "gift": {"edges": ["history"]}},
+    {"id": "insight", "name": "Проницательность", "gift": {"edges": ["insight"]}},
+    {"id": "intimidation", "name": "Запугивание", "gift": {"edges": ["intimidation"]}},
+    {"id": "investigation", "name": "Анализ", "gift": {"edges": ["investigation"]}},
+    {"id": "medicine", "name": "Медицина", "gift": {"edges": ["medicine"]}},
+    {"id": "nature", "name": "Природа", "gift": {"edges": ["nature"]}},
+    {"id": "perception", "name": "Восприятие", "gift": {"edges": ["perception"]}},
+    {"id": "performance", "name": "Выступление", "gift": {"edges": ["performance"]}},
+    {"id": "persuasion", "name": "Убеждение", "gift": {"edges": ["persuasion"]}},
+    {"id": "religion", "name": "Религия", "gift": {"edges": ["religion"]}},
+    {"id": "sleightOfHand", "name": "Ловкость рук", "gift": {"edges": ["sleightOfHand"]}},
+    {"id": "stealth", "name": "Скрытность", "gift": {"edges": ["stealth"]}},
+    {"id": "survival", "name": "Выживание", "gift": {"edges": ["survival"]}}
+  ]},
+  {"id": "initiative", "name": "Преимущество на инициативу", "values": [
+    {"id": "yes", "name": "есть", "gift": {"initiative": true}}
+  ]},
+  {"id": "save-edge", "name": "Преимущество спасбросков", "values": [
+    {"id": "spell", "name": "от магии", "gift": {"saveEdges": ["spell"]}},
+    {"id": "charmed", "name": "от состояния «Очарованный»", "gift": {"saveEdges": ["charmed"]}},
+    {"id": "frightened", "name": "от состояния «Испуганный»", "gift": {"saveEdges": ["frightened"]}},
+    {"id": "poisoned", "name": "от состояния «Отравленный»", "gift": {"saveEdges": ["poisoned"]}},
+    {"id": "paralyzed", "name": "от состояния «Парализованный»", "gift": {"saveEdges": ["paralyzed"]}},
+    {"id": "petrified", "name": "от состояния «Окаменевший»", "gift": {"saveEdges": ["petrified"]}},
+    {"id": "stunned", "name": "от состояния «Ошеломлённый»", "gift": {"saveEdges": ["stunned"]}}
+  ]}
+]

@@ -115,7 +115,7 @@ impl Table {
         let master = actor == MASTER_ID;
         let mut inner = self.lock();
         let (si, mi) = find(&inner, id)
-            .filter(|&(si, _)| master || inner.scenes[si].scene.id == inner.active)
+            .filter(|&(si, _)| master || inner.scenes[si].scene.id == inner.scene_id_for(actor))
             .ok_or("Механизм недоступен.")?;
         let sd = &inner.scenes[si];
         let m = sd.mechanisms[mi].clone();
@@ -143,7 +143,6 @@ impl Table {
                 }
                 if let Some(c) = &inner.combat
                     && !master
-                    && c.scene_id == sd.scene.id
                     && c.in_order(&t.id)
                     && c.current() != Some(t.id.as_str())
                 {
@@ -292,61 +291,9 @@ fn set_state(
     let Some(fire) = fire else { return traps };
     for link in &m.links {
         let action = if fire { link.on } else { link.off };
-        let flip = |now: bool| match action {
-            LinkAction::Nothing => None,
-            LinkAction::On => Some(true),
-            LinkAction::Off => Some(false),
-            LinkAction::Toggle => Some(!now),
-        };
         match &link.target {
-            LinkTarget::Door { id } => {
-                let sd = &mut inner.scenes[si];
-                let Some(wall) = sd.walls.iter_mut().find(|w| &w.id == id) else {
-                    continue;
-                };
-                let Some(door) = wall.door.as_mut() else {
-                    continue;
-                };
-                let Some(open) = flip(door.open) else {
-                    continue;
-                };
-                if door.open == open {
-                    continue;
-                }
-                door.open = open;
-                // Открытый проход уже не тайна.
-                door.secret &= !open;
-                let wall = wall.clone();
-                inner.persist(|s| s.save_wall(&scene_id, &wall));
-                out.push(Outbound::to(
-                    Visibility::Master,
-                    ServerMsg::WallUpsert {
-                        scene_id: scene_id.clone(),
-                        wall,
-                    },
-                ));
-            }
-            LinkTarget::Light { id } => {
-                let sd = &mut inner.scenes[si];
-                let Some(light) = sd.lights.iter_mut().find(|l| &l.id == id) else {
-                    continue;
-                };
-                let Some(lit) = flip(!light.disabled) else {
-                    continue;
-                };
-                if light.disabled == !lit {
-                    continue;
-                }
-                light.disabled = !lit;
-                let light = light.clone();
-                inner.persist(|s| s.save_light(&scene_id, &light));
-                out.push(Outbound::to(
-                    Visibility::Master,
-                    ServerMsg::LightUpsert {
-                        scene_id: scene_id.clone(),
-                        light,
-                    },
-                ));
+            LinkTarget::Door { .. } | LinkTarget::Light { .. } => {
+                switch(inner, si, &link.target, action, out);
             }
             LinkTarget::Trap { id } => {
                 // Ловушка только срабатывает: «выкл» и «ничего» её не трогают.
@@ -365,6 +312,75 @@ fn set_state(
         }
     }
     traps
+}
+
+/// Открыть, закрыть или переключить дверь; зажечь или погасить свет сцены.
+pub(super) fn switch(
+    inner: &mut Inner,
+    si: usize,
+    target: &LinkTarget,
+    action: LinkAction,
+    out: &mut Vec<Outbound>,
+) {
+    let scene_id = inner.scenes[si].scene.id.clone();
+    let flip = |now: bool| match action {
+        LinkAction::Nothing => None,
+        LinkAction::On => Some(true),
+        LinkAction::Off => Some(false),
+        LinkAction::Toggle => Some(!now),
+    };
+    match target {
+        LinkTarget::Door { id } => {
+            let sd = &mut inner.scenes[si];
+            let Some(wall) = sd.walls.iter_mut().find(|w| &w.id == id) else {
+                return;
+            };
+            let Some(door) = wall.door.as_mut() else {
+                return;
+            };
+            let Some(open) = flip(door.open) else {
+                return;
+            };
+            if door.open == open {
+                return;
+            }
+            door.open = open;
+            // Открытый проход уже не тайна.
+            door.secret &= !open;
+            let wall = wall.clone();
+            inner.persist(|s| s.save_wall(&scene_id, &wall));
+            out.push(Outbound::to(
+                Visibility::Master,
+                ServerMsg::WallUpsert {
+                    scene_id: scene_id.clone(),
+                    wall,
+                },
+            ));
+        }
+        LinkTarget::Light { id } => {
+            let sd = &mut inner.scenes[si];
+            let Some(light) = sd.lights.iter_mut().find(|l| &l.id == id) else {
+                return;
+            };
+            let Some(lit) = flip(!light.disabled) else {
+                return;
+            };
+            if light.disabled == !lit {
+                return;
+            }
+            light.disabled = !lit;
+            let light = light.clone();
+            inner.persist(|s| s.save_light(&scene_id, &light));
+            out.push(Outbound::to(
+                Visibility::Master,
+                ServerMsg::LightUpsert {
+                    scene_id: scene_id.clone(),
+                    light,
+                },
+            ));
+        }
+        LinkTarget::Trap { .. } => {}
+    }
 }
 
 fn find(inner: &Inner, id: &str) -> Option<(usize, usize)> {

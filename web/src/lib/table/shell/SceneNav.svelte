@@ -31,7 +31,7 @@
         {@const active = s.id === lib?.activeSceneId}
         <span class="scene" class:active class:view={s.id === table.scene?.id}>
           <button class="nm" onclick={() => onView?.(s.id)} title="Смотреть у себя">
-            {#if s.mapKind === 'world'}<Icon name="map" size={13} />{/if}{s.name}
+            {#if s.mapKind === 'world'}<Icon name="map" size={13} />{/if}<span translate="no">{s.name}</span>
             {#if active}<small>игроки здесь</small>{/if}
           </button>
           {#if !active && s.id === table.scene?.id}

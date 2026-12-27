@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { locale } from '../i18n/lang'
   import { tick } from 'svelte'
   import { findSpell } from '../hero/srd'
   import Icon from '../ui/Icon.svelte'
@@ -11,6 +12,7 @@
   import type { TableLink, TableState } from './state.svelte'
   import { parseRollCommand, toAudience, type AudienceChoice } from './audience'
   import { chatParts } from './chatLinks'
+  import { phrase, tr } from '../i18n/screen'
 
   let {
     table,
@@ -24,6 +26,9 @@
   $effect(() => {
     if (onArticle && !table.wikiCatalog) link.send({ type: 'wikiCatalog' })
   })
+
+  /** Записи мастера подписаны его нынешним именем, старые тоже. */
+  const author = (e: ChatEntry) => (e.author.id === 'master' ? table.masterName : e.author.name)
 
   /** Кнопку карточки объявила система; сервер ещё раз проверит, можно ли её нажать. */
   function canPress(e: ChatEntry, b: CardButton) {
@@ -60,7 +65,7 @@
 
   const meIsMaster = $derived(table.me?.isMaster ?? false)
   const whisperTargets = $derived([
-    ...(meIsMaster ? [] : [{ id: 'master', name: 'Мастер' }]),
+    ...(meIsMaster ? [] : [{ id: 'master', name: table.masterName }]),
     ...table.roster.filter((p) => p.id !== table.me?.id).map((p) => ({ id: p.id, name: p.name })),
   ])
 
@@ -100,15 +105,15 @@
 
   function audienceTag(e: ChatEntry): string | null {
     if (e.audience.kind === 'master') return e.author.id === 'master' ? 'тайно' : 'мастеру'
-    if (e.audience.kind === 'whisper') return `шёпот → ${e.audience.to.map((id) => (id === 'master' ? 'Мастер' : table.playerName(id))).join(', ')}`
+    if (e.audience.kind === 'whisper') return `шёпот → ${e.audience.to.map((id) => table.playerName(id)).join(', ')}`
     return null
   }
 
-  const time = (at: number) => new Date(at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
+  const time = (at: number) => new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
 </script>
 
-{#snippet linked(text: string)}
-  {#each chatParts(text, onArticle ? table.wikiCatalog : null) as p, i (i)}{#if p.id && onArticle}{@const id = p.id}<button class="ref" onclick={() => onArticle(id)} title="Открыть статью">{p.text}</button>{:else if p.mark}<b class="out {p.mark}">{p.text}</b>{:else}{p.text}{/if}{/each}
+{#snippet linked(text: string, said = false)}
+  {#each chatParts(said ? phrase(text) : tr(text), onArticle ? table.wikiCatalog : null) as p, i (i)}{#if p.id && onArticle}{@const id = p.id}<button class="ref" onclick={() => onArticle(id)} title="Открыть статью">{p.text}</button>{:else if p.mark}<b class="out {p.mark}">{p.text}</b>{:else}{p.text}{/if}{/each}
 {/snippet}
 
 <div class="chronicle">
@@ -120,14 +125,14 @@
       {@const buttons = (e.buttons ?? []).filter((b) => !b.id.startsWith('spell-rules:') && canPress(e, b))}
       <div class="ev">
         <div class="who">
-          <span class="dot" style="--c:{e.author.color}">{initial(e.author.name)}</span>
-          <b>{e.author.name}</b>
+          <span class="dot" style="--c:{e.author.color}">{initial(author(e))}</span>
+          <b>{author(e)}</b>
           {#if (e.body.kind === 'roll' || e.body.kind === 'secretRoll') && e.body.label}<span class="muted">· {@render linked(e.body.label)}</span>{/if}
           {#if tag}<span class="tag gm">{tag}</span>{/if}
           <span class="at">{time(e.at)}</span>
         </div>
         {#if e.body.kind === 'text'}
-          <div class="txt">{@render linked(e.body.text)}</div>
+          <div class="txt" translate={e.said ? 'no' : undefined}>{@render linked(e.body.text, e.said)}</div>
         {:else if e.body.kind === 'strike'}
           {@const result = e.body.outcome}
           <div class="txt">{@render linked(result.label)}</div>
@@ -136,7 +141,7 @@
             <span>{result.roll.formula} = {result.roll.total}</span>
             {#if result.damage != null}<span>{result.damage} урона</span>{/if}
           </div>
-          {#if result.reason}<div class="tgt">{result.reason}</div>{/if}
+          {#if result.reason}<div class="acts"><span class="tgt">{result.reason}</span></div>{/if}
           {#if result.applied}<div class="acts"><span class="tgt">Урон применён</span></div>{/if}
         {:else if e.body.kind === 'request'}
           {@const req = e.body}
@@ -156,6 +161,14 @@
                   <span class="muted">ждём</span>
                 {/if}
               </div>
+              {#if a.fixes?.length && canRoll}
+                <div class="rq-f">
+                  {#each a.fixes as fix (fix.id)}
+                    <button onclick={() => link.send({ type: 'answerRequest', entry: e.id, hero: a.hero, fix: fix.id })}>{fix.label}</button>
+                  {/each}
+                  <button onclick={() => link.send({ type: 'answerRequest', entry: e.id, hero: a.hero, fix: '' })}>Принять провал</button>
+                </div>
+              {/if}
             {/each}
           </div>
         {:else if e.body.kind === 'secretRoll'}
@@ -285,5 +298,6 @@
   .rq-a .sum { font-size: 16px; }
   .rq-a .sum.ok { color: #8fd18f; }
   .rq-a .sum.no { color: #e08a7a; }
-  .rq-a button { padding: 2px 12px; border-radius: 3px; border: 1px solid var(--accent, #ff6400); background: var(--panel-2); color: #ffd9a8; cursor: pointer; }
+  .rq-f { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px; }
+  .rq-a button, .rq-f button { padding: 2px 12px; border-radius: 3px; border: 1px solid var(--accent, #ff6400); background: var(--panel-2); color: #ffd9a8; cursor: pointer; }
 </style>

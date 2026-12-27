@@ -5,9 +5,11 @@
 //! герои, которых мастер добавил, убрал или поправил позже, остаются как есть.
 //! Броски в летописи остаются.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use rustforge_protocol::{ActorRecord, Audience, ChatBody, ClientMsg, MASTER_ID, ServerMsg, Token};
+
+use rustforge_system_api::META_ACTIVE;
 
 use super::combat::CombatState;
 use super::{Inner, Outbound, Table, Visibility};
@@ -17,9 +19,13 @@ const DEPTH: usize = 10;
 
 pub(super) struct UndoPoint {
     label: String,
-    scene: String,
-    /// До действия — вся сцена; в запомненной точке — только изменённые.
-    tokens: Vec<Token>,
+    /// Сцены боя и те, где сейчас игроки.
+    places: Vec<String>,
+    /// Сцена и токен. До действия — все; в запомненной точке — только
+    /// изменённые и ушедшие на другую сцену.
+    tokens: Vec<(String, Token)>,
+    active: String,
+    split: BTreeMap<String, String>,
     /// Токены, появившиеся от действия (призыв).
     created: Vec<String>,
     /// Токены, которые действие убрало со сцены.
@@ -33,12 +39,23 @@ pub(super) struct UndoPoint {
 
 impl UndoPoint {
     fn same(&self, inner: &Inner) -> bool {
-        let tokens = inner.scene(&self.scene).map(|s| &s.tokens);
-        tokens.is_some_and(|t| json(t) == json(&self.tokens))
+        json(&standing(inner, &self.places)) == json(&self.tokens)
             && json(&inner.characters) == json(&self.characters)
             && json(&inner.combat) == json(&self.combat)
             && system_state(inner) == self.state
     }
+}
+
+/// Токены этих сцен вместе с местом.
+fn standing(inner: &Inner, places: &[String]) -> Vec<(String, Token)> {
+    let scenes = inner.scenes.iter();
+    scenes
+        .filter(|sd| places.contains(&sd.scene.id))
+        .flat_map(|sd| {
+            let tokens = sd.tokens.iter().cloned();
+            tokens.map(|t| (sd.scene.id.clone(), t))
+        })
+        .collect()
 }
 
 fn json<T: serde::Serialize>(v: &T) -> String {
@@ -48,23 +65,24 @@ fn json<T: serde::Serialize>(v: &T) -> String {
 impl UndoPoint {
     /// Оставить только то, что изменило действие.
     fn narrow(&mut self, inner: &Inner) {
-        let Some(after) = inner.scene(&self.scene).map(|s| &s.tokens) else {
-            return;
-        };
-        let known: HashSet<&str> = self.tokens.iter().map(|t| t.id.as_str()).collect();
+        let after = standing(inner, &self.places);
+        let known: HashSet<&str> = self.tokens.iter().map(|(_, t)| t.id.as_str()).collect();
         self.created = after
             .iter()
-            .filter(|t| !known.contains(t.id.as_str()))
-            .map(|t| t.id.clone())
+            .filter(|(_, t)| !known.contains(t.id.as_str()))
+            .map(|(_, t)| t.id.clone())
             .collect();
         self.removed = self
             .tokens
             .iter()
-            .filter(|t| !after.iter().any(|a| a.id == t.id))
-            .map(|t| t.id.clone())
+            .filter(|(_, t)| inner.token(&t.id).is_none())
+            .map(|(_, t)| t.id.clone())
             .collect();
-        self.tokens
-            .retain(|t| !after.iter().any(|a| a.id == t.id && json(a) == json(t)));
+        self.tokens.retain(|(scene, t)| {
+            !after
+                .iter()
+                .any(|(s, a)| s == scene && a.id == t.id && json(a) == json(t))
+        });
         self.characters.retain(|c| {
             !inner
                 .characters
@@ -121,7 +139,10 @@ fn label(inner: &Inner, msg: &ClientMsg) -> Option<String> {
             .unwrap_or_default()
     };
     Some(match msg {
-        ClientMsg::MoveToken { id, .. } => format!("перемещение {}", name(id)),
+        ClientMsg::MoveToken { id, .. } | ClientMsg::QuietMove { id, .. } => {
+            format!("перемещение {}", name(id))
+        }
+        ClientMsg::UsePassage { token, .. } => format!("переход {}", name(token)),
         ClientMsg::ChangeHp { id, .. } => format!("изменение хитов {}", name(id)),
         ClientMsg::SetCondition { id, .. } => format!("состояние {}", name(id)),
         ClientMsg::SetElevation { id, .. } => format!("высота {}", name(id)),
@@ -139,14 +160,19 @@ impl Table {
         let inner = self.lock();
         let combat = inner.combat.as_ref()?;
         let label = label(&inner, msg)?;
-        let scene = combat.scene_id.clone();
+        let ids = inner.scenes.iter().map(|sd| sd.scene.id.clone());
+        let places: Vec<String> = ids
+            .filter(|id| *id == combat.scene_id || inner.watched(id) || inner.fight_here(id))
+            .collect();
         Some(UndoPoint {
             label,
-            tokens: inner.scene(&scene)?.tokens.clone(),
+            tokens: standing(&inner, &places),
             created: Vec::new(),
             removed: Vec::new(),
             order: HashSet::new(),
-            scene,
+            places,
+            active: inner.active.clone(),
+            split: inner.split.clone(),
             characters: inner.characters.clone(),
             combat: inner.combat.clone(),
             state: system_state(&inner),
@@ -192,24 +218,47 @@ impl Table {
             return Err("Боя нет — отменять нечего.".into());
         }
         let point = inner.undo.pop().ok_or("Отменять нечего.")?;
-        let scene_id = point.scene.clone();
-        let sd = inner.scene_mut(&scene_id).ok_or("Сцены боя больше нет.")?;
         let mut restored = Vec::new();
-        for old in point.tokens {
-            match sd.tokens.iter_mut().find(|t| t.id == old.id) {
-                Some(now) => *now = old.clone(),
-                None if point.removed.contains(&old.id) => sd.tokens.push(old.clone()),
-                // Мастер убрал токен уже после действия.
-                None => continue,
+        // Откуда токены уходят: ушедшие через переход и появившиеся.
+        let mut gone = Vec::new();
+        for (scene_id, old) in point.tokens {
+            let now = inner.find_token(&old.id);
+            // Мастер убрал токен или его сцену уже после действия.
+            if now.is_none() && !point.removed.contains(&old.id) || inner.scene(&scene_id).is_none()
+            {
+                continue;
             }
-            restored.push(old);
+            match now {
+                Some((si, ti)) if inner.scenes[si].scene.id == scene_id => {
+                    inner.scenes[si].tokens[ti] = old.clone();
+                }
+                now => {
+                    if let Some((si, ti)) = now {
+                        inner.scenes[si].tokens.remove(ti);
+                        gone.push((inner.scenes[si].scene.id.clone(), old.id.clone()));
+                    }
+                    if let Some(sd) = inner.scene_mut(&scene_id) {
+                        sd.tokens.push(old.clone());
+                    }
+                }
+            }
+            restored.push((scene_id, old));
         }
-        let removed: Vec<String> = point
-            .created
-            .into_iter()
-            .filter(|id| sd.tokens.iter().any(|t| &t.id == id))
-            .collect();
-        sd.tokens.retain(|t| !removed.contains(&t.id));
+        let mut removed = Vec::new();
+        for id in point.created {
+            if let Some((si, ti)) = inner.find_token(&id) {
+                inner.scenes[si].tokens.remove(ti);
+                gone.push((inner.scenes[si].scene.id.clone(), id.clone()));
+                removed.push(id);
+            }
+        }
+        // Действие увело игроков на другую сцену — вернуть и их.
+        let moved = (inner.active != point.active || inner.split != point.split)
+            && inner.scene(&point.active).is_some();
+        if moved {
+            inner.active = point.active;
+            inner.split = point.split;
+        }
         let mut changed_heroes = Vec::new();
         for old in point.characters {
             if let Some(now) = inner.characters.iter_mut().find(|c| c.id == old.id) {
@@ -231,8 +280,8 @@ impl Table {
             for id in &removed {
                 store.delete_token(id)?;
             }
-            for t in &restored {
-                store.save_token(&scene_id, t)?;
+            for (scene_id, t) in &restored {
+                store.save_token(scene_id, t)?;
             }
             for c in &changed_heroes {
                 store.save_character(&c.id, c)?;
@@ -243,26 +292,22 @@ impl Table {
             tracing::error!("не удалось сохранить отмену: {e:#}");
         }
         inner.save_combat();
+        if moved {
+            let active = inner.active.clone();
+            inner.persist(|s| s.set_meta(META_ACTIVE, &active));
+            inner.save_split();
+        }
         let next = inner.undo.last().map(|p| p.label.clone());
         let heroes = inner.heroes();
         drop(inner);
-        for id in removed {
-            self.send(Outbound::to(
-                Visibility::Master,
-                ServerMsg::TokenRemove {
-                    scene_id: scene_id.clone(),
-                    id,
-                },
-            ));
+        for (scene_id, id) in gone {
+            self.to_master(ServerMsg::TokenRemove { scene_id, id });
         }
-        for token in restored {
-            self.send(Outbound::to(
-                Visibility::Master,
-                ServerMsg::TokenUpsert {
-                    scene_id: scene_id.clone(),
-                    token,
-                },
-            ));
+        for (scene_id, token) in restored {
+            self.to_master(ServerMsg::TokenUpsert { scene_id, token });
+        }
+        if moved {
+            self.send_library();
         }
         for c in changed_heroes {
             self.send(Outbound::to(

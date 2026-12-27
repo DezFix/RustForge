@@ -94,7 +94,7 @@
   {
    "kind": "value",
    "label": "Кости хитов",
-   "value": "{sheet.hp.diceUsed} из {sheet.level} потр. · к{derived.hitDie}"
+   "value": "{derived.diceText}"
   },
   {
    "kind": "value",
@@ -135,6 +135,10 @@
    {
     "id": "attack",
     "label": "Атаки"
+   },
+   {
+    "id": "feature",
+    "label": "Умения"
    },
    {
     "id": "spell",
@@ -296,6 +300,7 @@
      "kind": "actions",
      "groups": [
       "attack",
+      "feature",
       "item"
      ]
     },
@@ -330,7 +335,7 @@
     {
      "kind": "heading",
      "label": "Магия",
-     "hint": "СЛ {derived.spellcasting.dc} · атака {derived.spellcasting.attack|signed}",
+     "hint": "{derived.magicText}",
      "when": "derived.spellcasting"
     },
     {
@@ -449,6 +454,10 @@
        "when": "row.slot=ring&row.equipped"
       },
       {
+       "label": "Кольцо",
+       "when": "row.slot=ring&row.equipped"
+      },
+      {
        "label": "Амулет",
        "when": "row.slot=neck&row.equipped"
       },
@@ -551,6 +560,94 @@
          "kind": "attune",
          "item": "$row.id",
          "attuned": false
+        }
+       }
+      },
+      {
+       "label": "Вид предмета",
+       "when": "row.bases&row.slot=hand",
+       "input": {
+        "kind": "choice",
+        "label": "Каким оружием является предмет",
+        "options": "row.bases"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "weaponBase",
+         "item": "$row.id",
+         "base": "$input"
+        }
+       }
+      },
+      {
+       "label": "Вид предмета",
+       "master": true,
+       "when": "row.bases&row.slot!=hand",
+       "input": {
+        "kind": "choice",
+        "label": "Каким доспехом является предмет",
+        "options": "row.bases"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "weaponBase",
+         "item": "$row.id",
+         "base": "$input"
+        }
+       }
+      },
+      {
+       "label": "Разновидность",
+       "master": true,
+       "when": "row.variants",
+       "input": {
+        "kind": "choice",
+        "label": "Разновидность предмета",
+        "options": "row.variants"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "variant",
+         "item": "$row.id",
+         "variant": "$input"
+        }
+       }
+      },
+      {
+       "label": "Вписать заклинание",
+       "master": true,
+       "when": "row.scroll",
+       "input": {
+        "kind": "choice",
+        "label": "Заклинание",
+        "options": "list:spells"
+       },
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "scrollSpell",
+         "item": "$row.id",
+         "spell": "$input"
+        }
+       }
+      },
+      {
+       "label": "Восстановить заряды",
+       "master": true,
+       "when": "row.charges",
+       "click": {
+        "type": "inventory",
+        "hero": "$actor",
+        "action": {
+         "kind": "recharge",
+         "item": "$row.id"
         }
        }
       },

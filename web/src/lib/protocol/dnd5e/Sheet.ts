@@ -3,6 +3,7 @@ import type { Portrait } from "../Portrait";
 import type { AbilityMethod } from "./AbilityMethod";
 import type { Coins } from "./Coins";
 import type { Details } from "./Details";
+import type { ExtraClass } from "./ExtraClass";
 import type { FeatPick } from "./FeatPick";
 import type { HeroForm } from "./HeroForm";
 import type { HitPoints } from "./HitPoints";
@@ -12,7 +13,15 @@ import type { Skill } from "./Skill";
 /**
  * Лист героя: всё, что выбирает игрок. Пустые строки — «ещё не выбрано».
  */
-export type Sheet = { name: string, color: string, portrait: Portrait | null, species: string, lineage: string, class: string, subclass: string, level: number, background: string, method: AbilityMethod, 
+export type Sheet = { name: string, color: string, portrait: Portrait | null, species: string, lineage: string, class: string, subclass: string, 
+/**
+ * Уровень персонажа: сумма уровней всех классов.
+ */
+level: number, 
+/**
+ * Классы кроме первого; уровень первого — всё, что осталось от `level`.
+ */
+multi?: Array<ExtraClass>, background: string, method: AbilityMethod, 
 /**
  * Значения характеристик до бонусов (0 — не распределено).
  */
@@ -53,7 +62,15 @@ classKit: number | null, backgroundKit: number | null,
  * Выбор «на выбор» в наборах: общий предмет → его вид
  * («gaming-set» → «dice-set»).
  */
-kitPicks: { [key in string]: string }, inventory: Array<InventoryItem>, coins: Coins, cantrips: Array<string>, spells: Array<string>, 
+kitPicks: { [key in string]: string }, inventory: Array<InventoryItem>, 
+/**
+ * Чем стрелять: вид боеприпаса → предмет сумки. Нет записи — обычным.
+ */
+quiver?: { [key in string]: string }, 
+/**
+ * Боеприпасы, выпущенные и ещё не собранные; считает сервер.
+ */
+spent?: Array<InventoryItem>, coins: Coins, cantrips: Array<string>, spells: Array<string>, 
 /**
  * Дар мастера: заклинания вне списка класса и лимитов подготовки.
  * Одно применение без ячейки, после него заклинание пропадает.
@@ -75,7 +92,15 @@ levelReady: boolean,
  * Уже брошенная кость хитов следующего уровня: перебросить или заменить
  * её средним нельзя, даже закрыв окно прокачки.
  */
-levelHp?: number, resourcesSpent: { [key in string]: number }, details: Details, 
+levelHp?: number, 
+/**
+ * Для какого класса брошена эта кость.
+ */
+levelClass?: string, resourcesSpent: { [key in string]: number }, 
+/**
+ * Варианты умений: группа → выбранное («metamagic» → «quickened»).
+ */
+options: { [key in string]: Array<string> }, details: Details, 
 /**
  * Шаг конструктора, на котором остановились (1–9).
  */

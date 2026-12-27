@@ -3,6 +3,7 @@
      пустая папка живёт, пока в неё что-нибудь не положат. Записи `group`
      (справочник системы) лежат в своей неподвижной папке. -->
 <script lang="ts" generics="E extends CatalogEntry">
+  import { both } from '../../i18n/screen'
   import type { Snippet } from 'svelte'
   import Icon from '../../ui/Icon.svelte'
   import type { CatalogEntry } from './catalog'
@@ -38,7 +39,7 @@
   const norm = (s: string) => s.toLowerCase().replaceAll('ё', 'е')
   const found = $derived.by(() => {
     const q = norm(query.trim())
-    return q ? entries.filter((e) => norm(`${e.name} ${e.sub ?? ''}`).includes(q)) : entries
+    return q ? entries.filter((e) => norm(`${both(e.name)} ${both(e.sub ?? '')}`).includes(q)) : entries
   })
   const folders = $derived.by(() => {
     const names = new Set(made)

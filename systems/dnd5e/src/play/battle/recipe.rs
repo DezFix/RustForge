@@ -26,6 +26,8 @@ pub(super) struct Cast<'a> {
     /// Действует аура по своему поводу (вход, начало, конец хода), а не
     /// само сотворение.
     pub aura: bool,
+    /// Кара после критического попадания: кости урона удваиваются.
+    pub critical: bool,
     /// Урон, уже брошенный за это сотворение (по номеру эффекта): один бросок
     /// на всех, кого заклинание задело разом (SRD 5.2.1).
     pub rolls: &'a RefCell<HashMap<usize, u16>>,
@@ -62,10 +64,16 @@ pub(super) fn apply(
             _ => "не действует".into(),
         });
     }
-    let mut critical = false;
+    if !crate::own::is(&c.spell.id) && ward::globed(w, c.caster, target, c.circle) {
+        return Ok("под «Сферой неуязвимости»".into());
+    }
+    let mut critical = c.critical;
+    let friend = ability::players_side(c.caster) == ability::players_side(target);
     let passed = match c.recipe.check {
         Check::None => false,
-        Check::Save { ability, half: _ } => {
+        // Согласная цель не сопротивляется.
+        Check::Save { willing: true, .. } if friend => false,
+        Check::Save { ability, .. } => {
             let ability = ability
                 .or(c.spell.save)
                 .ok_or("У заклинания нет спасброска.")?;
@@ -86,7 +94,7 @@ pub(super) fn apply(
         Check::Attack => {
             let stats = w
                 .hero_on(c.caster)
-                .and_then(|h| h.derived.spellcasting.clone())
+                .and_then(|h| h.system.stats(&c.spell.id))
                 .ok_or("Нет бонуса атаки заклинанием.")?;
             let ac = w.armor(target);
             let near = within(&w.scenes[pos.0].scene.grid, c.caster, target, 5);
@@ -94,8 +102,13 @@ pub(super) fn apply(
             let kind = kinds::creature_type(w, c.caster);
             let (adv, dis) = attack_edges(c.caster, kind, target, near, pressed);
             let dis = dis || has(target, "blur");
-            let bonus = i32::from(stats.attack) - exhaustion(c.caster);
-            let roll = roll_d20(w, bonus, adv, dis, c.caster)?;
+            let innate = has(c.caster, class::spells::INNATE)
+                && w.hero_on(c.caster)
+                    .is_some_and(|h| h.system.casts_as(&c.spell.id, "sorcerer"));
+            let adv = adv || innate;
+            let bonus = i32::from(stats.attack) - exhaustion::penalty(c.caster);
+            let mut roll = roll_d20(w, bonus, adv, dis, c.caster)?;
+            class::lucky(w, c.caster, &mut roll)?;
             mastery::spend_marks(w, edits, c.caster, target);
             let (natural, total) = (kept(&roll), roll.total);
             let hit = natural == 20 || (natural != 1 && total >= ac);
@@ -118,7 +131,8 @@ pub(super) fn apply(
             false
         }
     };
-    let half = matches!(c.recipe.check, Check::Save { half: true, .. });
+    let half = matches!(c.recipe.check, Check::Save { half: true, .. })
+        || (c.spell.level == 0 && class::spells::potent());
     let rounds = if c.recipe.rounds > 0 {
         c.recipe.rounds
     } else {
@@ -150,12 +164,31 @@ pub(super) fn apply(
         spell: Some(c.spell.id.clone()),
         circle: c.circle,
     };
+    if passed && let Some(s) = &c.recipe.on_save {
+        let t = edits.token(w, pos);
+        t.effects.push(TimedEffect {
+            until_round: if s.own_end {
+                terms::own_until(w, &target.id)
+            } else {
+                c.round.saturating_add(1)
+            },
+            spell: Some(if s.own_end {
+                terms::OWN_END.into()
+            } else {
+                c.spell.id.clone()
+            }),
+            ..effect(&s.id)
+        });
+        parts.push(condition_title(&s.id));
+    }
     for (at, e) in c.recipe.effects.iter().enumerate() {
         match e {
             Effect::Damage {
                 dice,
                 kind,
                 modifier,
+                kinds,
+                burst,
             } => {
                 if passed && !half {
                     continue;
@@ -166,19 +199,32 @@ pub(super) fn apply(
                 let Some(formula) = formula else { continue };
                 let known = c.rolls.borrow().get(&at).copied();
                 let shared = c.recipe.check != Check::Attack;
+                let chosen = c.variant.filter(|v| kinds.iter().any(|k| k == v));
+                let kind = &class::spells::kind(chosen.unwrap_or(kind));
                 let base = match known.filter(|_| shared) {
                     Some(n) => n,
-                    None => roll_amount(w, &formula, *modifier, c)?,
+                    None => {
+                        // Критическое попадание удваивает кости урона.
+                        let roll = class::spells::damage(w, &formula, kind, critical)?;
+                        let flat = if *modifier { c.modifier } else { 0 };
+                        let flat = flat
+                            + if *burst {
+                                bursts(w, &roll, c.modifier)
+                            } else {
+                                0
+                            };
+                        (roll.total + flat).clamp(0, i32::from(u16::MAX)) as u16
+                    }
                 };
                 c.rolls.borrow_mut().insert(at, base);
-                // Критическое попадание: кости урона — дважды.
-                let base = if critical {
-                    let more = dice_total(&Formula::parse(&formula)?.roll(&mut w.rng));
-                    base.saturating_add(more.clamp(0, i32::from(u16::MAX)) as u16)
-                } else {
-                    base
+                let base = match c.recipe.check {
+                    Check::Save { ability, .. } => {
+                        let ability = ability.or(c.spell.save).unwrap_or(Ability::Dex);
+                        class::save::halved(w, target, ability, passed, half, base)
+                    }
+                    _ => base,
                 };
-                let amount = adjust_damage(w, target, if passed { base / 2 } else { base }, kind);
+                let amount = adjust_damage(w, target, base, kind);
                 if amount > 0 && target.hp().is_some() {
                     edits.apply_hp(w, pos, HpChange::Damage(amount), false, notes)?;
                 }
@@ -197,13 +243,13 @@ pub(super) fn apply(
                     None => crate::casting::spell_formula(c.spell, c.level, Some(c.circle))
                         .ok_or("Нет формулы лечения.")?,
                 };
+                let top = Formula::parse(&formula)?.max() + if *modifier { c.modifier } else { 0 };
                 let amount = if super::max_heal(target) {
-                    let top =
-                        Formula::parse(&formula)?.max() + if *modifier { c.modifier } else { 0 };
-                    top.clamp(0, i32::from(u16::MAX)) as u16
+                    top
                 } else {
-                    roll_amount(w, &formula, *modifier, c)?
+                    i32::from(roll_amount(w, &formula, *modifier, c)?)
                 };
+                let amount = class::spells::mend(w, edits, target, amount, top);
                 let old = target.hp().ok_or("Не заданы хиты.")?;
                 edits.apply_hp(w, pos, HpChange::Heal(amount), false, notes)?;
                 let healed = amount.min(old.max.saturating_sub(old.current));
@@ -242,6 +288,50 @@ pub(super) fn apply(
                 t.effects.push(effect(&id));
                 parts.push("эффект наложен".into());
             }
+            Effect::Forms { forms } => {
+                if passed {
+                    continue;
+                }
+                let form = c
+                    .variant
+                    .and_then(|v| forms.iter().find(|f| f.id == v))
+                    .or(forms.first())
+                    .ok_or("Нет такого варианта.")?;
+                let own = format!("{}:", c.spell.id);
+                let t = edits.token(w, pos);
+                t.effects.retain(|old| !old.condition.starts_with(&own));
+                t.effects.push(effect(&format!("{own}{}", form.id)));
+                parts.push(form.title.to_lowercase());
+            }
+            Effect::MaxHp { dice, per_circle } => {
+                // Один бросок на всех, кто разделил пир.
+                let known = c.rolls.borrow().get(&at).copied();
+                let more = per_circle * u16::from(c.circle.saturating_sub(c.spell.level));
+                let n = match known {
+                    Some(n) => n,
+                    None => roll_amount(w, dice, false, c)? + more,
+                };
+                c.rolls.borrow_mut().insert(at, n);
+                let raised = ward::raise_hp(w, edits, pos, &c.spell.id, n)?;
+                parts.push(if raised > 0 {
+                    format!("максимум и хиты +{raised}")
+                } else {
+                    "уже действует".into()
+                });
+            }
+            Effect::Lift { feet } => {
+                if passed {
+                    continue;
+                }
+                let t = edits.token(w, pos);
+                t.elevation = t.elevation.saturating_add(*feet);
+                t.flying = true;
+                parts.push(format!("поднят на {feet} фт"));
+            }
+            Effect::Dispel => parts.push(ward::dispel(w, edits, pos, c.circle, c.modifier)?),
+            Effect::Uncurse => parts.push(ward::uncurse(w, edits, pos)),
+            // Урон в начале хода цели: `spell_targets::turn_effects`.
+            Effect::Ongoing { .. } => {}
             Effect::Condition { id, or, .. } => {
                 if passed {
                     continue;
@@ -251,7 +341,7 @@ pub(super) fn apply(
                     _ => id.clone(),
                 };
                 let id = &id;
-                if kinds::immune(target, id) {
+                if kinds::immune_now(w, target, id) {
                     parts.push(format!("{}: иммунитет", condition_title(id)));
                     continue;
                 }
@@ -279,6 +369,13 @@ pub(super) fn apply(
                 parts.push(condition_title(id));
             }
             Effect::Cure { ids } => {
+                // «Высшее восстановление» снимает один уровень истощения.
+                let weary = exhaustion::level(edits.token(w, pos));
+                if weary > 0 && ids.iter().any(|id| id == "exhaustion") {
+                    exhaustion::set(edits.token(w, pos), weary - 1);
+                    parts.push("истощение −1".into());
+                    continue;
+                }
                 let t = edits.token(w, pos);
                 let found = ids.iter().find(|id| {
                     t.conditions.iter().any(|x| x == *id)
@@ -318,6 +415,31 @@ pub(super) fn apply(
         }
     }
     Ok(parts.join(" · "))
+}
+
+/// «Чародейская вспышка»: каждая 8 добавляет ещё к8, всего не больше
+/// модификатора заклинательной характеристики.
+fn bursts(w: &mut World, roll: &RollResult, limit: i32) -> i32 {
+    let eights = |d: &&rustforge_protocol::DieRoll| d.kept && d.value == 8;
+    let mut waiting: usize = roll
+        .terms
+        .iter()
+        .map(|t| match t {
+            RollTerm::Dice { dice, .. } => dice.iter().filter(eights).count(),
+            RollTerm::Flat { .. } => 0,
+        })
+        .sum();
+    let mut total = 0;
+    for _ in 0..limit.max(0) {
+        if waiting == 0 {
+            break;
+        }
+        waiting -= 1;
+        let n = w.rng.i32(1..=8);
+        total += n;
+        waiting += usize::from(n == 8);
+    }
+    total
 }
 
 fn roll_amount(w: &mut World, formula: &str, modifier: bool, c: &Cast) -> R<u16> {
@@ -379,11 +501,57 @@ pub(super) fn douse(t: &mut Token) {
     t.system.set::<SpellLight>(SPELL_LIGHT, None);
 }
 
+/// Эффект заклинания, которое кончается от урона по цели.
+pub(super) fn until_hurt(e: &TimedEffect) -> bool {
+    let recipe = e.spell.as_deref().and_then(crate::magic::recipe);
+    recipe.is_some_and(|r| {
+        r.effects.iter().any(|x| {
+            matches!(x, Effect::Condition { id, or, until_hurt: true, .. }
+                if *id == e.condition || or.contains(&e.condition))
+        })
+    })
+}
+
+/// Длящийся урон на существе: заклинание, кости с учётом круга, вид урона и
+/// спасбросок, который его заканчивает.
+pub(super) type Ongoing = (TimedEffect, String, String, Option<crate::srd::Ability>);
+
+pub(super) fn ongoing(t: &Token) -> Vec<Ongoing> {
+    let mut out: Vec<Ongoing> = Vec::new();
+    for e in &t.effects {
+        let Some(sp) = e.spell.as_deref().and_then(rules::spell) else {
+            continue;
+        };
+        if out.iter().any(|(x, ..)| x.spell == e.spell) {
+            continue;
+        }
+        let recipe = crate::magic::recipe(&sp.id);
+        let found = recipe.and_then(|r| {
+            r.effects.iter().find_map(|x| match x {
+                Effect::Ongoing { dice, kind, end } => Some((dice, kind, *end)),
+                _ => None,
+            })
+        });
+        let Some((dice, kind, end)) = found else {
+            continue;
+        };
+        let more = e.circle.saturating_sub(sp.level);
+        let dice = match dice.split_once('d') {
+            Some((n, die)) => format!("{}d{die}", n.parse::<u8>().unwrap_or(1) + more),
+            None => dice.clone(),
+        };
+        out.push((e.clone(), dice, kind.clone(), end));
+    }
+    out
+}
+
 /// Повторный спасбросок от состояния рецепта в конце хода цели.
 pub(super) fn repeat_save(e: &TimedEffect) -> Option<crate::srd::Ability> {
     let r = crate::magic::recipe(e.spell.as_deref()?)?;
     r.effects.iter().find_map(|x| match x {
-        Effect::Condition { id, repeat, or } if *id == e.condition || or.contains(&e.condition) => {
+        Effect::Condition { id, repeat, or, .. }
+            if *id == e.condition || or.contains(&e.condition) =>
+        {
             *repeat
         }
         _ => None,

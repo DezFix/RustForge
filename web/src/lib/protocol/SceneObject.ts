@@ -3,4 +3,20 @@
 /**
  * Картинка-объект на сцене (мебель, декор); координаты — пиксели сцены.
  */
-export type SceneObject = { id: string, asset: string, x: number, y: number, w: number, h: number, };
+export type SceneObject = { id: string, asset: string, x: number, y: number, w: number, h: number, 
+/**
+ * Поворот вокруг середины, градусы по часовой стрелке.
+ */
+rotation?: number, 
+/**
+ * Скрыт от игроков: им не отправляется.
+ */
+hidden?: boolean, 
+/**
+ * Крыша или крона: над токенами, исчезает для игрока, чей герой внутри.
+ */
+roof?: boolean, 
+/**
+ * Порядок рисования: больше — выше.
+ */
+order?: number, };

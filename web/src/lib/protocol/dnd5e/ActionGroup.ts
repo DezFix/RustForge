@@ -3,4 +3,4 @@
 /**
  * Раздел списка действий.
  */
-export type ActionGroup = "attack" | "spell" | "item";
+export type ActionGroup = "attack" | "spell" | "item" | "feature";

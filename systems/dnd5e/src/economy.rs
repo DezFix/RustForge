@@ -73,6 +73,74 @@ pub struct Chest {
     /// Только у игрока: сундук открыт, но его герой далеко и не видит, что внутри.
     #[serde(default)]
     pub unseen: bool,
+    /// Замок; нет — обычный (СЛ 15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lock: Option<Lock>,
+}
+
+/// Замок сундука или двери.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export, export_to = "dnd5e/")]
+pub struct Lock {
+    /// Сложность вскрытия; у игроков — 0: её знает только мастер.
+    pub dc: u8,
+    /// В замке отравленная игла (SRD 5.2.1).
+    pub needle: bool,
+    /// Герои нашли иглу.
+    pub found: bool,
+}
+
+impl Default for Lock {
+    fn default() -> Self {
+        Self {
+            dc: 15,
+            needle: false,
+            found: false,
+        }
+    }
+}
+
+impl Lock {
+    /// Что о замке знают игроки: только найденную иглу.
+    pub fn for_players(self) -> Self {
+        Self {
+            dc: 0,
+            needle: self.found,
+            found: self.found,
+        }
+    }
+}
+
+/// Что заперто.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "id", rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub enum LockTarget {
+    Chest(String),
+    Door(String),
+}
+
+/// Что герой делает с замком.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub enum LockTry {
+    Pick,
+    Break,
+    /// Поискать ловушку.
+    Look,
+    Disarm,
+}
+
+/// Общая сумка группы.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export, export_to = "dnd5e/")]
+pub struct Stash {
+    pub items: Vec<InventoryItem>,
+    pub coins: crate::sheet::Coins,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

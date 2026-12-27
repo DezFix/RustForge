@@ -11,6 +11,9 @@ pub(super) const OWN_END: &str = "turn:own-end";
 /// До конца следующего хода наложившего.
 pub(super) const SOURCE_END: &str = "turn:source-end";
 
+/// До конца хода, во время которого наложено: дальше — чей это ход.
+pub(super) const TURN_OF: &str = "turn:of:";
+
 /// Кто держит схваченного (данные системы на токене): само состояние снимает
 /// мастер, как обычную отметку.
 pub(super) const GRAPPLER: &str = "grappler";
@@ -40,6 +43,7 @@ pub(super) fn own_until(w: &World, target: &str) -> u32 {
 pub(super) fn waits(w: &World, e: &TimedEffect, round: u32) -> bool {
     e.until_round == round
         && !matches!(term(e), OWN_START | OWN_END)
+        && !term(e).starts_with(TURN_OF)
         && e.source.as_deref().is_some_and(|id| {
             w.combat.as_ref().is_some_and(|c| c.in_order(id))
                 && w.token(id)
@@ -65,10 +69,12 @@ pub(super) fn turn_changed(
     // Последний ход раунда: счётчик уже показывает следующий.
     let wrapped = matches!((place(ended), place(started)), (Some(a), Some(b)) if a >= b);
     let ended_round = round.saturating_sub(u32::from(wrapped));
-    let Some(si) = w.scenes.iter().position(|s| s.scene.id == combat.scene_id) else {
-        return;
-    };
-    for (ti, t) in w.scenes[si].tokens.iter().enumerate() {
+    // Участники могли разойтись по сценам, ход у них общий.
+    let places = w.scenes.iter().enumerate();
+    let everyone = places
+        .filter(|(_, sd)| w.fight_here(&sd.scene.id))
+        .flat_map(|(si, sd)| sd.tokens.iter().enumerate().map(move |(ti, t)| (si, ti, t)));
+    for (si, ti, t) in everyone {
         let own = |id: Option<&str>| id == Some(t.id.as_str());
         let over = |e: &TimedEffect| {
             let source = |id: Option<&str>| id.is_some() && e.source.as_deref() == id;
@@ -76,7 +82,10 @@ pub(super) fn turn_changed(
                 OWN_START => own(started),
                 OWN_END => own(ended) && e.until_round <= ended_round.saturating_add(2),
                 SOURCE_END => source(ended) && e.until_round <= ended_round,
-                _ => source(started) && e.until_round <= round,
+                other => match other.strip_prefix(TURN_OF) {
+                    Some(of) => ended == Some(of),
+                    None => source(started) && e.until_round <= round,
+                },
             }
         };
         let now = edits.tokens.get(&(si, ti)).unwrap_or(t);

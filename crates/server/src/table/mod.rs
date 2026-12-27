@@ -8,6 +8,7 @@
 //! какую показывать у себя; события несут `scene_id`.
 
 mod atmosphere;
+mod campaign;
 mod combat;
 mod drawings;
 mod dungeon;
@@ -32,6 +33,9 @@ mod vision;
 #[cfg(test)]
 mod vision_tests;
 mod wiki;
+#[cfg(test)]
+mod zone_tests;
+mod zones;
 
 pub use settings::CORE;
 pub use vision::FOG_MAP_PREFIX;
@@ -47,7 +51,8 @@ use rustforge_protocol::{
 };
 use rustforge_storage::{Store, StoredPlayer};
 use rustforge_system_api::{
-    CHAT_KEEP, GameSystem, Host, META_ACTIVE, Player, SceneData, World, WorldGuard, new_id, now_ms,
+    CHAT_KEEP, GameSystem, Host, META_ACTIVE, META_SPLIT, Player, SceneData, World, WorldGuard,
+    new_id, now_ms,
 };
 pub use rustforge_system_api::{
     ConnId, MASTER_COLOR, MASTER_NAME, Outbound, Visibility, view_entry,
@@ -91,8 +96,10 @@ pub struct Table {
 struct Inner {
     /// Состояние мира, общее для ядра и системы.
     world: World,
-    /// Активная сцена в том виде, в каком её уже получили игроки.
-    shown: SceneContent,
+    /// Сцены, открытые игрокам, в том виде, в каком они их уже получили.
+    shown: HashMap<String, SceneContent>,
+    /// Кто на какой сцене был при этой рассылке.
+    shown_where: vision::Whereabouts,
     /// Что вдобавок к `shown` видит вблизи каждый игрок: содержимое сундуков.
     shown_close: HashMap<String, HashMap<String, rustforge_protocol::SceneObject>>,
     /// Активная сцена глазами героя, в которого вселился мастер, — как её получил мастер.
@@ -100,19 +107,23 @@ struct Inner {
     /// Герой, чьими глазами мастер проверяет сцену («Как видит герой»).
     peek: Option<String>,
     shown_sound: atmosphere::ShownSound,
-    /// Бой в том виде, в каком его уже получили игроки.
-    shown_combat: Option<rustforge_protocol::combat::CombatView>,
+    /// Бой на каждой такой сцене в том виде, в каком его уже получили игроки.
+    shown_combat: HashMap<String, Option<rustforge_protocol::combat::CombatView>>,
+    /// Разовые звуки зон: файл, кому он доступен и до какого времени.
+    cues: Vec<zones::Cue>,
     shown_movement: movement::ShownMovement,
     /// Реакция, которую сейчас решают.
     shown_prompt: Option<prompts::ShownPrompt>,
     /// Токены, которые ещё идут по маршруту на экране, и когда дойдут:
     /// нажимные плиты их пока не чувствуют.
     walking: HashMap<String, std::time::Instant>,
-    /// Картинка, показанная всем поверх стола.
-    shown_image: Option<String>,
+    /// Ведение кампании: показанное, встречи, задания, заметки, сессия.
+    campaign: campaign::CampaignDesk,
     /// Что можно отменить в бою, от старого к новому.
     undo: Vec<undo::UndoPoint>,
     next_conn: ConnId,
+    /// Как мастер назвал себя в приложении.
+    master_name: String,
     /// Параметры мира.
     settings: rustforge_protocol::settings::SettingValues,
 }
@@ -174,6 +185,7 @@ impl Table {
                 lights: store.lights(&scene.id)?,
                 drawings: store.drawings(&scene.id)?,
                 mechanisms: store.mechanisms(&scene.id)?,
+                zones: store.zones(&scene.id)?,
                 revealed: store.fog(&scene.id)?.into_iter().collect(),
                 explored: store.explored(&scene.id)?.into_iter().collect(),
                 ..SceneData::new(scene)
@@ -198,7 +210,7 @@ impl Table {
         let combat = store
             .meta(combat::META_COMBAT)?
             .and_then(|j| serde_json::from_str(&j).ok());
-        let players = store
+        let players: Vec<Player> = store
             .players()?
             .into_iter()
             .map(|stored| Player {
@@ -210,18 +222,16 @@ impl Table {
             .collect();
         let chat: VecDeque<_> = store.chat_tail(CHAT_KEEP as u32)?.into();
         let next_chat = store.last_chat_id()? + 1;
-        let shown = SceneContent {
-            scene: scenes[0].scene.clone(),
-            calendar: Default::default(),
-            tokens: Vec::new(),
-            objects: Vec::new(),
-            walls: Vec::new(),
-            lights: Vec::new(),
-            vision: Default::default(),
-            drawings: Vec::new(),
-            mechanisms: Vec::new(),
-            traps: Vec::new(),
-        };
+        // Кто ушёл через переход, там и остаётся — если сцена и игрок ещё есть.
+        let mut split: std::collections::BTreeMap<String, String> = store
+            .meta(META_SPLIT)?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
+        split.retain(|player, scene| {
+            *scene != active
+                && scenes.iter().any(|s| s.scene.id == *scene)
+                && players.iter().any(|p| p.stored.id == *player)
+        });
         let mut world = World {
             store,
             world_name,
@@ -229,6 +239,7 @@ impl Table {
             campaigns,
             scenes,
             active,
+            split,
             templates,
             characters,
             items,
@@ -283,21 +294,25 @@ impl Table {
             }
         }
         let settings = settings::load(&world.store);
+        let campaign = campaign::CampaignDesk::load(&world.store)?;
         let mut inner = Inner {
             world,
             settings,
-            shown,
+            shown: HashMap::new(),
+            shown_where: Default::default(),
             shown_close: HashMap::new(),
             shown_eyes: None,
             peek: None,
             shown_sound: HashMap::new(),
-            shown_combat: None,
+            shown_combat: HashMap::new(),
+            cues: Vec::new(),
             shown_movement: Default::default(),
             shown_prompt: None,
             walking: Default::default(),
-            shown_image: None,
+            campaign,
             undo: Vec::new(),
             next_conn: 0,
+            master_name: MASTER_NAME.to_owned(),
         };
         // Бой из сохранения до ресурсов хода: участникам без них — полный ход.
         if let Some(mut c) = inner.combat.clone()
@@ -311,9 +326,22 @@ impl Table {
             }
             inner.combat = Some(c);
         }
-        inner.shown = inner.content_for(inner.active_scene(), false, None);
+        for id in inner
+            .watched_scenes()
+            .map(|sd| sd.scene.id.clone())
+            .collect::<Vec<_>>()
+        {
+            let Some(sd) = inner.scene(&id) else { continue };
+            let content = inner.content_for(sd, false, None);
+            let fight = inner.combat_on(Some(&id));
+            inner.shown.insert(id.clone(), content);
+            inner.shown_combat.insert(id, fight);
+        }
+        inner.shown_where = vision::Whereabouts::of(&inner);
         inner.shown_eyes = inner.possessed_view();
-        inner.shown_combat = inner.combat_view(false);
+        if read_only.is_none() {
+            inner.touch_session(now_ms());
+        }
         Ok(Arc::new_cyclic(|me| Self {
             read_only,
             media_dir: inner.store.dir().join(rustforge_storage::ASSETS_DIR),
@@ -373,6 +401,29 @@ impl Table {
         f(&self.lock().store)
     }
 
+    /// Закрыть стол: хранилище отдаётся, а запоздавшие записи стола больше
+    /// никуда не попадают. Нужно, когда файлы мира заменяют или переносят.
+    pub fn close(&self) -> anyhow::Result<Store> {
+        let mut inner = self.lock();
+        let empty = inner.store.detached()?;
+        Ok(std::mem::replace(&mut inner.store, empty))
+    }
+
+    /// Назвать мастера (пусто — «Мастер»): имя видят все за столом.
+    pub fn set_master_name(&self, name: &str) {
+        let name: String = name.trim().chars().take(MAX_NAME_LEN).collect();
+        let name = if name.trim().is_empty() {
+            MASTER_NAME.to_owned()
+        } else {
+            name.trim_end().to_owned()
+        };
+        self.lock().master_name.clone_from(&name);
+        self.send(Outbound::to(
+            Visibility::All,
+            ServerMsg::MasterName { name },
+        ));
+    }
+
     pub fn asset_path(&self, name: &str) -> Option<std::path::PathBuf> {
         self.lock().store.asset_path(name)
     }
@@ -427,7 +478,7 @@ impl Table {
             return Err(RejectReason::NameTooLong);
         }
         let lower = name.to_lowercase();
-        if lower == MASTER_NAME.to_lowercase() {
+        if lower == MASTER_NAME.to_lowercase() || lower == inner.master_name.to_lowercase() {
             return Err(RejectReason::NameTaken);
         }
         let idx = match inner
@@ -480,7 +531,7 @@ impl Table {
     /// Соединение закрылось. Если его уже заменили новым — ничего не делаем.
     pub fn leave(&self, id: &str, conn: ConnId) {
         let mut inner = self.lock();
-        let active = inner.active.clone();
+        let active = inner.scene_id_for(id).to_owned();
         let Some(p) = inner.player_mut(id) else {
             return;
         };
@@ -490,6 +541,7 @@ impl Table {
         p.conn = None;
         p.ping_ms = None;
         drop(inner);
+        self.drop_pen(id);
         self.roster_changed();
         // Убрать его линейку и шаблон у остальных.
         self.send(Outbound::to(
@@ -552,7 +604,7 @@ impl Table {
         let me = if is_master {
             Me {
                 id: MASTER_ID.into(),
-                name: MASTER_NAME.into(),
+                name: inner.master_name.clone(),
                 color: MASTER_COLOR.into(),
                 is_master: true,
             }
@@ -567,7 +619,7 @@ impl Table {
         };
         let sd = match scene_id.filter(|_| is_master) {
             Some(id) => inner.scene(id).unwrap_or_else(|| inner.active_scene()),
-            None => inner.active_scene(),
+            None => inner.scene_for(viewer),
         };
         let chat: Vec<_> = inner
             .chat
@@ -592,6 +644,7 @@ impl Table {
             } else {
                 Vec::new()
             },
+            master_name: inner.master_name.clone(),
             library: is_master.then(|| inner.library()),
             templates: if is_master {
                 inner.templates.clone()
@@ -603,14 +656,18 @@ impl Table {
             } else {
                 Vec::new()
             },
+            encounters: inner.encounters_for(viewer),
+            quests: inner.quests_for(viewer),
+            handouts: inner.handouts_for(viewer),
+            party_notes: inner.party_notes(),
             roster: inner.players.iter().map(Player::public).collect(),
             heroes: inner.heroes(),
             characters: inner.system.characters_for(&inner.world, viewer),
-            combat: inner.combat_view(is_master),
+            combat: inner.combat_on((!is_master).then(|| inner.scene_id_for(viewer))),
             movement: inner.movement_for(viewer),
             prompt: inner.prompt_for(viewer),
             monster_art: inner.wiki.monster_art(),
-            shown_image: inner.shown_image.clone(),
+            shown_image: inner.shown_to(viewer),
             boundaries: safety::load(&inner.store),
             sound_mix: if is_master {
                 Vec::new()
@@ -649,8 +706,14 @@ impl Table {
         // Переход рассылает видимое сам, отчёт о музыке ничего не меняет.
         let quiet = matches!(
             &msg,
-            ClientMsg::MoveToken { .. } | ClientMsg::PlaybackReport { .. }
+            ClientMsg::MoveToken { .. }
+                | ClientMsg::QuietMove { .. }
+                | ClientMsg::PlaybackReport { .. }
         );
+        if is_master && self.read_only.is_none() {
+            self.lock().touch_session(now_ms());
+        }
+        let before = self.before();
         let point = self.undo_point(&msg);
         let combat_switch = matches!(&msg, ClientMsg::StartCombat { .. } | ClientMsg::EndCombat);
         let result = match msg {
@@ -666,6 +729,7 @@ impl Table {
         {
             self.keep_undo(point);
         }
+        self.note_session(before);
         // Что бы ни изменилось — игроки получают ровно то, что теперь видят.
         if self.settle_prompt() || !quiet {
             self.sync_players();
@@ -698,7 +762,14 @@ impl Table {
         match msg {
             ClientMsg::Macro { .. } => Err("Макрос не запускает макросы.".into()),
             ClientMsg::Join { .. } | ClientMsg::Resume { .. } | ClientMsg::Pong { .. } => Ok(()),
-            ClientMsg::MoveToken { id, col, row } => self.move_token(actor, &id, col, row),
+            ClientMsg::MoveToken { id, col, row } => self.move_token(actor, &id, col, row, false),
+            ClientMsg::QuietMove { id, col, row } if is_master => {
+                self.move_token(actor, &id, col, row, true)
+            }
+            ClientMsg::UsePassage { zone, token, party } => {
+                self.use_passage(actor, &zone, &token, party)
+            }
+            ClientMsg::AskPassage { zone, token } => self.ask_passage(actor, &zone, &token),
             ClientMsg::PreviewPath { id, col, row } => self.preview_path(actor, &id, col, row),
             ClientMsg::Say { text, audience } => self.say(actor, text, audience),
             ClientMsg::Roll {
@@ -760,7 +831,7 @@ impl Table {
                 status,
             } => {
                 let inner = self.lock();
-                let scene = &inner.active_scene().scene;
+                let scene = &inner.scene_for(actor).scene;
                 if !is_master
                     && scene.id == scene_id
                     && scene.audio.as_ref().and_then(|a| a.playback.as_ref()) == Some(&playback)
@@ -800,21 +871,29 @@ impl Table {
             | ClientMsg::ChatButton { .. }
             | ClientMsg::AreaTemplate { .. }) => self.combat_act(actor, msg),
             ClientMsg::System(msg) => self.system.act(self, actor, msg),
+            msg @ (ClientMsg::NotesTake
+            | ClientMsg::NotesSave { .. }
+            | ClientMsg::NotesRelease
+            | ClientMsg::NotesHistory
+            | ClientMsg::NotesRestore { .. }) => self.notes_act(actor, msg),
             _ if !is_master => Err("Это может только мастер.".to_owned()),
             ClientMsg::ClearPlayers => self.clear_players(),
-            ClientMsg::ShowImage { asset } => {
-                if let Some(name) = &asset
-                    && self.lock().store.asset_path(name).is_none()
-                {
-                    Err("Такой картинки нет в медиатеке мира.".into())
-                } else {
-                    self.lock().shown_image = asset.clone();
-                    self.send(Outbound::to(
-                        Visibility::All,
-                        ServerMsg::ImageShown { asset },
-                    ));
-                    Ok(())
-                }
+            msg @ (ClientMsg::ShowImage { .. }
+            | ClientMsg::DeleteHandout { .. }
+            | ClientMsg::SaveEncounter { .. }
+            | ClientMsg::DeleteEncounter { .. }
+            | ClientMsg::PlaceEncounter { .. }
+            | ClientMsg::SaveQuest { .. }
+            | ClientMsg::DeleteQuest { .. }
+            | ClientMsg::FinishQuest { .. }
+            | ClientMsg::RecapOpen
+            | ClientMsg::RecapSetup { .. }
+            | ClientMsg::RecapFresh
+            | ClientMsg::RecapText { .. }
+            | ClientMsg::RecapPublish { .. }) => self.campaign_act(msg),
+            ClientMsg::SetMasterName { name } => {
+                self.set_master_name(&name);
+                Ok(())
             }
             ClientMsg::SetPaused { paused } => {
                 self.lock().paused = paused;
@@ -844,6 +923,10 @@ impl Table {
             | ClientMsg::UpdateMechanism { .. }
             | ClientMsg::DeleteMechanism { .. }
             | ClientMsg::CheckMechanism { .. }) => self.mechanism_act(msg),
+            msg @ (ClientMsg::CreateZone { .. }
+            | ClientMsg::UpdateZone { .. }
+            | ClientMsg::DeleteZone { .. }
+            | ClientMsg::CheckZone { .. }) => self.zone_act(msg),
             msg @ (ClientMsg::SaveRollTable { .. }
             | ClientMsg::DeleteRollTable { .. }
             | ClientMsg::RollOnTable { .. }) => self.tables_act(msg),
@@ -871,7 +954,7 @@ impl Table {
         }
     }
 
-    /// Линейка и пинг: игрок всегда на активной сцене; видят все, кто на ней.
+    /// Линейка и пинг: игрок всегда на своей сцене; видят все, кто на ней.
     fn marker(
         &self,
         actor: &str,
@@ -882,7 +965,7 @@ impl Table {
         let scene_id = if actor == MASTER_ID && inner.scene(scene_id).is_some() {
             scene_id.to_owned()
         } else {
-            inner.active.clone()
+            inner.scene_id_for(actor).to_owned()
         };
         let to = inner.vis(&scene_id);
         let color = inner.author(actor).color;
@@ -899,12 +982,13 @@ impl Table {
         if text.chars().count() > MAX_TEXT {
             return Err(format!("Сообщение длиннее {MAX_TEXT} символов."));
         }
-        self.post(
+        self.post_as(
             actor,
             audience,
             ChatBody::Text {
                 text: text.to_owned(),
             },
+            true,
         )
     }
 
@@ -933,6 +1017,16 @@ impl Table {
     }
 
     fn post(&self, actor: &str, audience: Audience, body: ChatBody) -> Result<(), String> {
+        self.post_as(actor, audience, body, false)
+    }
+
+    fn post_as(
+        &self,
+        actor: &str,
+        audience: Audience,
+        body: ChatBody,
+        said: bool,
+    ) -> Result<(), String> {
         let mut inner = self.lock();
         if let Audience::Whisper { to } = &audience {
             if to.is_empty() {
@@ -944,21 +1038,8 @@ impl Table {
                 return Err("Нет такого участника.".into());
             }
         }
-        let author = inner.author(actor);
-        let entry = ChatEntry {
-            id: inner.next_chat,
-            at: now_ms(),
-            author,
-            audience,
-            buttons: inner.system.card_buttons(&body),
-            body,
-        };
-        if let Err(e) = inner.store.append_chat(&entry) {
-            tracing::error!("не удалось сохранить запись летописи: {e:#}");
-        }
-        inner.remember_chat(&entry);
-        drop(inner);
-        self.send(Outbound::Chat(entry));
+        let buttons = inner.system.card_buttons(&body);
+        self.post_entry(&mut inner, actor, audience, body, buttons, said);
         Ok(())
     }
 
@@ -1138,11 +1219,22 @@ impl Host for Table {
         rustforge_system_api::tokens::make_token(world, &*self.system, id, draft, grid)
     }
 
-    fn ensure_combat(&self, scene_id: &str) -> Result<(), String> {
-        if self.lock().combat.is_some() {
-            return Ok(());
+    fn ensure_combat(
+        &self,
+        scene_id: &str,
+        first: Option<rustforge_system_api::CombatWait>,
+    ) -> Result<(), String> {
+        if self.lock().combat.is_none() {
+            self.start_combat(scene_id)?;
         }
-        self.start_combat(scene_id)
+        let mut inner = self.lock();
+        if let Some(wait) = first
+            && let Some(combat) = &mut inner.world.combat
+        {
+            combat.waiting = Some(wait);
+            inner.save_combat();
+        }
+        Ok(())
     }
 }
 
@@ -1278,6 +1370,7 @@ fn paused_blocks(msg: &ClientMsg) -> bool {
             | ClientMsg::SetElevation { .. }
             | ClientMsg::ToggleDoor { .. }
             | ClientMsg::UseMechanism { .. }
+            | ClientMsg::UsePassage { .. }
             | ClientMsg::ChatButton { .. }
             | ClientMsg::AnswerPrompt { .. }
             | ClientMsg::AreaTemplate { .. }

@@ -4,13 +4,19 @@
 <script lang="ts">
   import { summonOf } from '../economy/data'
   import { CREATURE_TYPES } from '../hero/creature'
+  import { srd } from '../hero/srd'
   import Icon from '../ui/Icon.svelte'
   import type { HpChange } from '../protocol/HpChange'
   import type { Token } from '../protocol/Token'
   import type { MonsterAttack } from '../protocol/MonsterAttack'
+  import type { AbilityUses } from '../protocol/dnd5e/AbilityUses'
   import type { AttackChoice } from '../protocol/dnd5e/AttackChoice'
   import type { TableLink, TableState } from './state.svelte'
-  import { TOKEN_STATES, hex } from './conditions'
+  import Exhaustion from './Exhaustion.svelte'
+  import LegendaryActs from './LegendaryActs.svelte'
+  import Pips from './Pips.svelte'
+  import StateButtons from './StateButtons.svelte'
+  import { grappledBy, heldBy, hiding, readyOf, spentMark, stealthOf } from './combat'
   import { timedEffects, effectName, remainingTime, shownEffects } from './battle'
   import type { NpcSheet } from '../protocol/dnd5e/NpcSheet'
 
@@ -30,9 +36,12 @@
   const spellTitle = (id: string) => table.wikiCatalog?.find((a) => a.id === `spell/${id}` || a.id === id)?.title ?? id
   const npcAttacks = $derived(beast ? [] : ((table.templates.find((x) => x.id === token.template)?.npc?.data as Partial<NpcSheet> | undefined)?.attacks ?? []))
   const hero = $derived(table.character(token.character))
+  /** Легендарные действия: доступны не всегда, причина зависит от хода. */
+  const legend = $derived(defense?.legendary)
+  const legendTurn = $derived(defense?.legendary && `${table.combat?.id}:${table.combat?.turn}:${table.combat?.passing}`)
   // КЗ и скорость считает сервер: спрашиваем при каждом изменении токена.
   $effect(() => {
-    void [token.conditions.join(), (token.effects ?? []).map((e) => e.condition).join(), hero?.derived.ac]
+    void [token.conditions.join(), (token.effects ?? []).map((e) => e.condition).join(), hero?.derived.ac, spentMark(token), legendTurn]
     // Игроку сервер скажет КЗ только своих токенов и героев.
     if (isMaster || table.canMove(token) || token.character) link.send({ type: 'tokenDefense', token: token.id })
   })
@@ -62,17 +71,35 @@
   /** Стандартные действия 2024 — у любого существа в бою. */
   const STANDARD: { id: string; name: string; tip: string }[] = [
     { id: 'dodge', name: 'Уклонение', tip: 'атаки по нему с помехой до его следующего хода' },
-    { id: 'help', name: 'Помощь', tip: 'союзник получает преимущество' },
     { id: 'hide', name: 'Засада', tip: 'Ловкость (Скрытность) СЛ 15' },
-    { id: 'ready', name: 'Подготовка', tip: 'отложить действие до условия' },
     { id: 'search', name: 'Поиск', tip: 'Мудрость (Восприятие)' },
     { id: 'study', name: 'Изучение', tip: 'Интеллект (Анализ)' },
     { id: 'influence', name: 'Влияние', tip: 'Харизма (Убеждение)' },
     { id: 'utilize', name: 'Использование', tip: 'предмет или механизм' },
   ]
   const battle = (action: Record<string, unknown>) => link.send({ type: 'battle', action: action as never })
+  const grip = $derived(grappledBy(table, token))
+  const held = $derived(heldBy(table, token.id))
+  const plan = $derived(readyOf(token))
+  const stealth = $derived(stealthOf(table, token))
+  const dnd = $derived(table.gameSystem?.id === 'dnd5e')
+  /** Действие боя по цели: щелчок по токену. */
+  function aim(action: Record<string, unknown>) {
+    table.areaTemplate = table.placedArea = table.summonPick = null
+    table.attackPick = { source: token.id, run: { type: 'battle', action: { ...action, token: token.id, target: '$target' } } }
+  }
+  let helpSkill = $state('perception')
   const bonusFeatures = $derived((monster?.features ?? []).filter((f) => f.cost === 'bonus'))
   const reactions = $derived((monster?.features ?? []).filter((f) => f.cost === 'reaction'))
+  /** Умения со счётом: «Перезарядка 5–6», «N/день». Остаток считает сервер. */
+  const uses = $derived(defense?.uses ?? [])
+  const usesOf = (name: string) => uses.find((u) => u.key === name)
+  const spellUses = (id: string) => uses.find((u) => u.spells?.includes(id))
+  /** Счётчики, рядом с которыми нет своей строки: особенности вроде сопротивления. */
+  const otherUses = $derived(uses.filter((u) => !u.key.startsWith('spell/')
+    && !npcAttacks.some((a) => a.name === u.key) && !monster?.attacks.some((a) => a.name === u.key)
+    && !(inCombat && monster?.features?.some((f) => f.name === u.key))))
+  const bareName = (name: string) => name.replace(/\s*\((?:перезарядка|\d+\/день)[^)]*\)/i, '')
   /** Существо в бою, но сейчас не его ход: мастер действует «вне хода». */
   const offTurn = $derived(!!inCombat && table.combat?.turn !== token.id)
 
@@ -92,6 +119,14 @@
     if (a.damage) link.send({ type: 'roll', formula: a.damage, label: `${token.name}: ${a.name} — урон${a.save ? `, спасбросок ${a.save}` : ''}`, audience: aud, effect: 'damage' })
   }
 </script>
+
+{#snippet counter(u: AbilityUses)}
+  <span class="uses" class:spent={!u.left}>
+    {#if isMaster}<button class="b sm" aria-label="Потратить" title="Потратить" disabled={!u.left} onclick={() => battle({ kind: 'setUses', token: token.id, ability: u.key, left: u.left - 1 })}>−</button>{/if}
+    <span title={u.die ? `В начале хода к6: ${u.die === 6 ? 6 : `${u.die}–6`} возвращает умение` : 'Сколько осталось'}>{u.die ? (u.left ? 'готово' : `ждёт ${u.die === 6 ? 6 : `${u.die}–6`}`) : `${u.left}/${u.max}`}</span>
+    {#if isMaster}<button class="b sm" aria-label="Вернуть" title="Вернуть" disabled={u.left >= u.max} onclick={() => battle({ kind: 'setUses', token: token.id, ability: u.key, left: u.left + 1 })}>+</button>{/if}
+  </span>
+{/snippet}
 
 <div class="cb">
   {#if stat && monster}
@@ -122,20 +157,16 @@
 
   <span class="lab">Состояния</span>
   <div class="conds">
-    {#each TOKEN_STATES as c (c.id)}
-      {@const on = token.conditions.includes(c.id)}
-      <button class="cond" class:on style="--c:{hex(c.color)}" disabled={!isMaster} onclick={() => link.send({ type: 'setCondition', id: token.id, condition: c.id, on: !on })} title={c.name}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={c.path} /></svg>
-      </button>
-    {/each}
+    <StateButtons {token} {table} {link} disabled={!isMaster} />
   </div>
+  {#if isMaster && dnd}<Exhaustion {token} {link} />{/if}
   {#if token.conditions.length}
     <div class="names">{token.conditions.map((id) => effectName(id)).join(', ')}</div>
   {/if}
   {#if shownEffects(token).length || token.concentration}
     <div class="atks">
       {#each shownEffects(token) as effect (`${effect.condition}:${effect.source ?? ''}`)}
-        <span class="names">{effectName(effect.condition)} · {effect.condition.startsWith('image:') && effect.untilRound === 4294967295 ? 'до рассеяния' : remainingTime(effect.untilRound, table.combat?.round)} {effect.source ? table.tokens.find(t => t.id === effect.source)?.name ?? '' : ''}
+        <span class="names">{#if effect.spell === 'hide' && hiding(token)}Прячется{stealth === undefined ? '' : ` · ${stealth}`}{:else}{effectName(effect.condition)} · {effect.condition.startsWith('image:') && effect.untilRound === 4294967295 ? 'до рассеяния' : remainingTime(effect.untilRound, table.combat?.round)}{/if} {effect.source && effect.source !== token.id ? table.tokens.find(t => t.id === effect.source)?.name ?? '' : ''}
           {#if effect.condition === 'mage-hand' && table.canMove(token) && token.character}
             <button class="b ghost" onclick={() => table.guideHand(token)}>Управлять рукой</button>
           {/if}
@@ -184,18 +215,38 @@
     <h5 class="sec">Действие {#if offTurn}<span class="off" title="Сейчас не ход этого существа: в хронике будет пометка «вне хода»">вне хода</span>{/if}</h5>
     <div class="atks">
       {#each npcAttacks as a (a.name)}
-        <button class="atk" onclick={() => pick({ kind: 'monster', id: a.name })} title="Выбрать цель">
+        {@const u = usesOf(a.name)}
+        <div class="spell"><button class="atk" disabled={u?.left === 0} onclick={() => pick({ kind: 'monster', id: a.name })} title={u?.left === 0 ? 'Уже потрачено' : 'Выбрать цель'}>
           <span class="an">{a.name}</span>
           <span class="dim small">{sign(a.bonus)} · {a.damage}{a.kind ? ` ${a.kind}` : ''}</span>
-        </button>
+        </button>{#if u}{@render counter(u)}{/if}</div>
       {/each}
       {#each (monster?.attacks ?? []).filter((m) => !npcAttacks.some((n) => n.name === m.name)) as a (a.name)}
-        <button class="atk" onclick={() => attack(a)} title={a.auto && a.area ? 'Поставить область' : a.auto || (a.bonus !== null && a.damage) ? 'Выбрать цель' : 'Бросить попадание и урон'}>
+        {@const u = usesOf(a.name)}
+        <div class="spell"><button class="atk" disabled={u?.left === 0} onclick={() => attack(a)} title={u?.left === 0 ? 'Уже потрачено' : a.auto && a.area ? 'Поставить область' : a.auto || (a.bonus !== null && a.damage) ? 'Выбрать цель' : 'Бросить попадание и урон'}>
           <span class="an">{a.name}</span>
           <span class="dim small">{a.bonus !== null ? sign(a.bonus) : a.save ?? ''}{a.damage ? ` · ${a.damage}` : ''}</span>
-        </button>
+        </button>{#if u}{@render counter(u)}{/if}</div>
       {/each}
     </div>
+  {/if}
+  {#if legend}
+    <div class="lhead"><h5 class="sec">Легендарные действия</h5>
+      {#if isMaster}<button class="b sm sq" aria-label="Потратить" title="Потратить" disabled={!inCombat || !legend.left} onclick={() => battle({ kind: 'setUses', token: token.id, ability: 'legendary', left: legend.left - 1 })}>−</button>{/if}
+      <Pips left={legend.left} max={legend.max} label="Осталось действий" />
+      {#if isMaster}<button class="b sm sq" aria-label="Вернуть" title="Вернуть" disabled={!inCombat || legend.left >= legend.max} onclick={() => battle({ kind: 'setUses', token: token.id, ability: 'legendary', left: legend.left + 1 })}>+</button>{/if}
+    </div>
+    <div><LegendaryActs info={legend} /></div>
+    <span class="names">{legend.blocked ?? (legend.muted ? 'До его хода не спрашиваем.' : 'После чужого хода появится карточка с выбором.')}</span>
+    {#if isMaster && legend.lair !== undefined}
+      <label class="lair"><input type="checkbox" checked={legend.lair} onchange={(e) => battle({ kind: 'lair', token: token.id, on: e.currentTarget.checked })} /> в логове: 4 действия вместо 3</label>
+    {/if}
+  {/if}
+  {#if otherUses.length}
+    <h5 class="sec">Особые умения</h5>
+    {#each otherUses as u (u.key)}
+      <div class="spell"><span class="an trait" class:spent={!u.left} title={u.key}>{bareName(u.key)}</span>{@render counter(u)}</div>
+    {/each}
   {/if}
   {#if !token.character && (isMaster || table.canMove(token)) && inCombat}
     <div class="std">
@@ -204,12 +255,33 @@
       {#each STANDARD as s (s.id)}
         <button class="b sm" title={s.tip} onclick={() => battle({ kind: 'standard', token: token.id, what: s.id })}>{s.name}</button>
       {/each}
+      {#if dnd}
+        <button class="b sm" title="Атака, заклинание или движение реакцией, когда случится повод" onclick={() => (table.readyFor = token.id)}>Подготовка…</button>
+        <button class="b sm" title="Враг в 5 фт: следующая атака союзника по нему — с преимуществом" onclick={() => aim({ kind: 'help' })}>Помощь: отвлечь</button>
+      {/if}
     </div>
+    {#if dnd}
+      <div class="std">
+        <button class="b sm" title="Безоружный удар: спасбросок цели или она схвачена" onclick={() => pick({ kind: 'unarmed', id: 'grapple' })}>Захват</button>
+        <button class="b sm" title="Безоружный удар: спасбросок цели или 5 футов назад" onclick={() => pick({ kind: 'unarmed', id: 'push' })}>Оттолкнуть</button>
+        <button class="b sm" title="Безоружный удар: спасбросок цели или падение" onclick={() => pick({ kind: 'unarmed', id: 'prone' })}>Сбить с ног</button>
+        <span class="aid"><select class="f" bind:value={helpSkill} aria-label="Навык для помощи">{#each srd.meta.skills as s (s.id)}<option value={s.id}>{s.name}</option>{/each}</select>
+          <button class="b sm" title="Следующая проверка союзника этим навыком — с преимуществом" onclick={() => aim({ kind: 'help', skill: helpSkill })}>Помочь с проверкой</button></span>
+      </div>
+    {/if}
+    {#if grip}
+      <div class="feat"><button class="b sm" title="Действие" onclick={() => battle({ kind: 'escape', token: token.id })}>Высвободиться</button><small class="dim">{grip.text}</small></div>
+    {/if}
+    {#each held as t (t.id)}
+      <button class="b sm" title="Без затрат хода" onclick={() => battle({ kind: 'release', token: token.id, target: t.id })}>Отпустить: {t.name}</button>
+    {/each}
+    {#if plan}<span class="names">Готовит: {plan.label} — {plan.text}</span>{/if}
     {#if bonusFeatures.length}
       <h5 class="sec">Бонусное действие</h5>
       {#each bonusFeatures as f (f.name)}
+        {@const u = usesOf(f.name)}
         <div class="feat">
-          <span class="an" title={f.text}>{f.name}</span>
+          <span class="an" class:spent={u?.left === 0} title={f.text}>{f.name}</span>{#if u}{@render counter(u)}{/if}
           {#if /Отход/.test(f.text)}<button class="b sm" onclick={() => battle({ kind: 'disengage', token: token.id })}>Отход</button>{/if}
           {#if /Рывок/.test(f.text)}<button class="b sm" onclick={() => battle({ kind: 'dash', token: token.id })}>Рывок</button>{/if}
           {#if /Скрыт|Засад/.test(f.text)}<button class="b sm" onclick={() => battle({ kind: 'standard', token: token.id, what: 'hide' })}>Скрыться</button>{/if}
@@ -220,7 +292,8 @@
     {#if reactions.length}
       <h5 class="sec">Реакция</h5>
       {#each reactions as f (f.name)}
-        <div class="feat"><span class="an" title={f.text}>{f.name}</span><small class="dim">{f.text}</small></div>
+        {@const u = usesOf(f.name)}
+        <div class="feat"><span class="an" class:spent={u?.left === 0} title={f.text}>{f.name}</span>{#if u}{@render counter(u)}{/if}<small class="dim">{f.text}</small></div>
       {/each}
     {/if}
   {/if}
@@ -228,12 +301,14 @@
     <div class="orn"></div>
     <div class="atks">
       {#each npcSpells as id (id)}
-        <div class="spell"><button class="atk" onclick={() => (table.wikiTarget = id.includes('/') ? id : `spell/${id}`)} title="Открыть заклинание">
+        {@const u = spellUses(id)}
+        <div class="spell" class:spent={u?.left === 0}><button class="atk" onclick={() => (table.wikiTarget = id.includes('/') ? id : `spell/${id}`)} title="Открыть заклинание">
           <span class="an">{spellTitle(id)}</span>
           <span class="dim small">заклинание</span>
         </button>
+        {#if u}{@render counter(u)}{/if}
         {#if table.inCombat && !id.includes('/')}
-          <button class="b ghost" title="Объявить сотворение: герои рядом смогут ответить «Контрзаклинанием»" onclick={() => link.send({ type: 'battle', action: { kind: 'declare', source: token.id, spell: id } })}>Сотворить</button>
+          <button class="b ghost" disabled={u?.left === 0} title="Объявить сотворение: герои рядом смогут ответить «Контрзаклинанием»" onclick={() => link.send({ type: 'battle', action: { kind: 'declare', source: token.id, spell: id } })}>Сотворить</button>
         {/if}</div>
       {/each}
     </div>
@@ -257,9 +332,8 @@
   .maxrow { display: flex; align-items: center; gap: 8px; }
   .lab { margin: 4px 0 0; }
   .conds { display: flex; flex-wrap: wrap; gap: 4px; }
-  .cond { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--seam2); background: #0006; display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--dim); }
-  .cond svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .cond.on { border-color: var(--c); color: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 50%, transparent); }
+  .aid { display: flex; gap: 3px; }
+  .aid select { width: auto; font-size: 12px; }
   .names { font: 12.5px var(--sans); color: var(--muted); }
   .initrow { display: flex; align-items: center; gap: 8px; }
   .effects select { flex: 1; min-width: 0; }
@@ -269,6 +343,17 @@
   .an { font: 13px var(--sans); color: var(--brass-hi); border-bottom: 1px dotted var(--brass); }
   .spell { display: flex; align-items: center; gap: 8px; }
   .spell .atk { flex: 1; min-width: 0; }
+  .atk:disabled { opacity: .5; cursor: default; }
+  .trait { flex: 1; min-width: 0; border-bottom: 0; }
+  .an.spent, .spell.spent .atk { opacity: .5; }
+  .uses { display: inline-flex; align-items: center; gap: 4px; font: 12px var(--sans); color: var(--text); white-space: nowrap; }
+  .uses > span { min-width: 30px; text-align: center; }
+  .uses.spent > span { color: var(--dim); }
+  .uses .b { width: 22px; height: 22px; padding: 0; }
+  .lhead { display: flex; align-items: center; gap: 6px; }
+  .lhead .sec { flex: 1; }
+  .lhead .sq { width: 22px; height: 22px; padding: 0; }
+  .lair { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .atk:hover .an { color: #fff3c8; }
   .sec { margin: 6px 0 0; font: 600 11.5px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; display: flex; gap: 6px; align-items: center; }
   .off { font-size: 10.5px; color: #e7b36a; border: 1px solid #e7b36a66; border-radius: 3px; padding: 0 5px; text-transform: none; letter-spacing: 0; }

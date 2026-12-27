@@ -1,0 +1,127 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RustForge — макет: предметы, добыча и ремесло</title><style>
+:root {
+  --ink:#0b0a09; --brass:#c9aa71; --brass-hi:#e6cf9c; --text:#e8e2da; --muted:#9d958d; --dim:#6f6862;
+  --accent:#ff6400; --panel-solid:#232120; --panel-2:#2c2a28; --line:#4a4542; --line-hi:#7a6f68; --bad:#c9473b;
+  --serif:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif; --sans:'Signika','Segoe UI',system-ui,sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--ink); color: var(--text); font: 14px/1.4 var(--sans); }
+button { font: inherit; color: inherit; }
+.b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 4px; cursor: pointer; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font: 13px var(--sans); white-space: nowrap; }
+.b:hover:not(:disabled) { border-color: var(--line-hi); } .b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b:disabled { opacity: .45; cursor: default; } .b.primary { border-color: var(--accent); color: #fff; } .b.on { background: #ff640022; border-color: var(--accent); color: #fff; }
+.b.ghost { background: none; border-color: transparent; color: var(--muted); } .b.sm { height: 24px; padding: 0 7px; font-size: 12px; }
+.dim { color: var(--dim); } .muted { color: var(--muted); } .sp { flex: 1; } .small { font-size: 12px; }
+.g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 1200px; margin: auto; }
+@media (max-width: 860px) { .g { grid-template-columns: 1fr; } }
+section { border: 1px solid var(--line); border-radius: 6px; background: #12100f; padding: 12px 14px; }
+h2 { font: 600 18px var(--serif); margin: 0 0 4px; color: var(--brass-hi); } section > p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.w { background: var(--panel-solid); border: 1px solid var(--line-hi); border-radius: 6px; overflow: hidden; }
+.w > header { background: #000a; border-bottom: 1px solid var(--line); padding: 6px 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; } .w > div { padding: 10px; }
+.pips { display: inline-flex; gap: 4px; } .pips i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--accent); background: var(--accent); } .pips i.off { background: none; opacity: .5; }
+.act { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); } .act:last-of-type { border: 0; }
+.act > div { flex: 1; min-width: 0; } .act small { display: block; color: var(--muted); font-size: 12px; } .act.off > div { opacity: .5; }
+.cb { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 4px; } .cb.active { border-color: var(--accent); background: #ff640014; }
+.cb .t { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--brass); background: #45598a; display: grid; place-items: center; font: 600 15px var(--serif); } .cb .e { background: #7a2a1f; }
+.cb .n { flex: 1; } .cb small { display: block; color: var(--dim); font-size: 11.5px; } .init { width: 38px; text-align: center; font-weight: 700; background: #0006; border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.say { margin-top: 6px; padding: 7px 10px; border-left: 2px solid var(--brass); background: #0005; font-size: 13px; } .say.m { border-color: var(--dim); color: var(--muted); }
+.ask { margin-top: 12px; padding: 8px 10px; border: 1px dashed var(--accent); border-radius: 4px; font-size: 13px; } .ask b { color: #ffb27a; }
+.sec { margin: 0; font: 600 11.5px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; }
+[hidden] { display: none !important; }
+.f { height: 30px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--line); background: #0006; color: var(--text); font: 13px var(--sans); min-width: 0; } .f.n { width: 62px; text-align: center; } textarea.f { height: auto; padding: 6px 8px; width: 100%; }
+.b:disabled { cursor: not-allowed; } .tag { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); } .tag.ok { color: #8fc27a; border-color: #4f7a3f; } .tag.no { color: #e58a7e; border-color: var(--bad); } .tag.ac { color: #ffb27a; border-color: var(--accent); }
+.it { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); } .it:last-child { border: 0; } .it > .m { flex: 1; min-width: 0; } .it small { display: block; color: var(--muted); font-size: 12px; } .it .p { width: 28px; height: 28px; border-radius: 4px; background: #3a2f22; border: 1px solid var(--brass); display: grid; place-items: center; font: 600 13px var(--serif); flex: none; }
+.w + .w { margin-top: 12px; } .fld { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; } .fld > span:first-child { width: 110px; color: var(--muted); font-size: 13px; } .fld .f { flex: 1; } .fld .f.n { flex: none; }
+.map { position: relative; height: 210px; border: 1px solid var(--line-hi); border-radius: 6px; overflow: hidden; background: repeating-linear-gradient(0deg,#0004 0 1px,transparent 1px 35px),repeating-linear-gradient(90deg,#0004 0 1px,transparent 1px 35px),#3b352c; }
+.map .tk { position: absolute; width: 31px; height: 31px; border-radius: 50%; border: 2px solid var(--brass); background: #45598a; display: grid; place-items: center; font: 600 14px var(--serif); } .map .zn { position: absolute; border: 2px dashed var(--accent); background: #ff640022; font-size: 12px; padding: 3px 6px; color: #ffcfae; }
+.seg { display: inline-flex; } .seg .b { border-radius: 0; margin-left: -1px; } .seg .b:first-child { border-radius: 4px 0 0 4px; } .seg .b:last-child { border-radius: 0 4px 4px 0; }
+label.c { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; } .done { text-decoration: line-through; color: var(--dim); }
+.intro { max-width: 1200px; margin: 0 auto 14px; color: var(--muted); } .intro b { color: var(--text); }
+table.t { width: 100%; border-collapse: collapse; font-size: 13px; } table.t td, table.t th { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; } table.t th { color: var(--brass); font-weight: 600; font-size: 12px; }
+</style></head><body><p class="intro">Разделы 4 и 6 плана. Кнопки работают: пощёлкайте. В каждом блоке внизу — <b>что нужно решить</b>; если предложенное подходит, достаточно ответить «да».</p><div class="g">
+<section><h2>1. Свойства своего предмета</h2><p>Правка предмета (только мастер), новый раздел «Пока надет». Всё списками, без формул.</p>
+  <div class="w"><header>Плащ серого дозора<span class="sp"></span><span class="tag">плащ</span></header><div>
+    <div class="row"><p class="sec">Пока надет</p><span class="sp"></span><label class="c"><input type="checkbox" checked> нужна настройка</label></div>
+    <div id="props"></div>
+    <div class="row" style="margin-top:8px"><select class="f" id="kind" style="flex:1" aria-label="Свойство"></select><select class="f" id="val" aria-label="Величина"></select><button class="b primary" id="addp">Добавить</button></div>
+  </div></div>
+  <ul><li>Свойства те же, что у предметов SRD: КЗ, спасброски, атака и урон, характеристика, скорость, полёт, зрение, сопротивление, иммунитет к состоянию, преимущество на навык.</li><li>Герой видит в карточке предмета готовую строку, а в листе — откуда взялась прибавка.</li></ul>
+</section>
+<section><h2>2. Стрелы и болты на выбор</h2><p>В действии атаки: чем стрелять. Последний выбор запоминается.</p>
+  <div class="w"><header>Длинный лук · атака</header><div>
+    <div id="ammo"></div>
+    <div class="say" id="shot">Выберите стрелу и выстрелите.</div>
+    <div class="row" style="margin-top:8px"><button class="b primary" id="fire" style="flex:1">Выстрелить в Огра</button></div>
+  </div></div>
+  <div class="w"><header>После боя</header><div class="row"><span class="m" id="pick" style="flex:1">Выпущено обычных стрел: 0</span><button class="b" id="gather" disabled>Собрать стрелы</button></div></div>
+  <ul><li>По SRD после боя за минуту возвращается половина потраченных боеприпасов (округление вниз), остальные потеряны.</li><li>Серебряных, огненных, ледяных, ядовитых и сигнальных стрел в SRD нет: это предметы мира, мастер задаёт урон и вид теми же списками.</li></ul>
+  <div class="ask"><b>Решить:</b> особая стрела с добавочным уроном разрушается при попадании, а промах можно подобрать вместе с обычными. В SRD магический боеприпас теряет магию при попадании. Предлагаю так же.</div>
+</section>
+<section><h2>3. Добыча после боя</h2><p>То же окно, что сейчас делит опыт: ниже появляется «Добыча».</p>
+  <div class="w"><header>Бой окончен · награда</header><div>
+    <div class="row"><b>Опыт: 900</b><span class="muted">по 225 каждому из 4</span></div>
+    <p class="sec" style="margin-top:12px">Добыча</p><div id="loot"></div>
+    <div class="row" style="margin-top:8px"><input class="f" id="q" list="wiki" placeholder="Найти предмет в вики…" style="flex:1"><datalist id="wiki"><option>Зелье лечения<option>Кольцо защиты<option>Верёвка<option>Секира</datalist><input class="f n" id="qn" value="1" aria-label="Количество"><button class="b" id="addl">Добавить</button></div>
+    <div class="fld"><span>Монеты</span><input class="f n" value="45" aria-label="Золотые"> зм <input class="f n" value="20" aria-label="Серебряные"> см</div>
+    <div class="row" style="margin-top:10px"><button class="b primary" style="flex:1">Раздать</button><button class="b">Только опыт</button></div>
+  </div></div>
+  <ul><li>Снаряжение поверженных существ предлагается сразу, лишнее снимается крестиком.</li><li>Игроки видят добычу только после «Раздать».</li></ul>
+</section>
+<section><h2>4. Общая сумка группы</h2><p>Вкладка «Общая сумка» в окне «Группа», видна всем игрокам.</p>
+  <div class="w"><header>Группа<span class="sp"></span><span class="seg"><button class="b sm">Герои</button><button class="b sm on">Общая сумка</button></span></header><div>
+    <div class="row"><b id="purse">87 зм 4 см</b><span class="sp"></span><button class="b" id="split">Разделить поровну</button></div>
+    <div class="say m" id="sp" hidden></div><div id="bag" style="margin-top:6px"></div>
+  </div></div>
+  <ul><li>Положить своё — «Передать → Общая сумка» в инвентаре. Каждое действие записывается в летопись.</li><li>Неделимый остаток монет остаётся в сумке.</li></ul>
+  <div class="ask"><b>Решить:</b> брать из общей сумки может любой игрок без подтверждения мастера. Предлагаю так: все видят в летописи, кто что взял.</div>
+</section>
+<section><h2>5. «Ремесло» в инвентаре героя</h2><p>Сейчас книга открывается только с боковой панели. Здесь сразу видно, что можно сделать.</p>
+  <div class="w"><header>Мирен · инвентарь<span class="sp"></span><span class="seg"><button class="b sm">Вещи</button><button class="b sm on">Ремесло</button></span></header><div>
+    <label class="c muted"><input type="checkbox" id="can"> только то, что могу сделать</label><div id="craft"></div>
+  </div></div>
+  <ul><li>Сырьё, срок и инструменты — по SRD: половина цены предмета и день работы за каждые 10 зм. Это уже считается.</li><li>После «Создать» приложение спрашивает подтверждение, если работа займёт день и больше: календарь сдвинется у всей группы.</li></ul>
+  <div class="ask"><b>Решить:</b> может ли игрок сам начать работу на целые дни. Сейчас её запускает только мастер, как отдых. Предлагаю запрос мастеру: одна кнопка в его уведомлениях.</div>
+</section>
+<section><h2>6. Вскрытие замков</h2><p>Щелчок по запертому сундуку или двери рядом с героем.</p>
+  <div class="w"><header>Окованный сундук<span class="sp"></span><span class="tag no">заперт</span></header><div>
+    <p style="margin:0 0 8px">Замок цел. У Лиры есть воровские инструменты.</p>
+    <div class="row"><button class="b primary" id="lock">Вскрыть · Ловкость рук</button><button class="b">Выбить</button><span class="sp"></span><button class="b ghost">Отойти</button></div>
+    <div class="say" id="lk" hidden></div>
+  </div></div>
+  <div class="w"><header>Свойства замка <span class="tag">видит мастер</span></header><div>
+    <div class="fld"><span>Сложность</span><span class="seg"><button class="b sm">Простой 10</button><button class="b sm on">Обычный 15</button><button class="b sm">Сложный 20</button></span></div>
+    <div class="fld"><span>Ловушка</span><select class="f" aria-label="Ловушка"><option>нет</option><option>Ядовитая игла</option></select></div>
+  </div></div>
+  <ul><li>СЛ 15 — обычный замок из SRD, 10 и 20 — «легко» и «трудно» из общей таблицы сложностей. Игроки числа не видят.</li><li>«Поломка отмычки» и «ловушка при сильном провале» — домашние правила, по умолчанию выключены.</li></ul>
+</section>
+</div><script>
+const $ = (id) => document.getElementById(id)
+const rub = (r) => r.onclick = (e) => { const b = e.target.closest(".b"); if (b) [...r.children].forEach((x) => x.classList.toggle("on", x === b)) }
+document.querySelectorAll(".seg").forEach(rub)
+const K = { 'Класс защиты': ['+1', '+2', '+3'], 'Спасброски': ['+1', '+2', '+3'], 'Скорость': ['+5 футов', '+10 футов'], 'Сопротивление урону': ['огонь', 'холод', 'яд', 'некротический'], 'Преимущество на навык': ['Скрытность', 'Восприятие'], 'Тёмное зрение': ['60 футов', '120 футов'] }
+let P = [['Сопротивление урону', 'холод'], ['Преимущество на навык', 'Скрытность']]
+$('kind').innerHTML = Object.keys(K).map((k) => `<option>${k}</option>`).join('')
+const vals = () => { $('val').innerHTML = K[$('kind').value].map((v) => `<option>${v}</option>`).join('') }
+const props = () => { $('props').innerHTML = P.map(([k, v], i) => `<div class="it"><div class="m">${k}: <b>${v}</b></div><button class="b sm ghost" data-i="${i}" aria-label="Убрать">×</button></div>`).join('') || '<p class="muted">Свойств нет.</p>' }
+$('kind').onchange = vals; $('addp').onclick = () => { P.push([$('kind').value, $('val').value]); props() }
+$('props').onclick = (e) => { const b = e.target.closest('button'); if (b) { P.splice(b.dataset.i, 1); props() } }; vals(); props()
+const A = [{ n: 'Обычная стрела', q: 18, t: '1d8 + 4 колющего' }, { n: 'Серебряная стрела', q: 5, t: '1d8 + 4 колющего, серебро' }, { n: 'Огненная стрела', q: 3, t: '1d8 + 4 колющего и 1d6 огня' }, { n: 'Сигнальная стрела', q: 1, t: 'свистит, слышно за 600 футов, без урона' }]
+let am = 0, spent = 0
+const ammo = () => { $('ammo').innerHTML = A.map((a, i) => `<label class="it"><input type="radio" name="am" value="${i}"${i === am ? ' checked' : ''}${a.q ? '' : ' disabled'}><div class="m">${a.n}<small>${a.t}</small></div><span class="tag">×${a.q}</span></label>`).join(''); $('fire').disabled = !A[am].q; $('pick').textContent = `Выпущено обычных стрел: ${spent}`; $('gather').disabled = spent < 2 }
+$('ammo').onchange = (e) => { am = +e.target.value; ammo() }
+$('fire').onclick = () => { A[am].q--; if (!am) spent++; $('shot').innerHTML = `Лира · ${A[am].n} → Огр: ${A[am].t}`; ammo() }
+$('gather').onclick = () => { const n = Math.floor(spent / 2); A[0].q += n; $('shot').textContent = `Группа собрала стрел: ${n} из ${spent}.`; spent = 0; ammo() }; ammo()
+const H = ['Общая сумка', 'Лира', 'Грумм', 'Мирен', 'Селена']; let L = [['Секира', 1, 0], ['Метательное копьё', 3, 0]]
+const loot = () => { $('loot').innerHTML = L.map(([n, q, h], i) => `<div class="it"><span class="p">${n[0]}</span><div class="m">${n}${q > 1 ? ` ×${q}` : ''}</div><select class="f" aria-label="Кому">${H.map((x, j) => `<option${j === h ? ' selected' : ''}>${x}</option>`).join('')}</select><button class="b sm ghost" data-i="${i}" aria-label="Убрать">×</button></div>`).join('') }
+$('addl').onclick = () => { if ($('q').value.trim()) { L.push([$('q').value.trim(), Math.max(1, +$('qn').value || 1), 0]); $('q').value = ''; loot() } }
+$('loot').onclick = (e) => { const b = e.target.closest('button'); if (b) { L.splice(b.dataset.i, 1); loot() } }; loot()
+let cp = 8740; const coin = (c) => `${Math.floor(c / 100)} зм${c % 100 ? ` ${Math.floor(c % 100 / 10)} см` : ''}`
+$('split').onclick = () => { const each = Math.floor(cp / 40) * 10; $('sp').hidden = false; $('sp').textContent = `Каждому из 4: ${coin(each)}. В сумке осталось ${coin(cp - each * 4)}.`; cp -= each * 4; $('purse').textContent = coin(cp); $('split').disabled = true }
+$('bag').innerHTML = [['Зелье лечения', 2], ['Верёвка', 1], ['Письмо барона', 1]].map(([n, q]) => `<div class="it"><span class="p">${n[0]}</span><div class="m">${n} ×${q}</div><button class="b sm">Взять</button></div>`).join('')
+const C = [['Зелье лечения', 'набор травника · 25 зм · 1 дн.', ''], ['Стрелы ×20', 'инструменты резчика по дереву · 5 см · 1 дн.', ''], ['Латы', 'инструменты кузнеца · 750 зм · 150 дн.', 'нет инструментов кузнеца']]
+const craft = () => { $('craft').innerHTML = C.filter((c) => !$('can').checked || !c[2]).map(([n, t, no]) => `<div class="it"><span class="p">${n[0]}</span><div class="m">${n}<small>${t}</small></div>${no ? `<span class="tag no">${no}</span>` : '<span class="tag ok">всё есть</span>'}<button class="b sm${no ? '' : ' primary'}"${no ? ' disabled' : ''}>Создать</button></div>`).join('') }
+$('can').onchange = craft; craft()
+$('lock').onclick = () => { const r = 1 + Math.floor(Math.random() * 20) + 11; $('lk').hidden = false; $('lk').textContent = r >= 15 ? `Лира · воровские инструменты: ${r}. Замок открыт.` : `Лира · воровские инструменты: ${r}. Замок не поддался.` }
+</script></body></html>

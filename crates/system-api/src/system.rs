@@ -24,6 +24,12 @@ pub struct HeroCard {
     pub summary: HeroSummary,
     /// Тёмное зрение, футы.
     pub darkvision: u16,
+    /// Видит сквозь магическую тьму, футы.
+    #[serde(default)]
+    pub pierces_darkness: u16,
+    /// Труднопроходимая местность не стоит ему лишнего.
+    #[serde(default)]
+    pub sure_footed: bool,
     /// Ресурсы для полос токена (у D&D — хиты).
     #[serde(default)]
     pub resources: std::collections::BTreeMap<String, TokenHp>,
@@ -51,8 +57,9 @@ pub trait Host: Sync {
     /// Собрать токен по черновику с проверками ядра.
     fn make_token(&self, world: &World, id: String, draft: TokenDraft, grid: &Grid) -> R<Token>;
     /// Начать бой на сцене, если он ещё не идёт. Зовётся системой после
-    /// атаки героя по НПЦ; мир уже не должен быть под замком.
-    fn ensure_combat(&self, _scene_id: &str) -> R {
+    /// атаки героя по НПЦ; мир уже не должен быть под замком. `first` — решение,
+    /// которого начатый бой сразу ждёт.
+    fn ensure_combat(&self, _scene_id: &str, _first: Option<crate::CombatWait>) -> R {
         Ok(())
     }
 }
@@ -83,6 +90,13 @@ pub trait GameSystem: Send + Sync {
 
     /// Начался новый раунд на сцене: истекают эффекты.
     fn new_round(&self, host: &dyn Host, world: &mut World, scene: &str, round: u32) -> R;
+
+    /// Ход `ended` закончен, но ещё не передан. Если кто-то вмешивается между
+    /// ходами, система ставит `CombatState::passing`, сама обрабатывает конец
+    /// хода и спрашивает карточкой; `turn_changed` тогда придёт без `ended`.
+    fn turn_ending(&self, _host: &dyn Host, _world: &mut World, _ended: &str) -> R {
+        Ok(())
+    }
 
     /// Сменился ход в бою: `ended` закончил, `started` начинает (id токенов).
     fn turn_changed(
@@ -130,6 +144,65 @@ pub trait GameSystem: Send + Sync {
         _scene: &str,
         _token: &str,
         _path: &[[i32; 2]],
+    ) -> R {
+        Ok(())
+    }
+
+    /// Проверить награду задания: исправленные данные (пустая — `null`) и
+    /// награда словами («200 зм, 450 опыта»).
+    fn quest_reward(
+        &self,
+        _reward: &serde_json::Value,
+    ) -> Result<(serde_json::Value, String), String> {
+        Ok((serde_json::Value::Null, String::new()))
+    }
+
+    /// Задание `title` выполнено: выдать награду героям `heroes`.
+    fn quest_done(
+        &self,
+        _host: &dyn Host,
+        _world: &mut World,
+        _title: &str,
+        _reward: &serde_json::Value,
+        _heroes: &[String],
+    ) -> R {
+        Ok(())
+    }
+
+    /// Проверить действие зоны, которое исполняет система (у 5e — проверка или
+    /// урон): исправленные данные и описание для мастера.
+    fn zone_rule(&self, _rule: &serde_json::Value) -> Result<(serde_json::Value, String), String> {
+        Err("Система этого мира не знает такого действия.".into())
+    }
+
+    /// Зона `title` сработала на токен: исполнить её действие.
+    fn zone_fires(
+        &self,
+        _host: &dyn Host,
+        _world: &mut World,
+        _scene: &str,
+        _token: &str,
+        _title: &str,
+        _rule: &serde_json::Value,
+    ) -> R {
+        Ok(())
+    }
+
+    /// Участник боя уходит со сцены через переход. `true` — система спросила
+    /// тех, кто может ответить (бой ждёт, `CombatState::walk` назначен): ядро
+    /// продолжит переход, когда все решат.
+    fn leaving(&self, _host: &dyn Host, _world: &mut World, _token: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    /// Токен вышел из перехода; `from` — где стоял, `far` — на другой сцене.
+    fn arrived(
+        &self,
+        _host: &dyn Host,
+        _world: &mut World,
+        _token: &str,
+        _from: [i32; 2],
+        _far: bool,
     ) -> R {
         Ok(())
     }

@@ -21,6 +21,8 @@ export function costCopper(cost: string): number {
 }
 
 export function spendTime(minutes: number): string {
+  // Работают 8 часов в сутки.
+  if (minutes >= 480 && minutes % 480 === 0) return `${minutes / 480} дн.`
   const hours = Math.floor(minutes / 60)
   const remainder = minutes % 60
   return [hours && `${hours} ч`, remainder && `${remainder} мин`].filter(Boolean).join(' ')

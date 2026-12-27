@@ -1,0 +1,84 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RustForge — макет: переходы и зоны на карте</title><style>
+:root {
+  --ink:#0b0a09; --brass:#c9aa71; --brass-hi:#e6cf9c; --text:#e8e2da; --muted:#9d958d; --dim:#6f6862;
+  --accent:#ff6400; --panel-solid:#232120; --panel-2:#2c2a28; --line:#4a4542; --line-hi:#7a6f68; --bad:#c9473b;
+  --serif:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif; --sans:'Signika','Segoe UI',system-ui,sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--ink); color: var(--text); font: 14px/1.4 var(--sans); }
+button { font: inherit; color: inherit; }
+.b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 4px; cursor: pointer; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font: 13px var(--sans); white-space: nowrap; }
+.b:hover:not(:disabled) { border-color: var(--line-hi); } .b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b:disabled { opacity: .45; cursor: default; } .b.primary { border-color: var(--accent); color: #fff; } .b.on { background: #ff640022; border-color: var(--accent); color: #fff; }
+.b.ghost { background: none; border-color: transparent; color: var(--muted); } .b.sm { height: 24px; padding: 0 7px; font-size: 12px; }
+.dim { color: var(--dim); } .muted { color: var(--muted); } .sp { flex: 1; } .small { font-size: 12px; }
+.g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 1200px; margin: auto; }
+@media (max-width: 860px) { .g { grid-template-columns: 1fr; } }
+section { border: 1px solid var(--line); border-radius: 6px; background: #12100f; padding: 12px 14px; }
+h2 { font: 600 18px var(--serif); margin: 0 0 4px; color: var(--brass-hi); } section > p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.w { background: var(--panel-solid); border: 1px solid var(--line-hi); border-radius: 6px; overflow: hidden; }
+.w > header { background: #000a; border-bottom: 1px solid var(--line); padding: 6px 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; } .w > div { padding: 10px; }
+.pips { display: inline-flex; gap: 4px; } .pips i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--accent); background: var(--accent); } .pips i.off { background: none; opacity: .5; }
+.act { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); } .act:last-of-type { border: 0; }
+.act > div { flex: 1; min-width: 0; } .act small { display: block; color: var(--muted); font-size: 12px; } .act.off > div { opacity: .5; }
+.cb { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 4px; } .cb.active { border-color: var(--accent); background: #ff640014; }
+.cb .t { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--brass); background: #45598a; display: grid; place-items: center; font: 600 15px var(--serif); } .cb .e { background: #7a2a1f; }
+.cb .n { flex: 1; } .cb small { display: block; color: var(--dim); font-size: 11.5px; } .init { width: 38px; text-align: center; font-weight: 700; background: #0006; border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.say { margin-top: 6px; padding: 7px 10px; border-left: 2px solid var(--brass); background: #0005; font-size: 13px; } .say.m { border-color: var(--dim); color: var(--muted); }
+.ask { margin-top: 12px; padding: 8px 10px; border: 1px dashed var(--accent); border-radius: 4px; font-size: 13px; } .ask b { color: #ffb27a; }
+.sec { margin: 0; font: 600 11.5px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; }
+[hidden] { display: none !important; }
+.f { height: 30px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--line); background: #0006; color: var(--text); font: 13px var(--sans); min-width: 0; } .f.n { width: 62px; text-align: center; } textarea.f { height: auto; padding: 6px 8px; width: 100%; }
+.b:disabled { cursor: not-allowed; } .tag { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); } .tag.ok { color: #8fc27a; border-color: #4f7a3f; } .tag.no { color: #e58a7e; border-color: var(--bad); } .tag.ac { color: #ffb27a; border-color: var(--accent); }
+.it { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); } .it:last-child { border: 0; } .it > .m { flex: 1; min-width: 0; } .it small { display: block; color: var(--muted); font-size: 12px; } .it .p { width: 28px; height: 28px; border-radius: 4px; background: #3a2f22; border: 1px solid var(--brass); display: grid; place-items: center; font: 600 13px var(--serif); flex: none; }
+.w + .w { margin-top: 12px; } .fld { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; } .fld > span:first-child { width: 110px; color: var(--muted); font-size: 13px; } .fld .f { flex: 1; } .fld .f.n { flex: none; }
+.map { position: relative; height: 210px; border: 1px solid var(--line-hi); border-radius: 6px; overflow: hidden; background: repeating-linear-gradient(0deg,#0004 0 1px,transparent 1px 35px),repeating-linear-gradient(90deg,#0004 0 1px,transparent 1px 35px),#3b352c; }
+.map .tk { position: absolute; width: 31px; height: 31px; border-radius: 50%; border: 2px solid var(--brass); background: #45598a; display: grid; place-items: center; font: 600 14px var(--serif); } .map .zn { position: absolute; border: 2px dashed var(--accent); background: #ff640022; font-size: 12px; padding: 3px 6px; color: #ffcfae; }
+.seg { display: inline-flex; } .seg .b { border-radius: 0; margin-left: -1px; } .seg .b:first-child { border-radius: 4px 0 0 4px; } .seg .b:last-child { border-radius: 0 4px 4px 0; }
+label.c { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; } .done { text-decoration: line-through; color: var(--dim); }
+.intro { max-width: 1200px; margin: 0 auto 14px; color: var(--muted); } .intro b { color: var(--text); }
+table.t { width: 100%; border-collapse: collapse; font-size: 13px; } table.t td, table.t th { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; } table.t th { color: var(--brass); font-weight: 600; font-size: 12px; }
+</style></head><body><p class="intro">Раздел 8 плана: один инструмент «Зоны» на панели карты. Переход — это зона, которая ведёт в другое место.</p><div class="g">
+<section><h2>1. Переход глазами игрока</h2><p>Токен встал на лестницу — появляется карточка. Подвиньте Лиру.</p>
+  <div class="map" id="m1"><div class="zn" style="left:245px;top:70px;width:70px;height:70px">лестница</div><div class="tk" id="t1" style="left:72px;top:107px">Л</div></div>
+  <div class="row" style="margin-top:8px"><button class="b" id="step">Шаг к лестнице</button><button class="b ghost" id="back">Вернуться</button></div>
+  <div class="w" id="go" style="margin-top:12px" hidden><header>Лестница вниз</header><div class="row"><span style="flex:1">Ведёт: Подземелье, нижний зал</span><button class="b primary" id="down">Спуститься</button><button class="b ghost" id="stay">Остаться</button></div></div>
+  <div class="say" id="mv" hidden></div>
+</section>
+<section><h2>2. Свойства перехода</h2><p>Окно справа, как у стен и света. Видит только мастер.</p>
+  <div class="w"><header>Зона: Лестница вниз</header><div>
+    <div class="fld"><span>Куда</span><select class="f" aria-label="Сцена"><option>Подземелье</option><option>Эта же сцена</option></select><button class="b">Показать точку</button></div>
+    <div class="fld"><span>Кто идёт</span><span class="seg"><button class="b sm on">Один герой</button><button class="b sm">Вся группа</button><button class="b sm">Спросить мастера</button></span></div>
+    <div class="fld"><span>Обратно</span><label class="c"><input type="checkbox" checked> сделать парный переход</label></div>
+    <div class="fld"><span>Видимость</span><label class="c"><input type="checkbox"> скрыт от игроков</label></div>
+  </div></div>
+  <ul><li>В бою переход стоит обычного движения. Токен уходит из этой сцены, но остаётся в порядке хода.</li><li>Группа, разделённая по сценам, видит каждый свою; мастер переключается сам, как сейчас.</li></ul>
+  <div class="ask"><b>Решить:</b> игрок спускается сам или ждёт мастера. Предлагаю «сам» по умолчанию, для важных мест — «Спросить мастера».</div>
+</section>
+<section><h2>3. Зона-триггер</h2><p>Когда → что происходит. Действия идут по порядку, их можно добавить несколько.</p>
+  <div class="w"><header>Зона: Шепчущий коридор<span class="sp"></span><span class="tag">скрыта</span></header><div>
+    <div class="fld"><span>Когда</span><span class="seg"><button class="b sm on">Вошёл</button><button class="b sm">Вышел</button><button class="b sm">Начал ход</button></span></div>
+    <div class="fld"><span>Кто</span><select class="f" aria-label="Кто"><option>герои игроков</option><option>любой токен</option><option>враги</option></select></div>
+    <div class="fld"><span>Сколько раз</span><span class="seg"><button class="b sm on">Один раз</button><button class="b sm">Каждый раз</button></span></div>
+    <p class="sec" style="margin-top:12px">Что происходит</p><div id="acts"></div>
+    <div class="row" style="margin-top:8px"><select class="f" id="ak" style="flex:1" aria-label="Действие"><option>Текст</option><option>Звук</option><option>Свет</option><option>Дверь</option><option>Проверка</option><option>Урон</option></select><button class="b" id="adda">Добавить</button><button class="b primary" id="try">Проверить</button></div>
+    <div id="res"></div>
+  </div></div>
+</section>
+<section><h2>4. Что это заменит и как считается</h2>
+  <ul style="margin-top:0"><li>Нажимная плита и нынешние ловушки останутся, но станут той же зоной: старые сцены откроются без изменений.</li><li>Скрытые зоны игрокам не отправляются совсем: в браузере их нельзя найти.</li><li>Проверку просит то же окно, что сейчас открывает мастер. Урон и спасброски считает система правил.</li><li>Пока мастер двигает токен с Alt, зоны молчат.</li><li>Мастер видит в летописи, какая зона сработала, и может выключить её одной кнопкой.</li></ul>
+  <div class="ask"><b>Решить:</b> остановить токен на краю зоны, если в ней есть проверка или урон. Предлагаю останавливать, как сейчас на ловушке.</div>
+</section>
+</div><script>
+const $ = (id) => document.getElementById(id)
+const rub = (r) => r.onclick = (e) => { const b = e.target.closest(".b"); if (b) [...r.children].forEach((x) => x.classList.toggle("on", x === b)) }
+document.querySelectorAll(".seg").forEach(rub)
+let x = 72; const place = () => { $('t1').style.left = `${x}px`; $('go').hidden = x < 245; $('step').disabled = x >= 245 }
+$('step').onclick = () => { x = Math.min(264, x + 64); $('mv').hidden = true; place() }; $('back').onclick = $('stay').onclick = () => { x = 72; $('t1').hidden = false; place() }
+$('down').onclick = () => { $('t1').hidden = true; $('go').hidden = true; $('mv').hidden = false; $('mv').textContent = 'Лира спускается: Подземелье, нижний зал. Экран игрока переключился на новую сцену.' }
+const D = { 'Текст': '«По стенам бежит шёпот…» — вошедшему', 'Звук': 'шёпот.ogg, один раз', 'Свет': 'погасить факелы (3)', 'Дверь': 'закрыть «Дальняя дверь»', 'Проверка': 'Мудрость, СЛ 13; при провале — «Испуганный»', 'Урон': '2к6 психического' }; let Z = ['Текст', 'Звук', 'Проверка']
+const zs = () => { $('acts').innerHTML = Z.map((z, i) => `<div class="it"><span class="tag ac">${z}</span><div class="m">${D[z]}</div><button class="b sm ghost" data-i="${i}" aria-label="Убрать">×</button></div>`).join('') }
+$('adda').onclick = () => { Z.push($('ak').value); zs() }; $('acts').onclick = (e) => { const b = e.target.closest('button'); if (b) { Z.splice(b.dataset.i, 1); zs() } }; $('try').onclick = () => { $('res').innerHTML = Z.map((z) => `<div class="say">${z}: ${D[z]}</div>`).join('') }; zs()
+</script></body></html>

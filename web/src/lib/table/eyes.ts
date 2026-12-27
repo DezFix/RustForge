@@ -8,7 +8,7 @@ import type { SceneContent } from '../protocol/SceneContent'
 import type { Token } from '../protocol/Token'
 import type { TableState } from './state.svelte'
 
-const SCENE = new Set<string | symbol>(['scene', 'tokens', 'objects', 'walls', 'lights', 'vision', 'mechanisms', 'traps', 'drawings'])
+const SCENE = new Set<string | symbol>(['scene', 'tokens', 'objects', 'walls', 'lights', 'vision', 'mechanisms', 'zones', 'traps', 'drawings'])
 const NO_NOTES: Note[] = []
 
 /** `hero` — id героя, чьими глазами смотрим сейчас; `null` — обычный обзор. */

@@ -2,6 +2,7 @@
 <script lang="ts">
   import { daylight } from './daylight'
   import Icon from '../ui/Icon.svelte'
+  import type { Grid } from '../protocol/Grid'
   import type { GridKind } from '../protocol/GridKind'
   import type { TableLink, TableState } from './state.svelte'
   import type { MasterActions } from './actions'
@@ -17,6 +18,7 @@
     calibrating,
     onCalibrate,
     wallBlocks = $bindable(),
+    preview = $bindable(null),
   }: {
     table: TableState
     link: TableLink
@@ -27,6 +29,8 @@
     onCalibrate: () => void
     /** Что задерживают новые стены. */
     wallBlocks: WallBlocks
+    /** Сетка до «Применить»: карта рисует её сразу. */
+    preview?: Grid | null
   } = $props()
 
   const scene = $derived(table.scene!)
@@ -61,15 +65,31 @@
       oy !== scene.grid.offsetY || (!scene.map && (cols !== scene.grid.cols || rows !== scene.grid.rows)),
   )
 
+  /** Частые размеры клетки у готовых карт, пиксели. */
+  const PRESETS = [50, 70, 100, 140, 200]
+
+  const draft = $derived.by(() => {
+    const grid: Grid = { kind, size: Number(size) || 0, feet, offsetX: ox || 0, offsetY: oy || 0, cols, rows }
+    return scene.map ? fitCells(grid, scene.map.width, scene.map.height) : grid
+  })
+  const drawable = $derived(draft.size >= 10 && draft.size <= 500 && draft.cols >= 1 && draft.rows >= 1 && draft.cols <= 300 && draft.rows <= 300)
+  $effect(() => {
+    preview = dirty && drawable ? draft : null
+  })
+  $effect(() => () => { preview = null })
+
+  function reset() {
+    const g = scene.grid
+    ;[kind, size, feet, ox, oy, cols, rows] = [g.kind, g.size, g.feet, g.offsetX, g.offsetY, g.cols, g.rows]
+  }
+
   function rename() {
     if (name.trim() && name !== scene.name) link.send({ type: 'renameScene', sceneId: scene.id, name })
   }
 
   function apply(e: SubmitEvent) {
     e.preventDefault()
-    let grid = { kind, size, feet, offsetX: ox, offsetY: oy, cols, rows }
-    if (scene.map) grid = fitCells(grid, scene.map.width, scene.map.height)
-    actions.setGrid(grid)
+    actions.setGrid(draft)
   }
 </script>
 
@@ -95,6 +115,10 @@
   {#if scene.mapKind !== 'world'}
   <form onsubmit={apply}>
     <div class="ph left">Сетка</div>
+    <span class="lab">Готовые размеры клетки, px</span>
+    <div class="presets">
+      {#each PRESETS as px (px)}<button type="button" class="b sm" class:on={size === px} onclick={() => (size = px)}>{px}</button>{/each}
+    </div>
     <div class="two">
       <label><span class="lab">Тип</span>
         <select class="f" bind:value={kind}>
@@ -117,8 +141,11 @@
       <button type="button" class="b cy grow" class:on={calibrating} onclick={onCalibrate} title="Обведите на карте одну клетку">
         <Icon name="grid" size={16} />{calibrating ? 'Обведите клетку…' : 'Калибровать'}
       </button>
-      <button class="b primary" disabled={!dirty}>Применить</button>
+      <button class="b primary" disabled={!dirty || !drawable}>Применить</button>
     </div>
+    {#if dirty && drawable}
+      <p class="sub dim small">На карте — предпросмотр: {draft.cols} × {draft.rows} клеток, {draft.cols * draft.feet} × {draft.rows * draft.feet} фт. <button type="button" class="b ghost sm" onclick={reset}>Вернуть как было</button></p>
+    {/if}
     {#if calibrating}<p class="hint">Растяните рамку ровно по одной клетке карты — размер и смещение сетки подстроятся.</p>{/if}
   </form>
 
@@ -170,5 +197,6 @@
   .slider { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
   .fogrow { margin-top: 8px; }
   .times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
+  .presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: 4px 0 10px; }
   .times .b { height: 28px; padding: 0 4px; font-size: 11.5px; }
 </style>

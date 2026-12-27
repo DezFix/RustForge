@@ -11,7 +11,7 @@ use crate::srd::Skill;
 use rustforge_protocol::Portrait;
 
 /// Больше форм у одного героя не бывает.
-pub const MAX_FORMS: usize = 12;
+pub const MAX_FORMS: usize = 20;
 const MAX_ATTACKS: usize = 6;
 const MAX_TEXT: usize = 40;
 const MAX_EXTRA: usize = 3;
@@ -115,6 +115,19 @@ pub fn from_beast(id: String, m: &Monster) -> HeroForm {
                 extra: extra_damage(&a.text),
                 ability_mod: 0,
                 mastery_dc: 0,
+                offhand: None,
+                cleave: None,
+                loading: false,
+                strength: false,
+                finesse: false,
+                two_handed: false,
+                monk: false,
+                pact: false,
+                ammo: None,
+                shots: None,
+                load: None,
+                loads: Vec::new(),
+                signal: false,
             })
         })
         .take(MAX_ATTACKS)
@@ -367,6 +380,19 @@ mod tests {
                     extra: Vec::new(),
                     ability_mod: 0,
                     mastery_dc: 0,
+                    offhand: None,
+                    cleave: None,
+                    loading: false,
+                    strength: false,
+                    finesse: false,
+                    two_handed: false,
+                    monk: false,
+                    pact: false,
+                    ammo: None,
+                    shots: None,
+                    load: None,
+                    loads: Vec::new(),
+                    signal: false,
                 },
                 Attack {
                     name: "Плохая".into(),
@@ -380,6 +406,19 @@ mod tests {
                     extra: Vec::new(),
                     ability_mod: 0,
                     mastery_dc: 0,
+                    offhand: None,
+                    cleave: None,
+                    loading: false,
+                    strength: false,
+                    finesse: false,
+                    two_handed: false,
+                    monk: false,
+                    pact: false,
+                    ammo: None,
+                    shots: None,
+                    load: None,
+                    loads: Vec::new(),
+                    signal: false,
                 },
             ],
             ..Default::default()

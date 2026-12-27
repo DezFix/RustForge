@@ -3,8 +3,10 @@
   import type { FeatPick } from '../../protocol/dnd5e/FeatPick'
   import type { HeroActions } from '../heroes'
   import { abilityName, findClass, findFeat, masteryPicks, srd } from '../srd'
+  import { isOwn, offered } from '../../own/own.svelte'
   import FeatAbilities from './FeatAbilities.svelte'
   import MasteryPicker from './MasteryPicker.svelte'
+  import OptionPicker from './OptionPicker.svelte'
 
   let { c, actions }: { c: Character; actions: HeroActions } = $props()
   const cl = $derived(findClass(c.sheet.class))
@@ -23,6 +25,7 @@
       masteries: [],
       cantrips: [],
       spells: [],
+      options: {},
       classKit: null,
       feats: c.sheet.feats.filter((f) => f.source === 'species'),
     })
@@ -45,7 +48,7 @@
   const featsFor = (l: number) =>
     srd.feats.filter(
       (f) =>
-        f.level <= l &&
+        f.level <= l && offered(f.id, pickAt(`level${l}`)?.feat) &&
         (f.category === 'general' || f.category === 'origin' || (f.category === 'epicBoon' && l >= 19)) &&
         (f.repeatable || !c.sheet.feats.some((p) => p.feat === f.id && p.source !== `level${l}`)),
     )
@@ -76,9 +79,9 @@
   {#if level >= 3}
     <div class="sect">{cl.subclassLabel}</div>
     <div class="cards">
-      {#each cl.subclasses as s (s.id)}
+      {#each cl.subclasses.filter((x) => offered(x.id, c.sheet.subclass)) as s (s.id)}
         <button class="choice" class:on={s.id === c.sheet.subclass} onclick={() => actions.edit(c, { subclass: s.id })}>
-          <b>{s.name}</b><small>{s.summary}</small>
+          <b>{s.name}{#if isOwn(s.id)}<span class="tag">мир</span>{/if}</b><small>{s.summary}</small>
         </button>
       {/each}
     </div>
@@ -97,8 +100,10 @@
   {/if}
 
   {#if masteryPicks(cl.id, level) > 0}
-    <MasteryPicker classId={cl.id} max={masteryPicks(cl.id, level)} value={c.sheet.masteries ?? []} onChange={(v) => actions.edit(c, { masteries: v })} />
+    <MasteryPicker classes={[cl.id]} max={masteryPicks(cl.id, level)} value={c.sheet.masteries ?? []} onChange={(v) => actions.edit(c, { masteries: v })} />
   {/if}
+
+  <OptionPicker hero={c.sheet} value={c.sheet.options ?? {}} onChange={(v) => actions.edit(c, { options: v })} />
 
   {#each featLevels as l (l)}
     {@const pick = pickAt(`level${l}`)}

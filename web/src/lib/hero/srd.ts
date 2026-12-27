@@ -7,9 +7,12 @@ import backgrounds from '../../../../systems/dnd5e/content/srd/backgrounds.json'
 import feats from '../../../../systems/dnd5e/content/srd/feats.json'
 import items from '../../../../systems/dnd5e/content/srd/items.json'
 import spells from '../../../../systems/dnd5e/content/srd/spells.json'
+import options from '../../../../systems/dnd5e/content/srd/options.json'
 import portraits from '../../../../systems/dnd5e/content/portraits.json'
 import type { Ability } from '../protocol/dnd5e/Ability'
 import type { Skill } from '../protocol/dnd5e/Skill'
+import type { OptionGroup } from '../protocol/dnd5e/OptionGroup'
+import type { Sheet } from '../protocol/dnd5e/Sheet'
 import type { Srd } from '../protocol/dnd5e/Srd'
 
 // В JSON необязательные поля можно не писать (как `#[serde(default)]` в Rust);
@@ -36,6 +39,7 @@ export const srd: Srd = {
       c,
       { text: '', tools: '', unarmored: null, speedBonus: [], expertise: [], fightingStyle: 0, saveGrants: [], skillBonus: [] },
       {
+        multiclass: fill((c.multiclass ?? {}) as Raw, { any: false, martial: false, armor: [], skills: 0, tools: '' }),
         weapons: fill(c.weapons as Raw, { martialWith: [] }),
         skills: fill(c.skills as Raw, { from: [] }),
         equipment: list(c.equipment).map(kit),
@@ -65,17 +69,14 @@ export const gallery = portraits as { id: string; name: string }[]
 export const ABILITIES: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha']
 
 const byId = <T extends { id: string }>(list: T[]) => new Map(list.map((x) => [x.id, x]))
-const speciesById = byId(srd.species)
 const classById = byId(srd.classes)
-const backgroundById = byId(srd.backgrounds)
-const featById = byId(srd.feats)
 const itemById = byId(srd.items)
 const spellById = byId(srd.spells)
 
-export const findSpecies = (id: string) => speciesById.get(id)
+export const findSpecies = (id: string) => srd.species.find((x) => x.id === id)
 export const findClass = (id: string) => classById.get(id)
-export const findBackground = (id: string) => backgroundById.get(id)
-export const findFeat = (id: string) => featById.get(id)
+export const findBackground = (id: string) => srd.backgrounds.find((x) => x.id === id)
+export const findFeat = (id: string) => srd.feats.find((x) => x.id === id)
 export const findItem = (id: string) => itemById.get(id)
 export const findSpell = (id: string) => spellById.get(id)
 
@@ -90,6 +91,19 @@ export function registerHomebrew(list: Homebrew[]) {
     if (i >= 0) srd.spells[i] = h.spell
     else srd.spells.push(h.spell)
     spellById.set(h.spell.id, h.spell)
+  }
+}
+
+/** Умения мастера: в бою у них id заклинания, но в списки заклинаний они не входят. */
+let featureSpells: string[] = []
+export function registerFeatureSpells(list: { id: string; name: string; text: string }[]) {
+  for (const id of featureSpells) spellById.delete(id)
+  featureSpells = list.map((f) => f.id)
+  for (const f of list) {
+    spellById.set(f.id, {
+      id: f.id, name: f.name, level: 0, school: 'evocation', classes: [], time: '', range: '', components: '', duration: '',
+      concentration: false, ritual: false, summary: f.text, text: f.text, attack: false, save: null, damage: null,
+    })
   }
 }
 
@@ -122,16 +136,108 @@ export function masteryPicks(classId: string, level: number): number {
   }
 }
 
-/** Оружие, свойство мастерства которого класс может освоить (то же правило, что у сервера). */
-export function masteryWeapons(classId: string) {
-  const cl = findClass(classId)
-  if (!cl || !masteryPicks(classId, 1)) return []
+/** Оружие, свойство мастерства которого герой может освоить (то же правило, что у
+ *  сервера): им владеет любой класс, а мастерство даёт один из них. */
+export function masteryWeapons(classIds: string[]) {
+  const own = classIds.map((id) => findClass(id)).filter((c) => !!c)
+  const masters = own.filter((c) => masteryPicks(c.id, 1))
   return srd.items.filter((i) => {
     const w = i.weapon
     if (!w) return false
-    const prof = w.martial ? cl.weapons.martial || cl.weapons.martialWith.some((p) => w.properties.includes(p)) : cl.weapons.simple
-    return prof && !(classId === 'barbarian' && w.ranged)
+    const prof = own.some((c, n) => (w.martial
+      ? (n ? c.multiclass.martial : c.weapons.martial || c.weapons.martialWith.some((p) => w.properties.includes(p)))
+      : !n && c.weapons.simple))
+    return prof && masters.some((c) => !(c.id === 'barbarian' && w.ranged))
   })
+}
+
+/** Самый высокий круг, на который у класса есть ячейки. */
+export function topCircle(classId: string, level: number): number {
+  const kind = findClass(classId)?.spellcasting?.kind
+  if (!kind) return 0
+  return kind === 'half' ? Math.ceil(level / 4) : Math.min(kind === 'pact' ? 5 : 9, Math.ceil(level / 2))
+}
+
+/** Выбор внутри умений: метамагия, воззвания, божественный порядок. */
+export const optionGroups: OptionGroup[] = (options.groups as Raw[]).map((g) =>
+  fill(g, { hint: '', needs: '', swap: '', spells: null }, { options: list(g.options).map((o) => fill(o, { level: 0, needs: '' })) }),
+)
+
+/** Кто выбирает: этого достаточно, чтобы знать, что ему положено. */
+export type OptionHero = Pick<Sheet, 'class' | 'subclass' | 'level' | 'options' | 'cantrips' | 'spells' | 'multi'>
+
+/** Классы героя с их уровнями, первый — первым. */
+export function classesOf(h: Pick<Sheet, 'class' | 'subclass' | 'level' | 'multi'>) {
+  const more = h.multi ?? []
+  const own = h.level - more.reduce((n, m) => n + m.level, 0)
+  return [{ class: h.class, subclass: h.subclass, level: own }, ...more.map((m) => ({ class: m.class, subclass: m.subclass, level: m.level }))]
+}
+
+/** Заклинания класса у героя: первого — в самом листе, других — у них. */
+export function spellsOf(s: Sheet, id: string): { cantrips: string[]; spells: string[] } {
+  if (s.class === id) return { cantrips: s.cantrips, spells: s.spells }
+  const own = s.multi?.find((m) => m.class === id)
+  return { cantrips: own?.cantrips ?? [], spells: own?.spells ?? [] }
+}
+
+/** Правка листа: заменить заговоры или заклинания класса. */
+export function withSpells(s: Sheet, id: string, kind: 'cantrips' | 'spells', list: string[]): Partial<Sheet> {
+  if (s.class === id) return { [kind]: list }
+  return { multi: s.multi?.map((m) => (m.class === id ? { ...m, [kind]: list } : m)) }
+}
+
+/** Уровень класса у героя; 0 — такого класса нет. */
+export const classLevel = (h: Pick<Sheet, 'class' | 'subclass' | 'level' | 'multi'>, id: string) =>
+  classesOf(h).find((c) => c.class === id)?.level ?? 0
+
+const optionPicks = (h: OptionHero, group: string) => h.options?.[group] ?? []
+
+/** Сколько вариантов положено герою в группе (то же правило, что у сервера). */
+export function optionCount(h: OptionHero, g: OptionGroup): number {
+  const [group, option] = g.needs.split(':')
+  const own = classesOf(h).find((c) => c.class === g.class && (!g.subclass || g.subclass === c.subclass))
+  if (!own) return 0
+  if (option && !optionPicks(h, group).includes(option)) return 0
+  return Math.max(0, ...g.picks.filter((p) => p.level <= own.level).map((p) => p.count))
+}
+
+export interface OptionItem { id: string; name: string; text: string; off?: string }
+
+/** Из чего выбирать сейчас; `off` — почему вариант пока закрыт. */
+export function optionItems(h: OptionHero, g: OptionGroup): OptionItem[] {
+  const rule = g.spells
+  const mine = optionPicks(h, g.id)
+  if (rule) {
+    const top = topCircle(g.class, classLevel(h, g.class))
+    const known = new Set([...h.cantrips, ...h.spells, ...(h.multi ?? []).flatMap((m) => [...m.cantrips, ...m.spells])].filter((id) => !mine.includes(id)))
+    // Мастерство и фирменные заклинания берут из книги, остальное — новое.
+    const fromBook = g.class === 'wizard'
+    return srd.spells
+      .filter((s) => s.level >= rule.min && s.level <= rule.max && (s.level < 2 || rule.min === rule.max || s.level <= top)
+        && (!rule.ritual || s.ritual) && (!rule.classes.length || rule.classes.some((c) => s.classes.includes(c)))
+        && (fromBook || !known.has(s.id)))
+      .map((s) => ({ id: s.id, name: s.name, text: s.summary }))
+  }
+  return g.options
+    .filter((o) => o.level <= classLevel(h, g.class))
+    .map((o) => ({
+      id: o.id, name: o.name, text: o.text,
+      off: o.needs && !mine.includes(o.needs) ? `нужно: ${g.options.find((x) => x.id === o.needs)?.name}` : undefined,
+    }))
+}
+
+/** Чего ещё не хватает: группа и сколько осталось выбрать. */
+export function optionsMissing(h: OptionHero): { group: OptionGroup; left: number }[] {
+  return optionGroups
+    .map((group) => ({ group, left: optionCount(h, group) - optionPicks(h, group.id).length }))
+    .filter((x) => x.left > 0)
+}
+
+/** Сколько прежних вариантов группы можно заменить сейчас. */
+export function optionSwaps(sheet: Sheet, g: OptionGroup, levelled: boolean): number {
+  if (levelled) return g.swap === 'level' ? 1 : 0
+  if ((g.swap !== 'rest' && g.swap !== 'long') || sheet.resourcesSpent[`swapped:${g.id}`]) return 0
+  return g.id.startsWith('tome-') ? 99 : 1
 }
 
 /** Виды общего предмета набора: «Лютня», «Флейта»… для «Музыкального инструмента». */

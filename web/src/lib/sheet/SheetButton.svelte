@@ -1,8 +1,9 @@
 <!-- Кнопка из разметки системы. Если ей нужен ввод (сколько, кому, какое
      заклинание), сначала раскрывается маленькая форма. -->
 <script lang="ts">
+  import { both } from '../i18n/screen'
   import type { SheetButton } from '../protocol/SheetButton'
-  import { render, tr, type Scope } from './layout'
+  import { get, render, tr, type Scope } from './layout'
 
   let { button, scope, disabled = false, heroes, onSend }: {
     button: SheetButton
@@ -22,9 +23,10 @@
   const options = $derived.by(() => {
     if (!input || input.kind !== 'choice') return []
     const all = input.options === 'heroes' ? heroes.map((h) => ({ id: h.id, name: h.name, hint: '' }))
+      : input.options.startsWith('row.') ? ((get(scope.row, input.options.slice(4)) ?? []) as { id: string; name: string; hint?: string }[])
       : input.options.startsWith('list:') ? (scope.lists?.[input.options.slice(5)] ?? []) as { id: string; name: string; hint?: string }[] : []
     const q = filter.trim().toLowerCase()
-    return (q ? all.filter((o) => o.name.toLowerCase().includes(q)) : all).slice(0, 200)
+    return (q ? all.filter((o) => both(o.name).toLowerCase().includes(q)) : all).slice(0, 200)
   })
 
   function start() {
@@ -53,7 +55,7 @@
       {:else if input.kind === 'text'}
         <input class="f" type="text" maxlength="64" bind:value onkeydown={(e) => e.key === 'Enter' && ok()} />
       {:else}
-        {#if input.options !== 'heroes'}<input class="f" type="search" placeholder="Поиск…" bind:value={filter} />{/if}
+        {#if input.options !== 'heroes' && !input.options.startsWith('row.')}<input class="f" type="search" placeholder="Поиск…" bind:value={filter} />{/if}
         <select class="f" bind:value size={Math.min(8, Math.max(2, options.length))}>
           {#each options as o (o.id)}<option value={o.id}>{o.name}{o.hint ? ` · ${o.hint}` : ''}</option>{/each}
         </select>

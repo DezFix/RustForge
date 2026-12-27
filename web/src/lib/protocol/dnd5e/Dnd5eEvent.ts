@@ -2,10 +2,13 @@
 import type { PlacedArea } from "../PlacedArea";
 import type { BattleVisual } from "./BattleVisual";
 import type { CombatReward } from "./CombatReward";
+import type { HouseRules } from "./HouseRules";
+import type { OwnContent } from "./OwnContent";
 import type { Recipe } from "./Recipe";
+import type { Stash } from "./Stash";
 import type { TokenDefense } from "./TokenDefense";
 
 /**
  * Событие D&D 5e для клиента. По сети идёт как обычное сообщение сервера.
  */
-export type Dnd5eEvent = { "type": "combatReward", reward: CombatReward, } | { "type": "battleVisual", sceneId: string, visual: BattleVisual, } | { "type": "battleAreaPreview", sceneId: string, request: number, area: PlacedArea, targets: Array<string>, } | { "type": "tokenDefense", token: string, defense: TokenDefense, } | { "type": "recipes", recipes: Array<Recipe>, economyActive: boolean, } | { "type": "levelRule", levelAfterRest: boolean, } | { "type": "opportunityRule", spellOpportunity: boolean, };
+export type Dnd5eEvent = { "type": "combatReward", reward: CombatReward, } | { "type": "battleVisual", sceneId: string, visual: BattleVisual, } | { "type": "battleAreaPreview", sceneId: string, request: number, area: PlacedArea, targets: Array<string>, } | { "type": "tokenDefense", token: string, defense: TokenDefense, } | { "type": "limits", token: string, reasons: { [key in string]: string }, } | { "type": "recipes", recipes: Array<Recipe>, economyActive: boolean, } | { "type": "levelRule", levelAfterRest: boolean, } | { "type": "opportunityRule", spellOpportunity: boolean, } | { "type": "stash", stash: Stash, } | { "type": "houseRules", rules: HouseRules, } | { "type": "ownContent", content: Array<OwnContent>, };

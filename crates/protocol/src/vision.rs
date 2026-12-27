@@ -62,7 +62,17 @@ pub struct Wall {
     pub system: crate::SystemData,
 }
 
+/// Ключ данных системы на стене, который видят игроки; остальные — мастеру.
+pub const KNOWN: &str = "known";
+
 impl Wall {
+    /// Что о стене знают игроки.
+    pub fn for_players(&self) -> Wall {
+        let mut wall = self.clone();
+        wall.system.0.retain(|key, _| key == KNOWN);
+        wall
+    }
+
     /// Тайная дверь, которую игроки ещё не нашли.
     pub fn hidden_door(&self) -> bool {
         matches!(self.door, Some(Door { secret: true, .. }))

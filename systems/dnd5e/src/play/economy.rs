@@ -7,7 +7,7 @@ use crate::rules;
 use crate::{
     sheet::Character,
     sheet::{Coins, InventoryItem},
-    srd::{Ability, ItemKind},
+    srd::ItemKind,
 };
 use rustforge_core::dice::Formula;
 use rustforge_protocol::{Audience, ChatBody, ChatEntry, MASTER_ID, SceneObject, ServerMsg, Token};
@@ -19,6 +19,8 @@ use crate::economy::{Chest, Offer, Recipe, RecipeDraft, Shop, Stock};
 use crate::msg::Dnd5eEvent;
 
 pub(crate) const META_ECONOMY: &str = "economy_active";
+/// Кнопка просьбы о долгой работе: `craft:герой:рецепт`.
+pub(super) const CRAFT: &str = "craft:";
 const MAX_STOCK: u16 = 9999;
 const MAX_LINES: usize = 80;
 const MAX_RESOLD: usize = 80;
@@ -45,6 +47,7 @@ impl Ctx<'_> {
                 article,
             } => self.loot(actor, &chest, &hero, &article),
             Craft { hero, recipe } => self.craft(actor, &hero, &recipe),
+            AskCraft { hero, recipe } => self.ask_craft(actor, &hero, &recipe),
             _ if actor != MASTER_ID => Err("Это может только мастер.".into()),
             SetShopRules {
                 token,
@@ -345,7 +348,7 @@ impl Ctx<'_> {
     pub(crate) fn drop_to_ground(&self, actor: &str, hero: &str, item: &str, quantity: u16) -> R {
         let mut inner = self.lock();
         let (hi, mut hero) = inner.economy_hero(actor, hero)?;
-        let scene_id = inner.active.clone();
+        let scene_id = inner.scene_id_for(actor).to_owned();
         let si = inner
             .scenes
             .iter()
@@ -390,7 +393,7 @@ impl Ctx<'_> {
                     y: cy - size / 2.0,
                     w: size,
                     h: size,
-                    system: Default::default(),
+                    ..Default::default()
                 },
             ),
         };
@@ -401,6 +404,7 @@ impl Ctx<'_> {
             opened: true,
             loot: Vec::new(),
             unseen: false,
+            lock: None,
         });
         match chest.loot.iter_mut().find(|s| s.article == article) {
             Some(stock) => stock.quantity = stock.quantity.saturating_add(taken.qty),
@@ -436,7 +440,7 @@ impl Ctx<'_> {
             y: y - size / 2.0,
             w: size,
             h: size,
-            system: Default::default(),
+            ..Default::default()
         };
         set_chest(
             &mut object,
@@ -447,6 +451,7 @@ impl Ctx<'_> {
                 opened: false,
                 loot: Vec::new(),
                 unseen: false,
+                lock: None,
             }),
         );
         inner
@@ -527,7 +532,15 @@ impl Ctx<'_> {
         chest.loot.retain(|s| s.quantity > 0);
         set_chest(&mut object, Some(&chest));
         hero.derived = derive(&hero.sheet);
-        self.save_chest(&mut inner, si, oi, object, Some((hi, hero)))
+        self.save_chest(&mut inner, si, oi, object, Some((hi, hero)))?;
+        let name = inner.stock(article, 1)?.name;
+        let event = rustforge_protocol::campaign::SessionEvent::Loot {
+            name,
+            count: 1,
+            coin: false,
+        };
+        super::progress::log_session(&inner, vec![event]);
+        Ok(())
     }
 
     fn save_chest(
@@ -614,12 +627,67 @@ impl Ctx<'_> {
         Ok(())
     }
 
+    /// Просьба игрока начать долгую работу: у мастера появляется кнопка.
+    fn ask_craft(&self, actor: &str, hero: &str, id: &str) -> R {
+        let mut inner = self.lock();
+        if !inner.dnd().economy_active {
+            return Err("Экономика мира выключена.".into());
+        }
+        let (_, hero) = inner.economy_hero(actor, hero)?;
+        let recipe = inner
+            .recipes_for_play()
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or("Такого рецепта нет.")?;
+        let button = format!("{CRAFT}{}:{}", hero.id, recipe.id);
+        let asked = |e: &ChatEntry| e.buttons.iter().any(|b| b.id == button);
+        if inner.chat.iter().any(asked) {
+            return Err("Мастер уже получил этот запрос.".into());
+        }
+        let text = format!(
+            "{} просит начать работу: «{}», {}. Календарь сдвинется у всей группы.",
+            hero_name(&hero),
+            recipe.draft.name,
+            crate::crafts::work(recipe.draft.minutes),
+        );
+        let audience = Audience::Whisper {
+            to: vec![MASTER_ID.into()],
+        };
+        let mut card = entry(&inner, actor, audience, ChatBody::Text { text }, 0);
+        card.buttons.push(rustforge_protocol::CardButton {
+            id: button,
+            label: "Начать работу".into(),
+            who: rustforge_protocol::ButtonWho::Master,
+            targets: false,
+        });
+        self.commit_changes(&mut inner, Changes::default(), &[card], None, false)
+    }
+
+    /// Мастер согласился: работа идёт, просьба закрыта.
+    pub(super) fn craft_button(&self, actor: &str, card: &ChatEntry, button: &str) -> R {
+        if actor != MASTER_ID {
+            return Err("Это может только мастер.".into());
+        }
+        let (hero, recipe) = button
+            .strip_prefix(CRAFT)
+            .and_then(|b| b.split_once(':'))
+            .ok_or("Просьба испорчена.")?;
+        self.craft(actor, hero, recipe)?;
+        let mut inner = self.lock();
+        let mut done = card.clone();
+        done.buttons.clear();
+        self.commit_changes(&mut inner, Changes::default(), &[], Some(done), false)
+    }
+
     fn craft(&self, actor: &str, hero: &str, id: &str) -> R {
         let mut inner = self.lock();
         if !inner.dnd().economy_active {
             return Err(
                 "Экономика мира выключена: мастер включает её в настройках системы.".into(),
             );
+        }
+        if inner.combat.is_some() {
+            return Err("Во время боя работать некогда.".into());
         }
         let (hi, mut hero) = inner.economy_hero(actor, hero)?;
         let recipe = inner
@@ -628,6 +696,12 @@ impl Ctx<'_> {
             .find(|r| r.id == id)
             .ok_or("Такого рецепта нет.")?
             .draft;
+        // Как и отдых: календарь всей группы на дни вперёд двигает мастер.
+        if actor != MASTER_ID && recipe.minutes >= crate::crafts::WORKDAY {
+            return Err(
+                "Работу на целые дни запускает мастер: она двигает календарь всей группы.".into(),
+            );
+        }
         let tool = tool_item(&recipe.tool).ok_or("Инструмент рецепта недоступен.")?;
         if !hero
             .sheet
@@ -673,6 +747,13 @@ impl Ctx<'_> {
             result = Some((roll.total, dc));
         }
         let success = result.is_none_or(|(roll, dc)| roll >= i32::from(dc));
+        // Работа занимает время кампании и тогда, когда ничего не вышло.
+        let mut clock = inner.campaign_clock(&inner.scene_for(actor).scene.campaign_id)?;
+        let passed = crate::crafts::elapsed(recipe.minutes);
+        rustforge_system_api::forward(&mut clock.1.calendar, passed)?;
+        let mut edits = Changes::default();
+        edits.elapse_minutes(&inner, &clock.1.id, passed);
+        edits.campaign = Some(clock);
         if success {
             inner.grant_article(
                 MASTER_ID,
@@ -681,6 +762,7 @@ impl Ctx<'_> {
                 &mut hero.sheet.inventory,
             )?;
             hero.derived = derive(&hero.sheet);
+            edits.stage_hero(&inner, hi, hero.clone(), false);
         }
         let result = result.map_or_else(String::new, |(roll, dc)| {
             format!(" · {roll} против СЛ {dc}")
@@ -693,10 +775,10 @@ impl Ctx<'_> {
             buttons: Vec::new(),
             body: ChatBody::Text {
                 text: format!(
-                    "{} · {} · {} мин. работы{result} · {}",
+                    "{} · {} · {}{result} · {}",
                     hero.sheet.name,
                     recipe.name,
-                    recipe.minutes,
+                    crate::crafts::work(recipe.minutes),
                     if success {
                         "изготовлено"
                     } else {
@@ -704,19 +786,9 @@ impl Ctx<'_> {
                     },
                 ),
             },
+            said: false,
         };
-        let changed = if success {
-            std::slice::from_ref(&hero)
-        } else {
-            &[]
-        };
-        save_heroes(&inner.store, changed, Some(&entry)).map_err(storage_error)?;
-        if success {
-            self.publish_hero(&mut inner, hi, hero);
-        }
-        inner.remember_chat(&entry);
-        self.send(Outbound::Chat(entry));
-        Ok(())
+        self.commit_changes(&mut inner, edits, &[entry], None, false)
     }
 
     fn publish_hero(&self, inner: &mut World, index: usize, hero: Character) {
@@ -785,33 +857,11 @@ impl EconomyWorld for World {
     }
 
     fn recipes_for_play(&self) -> Vec<Recipe> {
-        // SRD 5.2.1, Equipment: Herbalism Kit, Crafting, Brewing Potions of Healing.
-        [
-            (
-                "srd-healing-potion",
-                "Зелье лечения",
-                "magic/potions-of-healing",
-                2500,
-            ),
-            ("srd-healers-kit", "Набор целителя", "item/healers-kit", 250),
-        ]
-        .into_iter()
-        .map(|(id, name, output, material_cost)| Recipe {
-            id: id.into(),
-            draft: RecipeDraft {
-                name: name.into(),
-                output: output.into(),
-                quantity: 1,
-                materials: Vec::new(),
-                material_cost,
-                tool: "item/herbalism-kit".into(),
-                minutes: 480,
-                ability: Ability::Int,
-                dc: None,
-            },
-        })
-        .chain(self.dnd().recipes.iter().cloned())
-        .collect()
+        crate::crafts::recipes()
+            .iter()
+            .cloned()
+            .chain(self.dnd().recipes.iter().cloned())
+            .collect()
     }
 
     fn stock(&self, article: &str, quantity: u16) -> R<Stock> {
@@ -836,7 +886,7 @@ impl EconomyWorld for World {
         self.scenes
             .iter()
             .enumerate()
-            .filter(|(_, sd)| actor == MASTER_ID || sd.scene.id == self.active)
+            .filter(|(_, sd)| actor == MASTER_ID || sd.scene.id == self.scene_id_for(actor))
             .find_map(|(si, sd)| {
                 sd.objects
                     .iter()
@@ -884,7 +934,7 @@ fn article_price(world: &World, article: &str, item: &InventoryItem) -> u32 {
 }
 
 /// «1 зм 5 см» из медных монет.
-fn coins_text(copper: u64) -> String {
+pub(super) fn coins_text(copper: u64) -> String {
     let (gp, sp, cp) = (copper / 100, copper / 10 % 10, copper % 10);
     let mut parts = Vec::new();
     if gp > 0 {
@@ -919,7 +969,7 @@ fn hero_token_near(
 }
 
 /// Стоит ли токен на соседней с объектом клетке.
-fn beside(grid: &rustforge_protocol::Grid, t: &Token, object: &SceneObject) -> bool {
+pub(super) fn beside(grid: &rustforge_protocol::Grid, t: &Token, object: &SceneObject) -> bool {
     use rustforge_system_api::grid::{cell_at, cell_center};
     let middle = (object.x + object.w / 2.0, object.y + object.h / 2.0);
     let (cx, cy) = cell_at(grid, middle);
@@ -949,7 +999,7 @@ fn used_count(offer: &Offer) -> usize {
     offer.used.iter().map(|item| usize::from(item.qty)).sum()
 }
 
-fn article_id(item: &InventoryItem) -> Option<String> {
+pub(super) fn article_id(item: &InventoryItem) -> Option<String> {
     if item.item.is_empty() {
         return None;
     }
@@ -960,7 +1010,7 @@ fn article_id(item: &InventoryItem) -> Option<String> {
     })
 }
 
-fn storable(mut item: InventoryItem) -> InventoryItem {
+pub(super) fn storable(mut item: InventoryItem) -> InventoryItem {
     item.id = new_id();
     item.equipped = false;
     if let Some(instance) = &mut item.instance {
@@ -973,7 +1023,7 @@ fn tool_item(article: &str) -> Option<&'static crate::srd::Item> {
     rules::item(article.strip_prefix("item/")?)
 }
 
-fn change_coins(coins: &mut Coins, delta: i64) -> R {
+pub(super) fn change_coins(coins: &mut Coins, delta: i64) -> R {
     let before = u64::from(coins.gp) * 100 + u64::from(coins.sp) * 10 + u64::from(coins.cp);
     let total = before
         .checked_add_signed(delta)

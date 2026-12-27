@@ -129,6 +129,23 @@ fn point_buy_budget() {
     assert_eq!(c.base, [15, 15, 15, 0, 8, 8]);
 }
 
+/// «Первобытный чемпион» и «Тело и разум»: +4 к двум характеристикам, до 25.
+#[test]
+fn the_twentieth_level_raises_two_abilities() {
+    let scores = |class: &str, level: u8| {
+        derive(&Sheet {
+            class: class.into(),
+            level,
+            base: [20, 14, 23, 10, 16, 10],
+            ..Sheet::default()
+        })
+        .scores
+    };
+    assert_eq!(scores("barbarian", 19), [20, 14, 23, 10, 16, 10]);
+    assert_eq!(scores("barbarian", 20), [24, 14, 25, 10, 16, 10]);
+    assert_eq!(scores("monk", 20), [20, 18, 23, 10, 20, 10]);
+}
+
 #[test]
 fn barbarian_unarmored_and_levels() {
     let mut s = Sheet {
@@ -151,7 +168,7 @@ fn barbarian_unarmored_and_levels() {
     // к12 + 2 Тел + 1 дварф.
     assert_eq!(d.hp_max, 15);
     for _ in 0..4 {
-        level_up(&mut s, average_hp(12)).unwrap();
+        level_up(&mut s, "barbarian", average_hp(12)).unwrap();
     }
     let d = derive(&s);
     assert_eq!(s.level, 5);
@@ -290,4 +307,19 @@ fn old_saved_derived_still_loads() {
     o.remove("capacity");
     let d: crate::sheet::Derived = serde_json::from_value(v).unwrap();
     assert_eq!(d.carried, 0.0);
+}
+
+#[test]
+fn a_monk_is_proficient_with_the_chosen_tool() {
+    let mut s = Sheet {
+        class: "monk".into(),
+        background: "acolyte".into(),
+        class_kit: Some(0),
+        ..Sheet::default()
+    };
+    assert!(derive(&s).tool_prof.contains("Один ремесленный инструмент"));
+    s.kit_picks
+        .insert("artisans-tools".into(), "smiths-tools".into());
+    let tools = derive(&s).tool_prof;
+    assert!(tools.starts_with("Инструменты кузнеца"), "{tools}");
 }

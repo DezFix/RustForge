@@ -7,10 +7,11 @@
 //!
 //! Зрение у группы общее: игрок видит то, что видит любой токен игроков.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use rustforge_core::vision::{self as geo, Bounds, Pt, Seg};
+use rustforge_protocol::combat::CombatView;
 use rustforge_protocol::vision::{
     Door, Eye, Light, LightDraft, Lighting, LitArea, VisionView, Wall, WallDraft,
 };
@@ -39,7 +40,7 @@ impl Table {
             .iter()
             .enumerate()
             .find_map(|(si, sd)| {
-                if actor != MASTER_ID && sd.scene.id != inner.active {
+                if actor != MASTER_ID && sd.scene.id != inner.scene_id_for(actor) {
                     return None;
                 }
                 sd.walls
@@ -282,147 +283,7 @@ impl Table {
             ));
         }
 
-        // Игрокам: активная сцена и бой на ней.
-        let now = inner.content_for(inner.active_scene(), false, None);
-        let before = std::mem::replace(&mut inner.shown, now.clone());
-        let combat = inner.combat_view(false);
-        if combat != inner.shown_combat {
-            inner.shown_combat = combat.clone();
-            out.push(Outbound::to(
-                Visibility::Players,
-                ServerMsg::Combat { combat },
-            ));
-        }
-        let scene_id = now.scene.id.clone();
-        if before.scene.id != scene_id {
-            out.push(Outbound::to(
-                Visibility::Players,
-                ServerMsg::SceneSwitch {
-                    content: Box::new(now),
-                },
-            ));
-        } else {
-            if before.calendar != now.calendar {
-                out.push(Outbound::to(
-                    Visibility::Players,
-                    ServerMsg::Calendar {
-                        campaign_id: now.scene.campaign_id.clone(),
-                        calendar: now.calendar.clone(),
-                    },
-                ));
-            }
-            if before.scene != now.scene {
-                out.push(Outbound::to(
-                    Visibility::Players,
-                    ServerMsg::Scene {
-                        scene: now.scene.clone(),
-                    },
-                ));
-            }
-            diff(
-                &before.tokens,
-                &now.tokens,
-                |t| &t.id,
-                |token| {
-                    if let Some((id, path)) = walk
-                        && token.id == id
-                        && before.tokens.iter().any(|t| t.id == id)
-                    {
-                        return ServerMsg::TokenWalk {
-                            scene_id: scene_id.clone(),
-                            token,
-                            path: path.to_vec(),
-                        };
-                    }
-                    ServerMsg::TokenUpsert {
-                        scene_id: scene_id.clone(),
-                        token,
-                    }
-                },
-                |id| ServerMsg::TokenRemove {
-                    scene_id: scene_id.clone(),
-                    id,
-                },
-                &mut out,
-            );
-            diff(
-                &before.objects,
-                &now.objects,
-                |o| &o.id,
-                |object| ServerMsg::ObjectUpsert {
-                    scene_id: scene_id.clone(),
-                    object,
-                },
-                |id| ServerMsg::ObjectRemove {
-                    scene_id: scene_id.clone(),
-                    id,
-                },
-                &mut out,
-            );
-            diff(
-                &before.mechanisms,
-                &now.mechanisms,
-                |m| &m.id,
-                |mechanism| ServerMsg::MechanismUpsert {
-                    scene_id: scene_id.clone(),
-                    mechanism,
-                },
-                |id| ServerMsg::MechanismRemove {
-                    scene_id: scene_id.clone(),
-                    id,
-                },
-                &mut out,
-            );
-            if before.traps != now.traps {
-                out.push(Outbound::to(
-                    Visibility::Players,
-                    ServerMsg::TrapMarks {
-                        scene_id: scene_id.clone(),
-                        traps: now.traps.clone(),
-                    },
-                ));
-            }
-            if before.vision != now.vision {
-                out.push(Outbound::to(
-                    Visibility::Players,
-                    ServerMsg::Vision {
-                        scene_id: scene_id.clone(),
-                        vision: now.vision,
-                    },
-                ));
-            }
-        }
-        // Каждому игроку: то, что видно только вблизи.
-        let online: Vec<String> = inner
-            .players
-            .iter()
-            .filter(|p| p.conn.is_some())
-            .map(|p| p.stored.id.clone())
-            .collect();
-        inner.shown_close.retain(|id, _| online.contains(id));
-        for player in online {
-            let close = inner.close_objects(&player);
-            let old = inner
-                .shown_close
-                .insert(player.clone(), close.clone())
-                .unwrap_or_default();
-            for object in &inner.shown.objects {
-                // Общий вид объекта только что ушёл всем и затёр вид вблизи.
-                let resent = before.scene.id != scene_id || !before.objects.contains(object);
-                let view = match (close.get(&object.id), old.get(&object.id)) {
-                    (Some(now), was) if resent || was != Some(now) => now,
-                    (None, Some(_)) if !resent => object,
-                    _ => continue,
-                };
-                out.push(Outbound::to(
-                    Visibility::Only(vec![player.clone()]),
-                    ServerMsg::ObjectUpsert {
-                        scene_id: scene_id.clone(),
-                        object: view.clone(),
-                    },
-                ));
-            }
-        }
+        sync_scenes(inner, walk, &mut out);
         inner.sync_movement(&mut out);
         inner.sync_sound(&mut out);
         for o in out {
@@ -437,7 +298,7 @@ impl Table {
         let (scene_id, _) = rest.split_once('.')?;
         let inner = self.lock();
         let sd = inner.scene(scene_id)?;
-        if sd.scene.id != inner.active || fog_asset(sd).as_deref() != Some(name) {
+        if !inner.watched(&sd.scene.id) || fog_asset(sd).as_deref() != Some(name) {
             return None;
         }
         if let Some((n, bytes)) = &*sd.fog_cache.lock().unwrap_or_else(|e| e.into_inner())
@@ -456,6 +317,251 @@ impl Table {
     }
 }
 
+/// Игрокам: каждая открытая им сцена и бой на ней. Кто уже был на сцене,
+/// получает разницу; кто пришёл — сцену целиком.
+fn sync_scenes(inner: &mut Inner, walk: Option<(&str, &[[i32; 2]])>, out: &mut Vec<Outbound>) {
+    let ids: Vec<String> = inner
+        .watched_scenes()
+        .map(|sd| sd.scene.id.clone())
+        .collect();
+    let now: HashMap<String, SceneContent> = ids
+        .iter()
+        .filter_map(|id| Some((id.clone(), inner.content_for(inner.scene(id)?, false, None))))
+        .collect();
+    let fights: HashMap<String, Option<CombatView>> = ids
+        .iter()
+        .map(|id| (id.clone(), inner.combat_on(Some(id))))
+        .collect();
+    let where_now = Whereabouts::of(inner);
+    let before = std::mem::replace(&mut inner.shown, now);
+    let fought = std::mem::replace(&mut inner.shown_combat, fights);
+    let was = std::mem::replace(&mut inner.shown_where, where_now);
+    let united = inner.split.is_empty() && was.split.is_empty();
+    for id in &ids {
+        let (Some(now), Some(combat)) = (inner.shown.get(id), inner.shown_combat.get(id)) else {
+            continue;
+        };
+        // Пока группа вместе, рассылка общая — и тем, кто ещё не вошёл.
+        let (stayed, came) = if united {
+            let all = Some(Visibility::Players);
+            if &was.active == id {
+                (all, None)
+            } else {
+                (None, all)
+            }
+        } else {
+            let (stayed, came): (Vec<_>, Vec<_>) = inner
+                .players_on(id)
+                .into_iter()
+                .partition(|player| was.scene_of(player) == id);
+            let only = |ids: Vec<String>| (!ids.is_empty()).then_some(Visibility::Only(ids));
+            (only(stayed), only(came))
+        };
+        if let Some(to) = came {
+            if !united || fought.get(&was.active) != Some(combat) {
+                out.push(Outbound::to(
+                    to.clone(),
+                    ServerMsg::Combat {
+                        combat: combat.clone(),
+                    },
+                ));
+            }
+            out.push(Outbound::to(
+                to,
+                ServerMsg::SceneSwitch {
+                    content: Box::new(now.clone()),
+                },
+            ));
+        }
+        if let Some(to) = stayed {
+            if fought.get(id) != Some(combat) {
+                out.push(Outbound::to(
+                    to.clone(),
+                    ServerMsg::Combat {
+                        combat: combat.clone(),
+                    },
+                ));
+            }
+            if let Some(before) = before.get(id) {
+                scene_diff(before, now, walk, &to, out);
+            }
+        }
+    }
+    // Каждому игроку: то, что видно только вблизи.
+    let online: Vec<String> = inner
+        .players
+        .iter()
+        .filter(|p| p.conn.is_some())
+        .map(|p| p.stored.id.clone())
+        .collect();
+    inner.shown_close.retain(|id, _| online.contains(id));
+    for player in online {
+        let close = inner.close_objects(&player);
+        let old = inner
+            .shown_close
+            .insert(player.clone(), close.clone())
+            .unwrap_or_default();
+        let scene_id = inner.scene_id_for(&player);
+        let earlier = before
+            .get(scene_id)
+            .filter(|_| was.scene_of(&player) == scene_id);
+        for object in inner.shown.get(scene_id).iter().flat_map(|s| &s.objects) {
+            // Общий вид объекта только что ушёл всем и затёр вид вблизи.
+            let resent = earlier.is_none_or(|e| !e.objects.contains(object));
+            let view = match (close.get(&object.id), old.get(&object.id)) {
+                (Some(now), was) if resent || was != Some(now) => now,
+                (None, Some(_)) if !resent => object,
+                _ => continue,
+            };
+            out.push(Outbound::to(
+                Visibility::Only(vec![player.clone()]),
+                ServerMsg::ObjectUpsert {
+                    scene_id: scene_id.to_owned(),
+                    object: view.clone(),
+                },
+            ));
+        }
+    }
+}
+
+/// Кто на какой сцене был при прошлой рассылке.
+#[derive(Default)]
+pub(super) struct Whereabouts {
+    active: String,
+    split: BTreeMap<String, String>,
+}
+
+impl Whereabouts {
+    pub(super) fn of(w: &World) -> Self {
+        Self {
+            active: w.active.clone(),
+            split: w.split.clone(),
+        }
+    }
+
+    fn scene_of(&self, player: &str) -> &String {
+        self.split.get(player).unwrap_or(&self.active)
+    }
+}
+
+/// Что изменилось на сцене у тех, кто с неё не уходил.
+fn scene_diff(
+    before: &SceneContent,
+    now: &SceneContent,
+    walk: Option<(&str, &[[i32; 2]])>,
+    to: &Visibility,
+    out: &mut Vec<Outbound>,
+) {
+    let scene_id = now.scene.id.clone();
+    if before.calendar != now.calendar {
+        out.push(Outbound::to(
+            to.clone(),
+            ServerMsg::Calendar {
+                campaign_id: now.scene.campaign_id.clone(),
+                calendar: now.calendar.clone(),
+            },
+        ));
+    }
+    if before.scene != now.scene {
+        out.push(Outbound::to(
+            to.clone(),
+            ServerMsg::Scene {
+                scene: now.scene.clone(),
+            },
+        ));
+    }
+    diff(
+        &before.tokens,
+        &now.tokens,
+        |t| &t.id,
+        |token| {
+            if let Some((id, path)) = walk
+                && token.id == id
+                && before.tokens.iter().any(|t| t.id == id)
+            {
+                return ServerMsg::TokenWalk {
+                    scene_id: scene_id.clone(),
+                    token,
+                    path: path.to_vec(),
+                };
+            }
+            ServerMsg::TokenUpsert {
+                scene_id: scene_id.clone(),
+                token,
+            }
+        },
+        |id| ServerMsg::TokenRemove {
+            scene_id: scene_id.clone(),
+            id,
+        },
+        to,
+        out,
+    );
+    diff(
+        &before.objects,
+        &now.objects,
+        |o| &o.id,
+        |object| ServerMsg::ObjectUpsert {
+            scene_id: scene_id.clone(),
+            object,
+        },
+        |id| ServerMsg::ObjectRemove {
+            scene_id: scene_id.clone(),
+            id,
+        },
+        to,
+        out,
+    );
+    diff(
+        &before.mechanisms,
+        &now.mechanisms,
+        |m| &m.id,
+        |mechanism| ServerMsg::MechanismUpsert {
+            scene_id: scene_id.clone(),
+            mechanism,
+        },
+        |id| ServerMsg::MechanismRemove {
+            scene_id: scene_id.clone(),
+            id,
+        },
+        to,
+        out,
+    );
+    diff(
+        &before.zones,
+        &now.zones,
+        |z| &z.id,
+        |zone| ServerMsg::ZoneUpsert {
+            scene_id: scene_id.clone(),
+            zone,
+        },
+        |id| ServerMsg::ZoneRemove {
+            scene_id: scene_id.clone(),
+            id,
+        },
+        to,
+        out,
+    );
+    if before.traps != now.traps {
+        out.push(Outbound::to(
+            to.clone(),
+            ServerMsg::TrapMarks {
+                scene_id: scene_id.clone(),
+                traps: now.traps.clone(),
+            },
+        ));
+    }
+    if before.vision != now.vision {
+        out.push(Outbound::to(
+            to.clone(),
+            ServerMsg::Vision {
+                scene_id,
+                vision: now.vision.clone(),
+            },
+        ));
+    }
+}
+
 /// Подменить объекты тем, как их видно вблизи.
 pub(super) fn look_closer(objects: &mut [SceneObject], mut close: HashMap<String, SceneObject>) {
     for object in objects {
@@ -465,23 +571,25 @@ pub(super) fn look_closer(objects: &mut [SceneObject], mut close: HashMap<String
     }
 }
 
-/// Разница списков: новые и изменившиеся — `upsert`, пропавшие — `remove` (игрокам).
+/// Разница списков: новые и изменившиеся — `upsert`, пропавшие — `remove`.
+#[allow(clippy::too_many_arguments)]
 fn diff<T: PartialEq + Clone>(
     before: &[T],
     now: &[T],
     id: impl Fn(&T) -> &String,
     upsert: impl Fn(T) -> ServerMsg,
     remove: impl Fn(String) -> ServerMsg,
+    to: &Visibility,
     out: &mut Vec<Outbound>,
 ) {
     for x in now {
         if !before.iter().any(|b| b == x) {
-            out.push(Outbound::to(Visibility::Players, upsert(x.clone())));
+            out.push(Outbound::to(to.clone(), upsert(x.clone())));
         }
     }
     for b in before {
         if !now.iter().any(|x| id(x) == id(b)) {
-            out.push(Outbound::to(Visibility::Players, remove(id(b).clone())));
+            out.push(Outbound::to(to.clone(), remove(id(b).clone())));
         }
     }
 }
@@ -506,11 +614,13 @@ impl Inner {
             })
     }
 
-    /// Активная сцена глазами героя, в которого вселился мастер; `None`, если
-    /// мастер ни в кого не вселился или токена героя на сцене нет.
+    /// Сцена глазами героя, в которого вселился мастер; `None`, если мастер ни
+    /// в кого не вселился или токена героя нет ни на общей сцене, ни там, куда
+    /// ушла часть группы.
     pub(super) fn possessed_view(&self) -> Option<SceneContent> {
-        let sd = self.active_scene();
-        let eye = self.possessed_token(sd)?;
+        let (sd, eye) = std::iter::once(self.active_scene())
+            .chain(self.watched_scenes())
+            .find_map(|sd| Some((sd, self.possessed_token(sd)?)))?;
         let mut content = self.content_for(sd, false, Some(&eye));
         let tokens: Vec<Token> = sd.tokens.iter().filter(|t| t.id == eye).cloned().collect();
         let close = self.seen_up_close(sd, &content.objects, &tokens);
@@ -518,16 +628,19 @@ impl Inner {
         Some(content)
     }
 
-    /// Объекты активной сцены, в которых игрок вблизи видит больше остальных.
+    /// Объекты сцены игрока, в которых он вблизи видит больше остальных.
     pub(super) fn close_objects(&self, player: &str) -> HashMap<String, SceneObject> {
-        let sd = self.active_scene();
+        let sd = self.scene_for(player);
+        let Some(shown) = self.shown.get(&sd.scene.id) else {
+            return HashMap::new();
+        };
         let tokens: Vec<Token> = sd
             .tokens
             .iter()
             .filter(|t| !t.hidden && self.controls_token(player, t))
             .cloned()
             .collect();
-        self.seen_up_close(sd, &self.shown.objects, &tokens)
+        self.seen_up_close(sd, &shown.objects, &tokens)
     }
 
     fn seen_up_close(
@@ -572,6 +685,7 @@ impl Inner {
                 vision: self.vision(sd, true),
                 drawings: sd.drawings.clone(),
                 mechanisms: sd.mechanisms.clone(),
+                zones: sd.zones.clone(),
                 traps: sd.notes.iter().filter_map(|n| n.trap_mark()).collect(),
             };
         }
@@ -589,6 +703,7 @@ impl Inner {
                 vision: Default::default(),
                 drawings: Vec::new(),
                 mechanisms: Vec::new(),
+                zones: Vec::new(),
                 traps: Vec::new(),
             };
         }
@@ -625,6 +740,12 @@ impl Inner {
                 .iter()
                 .filter(|m| !m.hidden && view.sees_cell([m.col, m.row]))
                 .map(|m| m.public())
+                .collect(),
+            zones: sd
+                .zones
+                .iter()
+                .filter(|z| !z.hidden && !z.off && z.cells().any(|c| view.sees_cell(c)))
+                .map(|z| z.public())
                 .collect(),
             traps: sd.notes.iter().filter_map(|n| n.trap_mark()).collect(),
         }
@@ -704,12 +825,24 @@ fn fog_asset(sd: &SceneData) -> Option<String> {
     ))
 }
 
-/// Память тумана: добавить к ней клетки активной сцены, которые токены игроков
+/// Память тумана: добавить к ней клетки сцен, открытых игрокам, которые их токены
 /// видят сейчас. При тумане войны те же клетки открываются насовсем —
 /// герои сами разведывают карту, просто двигаясь по ней.
 fn remember_seen(inner: &mut Inner) {
+    let ids: Vec<String> = inner
+        .watched_scenes()
+        .map(|sd| sd.scene.id.clone())
+        .collect();
+    for id in ids {
+        remember_on(inner, &id);
+    }
+}
+
+fn remember_on(inner: &mut Inner, scene_id: &str) {
     let w: &World = inner;
-    let sd = w.active_scene();
+    let Some(sd) = w.scene(scene_id) else {
+        return;
+    };
     let l = sd.scene.lighting;
     let (vision, fog) = (l.vision, l.fog && l.scout);
     if !vision && !fog || sd.scene.map_kind == rustforge_protocol::travel::MapKind::World {
@@ -775,7 +908,7 @@ fn vision_key(sd: &SceneData, inner: &World) -> u64 {
                 &t.owner,
                 t.hidden,
                 t.vision,
-                inner.darkvision(t),
+                inner.sight(t),
                 &t.concentration,
                 &t.effects,
                 &t.conditions,
@@ -806,7 +939,8 @@ pub(super) struct View<'a> {
     light_walls: Vec<Seg>,
     bounds: Bounds,
     /// Глаза: точка и тёмное зрение в пикселях.
-    eyes: Vec<(Pt, f32, f32)>,
+    /// Где глаз, тёмное и истинное зрение, зрение сквозь магическую тьму.
+    eyes: Vec<(Pt, f32, f32, f32)>,
     /// Токены глаз — в том же порядке, что `eyes`.
     eye_tokens: Vec<&'a str>,
     /// Свет: точка, яркий и внешний радиус в пикселях, цвет.
@@ -844,10 +978,12 @@ impl<'a> View<'a> {
         let eyes = seeing
             .iter()
             .map(|t| {
+                let (dark, pierces) = inner.sight(t);
                 (
                     cell_center(g, t.col, t.row, t.size),
-                    f32::from(inner.darkvision(t)) * px,
+                    f32::from(dark) * px,
                     f32::from(t.vision.map_or(0, |v| v.truesight)) * px,
+                    f32::from(pierces) * px,
                 )
             })
             .collect();
@@ -976,19 +1112,19 @@ impl<'a> View<'a> {
         let reach = 60.0 * g.size as f32 / g.feet.max(1) as f32;
         self.eyes
             .iter()
-            .any(|(e, _, _)| geo::dist(*e, q) <= reach && !geo::blocked(*e, q, &self.sight_walls))
+            .any(|(e, ..)| geo::dist(*e, q) <= reach && !geo::blocked(*e, q, &self.sight_walls))
     }
 
-    // Луч зрения проходит через заслоняющую область (сферу). Истинное
-    // зрение видит сквозь области с `truesight_pierces`, но не сквозь стены.
-    fn obscured(&self, from: Pt, to: Pt, true_sight: bool) -> bool {
+    // Луч зрения проходит через заслоняющую область (сферу). `pierces` —
+    // истинное или дьявольское зрение: видит сквозь области с `truesight_pierces`, но не сквозь стены.
+    fn obscured(&self, from: Pt, to: Pt, pierces: bool) -> bool {
         let g = &self.sd.scene.grid;
         let (dx, dy) = (to.0 - from.0, to.1 - from.1);
         self.sd
             .tokens
             .iter()
             .filter_map(|t| t.concentration.as_ref())
-            .filter(|c| c.traits.obscures && !(true_sight && c.traits.truesight_pierces))
+            .filter(|c| c.traits.obscures && !(pierces && c.traits.truesight_pierces))
             .filter_map(|c| c.area.as_ref())
             .any(|a| {
                 let k = (((a.x - from.0) * dx + (a.y - from.1) * dy)
@@ -1005,9 +1141,10 @@ impl<'a> View<'a> {
         }
         let dark = self.lighting.is_dark();
         let mut lit = None;
-        self.eyes.iter().any(|(e, dv, tv)| {
+        self.eyes.iter().any(|(e, dv, tv, pv)| {
             let true_sight = *tv > 0.0 && geo::dist(*e, q) <= *tv;
-            if self.obscured(*e, q, true_sight) {
+            let pierces = true_sight || geo::dist(*e, q) < *pv;
+            if self.obscured(*e, q, pierces) {
                 return false;
             }
             if true_sight {
@@ -1050,9 +1187,11 @@ impl<'a> View<'a> {
                 .sd
                 .tokens
                 .iter()
-                .filter(|s| self.eye_tokens.contains(&s.id.as_str()))
-                .any(|s| {
-                    let eye = cell_center(g, s.col, s.row, s.size);
+                .filter_map(|s| {
+                    let at = self.eye_tokens.iter().position(|id| *id == s.id)?;
+                    Some((s, self.eyes[at]))
+                })
+                .any(|(s, (eye, dark, _, pierces))| {
                     let d = geo::dist(eye, c);
                     let truesight = s.vision.is_some_and(|v| {
                         v.truesight > 0
@@ -1065,12 +1204,12 @@ impl<'a> View<'a> {
                         return false;
                     }
                     !geo::blocked(eye, c, &self.sight_walls)
-                        && !self.obscured(eye, c, truesight)
+                        && !self.obscured(eye, c, truesight || d < pierces)
                         && (!self.lighting.vision
                             || !self.lighting.is_dark()
                             || truesight
                             || self.lit(c)
-                            || self.eyes.iter().any(|(pos, dv, _)| *pos == eye && d <= *dv))
+                            || d <= dark)
                 });
         }
         let r = g.size as f32 * f32::from(t.size) * 0.35;
@@ -1080,14 +1219,35 @@ impl<'a> View<'a> {
     }
 
     fn sees_object(&self, o: &SceneObject) -> bool {
-        if !self.system.mask_object(&mut o.clone()) {
+        if o.hidden || !self.system.mask_object(&mut o.clone()) {
             return false;
         }
         if !self.lighting.fog {
             return true;
         }
-        let (col, row) = cell_at(&self.sd.scene.grid, (o.x + o.w / 2.0, o.y + o.h / 2.0));
-        self.revealed(col, row)
+        let centre = (o.x + o.w / 2.0, o.y + o.h / 2.0);
+        let open = |p: Pt| {
+            let (col, row) = cell_at(&self.sd.scene.grid, p);
+            self.revealed(col, row)
+        };
+        // Середина дома закрыта стенами: крышу видно и по её краю.
+        let (sin, cos) = f32::from(o.rotation).to_radians().sin_cos();
+        let edge = |fx: f32, fy: f32| {
+            let (dx, dy) = (o.w * fx, o.h * fy);
+            (
+                centre.0 + dx * cos - dy * sin,
+                centre.1 + dx * sin + dy * cos,
+            )
+        };
+        const SIDE: [f32; 5] = [-0.5, -0.25, 0.0, 0.25, 0.5];
+        open(centre)
+            || o.roof
+                && SIDE.iter().any(|&s| {
+                    open(edge(s, -0.5))
+                        || open(edge(s, 0.5))
+                        || open(edge(-0.5, s))
+                        || open(edge(0.5, s))
+                })
     }
 
     fn vision(&self, is_master: bool) -> VisionView {
@@ -1111,7 +1271,7 @@ impl<'a> View<'a> {
             self.eyes
                 .iter()
                 .zip(&self.eye_tokens)
-                .map(|((p, dv, tv), token)| Eye {
+                .map(|((p, dv, tv, _), token)| Eye {
                     x: p.0,
                     y: p.1,
                     darkvision: *dv,
@@ -1149,7 +1309,7 @@ impl<'a> View<'a> {
                     .walls
                     .iter()
                     .filter(|w| w.door.is_some() && self.sees_door(w))
-                    .cloned()
+                    .map(Wall::for_players)
                     .collect()
             },
         }
@@ -1235,16 +1395,18 @@ fn render_fog_map(
     Some(out)
 }
 
-/// Видит ли игрок токен на активной сцене.
+/// Видят ли токен игроки, которым открыта его сцена.
 pub(super) fn sees_token(w: &World, id: &str) -> bool {
-    let sd = w.active_scene();
-    sd.tokens
-        .iter()
-        .find(|t| t.id == id)
-        .is_some_and(|t| View::new(sd, w).sees_token(t))
+    w.watched_scenes()
+        .find_map(|sd| Some((sd, sd.tokens.iter().find(|t| t.id == id)?)))
+        .is_some_and(|(sd, t)| View::new(sd, w).sees_token(t))
 }
 
-/// Видит ли игрок объект на активной сцене.
+/// Видят ли объект игроки, которым открыта его сцена.
 pub(super) fn sees_object(w: &World, object: &SceneObject) -> bool {
-    View::new(w.active_scene(), w).sees_object(object)
+    let sd = w
+        .watched_scenes()
+        .find(|sd| sd.objects.iter().any(|o| o.id == object.id))
+        .unwrap_or_else(|| w.active_scene());
+    View::new(sd, w).sees_object(object)
 }

@@ -11,10 +11,13 @@ use crate::actions::InventoryAction;
 use crate::srd::ItemKind;
 use rustforge_protocol::{Audience, ChatBody, ChatEntry, MASTER_ID, ServerMsg};
 
+use super::progress::ProgressWorld;
 use super::*;
 
 const MAX_QUANTITY: u16 = 9999;
 const MAX_ITEM_DESCRIPTION: usize = 50_000;
+/// Сколько свойств помещается в один предмет мастера.
+const MAX_PROPS: usize = 12;
 type R = Result<(), String>;
 
 impl Ctx<'_> {
@@ -158,14 +161,14 @@ impl Ctx<'_> {
                 if equipped && !can_equip {
                     return Err("Этот предмет нельзя надеть или взять как оружие.".into());
                 }
-                if equipped
-                    && slot
-                        .instance
-                        .as_ref()
-                        .is_some_and(|x| x.template.attunement && !x.attuned)
-                {
-                    return Err("Сначала настройтесь на предмет.".into());
-                }
+                // Из старой стопки надевается одна вещь, остальные — в сумке.
+                let rest = (equipped && slot.qty > 1 && !stacks(slot)).then(|| {
+                    let mut rest = slot.clone();
+                    rest.qty -= 1;
+                    rest.id = new_id();
+                    slot.qty = 1;
+                    rest
+                });
                 slot.equipped = equipped;
                 if equipped {
                     // У оружия, выданного раньше, вид ещё не выбран.
@@ -175,6 +178,9 @@ impl Ctx<'_> {
                         instance.base = crate::arms::default_base(&slot.item);
                     }
                     free_hands(bag, &item);
+                }
+                if let Some(rest) = rest {
+                    add_to_bag(bag, rest)?;
                 }
             }
             InventoryAction::Attune { item, attuned } => {
@@ -191,17 +197,61 @@ impl Ctx<'_> {
                     return Err("Герой уже настроен на три предмета.".into());
                 }
                 instance.attuned = attuned;
-                if !attuned {
-                    slot.equipped = false;
-                }
             }
             InventoryAction::WeaponBase { item, base } => {
                 let slot = get_mut(bag, &item)?;
-                let arm = crate::arms::arm(&slot.item).ok_or("У этого предмета нет выбора.")?;
-                if !crate::arms::bases(arm).iter().any(|i| i.id == base) {
-                    return Err("Этот предмет не может быть таким оружием.".into());
+                let all = crate::arms::all_bases(&slot.item);
+                if all.is_empty() {
+                    return Err("У этого предмета нет выбора.".into());
+                }
+                // Вид доспеха меняет КЗ, поэтому его решает мастер.
+                if actor != MASTER_ID && all.iter().any(|i| i.armor.is_some()) {
+                    return Err("Вид доспеха выбирает мастер.".into());
+                }
+                if !all.iter().any(|i| i.id == base) {
+                    return Err("Этот предмет не может быть таким.".into());
                 }
                 instance(slot)?.base = Some(base);
+                if slot.equipped {
+                    free_hands(bag, &item);
+                }
+            }
+            InventoryAction::Variant { item, variant } => {
+                if actor != MASTER_ID {
+                    return Err("Разновидность предмета выбирает мастер.".into());
+                }
+                let slot = get_mut(bag, &item)?;
+                let chosen = crate::worn::variants(&slot.item)
+                    .iter()
+                    .find(|v| v.id == variant)
+                    .ok_or("У этого предмета нет такой разновидности.")?;
+                // Из пачки меняется один предмет.
+                let mut one = slot.clone();
+                if !stacks(&one) {
+                    one.qty = one.qty.min(1);
+                }
+                instance(&mut one)?.variant = Some(chosen.id.clone());
+                one.name = chosen.name.clone();
+                if slot.qty > one.qty {
+                    slot.qty -= one.qty;
+                    one.id = new_id();
+                    one.equipped = false;
+                    add_to_bag(bag, one)?;
+                } else {
+                    *slot = one;
+                }
+            }
+            InventoryAction::Load { item } => {
+                let it = get_mut(bag, &item)?;
+                let kind = crate::ammo::kind(it).ok_or("Это не боеприпас.")?;
+                hero.system.sheet.quiver.insert(kind.into(), item);
+            }
+            InventoryAction::Gather => {
+                if inner.hero_in_combat(id) {
+                    return Err("Собрать стрелы можно после боя.".into());
+                }
+                let (text, _) = collect(&mut hero.system.sheet)?;
+                body = Some(ChatBody::Text { text });
             }
             InventoryAction::Image { item, asset } => {
                 if let Some(asset) = &asset
@@ -353,6 +403,7 @@ impl Ctx<'_> {
                 })
                 .collect(),
             body,
+            said: false,
         });
         let mut changed = vec![hero];
         changed.extend(recipient);
@@ -379,6 +430,25 @@ impl Ctx<'_> {
         }
         Ok(())
     }
+}
+
+/// Собрать выпущенные боеприпасы героя: запись для летописи и сколько вернулось.
+pub(crate) fn collect(sheet: &mut crate::sheet::Sheet) -> Result<(String, u16), String> {
+    let (all, back) = crate::ammo::spent(sheet);
+    if all == 0 {
+        return Err("Собирать нечего: герой не стрелял.".into());
+    }
+    for it in crate::ammo::gather(sheet) {
+        if let Some(mut it) = crate::ammo::put_back(sheet, it) {
+            it.id = new_id();
+            add_to_bag(&mut sheet.inventory, it)?;
+        }
+    }
+    let text = format!(
+        "{} собирает боеприпасы: {back} из {all}.",
+        sheet.name.as_str()
+    );
+    Ok((text, back))
 }
 
 pub(crate) trait InventoryWorld {
@@ -421,9 +491,16 @@ impl InventoryWorld for World {
                 entry.id = new_id();
                 bag.push(entry);
             }
-        } else {
+        } else if stacks(&item) {
             item.qty = quantity;
             add_to_bag(bag, item)?;
+        } else {
+            check_slots(bag, usize::from(quantity))?;
+            for _ in 0..quantity {
+                let mut entry = item.clone();
+                entry.id = new_id();
+                add_to_bag(bag, entry)?;
+            }
         }
         Ok(())
     }
@@ -441,6 +518,8 @@ impl InventoryWorld for World {
         }
         let template =
             crate::articles::item_of(&article.usage).ok_or("Эта статья не описывает предмет.")?;
+        // Пока мастер не выбрал разновидность — первая, самая простая.
+        let variant = crate::worn::variants(id).first();
         Ok(InventoryItem {
             weight: Some(f32::from(template.weight_tenths) / 10.0),
             kind: Some(template.kind.clone()),
@@ -453,10 +532,14 @@ impl InventoryWorld for World {
                 attuned: false,
                 spell: None,
                 base: crate::arms::default_base(id),
+                variant: variant.map(|v| v.id.clone()),
                 description: clean(&article.body, MAX_ITEM_DESCRIPTION),
                 template,
             }),
-            ..fresh_item(id.to_owned(), article.meta.title.clone())
+            ..fresh_item(
+                id.to_owned(),
+                variant.map_or_else(|| article.meta.title.clone(), |v| v.name.clone()),
+            )
         })
     }
 
@@ -468,6 +551,21 @@ impl InventoryWorld for World {
         item.weight_tenths = item.weight_tenths.min(10_000);
         item.armor = item.armor.filter(|n| (1..=30).contains(n));
         item.damage = formula(item.damage.take())?;
+        item.base = item
+            .base
+            .take()
+            .filter(|id| rules::item(id).is_some_and(|i| i.weapon.is_some() || i.armor.is_some()));
+        item.ammo = item
+            .ammo
+            .take()
+            .filter(|id| crate::ammo::plain().any(|i| i.id == *id));
+        item.signal &= item.ammo.is_some();
+        item.props.retain(|p| crate::worn::prop_gift(p).is_some());
+        item.props.truncate(MAX_PROPS);
+        if let Some(e) = &mut item.extra {
+            Formula::parse(&e.damage)?;
+            e.damage_type = clean(&e.damage_type, 30);
+        }
         item.formula = formula(item.formula.take())?;
         item.initial_charges = formula(item.initial_charges.take())?;
         if item.formula.is_none() {
@@ -512,9 +610,6 @@ impl InventoryWorld for World {
                 }
                 instance.attuned &= instance.template.attunement && attuned < 3;
                 attuned += usize::from(instance.attuned);
-                if !instance.attuned && instance.template.attunement {
-                    item.equipped = false;
-                }
             }
         }
     }
@@ -534,6 +629,19 @@ fn free_hands(bag: &mut [InventoryItem], put_on: &str) {
             }
         }
     }
+    // Одна обувь, один плащ, одни перчатки; колец — два (SRD 5.2.1).
+    if let Some((slot, room)) = crate::hero::place(&new) {
+        let same = |i: &InventoryItem| {
+            i.id != put_on && i.equipped && crate::hero::place(i).is_some_and(|(s, _)| s == slot)
+        };
+        let mut extra = (bag.iter().filter(|i| same(i)).count() + 1).saturating_sub(room);
+        for it in bag.iter_mut() {
+            if extra > 0 && same(it) {
+                it.equipped = false;
+                extra -= 1;
+            }
+        }
+    }
     let need = hands(&new);
     if need == 0 {
         return;
@@ -550,6 +658,24 @@ fn free_hands(bag: &mut [InventoryItem], put_on: &str) {
         if it.id != put_on && it.equipped && hands(it) > 0 {
             used -= hands(it);
             it.equipped = false;
+        }
+    }
+}
+
+/// Складывается ли предмет в стопку: оружие, доспехи и всё, что надевают, —
+/// нет; боеприпасы, зелья и расходное снаряжение — да.
+pub(crate) fn stacks(it: &InventoryItem) -> bool {
+    if let Some(i) = rules::item(&it.item) {
+        return !matches!(i.kind, ItemKind::Weapon | ItemKind::Armor);
+    }
+    match crate::worn::slot(&it.item) {
+        Some(slot) => slot.is_empty(),
+        None => {
+            let made = it.instance.as_ref().map(|m| &m.template);
+            it.damage.is_none()
+                && it.armor.is_none()
+                && made.is_none_or(|t| t.damage.is_none() && t.armor.is_none())
+                && crate::hero::place(it).is_none()
         }
     }
 }
@@ -609,6 +735,7 @@ pub(crate) fn take(
 
 pub(crate) fn add_to_bag(bag: &mut Vec<InventoryItem>, item: InventoryItem) -> R {
     if !item.item.is_empty()
+        && stacks(&item)
         && item
             .instance
             .as_ref()

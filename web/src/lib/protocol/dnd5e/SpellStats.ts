@@ -9,7 +9,11 @@ slots: [number, number, number, number, number, number, number, number, number],
 /**
  * Ячейки договора колдуна: сколько и какого круга.
  */
-pactLevel: number, cantripsMax: number, preparedMax: number, 
+pactLevel: number, 
+/**
+ * Сколько из ячеек этого круга — договора (возвращает короткий отдых).
+ */
+pact: number, cantripsMax: number, preparedMax: number, 
 /**
  * Самый высокий доступный круг.
  */

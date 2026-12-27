@@ -13,4 +13,8 @@ at: number, author: Author, audience: Audience, body: ChatBody,
  * Кнопки карточки, которые объявила система («Применить урон»,
  * «Половину»). Нажатие — намерение [`ClientMsg::ChatButton`].
  */
-buttons?: Array<CardButton>, };
+buttons?: Array<CardButton>, 
+/**
+ * Текст набран человеком: клиент не переводит его на язык интерфейса.
+ */
+said: boolean, };

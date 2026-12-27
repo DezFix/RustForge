@@ -8,6 +8,12 @@ Document 5.2.1** © Wizards of the Coast LLC, лицензия
 (https://github.com/OmnisGM-App/OmnisGM-Rules), © 2026 Petr Radilov (OmnisGM),
 лицензия CC BY 4.0.
 
+Английские тексты заклинаний, чудесных предметов и существ — SRD 5.2.1 в Markdown
+из того же репозитория (`src/dnd/srd-5.2/en`), CC BY 4.0. Английскую вику собирают
+`tools/build_wiki_en.mjs` и `tools/srd_en.mjs`: убраны служебные метки, добавлены
+ссылки между статьями. «Парирование» четырёх существ и блок драконьего духа
+дописаны по русскому справочнику.
+
 Импорт и приведение к формату RustForge — `tools/import_srd_ru.py`.
 Официальный текст: https://www.dndbeyond.com/srd
 
@@ -48,7 +54,7 @@ watermarks, logos or franchise-specific designs.»
 
 ## Ремесло
 
-Рецепты зелья лечения и набора целителя основаны на разделах
+Рецепты зелья лечения и немагического снаряжения основаны на разделах
 «Equipment», «Tools» и «Crafting Nonmagical Items» SRD 5.2.1.
 Цена сырья и длительность заданы в медных монетах и минутах работы.
 [SRD 5.2.1, раздел Equipment](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf#page=103)

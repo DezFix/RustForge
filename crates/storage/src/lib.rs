@@ -4,16 +4,19 @@
 //! быстрее, чем хочется писать миграции на каждое поле.
 
 mod archive;
+mod backups;
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
+use rustforge_protocol::campaign::{Encounter, Handout, NotesVersion, Quest, SessionEvent};
 use rustforge_protocol::drawing::Drawing;
 use rustforge_protocol::mechanism::Mechanism;
 use rustforge_protocol::tables::RollTable;
 use rustforge_protocol::vision::{Light, Wall};
 use rustforge_protocol::wiki::PackFile;
+use rustforge_protocol::zone::Zone;
 use rustforge_protocol::{
     Campaign, ChatEntry, ItemRecord, Note, Scene, SceneObject, Token, TokenTemplate,
 };
@@ -24,8 +27,9 @@ use sha2::{Digest, Sha256};
 pub use archive::{
     MAX_ARCHIVE_SIZE, export_campaign, export_shared_world, export_world, import_world,
 };
+pub use backups::{BACKUPS_DIR, Backup, KEEP, backup_to_world, backups};
 
-const SCHEMA_VERSION: i32 = 11;
+const SCHEMA_VERSION: i32 = 13;
 pub const DB_FILE: &str = "world.sqlite";
 pub const ASSETS_DIR: &str = "assets";
 
@@ -65,6 +69,10 @@ enum Kind {
     Packs,
     RollTables,
     Mechanisms,
+    Zones,
+    Encounters,
+    Quests,
+    Handouts,
 }
 
 impl Kind {
@@ -87,6 +95,10 @@ impl Kind {
             Self::Packs => "packs",
             Self::RollTables => "roll_tables",
             Self::Mechanisms => "mechanisms",
+            Self::Zones => "zones",
+            Self::Encounters => "encounters",
+            Self::Quests => "quests",
+            Self::Handouts => "handouts",
         }
     }
 }
@@ -103,7 +115,7 @@ impl Drop for Store {
     /// Копия на выходе: сохраняем состояние сессии, даже если приложение закрыли.
     fn drop(&mut self) {
         if self.backups {
-            let _ = self.backup_rotate(5);
+            let _ = self.backup_rotate(KEEP);
         }
     }
 }
@@ -114,7 +126,7 @@ impl Store {
         let mut store = Self::open_briefly(dir)?;
         store.backups = true;
         // Копия на входе: даже если следующий запуск что-то испортит, есть куда вернуться.
-        let _ = store.backup_rotate(5);
+        let _ = store.backup_rotate(KEEP);
         Ok(store)
     }
 
@@ -126,34 +138,6 @@ impl Store {
             .with_context(|| format!("не удалось создать {}", assets.display()))?;
         let conn = Connection::open(dir.join(DB_FILE))?;
         Self::init(conn, dir.to_owned(), assets)
-    }
-
-    /// Целостные копии базы в `backups/`; храним последние `keep` штук.
-    pub fn backup_rotate(&self, keep: usize) -> Result<()> {
-        let dir = self.dir.join("backups");
-        std::fs::create_dir_all(&dir)?;
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        self.backup_to(&dir.join(format!("world-{stamp}.sqlite")))?;
-        let mut files: Vec<_> = std::fs::read_dir(&dir)?
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "sqlite"))
-            .collect();
-        files.sort_by_key(|p| {
-            p.file_stem()
-                .and_then(|s| s.to_str())
-                .and_then(|s| s.strip_prefix("world-"))
-                .and_then(|s| s.parse::<u128>().ok())
-                .unwrap_or(0)
-        });
-        while files.len() > keep {
-            let old = files.remove(0);
-            let _ = std::fs::remove_file(old);
-        }
-        Ok(())
     }
 
     /// Папка мира.
@@ -269,6 +253,28 @@ impl Store {
                  PRAGMA user_version = 11;",
             )?;
         }
+        if version < 12 {
+            // Зоны на сценах: переходы и события.
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS zones (
+                     id TEXT PRIMARY KEY, scene_id TEXT NOT NULL, data TEXT NOT NULL);
+                 CREATE INDEX IF NOT EXISTS zones_scene ON zones(scene_id);
+                 PRAGMA user_version = 12;",
+            )?;
+        }
+        if version < 13 {
+            // Ведение кампании: встречи, задания, показанное игрокам,
+            // события сессии для итогов и версии заметок группы.
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS encounters (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS quests (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS handouts (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS session_log (
+                     id INTEGER PRIMARY KEY, at INTEGER NOT NULL, data TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS party_notes (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+                 PRAGMA user_version = 13;",
+            )?;
+        }
         Ok(Self {
             conn,
             dir,
@@ -373,6 +379,7 @@ impl Store {
                 "lights",
                 "drawings",
                 "mechanisms",
+                "zones",
             ] {
                 store
                     .conn
@@ -466,6 +473,77 @@ impl Store {
 
     pub fn delete_roll_table(&self, id: &str) -> Result<()> {
         self.remove(Kind::RollTables, id)
+    }
+
+    // --- ведение кампании ---
+
+    pub fn encounters(&self) -> Result<Vec<Encounter>> {
+        self.all(Kind::Encounters)
+    }
+    pub fn save_encounter(&self, e: &Encounter) -> Result<()> {
+        self.put(Kind::Encounters, &e.id, None, e)
+    }
+    pub fn delete_encounter(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Encounters, id)
+    }
+
+    pub fn quests(&self) -> Result<Vec<Quest>> {
+        self.all(Kind::Quests)
+    }
+    pub fn save_quest(&self, q: &Quest) -> Result<()> {
+        self.put(Kind::Quests, &q.id, None, q)
+    }
+    pub fn delete_quest(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Quests, id)
+    }
+
+    pub fn handouts(&self) -> Result<Vec<Handout>> {
+        self.all(Kind::Handouts)
+    }
+    pub fn save_handout(&self, h: &Handout) -> Result<()> {
+        self.put(Kind::Handouts, &h.id, None, h)
+    }
+    pub fn delete_handout(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Handouts, id)
+    }
+
+    /// Записать событие сессии (для итогов).
+    pub fn log_session(&self, at: i64, event: &SessionEvent) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO session_log (at, data) VALUES (?1, ?2)",
+            params![at, serde_json::to_string(event)?],
+        )?;
+        Ok(())
+    }
+
+    /// События с момента `since`, старые — первыми.
+    pub fn session_events(&self, since: i64) -> Result<Vec<SessionEvent>> {
+        self.load(
+            "SELECT data FROM session_log WHERE at >= ?1 ORDER BY id",
+            [since],
+        )
+    }
+
+    /// Последние `limit` версий заметок группы, новые — первыми.
+    pub fn notes_versions(&self, limit: u32) -> Result<Vec<NotesVersion>> {
+        self.load(
+            "SELECT data FROM party_notes ORDER BY id DESC LIMIT ?1",
+            [limit],
+        )
+    }
+
+    /// Сохранить версию заметок (та же `id` — переписать) и забыть старые сверх `keep`.
+    pub fn save_notes(&self, v: &NotesVersion, keep: u32) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO party_notes (id, data) VALUES (?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET data = excluded.data",
+            params![v.id, serde_json::to_string(v)?],
+        )?;
+        self.conn.execute(
+            "DELETE FROM party_notes WHERE id <= ?1",
+            [i64::from(v.id) - i64::from(keep)],
+        )?;
+        Ok(())
     }
 
     pub fn transaction(&self, save: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
@@ -577,6 +655,16 @@ impl Store {
     }
     pub fn delete_mechanism(&self, id: &str) -> Result<()> {
         self.remove(Kind::Mechanisms, id)
+    }
+
+    pub fn zones(&self, scene_id: &str) -> Result<Vec<Zone>> {
+        self.in_scene(Kind::Zones, scene_id)
+    }
+    pub fn save_zone(&self, scene_id: &str, zone: &Zone) -> Result<()> {
+        self.put(Kind::Zones, &zone.id, Some(scene_id), zone)
+    }
+    pub fn delete_zone(&self, id: &str) -> Result<()> {
+        self.remove(Kind::Zones, id)
     }
 
     pub fn drawings(&self, scene_id: &str) -> Result<Vec<Drawing>> {
@@ -1074,6 +1162,7 @@ mod tests {
                     body: ChatBody::Text {
                         text: format!("#{id}"),
                     },
+                    said: false,
                 })
                 .unwrap();
             }

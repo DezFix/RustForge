@@ -72,6 +72,7 @@ fn leaving_combat_on_own_turn_passes_it_to_the_next() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     let order: Vec<String> = t
@@ -113,6 +114,7 @@ fn scene_with_a_fight_is_not_deleted() {
         ClientMsg::StartCombat {
             scene_id: "arena".into(),
             group: false,
+            surprised: Vec::new(),
         },
     );
     let delete = || ClientMsg::DeleteScene {
@@ -180,6 +182,15 @@ fn massive_damage_kills_a_hero_outright() {
     let scene = active(&t);
     let player = t.join("Игрок", "", "x").unwrap().player.id;
     new_hero(&t, &player, "hero", CharacterStart::Random);
+    {
+        // Орк с «Неукротимостью» остался бы на ногах с одним хитом.
+        let mut w = t.lock();
+        let mut hero = w.characters.hero(0);
+        hero.sheet.species = "human".into();
+        hero.sheet.lineage.clear();
+        hero.derived = rustforge_dnd5e::hero::derive(&hero.sheet);
+        w.characters[0] = hero.to_record().unwrap();
+    }
     let mut hero = draft("Герой", Some(&player), false);
     hero.character = Some("hero".into());
     put(&t, &scene, "hero-token", hero);

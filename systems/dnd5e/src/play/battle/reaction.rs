@@ -19,7 +19,7 @@ const MAX_CHOICES: usize = 3;
 /// Что решается.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-enum Offer {
+pub(super) enum Offer {
     /// Попадание по карточке удара: «Щит», «Невероятное уклонение».
     Hit,
     /// Враг уходит из досягаемости.
@@ -39,11 +39,29 @@ enum Offer {
         msg: Value,
     },
     /// Урон от существа рядом.
-    Rebuke { hero: String, source: String },
+    Rebuke {
+        /// Атаки «Возмездия» варвара.
+        #[serde(default)]
+        attacks: Vec<AttackChoice>,
+        hero: String,
+        source: String,
+    },
+    /// Случился повод подготовленного действия.
+    Ready { foe: String },
+    /// Вопрос посреди действия: «Легендарное сопротивление», умения героя.
+    Resist {
+        case: Box<resist::Case>,
+        call: u32,
+        #[serde(default)]
+        prices: Vec<(String, Vec<resist::Price>)>,
+    },
+    /// Легендарное действие после чужого хода.
+    Legendary,
 }
 
 /// Как быть с «Контрзаклинанием» в этом вызове.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) enum Counter {
     /// Спросить тех, кто может сорвать.
     #[default]
@@ -65,7 +83,11 @@ fn offer_of(wait: &CombatWait) -> Option<Offer> {
     serde_json::from_value(wait.data.clone()).ok()
 }
 
-fn choice(id: &str, label: impl Into<String>) -> PromptOption {
+pub(super) fn is_legendary(wait: &CombatWait) -> bool {
+    matches!(offer_of(wait), Some(Offer::Legendary))
+}
+
+pub(super) fn choice(id: &str, label: impl Into<String>) -> PromptOption {
     PromptOption {
         id: id.into(),
         label: label.into(),
@@ -88,11 +110,12 @@ fn wait_for(
         text,
         options,
         data: serde_json::to_value(offer).expect("предложение реакции сериализуется"),
+        ..Default::default()
     }
 }
 
 /// Может ли токен сейчас использовать реакцию.
-fn ready(w: &World, t: &Token) -> bool {
+pub(super) fn ready(w: &World, t: &Token) -> bool {
     w.combat.as_ref().is_some_and(|c| {
         c.in_order(&t.id)
             && c.resources(&t.id)
@@ -115,7 +138,7 @@ fn ready(w: &World, t: &Token) -> bool {
 
 /// Видит ли `a` существо `b` на той же сцене. Скрытый мастером токен
 /// игроки не видят, даже если он рядом.
-fn sees(w: &World, si: usize, a: &Token, b: &Token) -> bool {
+pub(super) fn sees(w: &World, si: usize, a: &Token, b: &Token) -> bool {
     let sd = &w.scenes[si];
     let grid = &sd.scene.grid;
     let blind = has(a, "blinded") || (has(b, "invisible") && !has(a, "see-invisibility"));
@@ -141,8 +164,7 @@ pub(super) fn can_dodge(w: &World, si: usize, t: &Token, attacker: &Token) -> bo
     ready(w, t)
         && t.hp().is_some_and(|hp| hp.current > 0)
         && beast_form(t).is_none()
-        && w.hero_on(t)
-            .is_some_and(|h| h.sheet.class == "rogue" && h.sheet.level >= 5)
+        && w.hero_on(t).is_some_and(|h| h.system.is("rogue", 5))
         && sees(w, si, t, attacker)
 }
 
@@ -213,7 +235,7 @@ fn melee(w: &World, t: &Token) -> Vec<(AttackChoice, String, u16)> {
             };
             names
                 .into_iter()
-                .filter(|n| ability::save_rule(w, t, n).is_none())
+                .filter(|n| ability::save_rule(w, t, n).is_none() && limited::check(t, n).is_ok())
                 .filter_map(|n| {
                     // «Рукопашная или дальнобойная»: дистанция броска — не досягаемость.
                     let reach = ability::action(t, &n).and_then(|a| {
@@ -227,8 +249,8 @@ fn melee(w: &World, t: &Token) -> Vec<(AttackChoice, String, u16)> {
         }
     };
     // Кулаками — только когда нет оружия.
-    if list.iter().any(|(_, name, _)| name != "Безоружный удар") {
-        list.retain(|(_, name, _)| name != "Безоружный удар");
+    if list.iter().any(|(_, name, _)| name != UNARMED) {
+        list.retain(|(_, name, _)| name != UNARMED);
     }
     list
 }
@@ -260,8 +282,9 @@ fn instead(
 }
 
 /// Не провоцирует: «Отход», «Пролёт», «Проворность».
-fn slips_away(t: &Token) -> bool {
+fn slips_away(w: &World, t: &Token) -> bool {
     has(t, flight::DISENGAGED)
+        || legendary::safe_step(w, t)
         || monster(t).is_some_and(|m| {
             m.traits
                 .iter()
@@ -292,7 +315,7 @@ pub(super) fn creature_spells(t: &Token) -> Vec<&'static crate::srd::Spell> {
 }
 
 /// Действия существа, которыми оно творит заклинания.
-fn spellcasting(
+pub(super) fn spellcasting(
     m: &'static crate::content::Monster,
 ) -> impl Iterator<Item = &'static crate::content::Named> {
     m.actions
@@ -323,13 +346,19 @@ fn counter_dc(w: &World, t: &Token) -> Option<u8> {
     match w.hero_on(t) {
         Some(hero) => (known_spell(&hero, COUNTERSPELL)
             && cast_slot(w, t, COUNTERSPELL, None).is_ok())
-        .then(|| hero.derived.spellcasting.as_ref().map(|s| s.dc))
+        .then(|| {
+            hero.derived
+                .spellcasting
+                .as_ref()
+                .map(|_| class::spells::dc(t, &hero, COUNTERSPELL))
+        })
         .flatten(),
         None => {
             let knows = w
                 .npc(t)
                 .is_some_and(|n| n.spells.iter().any(|s| s == COUNTERSPELL))
-                || creature_spells(t).iter().any(|s| s.id == COUNTERSPELL);
+                || creature_spells(t).iter().any(|s| s.id == COUNTERSPELL)
+                    && limited::spell_source(t, COUNTERSPELL).is_ok();
             knows.then(|| creature_dc(t)).flatten()
         }
     }
@@ -347,10 +376,7 @@ fn counters(
         return Vec::new();
     };
     let sd = &w.scenes[si];
-    let fighting = w
-        .combat
-        .as_ref()
-        .is_some_and(|c| c.scene_id == sd.scene.id && c.in_order(&caster.id));
+    let fighting = w.combat.as_ref().is_some_and(|c| c.in_order(&caster.id));
     if !fighting || sp.time.starts_with("Реакция") {
         return Vec::new();
     }
@@ -392,6 +418,41 @@ fn can_rebuke(w: &World, t: &Token) -> Option<String> {
     able.then(|| hero.id.clone())
 }
 
+/// Чем герой ответит на урон от `foe`: «Адское возмездие», гром великанов,
+/// «Возмездие» берсерка. Второе — атаки для ответов `strike:<номер>`.
+fn retorts(
+    w: &World,
+    si: usize,
+    t: &Token,
+    foe: &Token,
+) -> (
+    Vec<rustforge_protocol::combat::PromptOption>,
+    Vec<AttackChoice>,
+) {
+    let (mut options, mut attacks) = (Vec::new(), Vec::new());
+    let grid = &w.scenes[si].scene.grid;
+    let hero = w.hero_on(t).filter(|_| beast_form(t).is_none());
+    let Some(hero) = hero.filter(|_| ready(w, t) && sees(w, si, t, foe)) else {
+        return (options, attacks);
+    };
+    if can_rebuke(w, t).is_some() && within(grid, t, foe, 60) {
+        options.push(choice("rebuke", "Адское возмездие"));
+    }
+    if hero.sheet.lineage == "storm" && hero.pool("giant") > 0 && within(grid, t, foe, 60) {
+        options.push(choice("thunder", "Гром бури · 1к8 звуком"));
+    }
+    if hero.system.sub("berserker", 10) && within(grid, t, foe, 5) {
+        for (i, (attack, name, _)) in melee(w, t).into_iter().take(MAX_CHOICES).enumerate() {
+            options.push(choice(
+                &format!("strike:{i}"),
+                format!("Возмездие · {name}"),
+            ));
+            attacks.push(attack);
+        }
+    }
+    (options, attacks)
+}
+
 /// Повод ещё в силе: между решениями кто-то мог погибнуть или уйти.
 fn stands(w: &World, wait: &CombatWait) -> bool {
     let Some((si, ti)) = w.find_token(&wait.token) else {
@@ -405,6 +466,9 @@ fn stands(w: &World, wait: &CombatWait) -> bool {
             .find(|x| x.id == id)
             .filter(|x| x.hp().is_none_or(|hp| hp.max == 0 || hp.current > 0))
     };
+    if is_legendary(wait) {
+        return legendary::able(w, t);
+    }
     ready(w, t)
         && match offer_of(wait) {
             Some(Offer::Leave { mover, .. }) => other(&mover).is_some(),
@@ -412,10 +476,24 @@ fn stands(w: &World, wait: &CombatWait) -> bool {
                 other(&caster).is_some() && counter_dc(w, t).is_some()
             }
             Some(Offer::Rebuke { source, .. }) => {
-                other(&source).is_some() && can_rebuke(w, t).is_some()
+                other(&source).is_some_and(|foe| !retorts(w, si, t, foe).0.is_empty())
             }
+            Some(Offer::Ready { foe }) => other(&foe).is_some() && ready::plan(w, t).is_some(),
             _ => false,
         }
+}
+
+/// Предложить подготовленное действие: повод дал враг `foe`.
+fn prepared(t: &Token, plan: &ready::Plan, foe: &Token, text: &str) -> CombatWait {
+    wait_for(
+        t,
+        &foe.name,
+        text.into(),
+        vec![choice("ready", format!("{} · реакция", plan.label))],
+        &Offer::Ready {
+            foe: foe.id.clone(),
+        },
+    )
 }
 
 /// Поставить следующее решение из очереди.
@@ -423,7 +501,9 @@ fn pump(w: &World, combat: &mut CombatState) {
     if combat.waiting.is_some() {
         return;
     }
-    while !combat.queue.is_empty() {
+    let busy = combat.passing.as_ref().is_some_and(|p| p.mover.is_some());
+    // Начатое легендарное действие ещё не кончилось — следующий босс подождёт.
+    while !combat.queue.is_empty() && !(busy && is_legendary(&combat.queue[0])) {
         let next = combat.queue.remove(0);
         if stands(w, &next) {
             combat.waiting = Some(next);
@@ -439,19 +519,18 @@ pub(crate) struct Provoked {
     to: [i32; 2],
 }
 
-/// Атаки по возможности на маршруте. Провоцирует только свой ход: сдвиг
-/// чужой силой, телепортация и «Отход» — нет.
+/// Поводы для реакций на маршруте: атаки по возможности и подготовленные
+/// действия. Уход провоцирует только своё движение: сдвиг чужой силой,
+/// телепортация и «Отход» — нет.
 pub(crate) fn provoked(w: &World, id: &str, path: &[[i32; 2]]) -> Option<Provoked> {
     let combat = w.combat.as_ref()?;
     let (si, ti) = w.find_token(id)?;
     let sd = &w.scenes[si];
-    if combat.scene_id != sd.scene.id || combat.current() != Some(id) {
+    if combat.mover() != Some(id) {
         return None;
     }
     let mover = &sd.tokens[ti];
-    if slips_away(mover) {
-        return None;
-    }
+    let slips = slips_away(w, mover);
     let mut answered = combat
         .walk
         .as_ref()
@@ -462,16 +541,33 @@ pub(crate) fn provoked(w: &World, id: &str, path: &[[i32; 2]]) -> Option<Provoke
         .tokens
         .iter()
         .filter(|t| {
-            t.id != id
+            !slips
+                && t.id != id
                 && ability::players_side(t) != ability::players_side(mover)
                 && ready(w, t)
+                && !has(t, class::strike::HELPLESS)
                 && w.battle_source(MASTER_ID, &t.id).is_ok()
                 && sees(w, si, t, mover)
         })
         .map(|t| (t, melee(w, t)))
         .filter(|(_, attacks)| !attacks.is_empty())
         .collect();
+    let waiting: Vec<_> = sd
+        .tokens
+        .iter()
+        .filter(|t| {
+            t.id != id
+                && ability::players_side(t) != ability::players_side(mover)
+                && self::ready(w, t)
+        })
+        .filter_map(|t| Some((t, ready::plan(w, t)?)))
+        .collect();
+    let safe = usize::from(class::safe_feet(w, mover));
     for (step, pair) in path.windows(2).enumerate() {
+        // «Тактический отход» и ему подобные: эти футы безопасны.
+        if (step + 1) * grid.feet as usize <= safe {
+            continue;
+        }
         let at = |[col, row]: [i32; 2]| Token {
             col,
             row,
@@ -530,6 +626,21 @@ pub(crate) fn provoked(w: &World, id: &str, path: &[[i32; 2]]) -> Option<Provoke
                 to: *path.last()?,
             });
         }
+        // Подготовленное ждёт, пока враг войдёт или покажется: шаг уже сделан.
+        let offers: Vec<_> = waiting
+            .iter()
+            .filter_map(|(t, plan)| {
+                let text = ready::stirred(w, si, t, plan, &here, &there)?;
+                Some(prepared(t, plan, mover, text))
+            })
+            .collect();
+        if !offers.is_empty() {
+            return Some(Provoked {
+                step: step + 1,
+                offers,
+                to: *path.last()?,
+            });
+        }
     }
     None
 }
@@ -557,13 +668,15 @@ impl Ctx<'_> {
             token: id.into(),
             to: p.to,
             passed: Vec::new(),
+            passage: None,
+            by: None,
         });
         combat.queue = p.offers;
         pump(w, &mut combat);
         self.save_fight(w, combat)
     }
 
-    fn save_fight(&self, w: &mut World, combat: CombatState) -> R {
+    pub(super) fn save_fight(&self, w: &mut World, combat: CombatState) -> R {
         let edits = Changes {
             combat: Some(combat),
             ..Default::default()
@@ -597,6 +710,7 @@ impl Ctx<'_> {
     /// Выполнить намерение и заметить поводы для реакций: приостановленное
     /// заклинание и урон по героям с «Адским возмездием».
     pub(crate) fn watched(&self, source: Option<&str>, msg: &Value, run: impl FnOnce() -> R) -> R {
+        let raw = msg;
         let before = source.map_or_else(Vec::new, |_| self.rebukers());
         let result = run();
         let mut offers = self.interrupted.take();
@@ -606,21 +720,84 @@ impl Ctx<'_> {
             for wait in &mut offers {
                 wait.data["msg"] = msg.clone();
             }
+            // Объявленное мастером заклинание — ещё и повод подготовленному.
+            if let Some(source) = source.filter(|_| result.is_ok()) {
+                offers.extend(self.noticed(source, raw));
+            }
             return self.enqueue(offers);
         }
         result?;
-        match source {
-            Some(source) => self.ask_rebuke(source, &before),
-            None => Ok(()),
+        let Some(source) = source else {
+            return Ok(());
+        };
+        self.ask_rebuke(source, &before)?;
+        let offers = self.noticed(source, raw);
+        if offers.is_empty() {
+            return Ok(());
         }
+        self.enqueue(offers)
+    }
+
+    /// Кто готовился к такому: враг атаковал союзника или сотворил заклинание.
+    fn noticed(&self, source: &str, msg: &Value) -> Vec<CombatWait> {
+        let (target, cast) = ready::deed(msg);
+        let w = self.lock();
+        let Some((si, ti)) = w.find_token(source).filter(|_| target.is_some() || cast) else {
+            return Vec::new();
+        };
+        let tokens = &w.scenes[si].tokens;
+        let foe = &tokens[ti];
+        let victim = target.and_then(|id| tokens.iter().find(|t| t.id == id));
+        tokens
+            .iter()
+            .filter(|t| {
+                ability::players_side(t) != ability::players_side(foe) && self::ready(&w, t)
+            })
+            .filter_map(|t| {
+                let plan = ready::plan(&w, t)?;
+                let text = match plan.when {
+                    crate::actions::ReadyWhen::Cast if cast => "творит заклинание.".to_owned(),
+                    crate::actions::ReadyWhen::Ally => {
+                        let ally = victim.filter(|v| {
+                            v.id != t.id && ability::players_side(v) == ability::players_side(t)
+                        })?;
+                        format!("атакует: {}.", ally.name)
+                    }
+                    _ => return None,
+                };
+                let able = sees(&w, si, t, foe) && ready::reaches(&w, si, t, foe, &plan);
+                able.then(|| prepared(t, &plan, foe, &text))
+            })
+            .collect()
     }
 
     fn enqueue(&self, offers: Vec<CombatWait>) -> R {
         let mut w = self.lock();
         let mut combat = w.combat.clone().ok_or("Бой окончен.")?;
-        combat.queue.extend(offers);
+        // Реакции — раньше, чем решит следующий босс.
+        let at = combat.queue.iter().position(is_legendary);
+        let at = at.unwrap_or(combat.queue.len());
+        combat.queue.splice(at..at, offers);
         pump(&w, &mut combat);
         self.save_fight(&mut w, combat)
+    }
+
+    /// Показать следующее решение, если бой никого не ждёт.
+    pub(super) fn pump_queue(&self) -> R {
+        let mut w = self.lock();
+        self.pump_in(&mut w)
+    }
+
+    pub(super) fn pump_in(&self, w: &mut World) -> R {
+        let Some(mut combat) = w
+            .combat
+            .clone()
+            .filter(|c| c.waiting.is_none() && !c.queue.is_empty())
+        else {
+            return Ok(());
+        };
+        pump(w, &mut combat);
+        self.save_fight(w, combat)
     }
 
     /// Хиты героев, готовых к «Адскому возмездию».
@@ -629,12 +806,12 @@ impl Ctx<'_> {
         let Some(combat) = &w.combat else {
             return Vec::new();
         };
-        let Some(sd) = w.scene(&combat.scene_id) else {
-            return Vec::new();
-        };
-        sd.tokens
+        let here = |id: &str| combat.scene_id == id || w.fight_here(id);
+        w.scenes
             .iter()
-            .filter(|t| can_rebuke(&w, t).is_some())
+            .filter(|sd| here(&sd.scene.id))
+            .flat_map(|sd| &sd.tokens)
+            .filter(|t| t.character.is_some() && self::ready(&w, t))
             .filter_map(|t| Some((t.id.clone(), total_hp(t)?)))
             .collect()
     }
@@ -654,20 +831,18 @@ impl Ctx<'_> {
                 };
                 let hurt = total_hp(t).is_some_and(|now| now < *hp);
                 let foe = ability::players_side(t) != ability::players_side(attacker);
-                if !hurt
-                    || !foe
-                    || !within(&sd.scene.grid, t, attacker, 60)
-                    || !sees(&w, si, t, attacker)
-                {
+                if !hurt || !foe {
                     continue;
                 }
-                if let Some(hero) = can_rebuke(&w, t) {
+                let (options, attacks) = retorts(&w, si, t, attacker);
+                if let Some(hero) = t.character.clone().filter(|_| !options.is_empty()) {
                     offers.push(wait_for(
                         t,
                         &attacker.name,
                         "наносит вам урон.".into(),
-                        vec![choice("rebuke", "Адское возмездие")],
+                        options,
                         &Offer::Rebuke {
+                            attacks,
                             hero,
                             source: source.into(),
                         },
@@ -690,17 +865,47 @@ impl Ctx<'_> {
         self.with_cost(actor, Some(source), cost, || {
             let mut w = self.lock();
             let (_, caster) = w.battle_source(actor, source)?;
-            let audience = if w.player_sees(source) {
-                Audience::Public
-            } else {
-                Audience::Master
-            };
+            let counter = limited::spell_source(&caster, &sp.id)?;
+            let mut edits = Changes::default();
+            limited::spend_spell(&w, &mut edits, source, counter.as_deref());
             let text = format!("{} творит «{}».", caster.name, sp.name);
-            let note = entry(&w, actor, audience, ChatBody::Text { text }, 0);
-            self.commit_battle(&mut w, Changes::default(), &[note], None)?;
-            *self.interrupted.borrow_mut() = counters(&w, actor, &caster, sp, &Value::Null);
-            Ok(())
+            self.proclaim(&mut w, actor, &caster, sp, edits, text)
         })
+    }
+
+    /// Заклинание легендарным действием: ни хода, ни счётчиков.
+    pub(super) fn announce(
+        &self,
+        actor: &str,
+        source: &str,
+        sp: &'static crate::srd::Spell,
+        what: &str,
+    ) -> R {
+        let mut w = self.lock();
+        let (_, caster) = w.battle_source(actor, source)?;
+        let text = format!("{} · {what}", caster.name);
+        self.proclaim(&mut w, actor, &caster, sp, Changes::default(), text)
+    }
+
+    /// Запись о заклинании и вопрос тем, кто может его сорвать.
+    fn proclaim(
+        &self,
+        w: &mut World,
+        actor: &str,
+        caster: &Token,
+        sp: &crate::srd::Spell,
+        edits: Changes,
+        text: String,
+    ) -> R {
+        let audience = if w.player_sees(&caster.id) {
+            Audience::Public
+        } else {
+            Audience::Master
+        };
+        let note = entry(w, actor, audience, ChatBody::Text { text }, 0);
+        self.commit_battle(w, edits, &[note], None)?;
+        *self.interrupted.borrow_mut() = counters(w, actor, caster, sp, &Value::Null);
+        Ok(())
     }
 
     /// Кнопка на карточке удара — то же решение, что и в подсказке.
@@ -736,11 +941,28 @@ impl Ctx<'_> {
         if option != PROMPT_PASS && !wait.options.iter().any(|o| o.id == option) {
             return Err("Такого решения нет.".into());
         }
+        if let Offer::Resist { case, call, prices } = offer {
+            return self.resolve_resist(&wait, *case, call, &prices, option);
+        }
+        self.judge(Deed::Answer {
+            actor: actor.into(),
+            option: option.into(),
+            wait: Box::new(wait),
+        })
+    }
+
+    pub(super) fn answer_now(
+        &self,
+        actor: &str,
+        option: &str,
+        wait: &CombatWait,
+    ) -> R<Option<Resume>> {
+        let offer = offer_of(wait).ok_or("Реакция уже обработана.")?;
         // Пока реакция выполняется, бой никого не ждёт.
-        self.set_waiting(None)?;
+        resist::refundable(|| self.set_waiting(None))?;
         let mut broken = false;
         let done = match &offer {
-            Offer::Hit => self.respond_hit(&wait, option),
+            Offer::Hit => self.respond_hit(wait, option),
             Offer::Leave { mover, spells, .. } if option.starts_with("cast:") => {
                 let spell = spells.iter().find(|id| option[5..] == **id);
                 self.cast_instead(actor, &wait.token, mover, spell)
@@ -754,7 +976,10 @@ impl Ctx<'_> {
                     .and_then(|attack| {
                         self.watched(Some(&wait.token), &Value::Null, || {
                             self.with_cost(actor, Some(&wait.token), REACTION, || {
-                                self.strike(actor, &wait.token, mover, attack.clone(), None, None)
+                                class::strike::opportunity(|| {
+                                    let attack = attack.clone();
+                                    self.strike(actor, &wait.token, mover, attack, None, None)
+                                })
                             })
                         })
                     }),
@@ -763,7 +988,7 @@ impl Ctx<'_> {
             Offer::Counter { caster, spell, .. } if option == "counter" => self
                 .counterspell(actor, &wait.token, caster, spell)
                 .map(|b| broken = b),
-            Offer::Rebuke { hero, source } if option == "rebuke" => self.use_action(
+            Offer::Rebuke { hero, source, .. } if option == "rebuke" => self.use_action(
                 actor,
                 hero,
                 &format!("spell:{REBUKE}"),
@@ -773,10 +998,31 @@ impl Ctx<'_> {
                 None,
                 None,
             ),
+            Offer::Rebuke { source, .. } if option == "thunder" => {
+                self.with_cost(actor, Some(&wait.token), REACTION, || {
+                    self.storm(actor, &wait.token, source)
+                })
+            }
+            Offer::Rebuke {
+                source, attacks, ..
+            } if option.starts_with("strike:") => {
+                let i: Option<usize> = option[7..].parse().ok();
+                let attack = i.and_then(|i| attacks.get(i)).ok_or("Нет такой атаки.");
+                attack.map_err(str::to_owned).and_then(|attack| {
+                    self.with_cost(actor, Some(&wait.token), REACTION, || {
+                        let attack = attack.clone();
+                        self.strike(actor, &wait.token, source, attack, None, None)
+                    })
+                })
+            }
+            Offer::Ready { foe } if option == "ready" => {
+                self.release_plan(actor, &wait.token, Some(foe))
+            }
+            Offer::Legendary => self.legendary_answer(actor, &wait.token, option),
             _ => Ok(()),
         };
         if let Err(e) = done {
-            self.set_waiting(Some(wait))?;
+            self.set_waiting(Some(wait.clone()))?;
             return Err(e);
         }
         let mut w = self.lock();
@@ -854,7 +1100,7 @@ impl Ctx<'_> {
         let sp = rules::spell(COUNTERSPELL).ok_or("Нет заклинания.")?;
         let aimed = rules::spell(spell).ok_or("Нет заклинания.")?;
         let slot = cast_slot(&w, &t, COUNTERSPELL, None)?;
-        let (saved, value) = save(&mut w, &goal, Ability::Con, dc)?;
+        let (saved, value) = gear::spell_save(&mut w, &goal, Ability::Con, dc)?;
         let mut combat = w.combat.clone().ok_or("Бой окончен.")?;
         combat.spend(actor == MASTER_ID, source, REACTION, 1)?;
         let mut edits = Changes {
@@ -862,6 +1108,12 @@ impl Ctx<'_> {
             ..Default::default()
         };
         pay_spell(&w, &mut edits, &t, sp, slot);
+        limited::spend_spell(
+            &w,
+            &mut edits,
+            source,
+            limited::spell_source(&t, COUNTERSPELL)?.as_deref(),
+        );
         let audience = if w.player_sees(source) && w.player_sees(caster) {
             Audience::Public
         } else {

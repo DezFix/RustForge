@@ -6,6 +6,7 @@
   import type { TableLink, TableState } from '../table/state.svelte'
   import type { Character } from './character'
   import Medallion from './Medallion.svelte'
+  import StashPanel from '../economy/StashPanel.svelte'
   import { ABILITIES, abilityShort, findSpell, signed } from './srd'
   import { effectName, tokenConditions } from '../table/battle'
   import { bagTarget } from '../table/shell/catalog'
@@ -16,6 +17,11 @@
     onPossess?: (hero: string, on: boolean) => void
   } = $props()
 
+  const isMaster = $derived(!!table.me?.isMaster)
+  const dnd = $derived(table.gameSystem?.id === 'dnd5e')
+  let tab = $state<'heroes' | 'bag'>('heroes')
+  /** Сводка героев — мастеру; игроку здесь нужна общая сумка. */
+  const bag = $derived(dnd && (tab === 'bag' || !isMaster))
   const party = $derived(
     table.characters
       .filter((c) => !c.draft && c.derived)
@@ -40,6 +46,15 @@
 </script>
 
 <div class="party">
+  {#if dnd}
+    <div class="seg" role="tablist">
+      {#if isMaster}<button class="b sm" class:on={!bag} role="tab" aria-selected={!bag} onclick={() => (tab = 'heroes')}>Герои</button>{/if}
+      <button class="b sm" class:on={bag} role="tab" aria-selected={bag} onclick={() => (tab = 'bag')}>Общая сумка</button>
+    </div>
+  {/if}
+  {#if bag}
+    <StashPanel {table} {link} />
+  {:else}
   {#if party.length === 0}
     <p class="dim pad">Готовых героев пока нет: черновики конструктора сюда не попадают.</p>
   {:else}
@@ -83,9 +98,11 @@
       </tbody>
     </table>
   {/if}
+  {/if}
 </div>
 
 <style>
+  .seg { display: flex; gap: 4px; padding: 8px 10px 4px; }
   .party { padding: 6px 8px; overflow: auto; height: 100%; }
   .pad { padding: 12px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }

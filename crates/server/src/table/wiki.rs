@@ -4,7 +4,7 @@
 //! ни при прямом запросе по id.
 
 use rustforge_protocol::wiki::{
-    Article, ArticleMeta, JournalPage, PackFile, PackSource, WikiDraft, WikiSection,
+    Article, ArticleMeta, CopyText, JournalPage, PackFile, PackSource, WikiDraft, WikiSection,
 };
 use rustforge_protocol::{ClientMsg, MASTER_ID, ServerMsg};
 use rustforge_storage::WorldArticle;
@@ -62,7 +62,7 @@ impl Table {
             ClientMsg::WikiSave { id, draft } => self.wiki_save(id, draft),
             ClientMsg::WikiArtwork { id, asset } => self.wiki_artwork(&id, asset),
             ClientMsg::WikiDelete { id } => self.wiki_delete(&id),
-            ClientMsg::WikiImport { id } => self.wiki_import(&id),
+            ClientMsg::WikiImport { id, text } => self.wiki_import(&id, text),
             ClientMsg::PackSave { pack } => self.pack_save(*pack),
             ClientMsg::PackDelete { id } => {
                 let key = rustforge_wiki::pack_key(PackSource::World, &id);
@@ -75,15 +75,9 @@ impl Table {
                 self.send_catalogs();
                 Ok(())
             }
-            ClientMsg::WikiShow { id } => {
-                let article = for_players(self.visible_article(&id, MASTER_ID)?);
-                self.send(Outbound::to(
-                    Visibility::Players,
-                    ServerMsg::WikiShown {
-                        article: Box::new(article),
-                    },
-                ));
-                Ok(())
+            ClientMsg::WikiShow { id, page, to, keep } => {
+                let article = self.visible_article(&id, MASTER_ID)?;
+                self.show_article(article, page.as_deref(), to, keep)
             }
             _ => Ok(()),
         }
@@ -96,7 +90,7 @@ impl Table {
         // у игрока нет его атак, даже если бестиарий закрыт.
         let own = |id: &str| {
             id.strip_prefix("monster/").is_some_and(|stat| {
-                inner.active_scene().tokens.iter().any(|t| {
+                inner.scene_for(actor).tokens.iter().any(|t| {
                     !t.hidden && t.stat.as_deref() == Some(stat) && inner.controls_token(actor, t)
                 })
             })
@@ -114,7 +108,7 @@ impl Table {
         })
     }
 
-    fn wiki_save(&self, id: Option<String>, mut draft: WikiDraft) -> R {
+    pub(super) fn wiki_save(&self, id: Option<String>, mut draft: WikiDraft) -> R {
         if !draft.section.is_world() {
             return Err("Свои статьи — только в разделах «Мой мир».".into());
         }
@@ -284,7 +278,7 @@ impl Table {
 
     /// Запись компендиума — в «Мой мир»: текст, сведения и источник переходят
     /// в статью мира, данные системы (предмет) — как есть, монстр даёт заготовку.
-    fn wiki_import(&self, id: &str) -> R {
+    fn wiki_import(&self, id: &str, text: Option<CopyText>) -> R {
         let article = self.visible_article(id, MASTER_ID)?;
         if article.editable {
             return Err("Это уже статья мира.".into());
@@ -319,10 +313,18 @@ impl Table {
         } else {
             WikiSection::Homebrew
         };
+        let (title, summary, body) = match text {
+            Some(t) => (t.title, t.summary, t.body),
+            None => (
+                article.meta.title.clone(),
+                article.meta.summary.clone(),
+                body,
+            ),
+        };
         let draft = WikiDraft {
             section,
-            title: article.meta.title.clone(),
-            summary: article.meta.summary.chars().take(MAX_SUMMARY).collect(),
+            title,
+            summary: summary.chars().take(MAX_SUMMARY).collect(),
             body: body.chars().take(MAX_BODY).collect(),
             visible: false,
             pages: Vec::new(),

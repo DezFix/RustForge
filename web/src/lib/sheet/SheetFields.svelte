@@ -194,7 +194,7 @@
           {#each rows as row, ri (ri)}
             {@const at = { ...scope, row }}
             {@const marked = !!w.mark && when(w.mark, at)}
-            <button class="sk" class:mark={marked} title={w.items === 'derived.skills' ? scope.lang['skillDescription.' + String(get(row, 'skill'))] : undefined}
+            <button class="sk" data-tour={get(row, 'skill') === undefined ? undefined : `skill-${String(get(row, 'skill'))}`} class:mark={marked} title={w.items === 'derived.skills' ? scope.lang['skillDescription.' + String(get(row, 'skill'))] : undefined}
               disabled={w.click === undefined || ctx.readOnly} onclick={() => send(w.click, at)}>
               <span class="dot">{marked ? '●' : '○'}</span><span class="n">{r(w.title, row)}</span>
               {#if w.detail}<small>{r(w.detail, row)}</small>{/if}<b>{r(w.value, row)}</b>
@@ -267,7 +267,7 @@
   {:else if w.kind === 'items'}
     <ItemGrid {w} {scope} {ctx} />
   {:else if w.kind === 'actions'}
-    <ActionList actor={ctx.actor} acts={ctx.acts} readOnly={ctx.readOnly} onUse={ctx.onAct}
+    <ActionList actor={ctx.actor} acts={ctx.acts} effects={ctx.effects} readOnly={ctx.readOnly} onUse={ctx.onAct}
       groups={(ctx.layout.actions?.groups ?? []).filter((g) => !w.groups.length || w.groups.includes(g.id))} />
   {/if}
 {/each}

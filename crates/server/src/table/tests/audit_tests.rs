@@ -29,6 +29,7 @@ fn fight(t: &Table, scene: &str, order: &[&str]) {
         ClientMsg::StartCombat {
             scene_id: scene.into(),
             group: false,
+            surprised: Vec::new(),
         },
     );
     let mut w = t.lock();

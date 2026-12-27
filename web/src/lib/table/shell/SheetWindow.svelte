@@ -3,11 +3,15 @@
 <script lang="ts">
   import Icon from '../../ui/Icon.svelte'
   import { effectName, remainingTime, shownEffects } from '../battle'
+  import { EXHAUSTION, exhaustionOf, exhaustionText, setExhaustion, stealthOf } from '../combat'
   import { payoutFor, shopOf } from '../../economy/data'
   import { money } from '../../economy/money'
+  import CraftPanel from '../../economy/CraftPanel.svelte'
+  import { askAmount } from '../../ui/ask.svelte'
   import type { Character } from '../../hero/character'
   import { HeroActions } from '../../hero/heroes'
   import LevelUp from '../../hero/LevelUp.svelte'
+  import OptionsRow from '../../hero/OptionsRow.svelte'
   import RestDialog from '../../hero/RestDialog.svelte'
   import { findSpell, srd } from '../../hero/srd'
   import type { TableLink, TableState } from '../state.svelte'
@@ -52,10 +56,19 @@
     const out = new Map<string, { name: string; left: string; drop?: () => void }>()
     for (const t of table.tokens.filter((t) => t.character === c.id)) {
       for (const id of t.conditions) {
+        if (id === EXHAUSTION && dnd) {
+          const level = exhaustionOf(t)
+          out.set(id, { name: `Истощение ${level} / 6 · ${exhaustionText(level)}`, left: '', drop: () => setExhaustion(link, t, 0) })
+          continue
+        }
         out.set(id, { name: effectName(id), left: '', drop: () => link.send({ type: 'setCondition', id: t.id, condition: id, on: false }) })
       }
       for (const e of shownEffects(t)) {
         if (e.condition.startsWith('image:') || effectName(e.condition) === t.concentration?.spell) continue
+        if (e.spell === 'hide' && e.condition === 'invisible') {
+          out.set(e.condition, { name: `Прячется · ${stealthOf(table, t) ?? '?'}`, left: '' })
+          continue
+        }
         out.set(e.condition, { ...out.get(e.condition), name: effectName(e.condition), left: remainingTime(e.untilRound, table.combat?.round) })
       }
     }
@@ -64,12 +77,17 @@
   /** Рядом открыта лавка — в карточке предмета появляется «Продать». */
   const shopToken = $derived(play.ui.windows.list.some((w) => w.kind === 'economy' && !w.min) && play.ui.selected?.kind === 'token'
     ? table.tokens.find((t) => t.id === play.ui.selected?.id) : undefined)
+  async function toStash(item: { id: string; name: string; qty: number }) {
+    const quantity = item.qty > 1 ? await askAmount(`Сколько положить: ${item.name}`, item.qty) : 1
+    if (quantity) link.send({ type: 'stash', action: { kind: 'put', hero: c.id, item: item.id, quantity } })
+  }
   function itemActs(row: { id: string }) {
     const token = shopToken
     const item = c.sheet.inventory.find((i) => i.id === row.id)
     const payout = item && payoutFor(shopOf(token), item.item)
-    if (!token || payout == null) return []
-    return [{ label: `Продать · ${money(payout)}`, run: () => link.send({ type: 'economy', action: { kind: 'sell', token: token.id, hero: c.id, item: row.id } }) }]
+    const stash = item && dnd && !readOnly ? [{ label: 'В общую сумку', run: () => toStash(item) }] : []
+    if (!token || payout == null) return stash
+    return [...stash, { label: `Продать · ${money(payout)}`, run: () => link.send({ type: 'economy', action: { kind: 'sell', token: token.id, hero: c.id, item: row.id } }) }]
   }
   const readOnly = $derived(!isMaster && c.masterControlled)
   const nextXp = $derived(srd.meta.xp[c.sheet.level])
@@ -103,6 +121,8 @@
   {/if}
 {/snippet}
 
+{#snippet craft()}<CraftPanel hero={c} {table} {link} />{/snippet}
+
 <div class="sw">
   {#if dnd}
   <div class="bar">
@@ -128,6 +148,7 @@
   </div>
   {/if}
   <div class="main">
+    {#if dnd && !c.draft && !readOnly}<OptionsRow {c} {link} {isMaster} inCombat={table.inCombat} />{/if}
     {#if transformed && beast && (focus?.concentration || marks.length)}<div class="active-effects">{@render status()}</div>{/if}
     {#if c.sheet.granted?.length}
       <div class="active-effects" title="Дар мастера: одно применение без ячейки, потом заклинание пропадает">Дар мастера:
@@ -152,14 +173,14 @@
         {/each}
       </div>
     {:else if sheets}
-      <SystemSheet record={c as unknown as SheetRecord} {sheets} {link} {acts} {readOnly} {isMaster} heroes={table.heroes} onAct={(a) => play.act(c.id, a)} {itemActs} {status} />
+      <SystemSheet record={c as unknown as SheetRecord} {sheets} {link} {acts} {readOnly} {isMaster} heroes={table.heroes} onAct={(a) => play.act(c.id, a)} effects={play.effects(c.id)} {itemActs} itemTab={dnd && !c.draft && !readOnly ? { label: 'Ремесло', body: craft } : undefined} {status} />
     {:else}
       <p class="none">Система мира не прислала разметку листа.</p>
     {/if}
   </div>
 </div>
 
-{#if levelUp && !readOnly}<LevelUp {c} {link} afterRest={table.levelAfterRest} onClose={() => (levelUp = false)} />{/if}
+{#if levelUp && !readOnly}<LevelUp {c} {link} afterRest={table.levelAfterRest} singleClass={table.houseRules.singleClass} onClose={() => (levelUp = false)} />{/if}
 {#if resting && !readOnly}<RestDialog heroes={[c]} {link} diceOnly={!isMaster} onClose={() => (resting = false)} />{/if}
 
 <style>

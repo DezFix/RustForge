@@ -10,6 +10,8 @@
   import type { WikiSection } from '../protocol/WikiSection'
   import { newId, type TableLink, type TableState } from '../table/state.svelte'
   import { srd } from '../hero/srd'
+  import { shownMeta } from '../i18n/wiki'
+  import { locale } from '../i18n/lang'
   import { newItemTemplate } from '../hero/items'
   import ArticlePage from './ArticlePage.svelte'
   import { SECTIONS, WORLD_SECTIONS, sectionName } from './sections'
@@ -71,6 +73,7 @@
     const q = query
     const t = setTimeout(() => {
       req = Math.max(req, table.wikiHits?.req ?? 0) + 1
+      table.wikiAsk = { req, query: q, filter }
       link.send({ type: 'wikiSearch', req, query: q, filter })
     }, q ? 120 : 0)
     return () => clearTimeout(t)
@@ -82,7 +85,7 @@
     for (const a of table.wikiCatalog ?? []) m.set(a.section, (m.get(a.section) ?? 0) + 1)
     return m
   })
-  const rulesList = $derived((table.wikiCatalog ?? []).filter((a) => a.section === 'rules'))
+  const rulesList = $derived((table.wikiCatalog ?? []).filter((a) => a.section === 'rules').map(shownMeta).sort((a, b) => a.title.localeCompare(b.title, locale)))
   const hits = $derived(table.wikiHits?.hits ?? [])
   const crs = $derived.by(() => {
     const set = new Set((table.wikiCatalog ?? []).filter((a) => a.section === 'monsters').map((a) => /ПО ([\d/]+)/.exec(a.subtitle)?.[1] ?? ''))
@@ -136,8 +139,8 @@
     editing = null
     selected = null
   }
-  const levelOf = (sub: string) => (sub.startsWith('Заговор') ? '0' : (/(\d) круга/.exec(sub)?.[1] ?? ''))
-  const crumbs = $derived(article ? [sectionName(article.meta.section), article.meta.title] : [section ? sectionName(section) : 'Все разделы'])
+  const levelOf = (sub: string) => (/^(Заговор|Cantrip)/.test(sub) ? '0' : (/(\d) круга|^Level (\d)/.exec(sub)?.slice(1).find(Boolean) ?? ''))
+  const crumbs = $derived(article ? [sectionName(article.meta.section), shownMeta(article.meta).title] : [section ? sectionName(section) : 'Все разделы'])
 </script>
 
 {#snippet marked(parts: SnippetPart[])}{#each parts as p, i (i)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}{/snippet}
@@ -201,7 +204,7 @@
         {#each hits as h (h.meta.id)}
           <button class="hit" class:on={selected === h.meta.id} onclick={() => open(h.meta.id)}>
             <span class="em"><WikiArtwork meta={h.meta} {link} size={38} /></span>
-            <b>{@render marked(h.title)}</b>
+            <b translate={h.meta.pack ? undefined : 'no'}>{@render marked(h.title)}</b>
             <div class="m">{h.meta.subtitle}</div>
             {#if h.snippet.length}<div class="q">{@render marked(h.snippet)}</div>{/if}
             {#if h.meta.section === 'spells'}<span class="lvl">{levelOf(h.meta.subtitle)}</span>{/if}

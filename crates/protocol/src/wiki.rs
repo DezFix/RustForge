@@ -357,6 +357,17 @@ pub struct WikiDraft {
     pub system: crate::SystemData,
 }
 
+/// Текст записи компендиума на языке мастера — для копии в «Мой мир».
+/// Механику копия всегда берёт из самой записи.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CopyText {
+    pub title: String,
+    pub summary: String,
+    pub body: String,
+}
+
 /// Фильтры поиска (все необязательны).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]

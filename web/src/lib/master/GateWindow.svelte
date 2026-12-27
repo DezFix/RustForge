@@ -44,7 +44,7 @@
     <div class="state">
       <span class="dot" class:ok={gate.running}></span>
       <b>{gate.running ? 'Врата открыты — игроки могут войти' : 'Врата закрыты — игроки не могут войти'}</b>
-      <button class="b sm {gate.running ? '' : 'primary'}" onclick={() => gate.toggle()} disabled={gate.busy}>
+      <button class="b sm {gate.running ? '' : 'primary'}" data-tour="gate-toggle" onclick={() => gate.toggle()} disabled={gate.busy}>
         {gate.running ? 'Закрыть вход' : 'Впустить игроков'}
       </button>
     </div>

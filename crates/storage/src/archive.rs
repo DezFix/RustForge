@@ -21,11 +21,13 @@ const CAMPAIGN_ARCHIVE: &str = "campaign_archive";
 /// Подписи медиатеки: в архив кампании идут только подписи её файлов.
 const META_MEDIA: &str = "media";
 /// Настройки, которые относятся к миру целиком и в архив кампании не идут.
-const WORLD_ONLY: [&str; 6] = [
+const WORLD_ONLY: [&str; 7] = [
     "name",
     "active_scene",
     "combat",
     "world_picture",
+    // Какая идёт сессия и её черновик итогов.
+    "session",
     META_MEDIA,
     CAMPAIGN_ARCHIVE,
 ];
@@ -151,6 +153,9 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
         for mechanism in store.mechanisms(&scene.id)? {
             copy.save_mechanism(&scene.id, &mechanism)?;
         }
+        for zone in store.zones(&scene.id)? {
+            copy.save_zone(&scene.id, &zone)?;
+        }
         copy.save_fog(&scene.id, &store.fog(&scene.id)?)?;
         copy.save_explored(&scene.id, &store.explored(&scene.id)?)?;
     }
@@ -191,6 +196,35 @@ pub fn export_campaign(store: &Store, id: &str, dest: &Path) -> Result<()> {
     }
     for table in store.roll_tables()? {
         copy.save_roll_table(&table)?;
+    }
+    // Встречи других кампаний привязаны к их сценам и остаются дома.
+    let elsewhere: HashSet<String> = store
+        .scenes()?
+        .into_iter()
+        .filter(|s| s.campaign_id != id)
+        .map(|s| s.id)
+        .collect();
+    for encounter in store.encounters()? {
+        if encounter
+            .scene
+            .as_ref()
+            .is_some_and(|s| elsewhere.contains(s))
+        {
+            continue;
+        }
+        mentioned_assets(store, &serde_json::to_value(&encounter)?, &mut assets);
+        copy.save_encounter(&encounter)?;
+    }
+    for quest in store.quests()? {
+        copy.save_quest(&quest)?;
+    }
+    // Игроки в архив не идут, поэтому и показанное — только общее.
+    for handout in store.handouts()?.into_iter().filter(|h| h.to.is_empty()) {
+        mentioned_assets(store, &serde_json::to_value(&handout)?, &mut assets);
+        copy.save_handout(&handout)?;
+    }
+    for version in store.notes_versions(u32::MAX)? {
+        copy.save_notes(&version, u32::MAX)?;
     }
     for recipe in store.recipes::<Value>()? {
         if let Some(id) = recipe.get("id").and_then(Value::as_str) {
@@ -456,6 +490,27 @@ mod tests {
             links: Vec::new(),
         };
         store.save_mechanism("s1", &lever).unwrap();
+        let stairs = rustforge_protocol::zone::Zone {
+            id: "z1".into(),
+            name: "Лестница вниз".into(),
+            col: 1,
+            row: 1,
+            w: 2,
+            h: 1,
+            hidden: false,
+            off: false,
+            spent: false,
+            pair: None,
+            what: rustforge_protocol::zone::ZoneKind::Passage {
+                to: Some(rustforge_protocol::zone::ZoneSpot {
+                    scene_id: "s1".into(),
+                    col: 5,
+                    row: 5,
+                }),
+                who: Default::default(),
+            },
+        };
+        store.save_zone("s1", &stairs).unwrap();
         let mut owned = token("t1", 3);
         owned.owner = Some("p1".into());
         owned.character = Some("h1".into());
@@ -497,6 +552,47 @@ mod tests {
         let artwork = store.put_asset(b"illustration", "webp").unwrap();
         store.save_wiki_art(&article.id, Some(&artwork)).unwrap();
 
+        use rustforge_protocol::campaign::{Encounter, Handout, NotesVersion, Quest};
+        let meeting = |id: &str, scene: Option<&str>| Encounter {
+            id: id.into(),
+            name: "Засада".into(),
+            scene: scene.map(Into::into),
+            spots: false,
+            tokens: Vec::new(),
+        };
+        for e in [
+            meeting("e1", Some("s1")),
+            meeting("e2", Some("s2")),
+            meeting("e3", None),
+        ] {
+            store.save_encounter(&e).unwrap();
+        }
+        let quest = Quest {
+            id: "q1".into(),
+            name: "Караван".into(),
+            ..Default::default()
+        };
+        store.save_quest(&quest).unwrap();
+        let picture = store.put_asset(b"handout", "png").unwrap();
+        for (id, to) in [("h1", Vec::new()), ("h2", vec!["p1".to_owned()])] {
+            let handout = Handout {
+                id: id.into(),
+                title: "Карта".into(),
+                to,
+                asset: Some(picture.clone()),
+                article: None,
+            };
+            store.save_handout(&handout).unwrap();
+        }
+        let version = NotesVersion {
+            id: 1,
+            text: "Барон лжёт".into(),
+            by: "Аня".into(),
+            at: 5,
+        };
+        store.save_notes(&version, 50).unwrap();
+        store.set_meta("session", "{}").unwrap();
+
         let zip = out.path().join("campaign.zip");
         assert!(export_campaign(&store, "missing", &zip).is_err());
         export_campaign(&store, "a", &zip).unwrap();
@@ -517,6 +613,7 @@ mod tests {
         assert_eq!(first.fog("s1").unwrap(), [[1, 2]]);
         assert_eq!(first.explored("s1").unwrap(), [[3, 4]]);
         assert_eq!(first.mechanisms("s1").unwrap(), [lever]);
+        assert_eq!(first.zones("s1").unwrap(), [stairs]);
         assert_eq!(first.meta("system_id").unwrap().as_deref(), Some("d6"));
         assert_eq!(
             first.meta("level_after_long_rest").unwrap().as_deref(),
@@ -543,6 +640,18 @@ mod tests {
         assert_eq!(heroes[0]["owner"], Value::Null);
         assert!(first.asset_path(&portrait).is_some());
         assert!(first.asset_path(&stranger_art).is_none());
+        let kept: Vec<_> = first.encounters().unwrap();
+        assert_eq!(
+            kept.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["e1", "e3"],
+            "встреча чужой сцены осталась"
+        );
+        assert_eq!(first.quests().unwrap(), [quest]);
+        let shown = first.handouts().unwrap();
+        assert_eq!((shown.len(), shown[0].id.as_str()), (1, "h1"));
+        assert!(first.asset_path(&picture).is_some());
+        assert_eq!(first.notes_versions(5).unwrap(), [version]);
+        assert_eq!(first.meta("session").unwrap(), None);
     }
 
     #[test]

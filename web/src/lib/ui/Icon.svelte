@@ -11,6 +11,8 @@
     door: '<path d="M6 21V4.5C6 3.7 6.7 3 7.5 3h9c.8 0 1.5.7 1.5 1.5V21M3 21h18"/><circle cx="14.5" cy="12" r=".9" fill="currentColor"/>',
     lever: '<path d="M4 19h16M7 19v-3h10v3"/><path d="M12 16l5-11"/><circle cx="17.5" cy="4.5" r="1.8"/>',
     button: '<rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 14v-3a4 4 0 0 1 8 0v3"/>',
+    stairs: '<path d="M3 5h5v4.5h5V14h5v4.5h3"/><path d="M20 4v7M17 8l3 3 3-3"/>',
+    zone: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M12 8.5v7M8.5 12h7"/>',
     plate: '<path d="M3 15l4-6h10l4 6z"/><path d="M3 15v3h18v-3M9 12h6"/>',
     paw: '<ellipse cx="12" cy="16" rx="4.5" ry="3.8"/><circle cx="6" cy="10.5" r="1.8"/><circle cx="9.5" cy="6.5" r="1.8"/><circle cx="14.5" cy="6.5" r="1.8"/><circle cx="18" cy="10.5" r="1.8"/>',
     scroll: '<path d="M7 4h11a2 2 0 0 1 2 2v1h-3M7 4a2 2 0 0 0-2 2v12a2 2 0 0 1-2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 1 2-2M8 9h6M8 13h6"/>',

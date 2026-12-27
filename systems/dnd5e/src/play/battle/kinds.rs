@@ -6,7 +6,7 @@ use crate::summons::{SUMMON, Summon};
 
 /// Метка «Изгнания нежити» в эффектах токена.
 const TURNED: &str = "turn-undead";
-/// Ресурс «Божественный канал» жреца.
+/// Ресурс «Проведение божественной силы» жреца.
 const CHANNEL: &str = "channel-divinity";
 
 /// Тип существа на токене. Облик зверя и «Превращение» его не меняют.
@@ -47,7 +47,7 @@ pub(super) fn spell_save(
 ) -> R<(bool, Option<i32>)> {
     let twist = save_twist(spell, creature_type(w, t));
     match twist {
-        SaveTwist::Fails => return Ok((false, None)),
+        SaveTwist::Fails => return resist::verdict(w, t, ability, dc, (false, None)),
         SaveTwist::Succeeds => return Ok((true, None)),
         SaveTwist::Normal | SaveTwist::Disadvantage => {}
     }
@@ -55,6 +55,17 @@ pub(super) fn spell_save(
         && w.combat
             .as_ref()
             .is_some_and(|c| c.in_order(&caster.id) && c.in_order(&t.id));
+    let states = crate::magic::recipe(spell)
+        .into_iter()
+        .flat_map(|r| &r.effects)
+        .filter_map(|e| match e {
+            crate::magic::Effect::Condition { id, .. } => class::save::state(id),
+            _ => None,
+        });
+    let magic = (!crate::own::is(spell)).then_some(gear::MAGIC);
+    let states: Vec<&str> = states.chain(magic).collect();
+    let _against = class::save::against(&states);
+    let _by = class::save::by(creature_type(w, caster));
     save_with(w, t, ability, dc, wary, twist == SaveTwist::Disadvantage)
 }
 
@@ -110,6 +121,21 @@ pub(super) fn warded_from(w: &World, from: &Token, to: &Token, condition: &str) 
 /// Иммунитет существа бестиария к состоянию.
 pub(super) fn immune(t: &Token, condition: &str) -> bool {
     monster(t).is_some_and(|m| crate::abilities::immune_to(m, condition))
+}
+
+/// Места всех токенов мира.
+pub(super) fn everyone(w: &World) -> Vec<(usize, usize)> {
+    let scenes = w.scenes.iter().enumerate();
+    scenes
+        .flat_map(|(si, sd)| (0..sd.tokens.len()).map(move |ti| (si, ti)))
+        .collect()
+}
+
+/// То же с умениями: бездумная ярость, ауры паладина, защита природы.
+pub(crate) fn immune_now(w: &World, t: &Token, condition: &str) -> bool {
+    immune(t, condition)
+        || class::save::shielded(w, t, condition)
+        || gear::of(w, t).is_some_and(|g| g.conditions.iter().any(|c| c == condition))
 }
 
 /// Мгновенная смерть.
@@ -205,33 +231,33 @@ pub(super) fn last_hit(w: &World, source: &str, target: &str) -> Option<bool> {
 
 /// «Обнаружение добра и зла»: где рядом такие существа. Вид не называется —
 /// заклинание даёт только место.
-pub(super) fn sense(w: &World, si: usize, caster: &Token) -> String {
+pub(super) fn sense(w: &World, si: usize, caster: &Token, name: &str, feet: u16) -> String {
     let grid = &w.scenes[si].scene.grid;
     let from = center(grid, caster);
     let found: Vec<String> = w.scenes[si]
         .tokens
         .iter()
-        .filter(|t| t.id != caster.id && within(grid, caster, t, 30))
+        .filter(|t| t.id != caster.id && within(grid, caster, t, feet))
         .filter(|t| creature_type(w, t).is_some_and(|k| OTHERWORLDLY.contains(&k)))
         .map(|t| {
             let at = center(grid, t);
             let cells = (at.0 - from.0).abs().max((at.1 - from.1).abs()) / grid.size as f32;
-            let name = if w.player_sees(&t.id) {
+            let who = if w.player_sees(&t.id) {
                 t.name.as_str()
             } else {
                 "кто-то невидимый вам"
             };
             format!(
-                "{name} — {} фт {}",
+                "{who} — {} фт {}",
                 (cells * grid.feet as f32).round(),
                 side(at.0 - from.0, at.1 - from.1)
             )
         })
         .collect();
     if found.is_empty() {
-        "«Обнаружение добра и зла»: в 30 фт таких существ нет.".into()
+        format!("«{name}»: в {feet} фт таких существ нет.")
     } else {
-        format!("«Обнаружение добра и зла»: {}.", found.join("; "))
+        format!("«{name}»: {}.", found.join("; "))
     }
 }
 
@@ -260,6 +286,10 @@ pub(super) fn arm_damage(
 ) -> Vec<(String, String)> {
     use CreatureType::{Construct, Giant, Undead};
     let mut out = Vec::new();
+    if let Some((dice, kind)) = arm.extra {
+        let kind = if kind.is_empty() { weapon_kind } else { kind };
+        out.push((dice.to_owned(), kind.to_owned()));
+    }
     if let Some(b) = arm
         .bane
         .filter(|b| foe.is_some_and(|k| b.kinds.contains(&k)))
@@ -279,6 +309,10 @@ pub(super) fn arm_damage(
         "mace-of-smiting" if natural == 20 => {
             let n = if foe == Some(Construct) { "14" } else { "7" };
             out.push((n.into(), "дробящ".into()));
+        }
+        // Кубов в этой прибавке нет: критическое попадание её не удваивает.
+        "sword-of-sharpness" if natural == 20 => {
+            out.push(("14".into(), "рубящ".into()));
         }
         "sword-of-life-stealing" if natural == 20 && !matches!(foe, Some(Construct | Undead)) => {
             out.push(("15".into(), "некрот".into()));
@@ -378,11 +412,11 @@ pub(super) fn aura_blinds(
         .filter(|e| e.condition == "holy-aura")
         .filter_map(|e| w.token(e.source.as_deref()?))
         .filter_map(|c| w.hero_on(c))
-        .find_map(|h| h.derived.spellcasting.as_ref().map(|s| s.dc));
+        .find_map(|h| h.system.stats("holy-aura").map(|s| s.dc));
     let (Some(dc), Some(pos)) = (dc, w.find_token(&attacker.id)) else {
         return Ok(());
     };
-    let (ok, roll) = save(w, attacker, Ability::Con, dc)?;
+    let (ok, roll) = gear::spell_save(w, attacker, Ability::Con, dc)?;
     if !ok {
         let round = w.combat.as_ref().map_or(1, |c| c.round);
         edits.token(w, pos).effects.push(TimedEffect {
@@ -416,9 +450,11 @@ pub(super) fn shaken_by_damage(
     reports: &mut Vec<ChatEntry>,
 ) -> R {
     let t = edits.token(w, pos).clone();
-    if t.effects.iter().any(is_turned) {
-        edits.token(w, pos).effects.retain(|e| !is_turned(e));
+    let shaken = |e: &TimedEffect| is_turned(e) || ability::till_hurt(e) || recipe::until_hurt(e);
+    if t.effects.iter().any(shaken) {
+        edits.token(w, pos).effects.retain(|e| !shaken(e));
     }
+    laughed_off(w, edits, pos, reports)?;
     let grip = t.effects.iter().find(|e| {
         e.spell
             .as_deref()
@@ -437,7 +473,7 @@ pub(super) fn shaken_by_damage(
     else {
         return Ok(());
     };
-    let (ok, roll) = save(w, &t, Ability::Wis, dc)?;
+    let (ok, roll) = gear::spell_save(w, &t, Ability::Wis, dc)?;
     if ok && let Some(at) = w.find_token(&caster.id) {
         edits.break_concentration(w, at);
     }
@@ -454,6 +490,60 @@ pub(super) fn shaken_by_damage(
             "освобождается от подчинения"
         } else {
             "остаётся в подчинении"
+        }
+    );
+    reports.push(note(w, audience, text, reports.len()));
+    Ok(())
+}
+
+/// Урон даёт новый спасбросок с преимуществом («Безудержный смех»).
+fn laughed_off(
+    w: &mut World,
+    edits: &mut Changes,
+    pos: (usize, usize),
+    reports: &mut Vec<ChatEntry>,
+) -> R {
+    let t = edits.token(w, pos).clone();
+    let grip = t.effects.iter().find_map(|e| {
+        let sp = rules::spell(e.spell.as_deref()?)?;
+        let recipe = crate::magic::recipe(&sp.id).filter(|r| r.hurt_save)?;
+        let crate::magic::Check::Save { ability, .. } = recipe.check else {
+            return None;
+        };
+        Some((sp, ability.or(sp.save)?, e.source.clone()?))
+    });
+    let Some((sp, ability, source)) = grip else {
+        return Ok(());
+    };
+    let Some(caster) = w.token(&source).cloned() else {
+        return Ok(());
+    };
+    let Some(hero) = w.hero_on(&caster) else {
+        return Ok(());
+    };
+    let dc = class::spells::dc(&caster, &hero, &sp.id);
+    let _magic = class::save::also(gear::MAGIC);
+    let (ok, roll) = save_with(w, &t, ability, dc, true, false)?;
+    if ok {
+        let target = edits.token(w, pos);
+        target
+            .effects
+            .retain(|e| e.spell.as_deref() != Some(sp.id.as_str()));
+    }
+    let audience = if w.player_sees(&t.id) {
+        Audience::Public
+    } else {
+        Audience::Master
+    };
+    let text = format!(
+        "{} · «{}» после урона: спасбросок {} против СЛ {dc} · {}",
+        t.name,
+        sp.name,
+        rolled(ok, roll),
+        if ok {
+            "освобождается"
+        } else {
+            "провал"
         }
     );
     reports.push(note(w, audience, text, reports.len()));
@@ -510,22 +600,20 @@ impl Ctx<'_> {
             .find(|r| r.id == CHANNEL)
             .map_or(0, |r| r.remaining);
         if left == 0 {
-            return Err("«Божественный канал» исчерпан: нужен отдых.".into());
+            return Err("«Проведение божественной силы» исчерпано: нужен отдых.".into());
         }
-        let dc = hero
-            .derived
-            .spellcasting
-            .as_ref()
-            .ok_or("Не определена СЛ заклинаний.")?
-            .dc;
-        let level = hero.sheet.level;
+        let dc = (hero.derived.casters.iter())
+            .find(|c| c.class == "cleric")
+            .map(|c| c.dc)
+            .ok_or("Не определена СЛ заклинаний.")?;
+        let level = hero.sheet.class_level("cleric");
         let wisdom = hero.derived.mods[Ability::Wis.index()];
         let scene = &w.scenes[si];
-        let active = scene.scene.id == w.active;
+        let active = w.watched(&scene.scene.id);
         let round = w
             .combat
             .as_ref()
-            .filter(|c| c.scene_id == scene.scene.id)
+            .filter(|_| w.fight_here(&scene.scene.id))
             .map_or(1, |c| c.round);
         let targets: Vec<(usize, Token)> = scene
             .tokens
@@ -560,6 +648,7 @@ impl Ctx<'_> {
         let mut reports = Vec::new();
         for (ti, t) in &targets {
             let pos = (si, *ti);
+            let _guard = class::save::against(&["frightened"]);
             let (ok, roll) = save(&mut w, t, Ability::Wis, dc)?;
             let mut parts = vec![format!(
                 "{} {} против СЛ {dc}, {}",
@@ -576,7 +665,7 @@ impl Ctx<'_> {
                 }
                 edits.break_concentration(&w, pos);
                 for condition in ["frightened", "incapacitated"] {
-                    if monster(t).is_some_and(|m| crate::abilities::immune_to(m, condition)) {
+                    if immune_now(&w, t, condition) {
                         continue;
                     }
                     let target = edits.token(&w, pos);

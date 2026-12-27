@@ -3,4 +3,4 @@
 /**
  * Чем атаковать: оружием из листа, заклинанием или действием монстра.
  */
-export type AttackChoice = { "kind": "weapon", "id": number } | { "kind": "spell", "id": string } | { "kind": "monster", "id": string };
+export type AttackChoice = { "kind": "weapon", "id": number } | { "kind": "offhand", "id": number } | { "kind": "cleave", "id": number } | { "kind": "spell", "id": string } | { "kind": "monster", "id": string } | { "kind": "unarmed", "id": string };

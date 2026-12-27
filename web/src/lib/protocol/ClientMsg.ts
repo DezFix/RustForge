@@ -4,8 +4,10 @@ import type { Audience } from "./Audience";
 import type { AudioAction } from "./AudioAction";
 import type { BoundaryAction } from "./BoundaryAction";
 import type { Catalog } from "./Catalog";
+import type { CopyText } from "./CopyText";
 import type { DrawingDraft } from "./DrawingDraft";
 import type { DungeonArgs } from "./DungeonArgs";
+import type { EncounterDraft } from "./EncounterDraft";
 import type { Grid } from "./Grid";
 import type { HpChange } from "./HpChange";
 import type { Layers } from "./Layers";
@@ -19,6 +21,7 @@ import type { PackFile } from "./PackFile";
 import type { PlacedArea } from "./PlacedArea";
 import type { Playback } from "./Playback";
 import type { PlaybackStatus } from "./PlaybackStatus";
+import type { QuestDraft } from "./QuestDraft";
 import type { RollEffect } from "./RollEffect";
 import type { RollTableDraft } from "./RollTableDraft";
 import type { SurfaceKind } from "./SurfaceKind";
@@ -28,6 +31,7 @@ import type { TravelAction } from "./TravelAction";
 import type { WallDraft } from "./WallDraft";
 import type { WikiDraft } from "./WikiDraft";
 import type { WikiFilter } from "./WikiFilter";
+import type { ZoneDraft } from "./ZoneDraft";
 
 /**
  * Сообщение от клиента к серверу.
@@ -36,17 +40,45 @@ import type { WikiFilter } from "./WikiFilter";
  * Где есть `id: Option<String>` — это id, заранее выбранный клиентом
  * (нужен для отмены/повтора); `None` — id назначит сервер.
  */
-export type ClientMsg = { "type": "travel", action: TravelAction, } | { "type": "join", name: string, password: string, } | { "type": "resume", token: string, } | { "type": "pong", nonce: number, } | { "type": "moveToken", id: string, col: number, row: number, } | { "type": "previewPath", id: string, col: number, row: number, } | { "type": "say", text: string, audience: Audience, } | { "type": "roll", formula: string, label: string | null, audience: Audience, 
+export type ClientMsg = { "type": "travel", action: TravelAction, } | { "type": "join", name: string, password: string, } | { "type": "resume", token: string, } | { "type": "pong", nonce: number, } | { "type": "moveToken", id: string, col: number, row: number, } | { "type": "quietMove", id: string, col: number, row: number, } | { "type": "previewPath", id: string, col: number, row: number, } | { "type": "say", text: string, audience: Audience, } | { "type": "roll", formula: string, label: string | null, audience: Audience, 
 /**
  * Урон или лечение — тогда под броском кнопки «Применить», «½», «×2».
  */
-effect?: RollEffect, } | { "type": "ruler", sceneId: string, points: [number, number, number, number] | null, } | { "type": "mapPing", sceneId: string, x: number, y: number, } | { "type": "draw", sceneId: string, id: string | null, drawing: DrawingDraft, } | { "type": "eraseDrawing", id: string, } | { "type": "clearDrawings", sceneId: string, all: boolean, } | { "type": "createToken", sceneId: string, id: string | null, token: TokenDraft, } | { "type": "updateToken", id: string, token: TokenDraft, } | { "type": "deleteToken", id: string, } | { "type": "createObject", sceneId: string, id: string | null, object: ObjectDraft, } | { "type": "updateObject", id: string, object: ObjectDraft, } | { "type": "deleteObject", id: string, } | { "type": "createNote", sceneId: string, id: string | null, note: NoteDraft, } | { "type": "updateNote", id: string, note: NoteDraft, } | { "type": "deleteNote", id: string, } | { "type": "createWall", sceneId: string, id: string | null, wall: WallDraft, } | { "type": "updateWall", id: string, wall: WallDraft, } | { "type": "deleteWall", id: string, } | { "type": "createLight", sceneId: string, id: string | null, light: LightDraft, } | { "type": "updateLight", id: string, light: LightDraft, } | { "type": "deleteLight", id: string, } | { "type": "setLighting", sceneId: string, lighting: Lighting, } | { "type": "setPaused", paused: boolean, } | { "type": "macro", name: string, steps: Array<ClientMsg>, } | { "type": "xCard" } | { "type": "boundary", action: BoundaryAction, } | { "type": "toggleDoor", id: string, } | { "type": "createMechanism", sceneId: string, id: string | null, mechanism: MechanismDraft, } | { "type": "updateMechanism", id: string, mechanism: MechanismDraft, } | { "type": "deleteMechanism", id: string, } | { "type": "useMechanism", id: string, token: string | null, } | { "type": "checkMechanism", id: string, } | { "type": "setAtmosphere", sceneId: string, atmosphere: Atmosphere, darkness: number, } | { "type": "audio", sceneId: string, action: AudioAction, } | { "type": "playbackReport", sceneId: string, playback: Playback, status: PlaybackStatus, } | { "type": "fog", sceneId: string, cells: Array<[number, number]>, reveal: boolean, } | { "type": "fogAll", sceneId: string, reveal: boolean, } | { "type": "resetExplored", sceneId: string, } | { "type": "setGrid", sceneId: string, grid: Grid, } | { "type": "setLayers", sceneId: string, layers: Layers, } | { "type": "renameScene", sceneId: string, name: string, } | { "type": "editSceneFolder", campaignId: string, previous: string | null, name: string | null, } | { "type": "setSceneFolder", sceneId: string, folder: string | null, } | { "type": "moveScene", sceneId: string, before: string | null, folder: string | null, } | { "type": "setSurface", sceneId: string, cells: Array<[number, number]>, kind: SurfaceKind | null, } | { "type": "createScene", campaignId: string, id: string | null, name: string, } | { "type": "setSetting", scope: string, key: string, value: unknown, } | { "type": "media", action: MediaAction, } | { "type": "dungeon", args: DungeonArgs, 
+effect?: RollEffect, } | { "type": "ruler", sceneId: string, points: [number, number, number, number] | null, } | { "type": "mapPing", sceneId: string, x: number, y: number, } | { "type": "draw", sceneId: string, id: string | null, drawing: DrawingDraft, } | { "type": "eraseDrawing", id: string, } | { "type": "clearDrawings", sceneId: string, all: boolean, } | { "type": "createToken", sceneId: string, id: string | null, token: TokenDraft, } | { "type": "updateToken", id: string, token: TokenDraft, } | { "type": "deleteToken", id: string, } | { "type": "createObject", sceneId: string, id: string | null, object: ObjectDraft, } | { "type": "updateObject", id: string, object: ObjectDraft, } | { "type": "deleteObject", id: string, } | { "type": "createNote", sceneId: string, id: string | null, note: NoteDraft, } | { "type": "updateNote", id: string, note: NoteDraft, } | { "type": "deleteNote", id: string, } | { "type": "createWall", sceneId: string, id: string | null, wall: WallDraft, } | { "type": "updateWall", id: string, wall: WallDraft, } | { "type": "deleteWall", id: string, } | { "type": "createLight", sceneId: string, id: string | null, light: LightDraft, } | { "type": "updateLight", id: string, light: LightDraft, } | { "type": "deleteLight", id: string, } | { "type": "setLighting", sceneId: string, lighting: Lighting, } | { "type": "setPaused", paused: boolean, } | { "type": "macro", name: string, steps: Array<ClientMsg>, } | { "type": "xCard" } | { "type": "boundary", action: BoundaryAction, } | { "type": "toggleDoor", id: string, } | { "type": "createMechanism", sceneId: string, id: string | null, mechanism: MechanismDraft, } | { "type": "updateMechanism", id: string, mechanism: MechanismDraft, } | { "type": "deleteMechanism", id: string, } | { "type": "useMechanism", id: string, token: string | null, } | { "type": "checkMechanism", id: string, } | { "type": "createZone", sceneId: string, id: string | null, zone: ZoneDraft, } | { "type": "updateZone", id: string, zone: ZoneDraft, } | { "type": "deleteZone", id: string, } | { "type": "checkZone", id: string, } | { "type": "usePassage", zone: string, token: string, party: boolean | null, } | { "type": "askPassage", zone: string, token: string, } | { "type": "setAtmosphere", sceneId: string, atmosphere: Atmosphere, darkness: number, } | { "type": "audio", sceneId: string, action: AudioAction, } | { "type": "playbackReport", sceneId: string, playback: Playback, status: PlaybackStatus, } | { "type": "fog", sceneId: string, cells: Array<[number, number]>, reveal: boolean, } | { "type": "fogAll", sceneId: string, reveal: boolean, } | { "type": "resetExplored", sceneId: string, } | { "type": "setGrid", sceneId: string, grid: Grid, } | { "type": "setLayers", sceneId: string, layers: Layers, } | { "type": "renameScene", sceneId: string, name: string, } | { "type": "editSceneFolder", campaignId: string, previous: string | null, name: string | null, } | { "type": "setSceneFolder", sceneId: string, folder: string | null, } | { "type": "moveScene", sceneId: string, before: string | null, folder: string | null, } | { "type": "setSurface", sceneId: string, cells: Array<[number, number]>, kind: SurfaceKind | null, } | { "type": "createScene", campaignId: string, id: string | null, name: string, } | { "type": "setSetting", scope: string, key: string, value: unknown, } | { "type": "media", action: MediaAction, } | { "type": "dungeon", args: DungeonArgs, 
 /**
  * `true` — только предпросмотр для формы.
  */
-preview: boolean, } | { "type": "deleteScene", sceneId: string, } | { "type": "setActiveScene", sceneId: string, } | { "type": "clearPlayers" } | { "type": "showImage", asset: string | null, } | { "type": "createCampaign", name: string, } | { "type": "renameCampaign", id: string, name: string, } | { "type": "deleteCampaign", id: string, } | { "type": "renameWorld", name: string, } | { "type": "setWorldPicture", asset: string | null, } | { "type": "setFolder", catalog: Catalog, id: string, folder: string | null, } | { "type": "saveRollTable", id: string | null, table: RollTableDraft, } | { "type": "deleteRollTable", id: string, } | { "type": "rollOnTable", id: string, audience: Audience, } | { "type": "saveTemplate", id: string | null, template: TemplateDraft, } | { "type": "deleteTemplate", id: string, } | { "type": "wikiCatalog" } | { "type": "wikiSearch", req: number, query: string, filter: WikiFilter, } | { "type": "wikiOpen", id: string, } | { "type": "wikiSave", id: string | null, draft: WikiDraft, } | { "type": "wikiArtwork", id: string, asset: string | null, } | { "type": "wikiDelete", id: string, } | { "type": "wikiShow", id: string, } | { "type": "wikiImport", id: string, } | { "type": "packSave", pack: PackFile, } | { "type": "packDelete", id: string, } | { "type": "startCombat", sceneId: string, 
+preview: boolean, } | { "type": "deleteScene", sceneId: string, } | { "type": "setActiveScene", sceneId: string, } | { "type": "clearPlayers" } | { "type": "showImage", asset: string | null, 
+/**
+ * Кому (пусто — всем).
+ */
+to: Array<string>, 
+/**
+ * Оставить в журнале игрока.
+ */
+keep: boolean, } | { "type": "deleteHandout", id: string, } | { "type": "saveEncounter", id: string | null, encounter: EncounterDraft, } | { "type": "deleteEncounter", id: string, } | { "type": "placeEncounter", id: string, sceneId: string, at: [number, number], ids: Array<string>, } | { "type": "saveQuest", id: string | null, quest: QuestDraft, } | { "type": "deleteQuest", id: string, } | { "type": "finishQuest", id: string, heroes: Array<string>, } | { "type": "recapOpen" } | { "type": "recapSetup", number: number, since: number, } | { "type": "recapFresh" } | { "type": "recapText", text: string, } | { "type": "recapPublish", text: string, } | { "type": "notesTake" } | { "type": "notesSave", text: string, } | { "type": "notesRelease" } | { "type": "notesHistory" } | { "type": "notesRestore", id: number, } | { "type": "createCampaign", name: string, } | { "type": "renameCampaign", id: string, name: string, } | { "type": "deleteCampaign", id: string, } | { "type": "renameWorld", name: string, } | { "type": "setMasterName", name: string, } | { "type": "setWorldPicture", asset: string | null, } | { "type": "setFolder", catalog: Catalog, id: string, folder: string | null, } | { "type": "saveRollTable", id: string | null, table: RollTableDraft, } | { "type": "deleteRollTable", id: string, } | { "type": "rollOnTable", id: string, audience: Audience, } | { "type": "saveTemplate", id: string | null, template: TemplateDraft, } | { "type": "deleteTemplate", id: string, } | { "type": "wikiCatalog" } | { "type": "wikiSearch", req: number, query: string, filter: WikiFilter, } | { "type": "wikiOpen", id: string, } | { "type": "wikiSave", id: string | null, draft: WikiDraft, } | { "type": "wikiArtwork", id: string, asset: string | null, } | { "type": "wikiDelete", id: string, } | { "type": "wikiShow", id: string, 
+/**
+ * Одна страница записи журнала (`None` — все открытые страницы).
+ */
+page: string | null, 
+/**
+ * Кому (пусто — всем).
+ */
+to: Array<string>, 
+/**
+ * Оставить в журнале игрока.
+ */
+keep: boolean, } | { "type": "wikiImport", id: string, 
+/**
+ * Текст на языке мастера; нет — как в компендиуме.
+ */
+text?: CopyText, } | { "type": "packSave", pack: PackFile, } | { "type": "packDelete", id: string, } | { "type": "startCombat", sceneId: string, 
 /**
  * Одинаковые существа («Гоблин-воин 1», «… 2») ходят на одной
  * инициативе (правилами допустимо).
  */
-group: boolean, } | { "type": "endCombat" } | { "type": "rollInitiative" } | { "type": "nextTurn" } | { "type": "setInitiative", token: string, value: number, } | { "type": "joinCombat", token: string, } | { "type": "leaveCombat", token: string, } | { "type": "peekEyes", hero: string | null, } | { "type": "undoCombat" } | { "type": "changeHp", id: string, change: HpChange, } | { "type": "setCondition", id: string, condition: string, on: boolean, } | { "type": "setElevation", id: string, feet: number, flying: boolean, } | { "type": "turnToken", id: string, facing: number, } | { "type": "chatButton", entry: number, button: string, tokens: Array<string>, } | { "type": "answerPrompt", id: string, option: string, } | { "type": "areaTemplate", sceneId: string, template: PlacedArea | null, } | never;
+group: boolean, 
+/**
+ * Кто застигнут врасплох (id токенов): инициатива с помехой.
+ */
+surprised: Array<string>, } | { "type": "endCombat" } | { "type": "rollInitiative" } | { "type": "nextTurn" } | { "type": "setInitiative", token: string, value: number, } | { "type": "joinCombat", token: string, } | { "type": "leaveCombat", token: string, } | { "type": "peekEyes", hero: string | null, } | { "type": "undoCombat" } | { "type": "changeHp", id: string, change: HpChange, } | { "type": "setCondition", id: string, condition: string, on: boolean, } | { "type": "setElevation", id: string, feet: number, flying: boolean, } | { "type": "turnToken", id: string, facing: number, } | { "type": "chatButton", entry: number, button: string, tokens: Array<string>, } | { "type": "answerPrompt", id: string, option: string, } | { "type": "areaTemplate", sceneId: string, template: PlacedArea | null, } | never;

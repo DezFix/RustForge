@@ -6,16 +6,34 @@
   import type { RecipeDraft } from '../protocol/dnd5e/RecipeDraft'
   import type { TableLink, TableState } from '../table/state.svelte'
   import { ABILITIES, abilityName, findItem, srd } from '../hero/srd'
+  import { addArrows, missingArrows } from './arrows'
   import ArticlePicker from './ArticlePicker.svelte'
-  import { copper, money, spendTime } from './money'
-  import { itemArticleId } from '../wiki/art'
+  import { WORKDAY, countOf, lacking } from './craft'
+  import { money, spendTime } from './money'
+  import { confirmAction } from '../ui/ask.svelte'
 
   let { hero, table, link }: { hero: Character; table: TableState; link: TableLink } = $props()
   const master = $derived(!!table.me?.isMaster)
   const articles = $derived((table.wikiCatalog ?? []).filter((a) => a.inventoryItem))
   const tools = srd.items.filter((item) => item.kind === 'tool')
   let selected = $state('')
-  const recipe = $derived(table.recipes.find((entry) => entry.id === selected) ?? table.recipes[0])
+  /** Рецепты мира — первыми, готовые SRD — по инструментам: сначала те, что есть у героя. */
+  const groups = $derived.by(() => {
+    const own = table.recipes.filter((r) => !r.id.startsWith('srd-'))
+    const byTool = new Map<string, Recipe[]>()
+    for (const r of table.recipes) if (r.id.startsWith('srd-')) byTool.set(r.draft.tool, [...(byTool.get(r.draft.tool) ?? []), r])
+    const srdGroups = [...byTool].map(([tool, list]) => ({ name: `${nameOf(tool)} · SRD`, has: available(tool) > 0, list }))
+    srdGroups.sort((a, b) => Number(b.has) - Number(a.has) || a.name.localeCompare(b.name, 'ru'))
+    return [...(own.length ? [{ name: 'Рецепты мира', list: own }] : []), ...srdGroups]
+  })
+  const recipe = $derived(table.recipes.find((entry) => entry.id === selected) ?? groups[0]?.list[0])
+  $effect(() => {
+    if (!table.wikiCatalog) link.send({ type: 'wikiCatalog' })
+  })
+  const noArrows = $derived.by(() => {
+    const m = missingArrows(table)
+    return m.arrows.length + m.recipes.length > 0
+  })
   let editing = $state<{ id: string | null; draft: Partial<RecipeDraft> }>()
   let ingredient = $state('')
   let quantity = $state<number | undefined>(1)
@@ -23,20 +41,13 @@
   function nameOf(article: string) {
     return articles.find((a) => a.id === article)?.title ?? findItem(article.replace(/^item\//, ''))?.name ?? article
   }
-  function available(article: string) {
-    return hero.sheet.inventory.reduce((sum, item) => sum + (itemArticleId(item.item) === article ? item.qty : 0), 0)
-  }
-  function blocked(entry: Recipe) {
-    const r = entry.draft
-    const tool = findItem(r.tool.replace(/^item\//, ''))
-    if (hero.draft) return 'Завершите создание героя.'
-    if (!available(r.tool)) return `Нужен инструмент «${nameOf(r.tool)}».`
-    if (r.dc == null && tool && !hero.derived.toolProf.toLowerCase().includes(tool.name.toLowerCase())) {
-      return `Нужно владение инструментом «${tool.name}».`
-    }
-    if (copper(hero.sheet.coins) < r.materialCost) return 'Недостаточно монет на материалы.'
-    if (r.materials.some((m) => available(m.article) < m.quantity)) return 'Недостаточно материалов.'
-    return ''
+  const available = (article: string) => countOf(hero, article)
+  const blocked = (entry: Recipe) => lacking(hero, entry, nameOf)
+  async function craft(entry: Recipe) {
+    const { minutes, name } = entry.draft
+    if (!master && minutes >= WORKDAY) return send({ kind: 'askCraft', hero: hero.id, recipe: entry.id })
+    if (minutes >= WORKDAY && !(await confirmAction(`Изготовить «${name}»? Работа займёт ${spendTime(minutes)}: календарь кампании сдвинется на это время.`, 'Изготовить'))) return
+    send({ kind: 'craft', hero: hero.id, recipe: entry.id })
   }
   const send = (action: EconomyAction) => link.send({ type: 'economy', action })
   function edit(entry?: Recipe) {
@@ -104,7 +115,11 @@
     {@const draft = recipe.draft}
     {@const reason = blocked(recipe)}
     <select class="f" aria-label="Рецепт" value={recipe.id} onchange={(e) => (selected = e.currentTarget.value)}>
-      {#each table.recipes as entry (entry.id)}<option value={entry.id}>{entry.draft.name}{entry.id.startsWith('srd-') ? ' · SRD' : ''}</option>{/each}
+      {#each groups as group (group.name)}
+        <optgroup label={group.name}>
+          {#each group.list as entry (entry.id)}<option value={entry.id}>{entry.draft.name}</option>{/each}
+        </optgroup>
+      {/each}
     </select>
     <div class="requirements">
       <div><b>Результат</b> {nameOf(draft.output)} ×{draft.quantity}</div>
@@ -118,9 +133,10 @@
     </div>
     {#if reason}<span class="reason">{reason}</span>{/if}
     <div class="row">
-      <button class="b primary" disabled={!!reason} onclick={() => send({ kind: 'craft', hero: hero.id, recipe: recipe.id })}>Изготовить</button>
+      <button class="b primary" disabled={!!reason} onclick={() => craft(recipe)}>{!master && draft.minutes >= WORKDAY ? 'Попросить мастера' : 'Изготовить'}</button>
       {#if master}
         <button class="b" onclick={() => edit()}>Новый рецепт</button>
+        {#if table.wikiCatalog && noArrows}<button class="b" title="Огненные, ледяные, ядовитые, серебряные и сигнальные стрелы, части для них и рецепты" onclick={() => addArrows(table, link)}>Набор «Особые стрелы»</button>{/if}
         {#if !recipe.id.startsWith('srd-')}
           <button class="b" onclick={() => edit(recipe)}>Править</button>
           <button class="b" onclick={() => send({ kind: 'removeRecipe', id: recipe.id })}>Удалить рецепт</button>

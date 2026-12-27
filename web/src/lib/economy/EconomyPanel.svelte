@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { chestOf, payoutFor, shopOf } from './data'
+  import { chestOf, nearest, payoutFor, shopOf } from './data'
   import type { EconomyAction } from '../protocol/dnd5e/EconomyAction'
   import type { Token } from '../protocol/Token'
   import type { SceneObject } from '../protocol/SceneObject'
@@ -7,6 +7,8 @@
   import Icon from '../ui/Icon.svelte'
   import ItemArt from '../hero/ItemArt.svelte'
   import ArticlePicker from './ArticlePicker.svelte'
+  import LockFields from './LockFields.svelte'
+  import LockPanel from './LockPanel.svelte'
   import { copper, costCopper, money } from './money'
   import { BAG_MIME, dragTrade, readBag } from '../table/shell/catalog'
   import { findItem, variantsOf } from '../hero/srd'
@@ -20,7 +22,14 @@
   const articles = $derived((table.wikiCatalog ?? []).filter((a) => a.inventoryItem && !(a.id.startsWith('item/') && variantsOf(a.id.slice(5)).length)))
   const heroes = $derived(table.characters.filter((c) => !c.draft))
   let heroId = $state('')
-  const hero = $derived(heroes.find((c) => c.id === heroId) ?? heroes[0])
+  // Мастеру — тот, кто стоит у сундука или лавки; игроку — его герой.
+  const mine = $derived(table.me?.isMaster ? heroes : heroes.filter((c) => c.owner === table.me?.id))
+  const spot = $derived.by(() => {
+    const g = table.scene?.grid
+    if (object) return { x: object.x + object.w / 2, y: object.y + object.h / 2 }
+    return token && g ? { x: g.offsetX + (token.col + 0.5) * g.size, y: g.offsetY + (token.row + 0.5) * g.size } : null
+  })
+  const hero = $derived(heroes.find((c) => c.id === heroId) ?? (spot && nearest(table, mine, spot.x, spot.y)) ?? mine[0] ?? heroes[0])
   const offers = $derived(shop?.offers ?? [])
   const funds = $derived(hero ? copper(hero.sheet.coins) : 0)
   /** Что можно продать: выкуп из витрины или, по правилам, половина цены предмета. */
@@ -106,6 +115,7 @@
           <label><input type="checkbox" bind:checked={locked} /> Заперт</label>
           <button class="b" disabled={!name.trim()} onclick={() => send({ kind: 'setChest', chest: id, name, locked, hidden })}>Сохранить сундук</button>
         </div>
+        {#if chest.locked}<LockFields target={{ kind: 'chest', id }} lock={chest.lock} {link} />{/if}
       {/if}
       <div class="records">
         {#each offers as offer (offer.stock.article)}
@@ -194,7 +204,7 @@
     {:else if chest && object}
       {@const id = object.id}
       {#if chest.locked}
-        <p class="dim"><Icon name="lock" size={16} /> Сундук заперт.</p>
+        <LockPanel target={{ kind: 'chest', id }} lock={chest.lock} {hero} {table} {link} {onClose} />
       {:else if !chest.opened}
         <button class="b primary" disabled={!hero && !table.me?.isMaster} onclick={() => send({ kind: 'openChest', chest: id })}>Открыть сундук</button>
       {:else if chest.unseen}

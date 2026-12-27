@@ -8,7 +8,7 @@
   let { c, actions, onGo, onSheet }: { c: Character; actions: HeroActions; table: TableState; onGo: (n: number) => void; onSheet: () => void } = $props()
   const d = $derived(c.derived)
   const issues = $derived(d.issues)
-  const spells = $derived([...c.sheet.cantrips, ...c.sheet.spells].map((id) => findSpell(id)?.name).filter(Boolean))
+  const spells = $derived([c.sheet, ...(c.sheet.multi ?? [])].flatMap((x) => [...x.cantrips, ...x.spells]).map((id) => findSpell(id)?.name).filter(Boolean))
 </script>
 
 {#if issues.length}

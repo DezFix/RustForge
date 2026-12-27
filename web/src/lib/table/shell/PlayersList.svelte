@@ -26,7 +26,7 @@
   </div>
   {#if open}
     <ul>
-      <li><span class="dot" style:background="#ff6400"></span><b>Мастер</b>{#if table.me?.isMaster}<span class="dim">(вы)</span>{/if}</li>
+      <li><span class="dot" style:background="#ff6400"></span><b>{table.masterName}</b>{#if table.masterName !== 'Мастер'}<span class="dim">мастер</span>{/if}{#if table.me?.isMaster}<span class="dim">(вы)</span>{/if}</li>
       {#each table.roster as p (p.id)}
         {@const hero = heroOf(p.id)}
         <li class:off={!p.online} use:bagTarget={{ to: hero?.id, link }}>

@@ -84,6 +84,10 @@ pub enum Dnd5eMsg {
     /// в листе и войдёт в повышение.
     RollLevelHp {
         id: String,
+        /// Какой класс растёт; пусто — первый.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        #[ts(as = "Option<String>", optional)]
+        class: String,
     },
     /// Начальный уровень героя (1–20) в конструкторе: хиты за уровни —
     /// среднее кости хитов, опыт — порог уровня; выбор того, что дают
@@ -97,6 +101,11 @@ pub enum Dnd5eMsg {
     LevelUp {
         id: String,
         roll_hp: bool,
+        /// Какой класс растёт; пусто — первый. Подкласс и заклинания ниже —
+        /// этого класса.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        #[ts(as = "Option<String>", optional)]
+        class: String,
         /// Подкласс, если герой выбирает его на этом уровне (с 3-го).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -127,6 +136,16 @@ pub enum Dnd5eMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         masteries: Option<Vec<String>>,
+        /// Весь выбор внутри умений вместе с новым.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        options: Option<std::collections::BTreeMap<String, Vec<String>>>,
+    },
+    /// Выбрать варианты умений готового героя: недостающее или замену после
+    /// отдыха.
+    ChooseOptions {
+        id: String,
+        options: std::collections::BTreeMap<String, Vec<String>>,
     },
     /// Бросок с листа героя: формулу считает сервер.
     SheetRoll {
@@ -162,6 +181,14 @@ pub enum Dnd5eMsg {
     TokenDefense {
         token: String,
     },
+    /// Почему засада и варианты безоружного удара сейчас не выйдут
+    /// (ответ — событие `limits`).
+    Limits {
+        token: String,
+        #[serde(default)]
+        #[ts(optional)]
+        target: Option<String>,
+    },
     /// Сменить форму героя (`None` — вернуть свой облик). Владелец или мастер;
     /// в бою стоит бонусное действие.
     ChangeForm {
@@ -191,6 +218,32 @@ pub enum Dnd5eMsg {
     Economy {
         action: Box<EconomyAction>,
     },
+    /// Общая сумка группы.
+    Stash {
+        action: StashAction,
+    },
+    /// Домашние правила мира. Меняет только мастер.
+    SetHouseRules {
+        rules: crate::house::HouseRules,
+    },
+    /// Сохранить своё содержимое: новое или правку. Меняет только мастер.
+    SaveOwn {
+        content: Box<crate::own::OwnContent>,
+    },
+    DeleteOwn {
+        id: String,
+    },
+    /// Замок сундука или двери: сложность и ловушка. Меняет только мастер.
+    SetLock {
+        target: economy::LockTarget,
+        lock: economy::Lock,
+    },
+    /// Герой рядом с замком пробует его открыть.
+    TryLock {
+        target: economy::LockTarget,
+        hero: String,
+        attempt: economy::LockTry,
+    },
     /// Правила ловушки на заметке мастера (`None` — снять).
     SetTrap {
         note: String,
@@ -206,9 +259,13 @@ pub enum Dnd5eMsg {
     },
 
     /// Ответить на запрос броска своим героем (мастер — любым).
+    /// После неудачи `fix` — чем её исправить; пустая строка — принять провал.
     AnswerRequest {
         entry: u32,
         hero: String,
+        #[serde(default)]
+        #[ts(optional)]
+        fix: Option<String>,
     },
 
     // --- только мастер ---
@@ -243,6 +300,36 @@ pub enum Dnd5eMsg {
     },
 }
 
+/// Общая сумка: положить, взять, разделить монеты поровну. Монеты — в медных.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = "dnd5e/")]
+pub enum StashAction {
+    Put {
+        hero: String,
+        item: String,
+        quantity: u16,
+    },
+    Take {
+        hero: String,
+        item: String,
+        quantity: u16,
+    },
+    PutCoins {
+        hero: String,
+        coins: u32,
+    },
+    TakeCoins {
+        hero: String,
+        coins: u32,
+    },
+    Split,
+}
+
 /// Событие D&D 5e для клиента. По сети идёт как обычное сообщение сервера.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(
@@ -271,6 +358,11 @@ pub enum Dnd5eEvent {
         token: String,
         defense: crate::actions::TokenDefense,
     },
+    /// Что сейчас невозможно и почему: `hide`, `grapple`, `push`, `prone`.
+    Limits {
+        token: String,
+        reasons: std::collections::BTreeMap<String, String>,
+    },
     /// Рецепты для игры и включена ли экономика мира.
     Recipes {
         recipes: Vec<economy::Recipe>,
@@ -280,6 +372,14 @@ pub enum Dnd5eEvent {
     LevelRule { level_after_rest: bool },
     /// Включено ли домашнее правило «заклинания вместо атаки по возможности».
     OpportunityRule { spell_opportunity: bool },
+    /// Общая сумка изменилась.
+    Stash { stash: economy::Stash },
+    /// Домашние правила мира.
+    HouseRules { rules: crate::house::HouseRules },
+    /// Своё содержимое мира: список заменяется целиком.
+    OwnContent {
+        content: Vec<crate::own::OwnContent>,
+    },
 }
 
 impl From<Dnd5eEvent> for ServerMsg {
@@ -308,6 +408,7 @@ mod tests {
             Dnd5eMsg::LevelUp {
                 id: "hero".into(),
                 roll_hp: false,
+                class: String::new(),
                 subclass: None,
                 cantrips: None,
                 spells: None,
@@ -316,6 +417,7 @@ mod tests {
                 expertise: None,
                 skills: None,
                 masteries: None,
+                options: None,
             }
         );
         assert_eq!(ClientMsg::from(msg), core);

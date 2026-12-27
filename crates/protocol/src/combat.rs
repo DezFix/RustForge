@@ -99,6 +99,27 @@ pub struct CombatView {
     /// Кто-то решает, использовать ли реакцию: ход пока не идёт дальше.
     #[serde(default)]
     pub waiting: bool,
+    /// Кто сейчас двигается вне очереди (реакцией).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub loose: Option<String>,
+    /// Ход закончен, но ещё не передан: кто-то вмешивается между ходами.
+    #[serde(default)]
+    pub passing: bool,
+    /// Участники, ушедшие на другую сцену: их токенов у получателя нет.
+    #[serde(default)]
+    pub away: Vec<AwayToken>,
+}
+
+/// Участник боя на другой сцене.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AwayToken {
+    pub token: String,
+    pub name: String,
+    /// Название сцены, где он сейчас.
+    pub scene: String,
 }
 
 /// Бой ждёт решения участника: использовать ли реакцию. Получают только
@@ -114,6 +135,17 @@ pub struct CombatPrompt {
     /// Кто вызвал реакцию («Скелет») и что случилось («уходит…»).
     pub who: String,
     pub text: String,
+    /// Заголовок карточки и подпись отказа; `None` — «Реакция», «Пропустить».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pass: Option<String>,
+    /// Своя карточка системы (у 5e — `legendary`); `None` — обычные кнопки.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<String>,
     pub options: Vec<PromptOption>,
     /// Сколько секунд осталось и сколько давалось; `None` — без таймера.
     #[serde(default, skip_serializing_if = "Option::is_none")]

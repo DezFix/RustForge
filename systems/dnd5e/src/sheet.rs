@@ -12,6 +12,43 @@ use rustforge_protocol::Portrait;
 /// Герой целиком (видят владелец и мастер): общая запись ядра с данными D&D.
 pub type Character = rustforge_protocol::Actor<HeroData>;
 
+impl HeroData {
+    /// Сколько осталось в запасе умения; нет такого умения — ноль.
+    pub fn pool(&self, id: &str) -> u8 {
+        let pool = self.derived.resources.iter().find(|r| r.id == id);
+        pool.map_or(0, |r| r.remaining)
+    }
+
+    /// Класс героя с этого уровня класса.
+    pub fn is(&self, class: &str, level: u8) -> bool {
+        self.sheet.is(class, level)
+    }
+
+    /// Подкласс героя с этого уровня класса.
+    pub fn sub(&self, subclass: &str, level: u8) -> bool {
+        self.sheet.sub(subclass, level)
+    }
+
+    /// Творит ли герой это заклинание как заклинание класса.
+    pub fn casts_as(&self, spell: &str, class: &str) -> bool {
+        match self.derived.casters.len() {
+            0 | 1 => self.is(class, 1),
+            _ => crate::casting::caster(&self.sheet, &self.derived, spell)
+                .is_some_and(|c| c.class == class),
+        }
+    }
+
+    /// Чем герой творит это заклинание: СЛ и атака его класса.
+    pub fn stats(&self, spell: &str) -> Option<SpellStats> {
+        crate::casting::stats(&self.sheet, &self.derived, spell)
+    }
+
+    /// Выбран ли вариант умения.
+    pub fn picked(&self, group: &str, option: &str) -> bool {
+        crate::options::picked(&self.sheet, group, option)
+    }
+}
+
 /// Тип записи персонажа для героев игроков.
 pub const HERO_KIND: &str = "hero";
 
@@ -61,7 +98,12 @@ pub struct Sheet {
     pub lineage: String,
     pub class: String,
     pub subclass: String,
+    /// Уровень персонажа: сумма уровней всех классов.
     pub level: u8,
+    /// Классы кроме первого; уровень первого — всё, что осталось от `level`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ExtraClass>>", optional)]
+    pub multi: Vec<ExtraClass>,
     pub background: String,
     pub method: AbilityMethod,
     /// Значения характеристик до бонусов (0 — не распределено).
@@ -89,6 +131,14 @@ pub struct Sheet {
     /// («gaming-set» → «dice-set»).
     pub kit_picks: std::collections::BTreeMap<String, String>,
     pub inventory: Vec<InventoryItem>,
+    /// Чем стрелять: вид боеприпаса → предмет сумки. Нет записи — обычным.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[ts(as = "Option<std::collections::BTreeMap<String, String>>", optional)]
+    pub quiver: std::collections::BTreeMap<String, String>,
+    /// Боеприпасы, выпущенные и ещё не собранные; считает сервер.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<InventoryItem>>", optional)]
+    pub spent: Vec<InventoryItem>,
     pub coins: Coins,
     pub cantrips: Vec<String>,
     pub spells: Vec<String>,
@@ -110,7 +160,13 @@ pub struct Sheet {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub level_hp: Option<u8>,
+    /// Для какого класса брошена эта кость.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
+    pub level_class: String,
     pub resources_spent: std::collections::BTreeMap<String, u8>,
+    /// Варианты умений: группа → выбранное («metamagic» → «quickened»).
+    pub options: std::collections::BTreeMap<String, Vec<String>>,
     pub details: Details,
     /// Шаг конструктора, на котором остановились (1–9).
     pub step: u8,
@@ -131,6 +187,7 @@ impl Default for Sheet {
             class: String::new(),
             subclass: String::new(),
             level: 1,
+            multi: Vec::new(),
             background: String::new(),
             method: AbilityMethod::Standard,
             base: [0; 6],
@@ -146,6 +203,8 @@ impl Default for Sheet {
             kit_picks: Default::default(),
             background_kit: None,
             inventory: Vec::new(),
+            quiver: Default::default(),
+            spent: Vec::new(),
             coins: Coins::default(),
             cantrips: Vec::new(),
             spells: Vec::new(),
@@ -157,13 +216,27 @@ impl Default for Sheet {
             xp: 0,
             level_ready: false,
             level_hp: None,
+            level_class: String::new(),
             resources_spent: Default::default(),
+            options: Default::default(),
             details: Details::default(),
             step: 1,
             forms: Vec::new(),
             form: String::new(),
         }
     }
+}
+
+/// Класс, взятый не первым (мультикласс), и что в нём выбрано.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export, export_to = "dnd5e/")]
+pub struct ExtraClass {
+    pub class: String,
+    pub subclass: String,
+    pub level: u8,
+    pub cantrips: Vec<String>,
+    pub spells: Vec<String>,
 }
 
 /// Форма героя (облик зверя, превращение): её назначает мастер, выбирает владелец.
@@ -262,16 +335,32 @@ pub struct Coins {
     pub cp: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+impl Coins {
+    pub fn copper(&self) -> u64 {
+        u64::from(self.gp) * 100 + u64::from(self.sp) * 10 + u64::from(self.cp)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export, export_to = "dnd5e/")]
 pub struct HitPoints {
     /// Текущие хиты; `None` — полные.
     pub current: Option<u16>,
     pub temp: u16,
+    /// Потраченные кости хитов первого класса.
     pub dice_used: u8,
+    /// Потраченные кости других размеров: «10» → 2.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[ts(as = "Option<std::collections::BTreeMap<String, u8>>", optional)]
+    pub dice_other: std::collections::BTreeMap<String, u8>,
     pub death_successes: u8,
     pub death_failures: u8,
+    /// Прибавки заклинаний к максимуму хитов: id заклинания и число. Живут до
+    /// долгого отдыха.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[ts(as = "Option<std::collections::BTreeMap<String, u16>>", optional)]
+    pub boosts: std::collections::BTreeMap<String, u16>,
 }
 
 impl HitPoints {
@@ -363,6 +452,24 @@ pub struct BagItem {
     /// Набор снаряжения: его можно распаковать на отдельные предметы.
     #[serde(default)]
     pub kit: bool,
+    /// Каким оружием или доспехом может быть магический предмет.
+    #[serde(default)]
+    pub bases: Vec<Choice>,
+    /// Разновидности: «+1», «огонь», «холмовой великан».
+    #[serde(default)]
+    pub variants: Vec<Choice>,
+    /// Пустой свиток: мастер вписывает заклинание.
+    #[serde(default)]
+    pub scroll: bool,
+}
+
+/// Пункт выбора в карточке предмета.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct Choice {
+    pub id: String,
+    pub name: String,
 }
 
 /// Посчитанные значения листа.
@@ -381,6 +488,15 @@ pub struct Derived {
     pub hp_max: u16,
     pub hp: u16,
     pub hit_die: u8,
+    /// Кости хитов по размерам; первыми — кости первого класса.
+    #[serde(default)]
+    pub hit_dice: Vec<HitDice>,
+    /// Те же кости строкой для листа: «3 из 5 к10, 1 из 1 к8».
+    #[serde(default)]
+    pub dice_text: String,
+    /// Какой класс может вырасти на следующем уровне и что мешает.
+    #[serde(default)]
+    pub growth: Vec<Growth>,
     pub initiative: i8,
     pub speed: u8,
     pub darkvision: u16,
@@ -404,6 +520,12 @@ pub struct Derived {
     #[serde(default)]
     pub actions: Vec<crate::casting::HeroAction>,
     pub spellcasting: Option<SpellStats>,
+    /// Заклинания по классам: у каждого своя характеристика и свой список.
+    #[serde(default)]
+    pub casters: Vec<Caster>,
+    /// СЛ и атака строкой для листа; у нескольких классов — по каждому.
+    #[serde(default)]
+    pub magic_text: String,
     pub features: Vec<FeatureLine>,
     pub armor_prof: String,
     pub weapon_prof: String,
@@ -418,6 +540,45 @@ pub struct Derived {
     pub mastery_picks: u8,
     /// Что ещё не выбрано или выбрано неверно — по шагам конструктора.
     pub issues: Vec<Issue>,
+}
+
+/// Кости хитов одного размера.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct HitDice {
+    pub die: u8,
+    pub max: u8,
+    pub left: u8,
+}
+
+/// Класс, который может вырасти на следующем уровне.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct Growth {
+    pub class: String,
+    pub name: String,
+    /// Уровень класса после повышения.
+    pub level: u8,
+    pub die: u8,
+    /// Что мешает: «нужен Интеллект 13, сейчас 10»; пусто — можно.
+    pub why: String,
+}
+
+/// Заклинания одного класса героя.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "dnd5e/")]
+pub struct Caster {
+    pub class: String,
+    pub name: String,
+    pub ability: Ability,
+    pub dc: u8,
+    pub attack: i8,
+    pub cantrips_max: u8,
+    pub prepared_max: u8,
+    pub max_level: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -477,6 +638,64 @@ pub struct Attack {
     /// СЛ спасброска от свойства мастерства: 8 + модификатор + мастерство.
     #[serde(default)]
     pub mastery_dc: u8,
+    /// Лёгкое оружие: урон дополнительной атаки второй рукой (без
+    /// модификатора, если нет боевого стиля).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub offhand: Option<String>,
+    /// Освоенное «Рассечение»: урон по второму существу.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cleave: Option<String>,
+    /// Перезарядка: один выстрел за действие, сколько бы ни было атак.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loading: bool,
+    /// Атака Силой: ей помогают ярость и «Безрассудная атака».
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strength: bool,
+    /// Фехтовальное оружие: годится для «Скрытой атаки».
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finesse: bool,
+    /// Двуручное рукопашное: «Сражение большим оружием».
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub two_handed: bool,
+    /// Оружие монаха: им наносят «Ошеломляющий удар».
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub monk: bool,
+    /// Оружие договора колдуна.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pact: bool,
+    /// Чем стреляет (id SRD): каждый выстрел тратит один боеприпас.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ammo: Option<String>,
+    /// Сколько боеприпасов в сумке.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shots: Option<u16>,
+    /// Чем заряжено: предмет сумки.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub load: Option<String>,
+    /// Из чего выбирать, если боеприпасы бывают разные.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<Load>>", optional)]
+    pub loads: Vec<Load>,
+    /// Заряжен сигнальный боеприпас: атаки и урона не будет.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub signal: bool,
+}
+
+/// Боеприпас на выбор в действии атаки.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "dnd5e/")]
+pub struct Load {
+    /// Предмет сумки.
+    pub id: String,
+    pub name: String,
+    pub text: String,
+    pub qty: u16,
 }
 
 impl Attack {
@@ -501,6 +720,9 @@ pub struct SpellStats {
     pub slots: [u8; 9],
     /// Ячейки договора колдуна: сколько и какого круга.
     pub pact_level: u8,
+    /// Сколько из ячеек этого круга — договора (возвращает короткий отдых).
+    #[serde(default)]
+    pub pact: u8,
     pub cantrips_max: u8,
     pub prepared_max: u8,
     /// Самый высокий доступный круг.
@@ -534,6 +756,9 @@ pub struct Issue {
     /// Шаг конструктора 1–9.
     pub step: u8,
     pub text: String,
+    /// Готовый герой играет и без этого: выбор умения, появившийся позже.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub later: bool,
 }
 
 /// Ресурс класса (второе дыхание, ки и т. п.).

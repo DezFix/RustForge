@@ -4,4 +4,8 @@ export type Issue = {
 /**
  * Шаг конструктора 1–9.
  */
-step: number, text: string, };
+step: number, text: string, 
+/**
+ * Готовый герой играет и без этого: выбор умения, появившийся позже.
+ */
+later?: boolean, };

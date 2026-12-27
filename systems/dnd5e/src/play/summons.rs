@@ -47,7 +47,7 @@ impl Ctx<'_> {
         super::battle::check_slot_turn(&inner, hero, slot)?;
         let (si, ti) = inner.find_token(source).ok_or(NO_TOKEN)?;
         let scene = &inner.scenes[si];
-        if scene.scene.id != inner.active {
+        if scene.scene.id != inner.scene_id_for(actor) {
             return Err(NO_TOKEN.into());
         }
         let from = &scene.tokens[ti];
@@ -241,7 +241,7 @@ impl Ctx<'_> {
                 });
         }
         // Призванные посреди боя вступают в него сразу.
-        if let Some(mut combat) = inner.combat.clone().filter(|c| c.scene_id == scene_id) {
+        if let Some(mut combat) = inner.combat.clone().filter(|c| c.in_order(source)) {
             for token in &tokens {
                 join(&mut inner, &mut combat, token, source, rule.spell)?;
             }

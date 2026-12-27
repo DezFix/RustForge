@@ -15,6 +15,7 @@ use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::gate::{Gate, PLAYERS_EVENT};
+use crate::moving;
 
 /// Событие для окна мастера: сообщение стола (`ServerMsg`).
 pub const TABLE_EVENT: &str = "table://msg";
@@ -23,7 +24,8 @@ pub const WORLD_EVENT: &str = "world://changed";
 const DEFAULT_WORLD: &str = "default";
 
 pub struct Worlds {
-    root: PathBuf,
+    /// Общая папка миров; мастер может сменить её на ходу.
+    home: RwLock<Place>,
     placed: RwLock<BTreeMap<String, PathBuf>>,
     /// Установленные игровые системы (пересобираются при установке и удалении).
     systems: RwLock<Arc<rustforge_systems::Registry>>,
@@ -39,12 +41,24 @@ pub struct Worlds {
 #[serde(rename_all = "camelCase")]
 struct Settings {
     last_world: Option<String>,
-    /// Папка миров, выбранная мастером; нет — данные приложения.
+    /// Папка миров; нет — миры прежней версии ещё в данных приложения.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     worlds_dir: Option<PathBuf>,
+    /// Прежняя папка миров: при запуске из неё доносится изменённое.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    moved_from: Option<PathBuf>,
     /// Миры, для которых мастер выбрал своё место: id → папка мира.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     placed: BTreeMap<String, PathBuf>,
+    /// Как мастера видят за столом; пусто — «Мастер».
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    master_name: String,
+    /// Язык окна мастера; нет — ещё не выбран.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lang: Option<String>,
+    /// Приветствие показано (нет поля — настройки прежней версии).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    welcomed: Option<bool>,
 }
 
 /// Где лежат миры: общая папка и миры, которым мастер выбрал своё место.
@@ -105,11 +119,21 @@ impl Worlds {
     pub fn init(app: &AppHandle) -> Result<Self> {
         let data = app.path().app_data_dir()?;
         let settings = data.join("settings.json");
-        let root = read_settings(&settings)
-            .worlds_dir
-            .filter(|dir| std::fs::create_dir_all(dir).is_ok())
-            .unwrap_or_else(|| data.join("worlds"));
+        let mut saved = read_settings(&settings);
+        // Приветствие — только новой установке: у прежних уже есть миры.
+        let known = saved.last_world.is_some();
+        saved.welcomed.get_or_insert(known);
+        let home = choose_place(
+            &mut saved,
+            data.join("worlds"),
+            app.path().document_dir().ok(),
+        );
+        let root = home.root.clone();
         std::fs::create_dir_all(&root)?;
+        write_settings(&settings, &saved)?;
+        if let Some(why) = &home.warning {
+            tracing::warn!("{why}");
+        }
         let placed = read_settings(&settings).placed;
         purge_deleted(&root, placed.values());
         let shelf = Shelf {
@@ -126,7 +150,7 @@ impl Worlds {
             .unwrap_or_else(|| DEFAULT_WORLD.to_owned());
         let table = open_table(&shelf.dir(&id), &systems)?;
         let worlds = Self {
-            root,
+            home: RwLock::new(home),
             placed: RwLock::new(placed),
             systems: RwLock::new(systems),
             own_systems,
@@ -135,15 +159,24 @@ impl Worlds {
             app: app.clone(),
             forwarders: Mutex::new(Vec::new()),
         };
+        table.set_master_name(&saved.master_name);
         worlds.forward(&table);
         worlds.remember(&id);
         tracing::info!("мир открыт: {id}");
         Ok(worlds)
     }
 
+    fn home(&self) -> Place {
+        self.home.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn root(&self) -> PathBuf {
+        self.home().root
+    }
+
     fn shelf(&self) -> Shelf {
         Shelf {
-            root: self.root.clone(),
+            root: self.root(),
             placed: self
                 .placed
                 .read()
@@ -174,7 +207,7 @@ impl Worlds {
 
     pub async fn import_archive(&self, path: PathBuf) -> Result<WorldInfo, String> {
         let id = uuid::Uuid::new_v4().simple().to_string();
-        let dest = self.root.join(&id);
+        let dest = self.root().join(&id);
         tauri::async_runtime::spawn_blocking(move || rustforge_storage::import_world(&path, &dest))
             .await
             .map_err(err)?
@@ -189,7 +222,8 @@ impl Worlds {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let data = self.root.parent().unwrap_or(&self.root);
+        let root = self.root();
+        let data = root.parent().unwrap_or(&root);
         let dest = data
             .join("backups")
             .join(format!("перед-{version}-{stamp}"));
@@ -225,6 +259,7 @@ impl Worlds {
     /// Открыть другой мир. Возвращает новый стол.
     fn switch(&self, id: &str) -> Result<Arc<Table>> {
         let table = open_table(&self.shelf().dir(id), &self.registry())?;
+        table.set_master_name(&read_settings(&self.settings).master_name);
         *self.current.write().unwrap_or_else(|e| e.into_inner()) = (id.to_owned(), table.clone());
         self.forward(&table);
         self.remember(id);
@@ -472,14 +507,14 @@ pub fn world_create(
         name
     };
     // Папка миров и так общая: своё место нужно только вне её.
-    let own = match place.filter(|p| !p.starts_with(&worlds.root)) {
+    let own = match place.filter(|p| !p.starts_with(worlds.root())) {
         Some(place) => Some(
             fresh_dir(&place, &name)
                 .map_err(|e| format!("В папку {} нельзя писать: {e:#}", place.display()))?,
         ),
         None => None,
     };
-    let dir = own.clone().unwrap_or_else(|| worlds.root.join(&id));
+    let dir = own.clone().unwrap_or_else(|| worlds.root().join(&id));
     let made = (|| -> Result<Arc<Table>> {
         let store = Store::open_briefly(&dir)?;
         registry.assign(&store, system.as_deref().unwrap_or(LEGACY_SYSTEM))?;
@@ -734,7 +769,7 @@ pub fn system_remove(app: AppHandle, worlds: State<'_, Worlds>, id: String) -> R
 /// `save_db` целостной копией: у открытого мира она занята столом, и простое
 /// копирование файла могло бы её испортить. Недописанная копия остаётся во
 /// временной папке и миром не считается.
-fn copy_world(from: &Path, to: &Path, save_db: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+pub fn copy_world(from: &Path, to: &Path, save_db: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let name = to.file_name().unwrap_or_default().to_string_lossy();
     let staging = to.with_file_name(format!(".copy-{name}"));
     if staging.exists() {
@@ -783,25 +818,29 @@ fn copy_dir(src: &Path, dest: &Path) -> std::io::Result<()> {
 pub struct StorageInfo {
     worlds: String,
     media: String,
-    /// Выбрана новая папка: заработает после перезапуска.
-    pending: Option<String>,
+    /// Папка в «Документах», куда предлагается перенести миры.
+    offer: Option<String>,
+    /// Своя папка миров недоступна — и почему.
+    warning: Option<String>,
 }
 
 #[tauri::command]
 pub fn storage_info(worlds: State<'_, Worlds>) -> StorageInfo {
-    let pending = read_settings(&worlds.settings)
-        .worlds_dir
-        .filter(|dir| dir != &worlds.root)
-        .map(|dir| dir.display().to_string());
+    let saved = read_settings(&worlds.settings);
+    let show = |dir: PathBuf| dir.display().to_string();
+    // Мастер уже выбрал: перенёс или оставил на месте.
+    let home = worlds.home();
+    let offer = home.offer.filter(|_| saved.worlds_dir.is_none());
     StorageInfo {
-        worlds: worlds.root.display().to_string(),
+        worlds: show(home.root),
         media: worlds
             .shelf()
             .dir(&worlds.current_id())
             .join(ASSETS_DIR)
             .display()
             .to_string(),
-        pending,
+        offer: offer.map(show),
+        warning: home.warning,
     }
 }
 
@@ -810,7 +849,7 @@ pub fn storage_info(worlds: State<'_, Worlds>) -> StorageInfo {
 pub fn storage_open(worlds: State<'_, Worlds>, which: String) -> Result<(), String> {
     let dir = match which.as_str() {
         "media" => worlds.shelf().dir(&worlds.current_id()).join(ASSETS_DIR),
-        _ => worlds.root.clone(),
+        _ => worlds.root(),
     };
     std::fs::create_dir_all(&dir).map_err(err)?;
     #[cfg(target_os = "windows")]
@@ -826,54 +865,510 @@ pub fn storage_open(worlds: State<'_, Worlds>, which: String) -> Result<(), Stri
     Ok(())
 }
 
-/// Новая общая папка миров: миры из прежней копируются туда (старые остаются на месте),
-/// приложение берёт её после перезапуска.
+/// Сколько миров в общей папке, сколько они занимают и сколько места на диске.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageUsage {
+    worlds: usize,
+    bytes: u64,
+    free: Option<u64>,
+}
+
 #[tauri::command]
-pub async fn storage_move(worlds: State<'_, Worlds>, path: PathBuf) -> Result<String, String> {
-    let target = path.join("RustForge Миры");
-    if target.starts_with(&worlds.root) {
+pub async fn storage_usage(worlds: State<'_, Worlds>) -> Result<StorageUsage, String> {
+    let root = worlds.root();
+    tauri::async_runtime::spawn_blocking(move || StorageUsage {
+        worlds: shared(&root).len(),
+        bytes: moving::size(&root),
+        free: fs4::available_space(&root).ok(),
+    })
+    .await
+    .map_err(err)
+}
+
+/// Какой станет папка миров, если мастер выбрал `path`.
+#[tauri::command]
+pub fn storage_target(path: PathBuf) -> String {
+    moving::target_dir(&path).display().to_string()
+}
+
+/// Сменить общую папку миров: `carry` — вместе с мирами. Прежние папки миров
+/// удаляются после проверки каждой копии. Перезапуск не нужен.
+#[tauri::command]
+pub async fn storage_move(
+    worlds: State<'_, Worlds>,
+    gate: State<'_, Gate>,
+    path: PathBuf,
+    carry: bool,
+) -> Result<String, String> {
+    if carry {
+        relocate(worlds, gate, moving::target_dir(&path)).await
+    } else {
+        change_home(worlds, gate, moving::target_dir(&path)).await
+    }
+}
+
+/// Согласие на перенос из данных приложения в «Документы».
+#[tauri::command]
+pub async fn storage_move_default(
+    worlds: State<'_, Worlds>,
+    gate: State<'_, Gate>,
+) -> Result<String, String> {
+    let target = worlds
+        .home()
+        .offer
+        .ok_or("Переносить некуда: папка «Документы» не найдена.")?;
+    relocate(worlds, gate, target).await
+}
+
+/// Мастер оставляет миры там, где они лежат: больше не спрашивать.
+#[tauri::command]
+pub fn storage_keep(worlds: State<'_, Worlds>) -> Result<(), String> {
+    let mut s = read_settings(&worlds.settings);
+    s.worlds_dir = Some(worlds.root());
+    write_settings(&worlds.settings, &s).map_err(err)
+}
+
+/// Миры самой общей папки: те, что мастер держит в своих местах, не в счёт.
+fn shared(root: &Path) -> Vec<String> {
+    Shelf {
+        root: root.to_owned(),
+        placed: BTreeMap::new(),
+    }
+    .ids()
+}
+
+impl Worlds {
+    /// Новая общая папка миров.
+    fn settle(&self, root: PathBuf) -> Result<()> {
+        let mut s = read_settings(&self.settings);
+        s.worlds_dir = Some(root.clone());
+        s.moved_from = None;
+        write_settings(&self.settings, &s)?;
+        *self.home.write().unwrap_or_else(|e| e.into_inner()) = Place {
+            root,
+            offer: None,
+            warning: None,
+        };
+        Ok(())
+    }
+}
+
+fn other_folder(from: &Path, to: &Path) -> Result<(), String> {
+    if to.starts_with(from) || from.starts_with(to) {
         return Err("Выберите папку вне текущей папки миров.".into());
     }
-    std::fs::create_dir_all(&target).map_err(|e| format!("В эту папку нельзя писать: {e}"))?;
-    let probe = target.join(".rustforge-probe");
-    std::fs::write(&probe, b"ok").map_err(|e| format!("В эту папку нельзя писать: {e}"))?;
-    let _ = std::fs::remove_file(probe);
-    let (root, dest) = (worlds.root.clone(), target.clone());
-    let (current_id, table) = (worlds.current_id(), worlds.current());
-    let copied = tauri::async_runtime::spawn_blocking(move || {
-        let mut copied = 0;
-        // Миры со своим местом остаются там, где их держит мастер.
-        let shared = Shelf {
-            root: root.clone(),
-            placed: BTreeMap::new(),
-        };
-        for id in shared.ids() {
-            let (from, to) = (root.join(&id), dest.join(&id));
-            if to.exists() {
-                continue;
-            }
-            copy_world(&from, &to, |db| {
-                if id == current_id {
-                    table.with_store(|s| s.backup_to(db))
-                } else {
-                    Store::open_briefly(&from)?.backup_to(db)
-                }
-            })
-            .map_err(|e| format!("Мир «{id}» не скопировался: {e:#}"))?;
-            copied += 1;
+    Ok(())
+}
+
+/// Перенести миры в `target` и работать уже там.
+async fn relocate(
+    worlds: State<'_, Worlds>,
+    gate: State<'_, Gate>,
+    target: PathBuf,
+) -> Result<String, String> {
+    let root = worlds.root();
+    other_folder(&root, &target)?;
+    writable(&target)?;
+    let ids = shared(&root);
+    let current = worlds.current_id();
+    let table = worlds.current();
+    let (from, to, moved, open) = (root.clone(), target.clone(), ids.clone(), current.clone());
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let need = moved.iter().map(|id| moving::size(&from.join(id))).sum();
+        if fs4::available_space(&to).is_ok_and(|free| free < need) {
+            return Err("На этом диске не хватает места для миров.".into());
         }
-        Ok::<_, String>(copied)
+        moving::copy_all(&from, &to, &moved, &open, |db| {
+            table.with_store(|s| s.backup_to(db))
+        })
+        .map_err(|e| format!("Миры не перенесены: {e:#}."))
     })
     .await
     .map_err(err)??;
-    let mut s = read_settings(&worlds.settings);
-    s.worlds_dir = Some(target.clone());
-    write_settings(&worlds.settings, &s)
-        .map_err(|e| format!("Миры скопированы, но новая папка не запомнилась: {e:#}"))?;
+
+    let here = ids.contains(&current);
+    let done = (|| -> Result<()> {
+        if here {
+            let store = worlds.current().close()?;
+            moving::finish_open(&root.join(&current), &target.join(&current), &store)?;
+        }
+        worlds.settle(target.clone())
+    })();
+    if here {
+        // Стол закрыт: он открывается заново — из новой папки или, если
+        // перенос сорвался, из прежней.
+        let table = worlds.switch(&current).map_err(err)?;
+        gate.reopen_with(table).await?;
+    }
+    let gone = |root: &Path| ids.iter().map(|id| root.join(id)).collect::<Vec<_>>();
+    let discard =
+        |dirs: Vec<PathBuf>| tauri::async_runtime::spawn_blocking(move || moving::discard(&dirs));
+    if let Err(e) = done {
+        let _ = discard(gone(&target)).await;
+        return Err(format!("Миры не перенесены: {e:#}."));
+    }
+    let left = discard(gone(&root)).await.map_err(err)?;
+    // Папка удаляется, только если в ней больше ничего нет.
+    let _ = std::fs::remove_dir(&root);
+    let count = ids.len();
+    Ok(if left.is_empty() {
+        format!(
+            "Миры перенесены: {count}. Новая папка: {}.",
+            target.display()
+        )
+    } else {
+        format!(
+            "Миры перенесены: {count}. Новая папка: {}. Старые копии заняты другой программой и остались в «{}».",
+            target.display(),
+            root.display()
+        )
+    })
+}
+
+/// Работать с мирами папки `target`; прежние остаются где были.
+async fn change_home(
+    worlds: State<'_, Worlds>,
+    gate: State<'_, Gate>,
+    target: PathBuf,
+) -> Result<String, String> {
+    let root = worlds.root();
+    other_folder(&root, &target)?;
+    writable(&target)?;
+    let current = worlds.current_id();
+    let before = worlds.shelf().dir(&current);
+    worlds.settle(target.clone()).map_err(err)?;
+    if worlds.shelf().dir(&current) != before {
+        let next = match worlds.shelf().ids().into_iter().next() {
+            Some(id) => id,
+            None => world_create(worlds.clone(), String::new(), None, None, None)?.id,
+        };
+        let table = worlds.switch(&next).map_err(err)?;
+        gate.reopen_with(table).await?;
+    }
     Ok(format!(
-        "Скопировано миров: {copied}. Новая папка: {}. Перезапустите приложение; старые миры остаются на прежнем месте.",
-        target.display()
+        "Папка миров: {}. Прежние миры остались в «{}».",
+        target.display(),
+        root.display()
     ))
+}
+
+// ---------------------------------------------------------------------------
+// Копии мира
+// ---------------------------------------------------------------------------
+
+/// Копия мира в окне «Копии».
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupInfo {
+    file: String,
+    at: i64,
+    heroes: u32,
+    scenes: u32,
+}
+
+/// Копии мира, свежие первыми.
+#[tauri::command]
+pub fn world_backups(worlds: State<'_, Worlds>, id: String) -> Result<Vec<BackupInfo>, String> {
+    let shelf = worlds.shelf();
+    if !shelf.exists(&id) {
+        return Err("Такого мира нет.".into());
+    }
+    Ok(rustforge_storage::backups(&shelf.dir(&id))
+        .into_iter()
+        .map(|b| BackupInfo {
+            file: b.file,
+            at: b.at,
+            heroes: b.heroes,
+            scenes: b.scenes,
+        })
+        .collect())
+}
+
+/// Вернуть мир к копии. Нынешнее состояние само сохраняется ещё одной копией.
+#[tauri::command]
+pub async fn world_restore(
+    worlds: State<'_, Worlds>,
+    gate: State<'_, Gate>,
+    id: String,
+    file: String,
+) -> Result<WorldInfo, String> {
+    let shelf = worlds.shelf();
+    if !shelf.exists(&id) {
+        return Err("Такого мира нет.".into());
+    }
+    let open = worlds.current_id() == id;
+    let done = if open {
+        worlds.current().close()
+    } else {
+        Store::open_briefly(&shelf.dir(&id))
+    }
+    .and_then(|mut store| store.restore(&file));
+    if open {
+        // Стол закрыт в любом случае: мир открывается заново.
+        let table = worlds.switch(&id).map_err(err)?;
+        gate.reopen_with(table).await?;
+    }
+    done.map_err(|e| format!("Мир не возвращён: {e:#}."))?;
+    worlds.info(&id).map_err(err)
+}
+
+/// Открыть копию отдельным миром с названием `name`; исходный мир не меняется.
+#[tauri::command]
+pub async fn world_from_backup(
+    worlds: State<'_, Worlds>,
+    id: String,
+    file: String,
+    name: String,
+) -> Result<WorldInfo, String> {
+    let shelf = worlds.shelf();
+    if !shelf.exists(&id) {
+        return Err("Такого мира нет.".into());
+    }
+    let new = uuid::Uuid::new_v4().simple().to_string();
+    let (from, dest) = (shelf.dir(&id), worlds.root().join(&new));
+    tauri::async_runtime::spawn_blocking(move || -> Result<()> {
+        rustforge_storage::backup_to_world(&from, &file, &dest)?;
+        if !name.trim().is_empty() {
+            Store::open_briefly(&dest)?.set_meta("name", name.trim())?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(err)?
+    .map_err(|e| format!("Копия не открылась: {e:#}."))?;
+    worlds.info(&new).map_err(err)
+}
+
+// ---------------------------------------------------------------------------
+// Настройки мастера и первый запуск
+// ---------------------------------------------------------------------------
+
+/// Настройки окна мастера.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Prefs {
+    master_name: String,
+    lang: Option<String>,
+    /// Пора показать приветствие.
+    welcome: bool,
+}
+
+#[tauri::command]
+pub fn prefs_get(worlds: State<'_, Worlds>) -> Prefs {
+    let s = read_settings(&worlds.settings);
+    Prefs {
+        master_name: s.master_name,
+        lang: s.lang,
+        welcome: s.welcomed == Some(false),
+    }
+}
+
+/// Изменить настройки: `None` — оставить как есть.
+#[tauri::command]
+pub fn prefs_set(
+    worlds: State<'_, Worlds>,
+    master_name: Option<String>,
+    lang: Option<String>,
+    welcome: Option<bool>,
+) -> Result<(), String> {
+    let mut s = read_settings(&worlds.settings);
+    if let Some(name) = master_name {
+        name.trim().clone_into(&mut s.master_name);
+        worlds.current().set_master_name(&s.master_name);
+    }
+    s.lang = lang.or(s.lang);
+    s.welcomed = welcome.map(|w| !w).or(s.welcomed);
+    write_settings(&worlds.settings, &s).map_err(err)
+}
+
+/// Архив мира-примера: его приносит игровая система (`example-en.zip` для
+/// языка, иначе `example.zip`).
+fn example(worlds: &Worlds, lang: Option<&str>) -> Option<PathBuf> {
+    let registry = worlds.registry();
+    let dirs: Vec<PathBuf> = registry.list().into_iter().map(|i| i.source).collect();
+    let find = |name: &str| dirs.iter().map(|d| d.join(name)).find(|f| f.is_file());
+    lang.filter(|l| valid_id(l))
+        .and_then(|l| find(&format!("example-{l}.zip")))
+        .or_else(|| find("example.zip"))
+}
+
+#[tauri::command]
+pub fn example_ready(worlds: State<'_, Worlds>) -> bool {
+    example(&worlds, None).is_some()
+}
+
+/// Добавить мир-пример на полку (не открывая его).
+#[tauri::command]
+pub async fn world_example(
+    worlds: State<'_, Worlds>,
+    lang: Option<String>,
+) -> Result<WorldInfo, String> {
+    let file = example(&worlds, lang.as_deref()).ok_or("Мира-примера в этой сборке нет.")?;
+    worlds.import_archive(file).await
+}
+
+/// Убрать пустой мир, который приложение само завело при первом запуске:
+/// мастер выбрал другой. Мир, в котором что-то сделано, не трогается.
+#[tauri::command]
+pub fn world_drop_blank(worlds: State<'_, Worlds>) -> Result<(), String> {
+    let shelf = worlds.shelf();
+    if worlds.current_id() == DEFAULT_WORLD || !shelf.exists(DEFAULT_WORLD) {
+        return Ok(());
+    }
+    let dir = shelf.dir(DEFAULT_WORLD);
+    if blank(&dir).unwrap_or(false) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    Ok(())
+}
+
+/// В мире ничего не сделано: одна пустая сцена и ни одного своего файла.
+fn blank(dir: &Path) -> Result<bool> {
+    let store = Store::open_briefly(dir)?;
+    let scenes = store.scenes()?;
+    let empty = |id: &str| -> Result<bool> {
+        Ok(store.tokens(id)?.is_empty()
+            && store.objects(id)?.is_empty()
+            && store.notes(id)?.is_empty()
+            && store.walls(id)?.is_empty())
+    };
+    Ok(scenes.len() <= 1
+        && scenes.iter().all(|s| s.map.is_none())
+        && scenes
+            .iter()
+            .try_fold(true, |ok, s| Ok::<_, anyhow::Error>(ok && empty(&s.id)?))?
+        && store.characters::<serde_json::Value>()?.is_empty()
+        && store.articles()?.is_empty()
+        && store.players()?.is_empty()
+        && store.last_chat_id()? == 0
+        && moving::size(&dir.join(ASSETS_DIR)) == 0)
+}
+
+/// Можно ли писать в папку (создаётся, если её нет).
+fn writable(dir: &Path) -> Result<(), String> {
+    let refuse = |e: std::io::Error| format!("В папку «{}» нельзя писать: {e}", dir.display());
+    std::fs::create_dir_all(dir).map_err(refuse)?;
+    let probe = dir.join(".rustforge-probe");
+    std::fs::write(&probe, b"ok").map_err(refuse)?;
+    let _ = std::fs::remove_file(probe);
+    Ok(())
+}
+
+/// Где приложение берёт миры.
+#[derive(Clone)]
+struct Place {
+    root: PathBuf,
+    /// Куда предложить перенести миры из данных приложения.
+    offer: Option<PathBuf>,
+    /// Почему миры лежат не там, где должны.
+    warning: Option<String>,
+}
+
+/// Папка миров при запуске: выбранная мастером, иначе «Документы» для новой
+/// установки. Миры прежних версий остаются в `old`, пока мастер не согласится
+/// на перенос.
+fn choose_place(settings: &mut Settings, old: PathBuf, documents: Option<PathBuf>) -> Place {
+    let default = documents.map(|d| d.join("RustForge").join("Миры"));
+    let fallback = |old: PathBuf, why: String| Place {
+        warning: Some(format!("{why} Сейчас миры берутся из «{}».", old.display())),
+        root: old,
+        offer: None,
+    };
+    if let Some(dir) = settings.worlds_dir.clone() {
+        if let Err(why) = writable(&dir) {
+            return fallback(old, format!("{why}."));
+        }
+        // Мастер мог играть и после копирования, до перезапуска.
+        if let Some(from) = settings.moved_from.clone() {
+            if let Err(e) = catch_up(&from, &dir) {
+                return fallback(from, format!("Перенос миров не закончен: {e:#}."));
+            }
+            settings.moved_from = None;
+        }
+        return Place {
+            root: dir,
+            offer: None,
+            warning: None,
+        };
+    }
+    let shelf = Shelf {
+        root: old.clone(),
+        placed: BTreeMap::new(),
+    };
+    let Some(default) = default else {
+        return Place {
+            root: old,
+            offer: None,
+            warning: None,
+        };
+    };
+    if !shelf.ids().is_empty() {
+        return Place {
+            root: old,
+            offer: Some(default),
+            warning: None,
+        };
+    }
+    match writable(&default) {
+        Ok(()) => {
+            settings.worlds_dir = Some(default.clone());
+            Place {
+                root: default,
+                offer: None,
+                warning: None,
+            }
+        }
+        Err(why) => fallback(old, format!("{why}.")),
+    }
+}
+
+/// Донести в новую папку то, что изменилось в старой после копирования.
+/// Более свежий мир в новой папке не трогается.
+fn catch_up(from_root: &Path, to_root: &Path) -> Result<()> {
+    let shelf = Shelf {
+        root: from_root.to_owned(),
+        placed: BTreeMap::new(),
+    };
+    for id in shelf.ids() {
+        let (from, to) = (from_root.join(&id), to_root.join(&id));
+        let save = |db: &Path| Store::open_briefly(&from)?.backup_to(db);
+        if !to.exists() {
+            copy_world(&from, &to, save)?;
+        } else if changed(&from) > changed(&to) {
+            copy_missing(&from, &to)?;
+            let fresh = to.join(".moved.db");
+            save(&fresh)?;
+            for tail in ["-wal", "-shm"] {
+                let _ = std::fs::remove_file(to.join(format!("{DB_FILE}{tail}")));
+            }
+            std::fs::rename(fresh, to.join(DB_FILE))?;
+        }
+    }
+    Ok(())
+}
+
+/// Когда мир последний раз менялся: последние записи могут быть в журнале.
+fn changed(dir: &Path) -> Option<std::time::SystemTime> {
+    [DB_FILE.to_owned(), format!("{DB_FILE}-wal")]
+        .iter()
+        .filter_map(|f| std::fs::metadata(dir.join(f)).ok()?.modified().ok())
+        .max()
+}
+
+/// Файлы мира, которых в копии ещё нет (база — отдельно).
+pub fn copy_missing(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let dest = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_missing(&entry.path(), &dest)?;
+        } else if !dest.exists() && !entry.file_name().to_string_lossy().starts_with(DB_FILE) {
+            std::fs::copy(entry.path(), dest)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -894,6 +1389,91 @@ mod tests {
         let copy = Store::open(&to).unwrap();
         assert_eq!(copy.meta("name").unwrap().as_deref(), Some("Открытый"));
         assert!(copy.asset_path(&asset).is_some());
+    }
+
+    #[test]
+    fn new_installs_keep_worlds_in_documents_and_old_ones_are_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, docs) = (dir.path().join("worlds"), dir.path().join("Документы"));
+        let default = docs.join("RustForge").join("Миры");
+
+        // Новая установка: сразу «Документы», выбор запоминается.
+        let mut fresh = Settings::default();
+        let place = choose_place(&mut fresh, old.clone(), Some(docs.clone()));
+        assert_eq!((place.root, place.offer), (default.clone(), None));
+        assert_eq!(fresh.worlds_dir.as_ref(), Some(&default));
+
+        // Миры прежней версии остаются на месте, пока мастер не согласится.
+        drop(Store::open_briefly(&old.join("mine")).unwrap());
+        let mut settings = Settings::default();
+        let place = choose_place(&mut settings, old.clone(), Some(docs));
+        assert_eq!((place.root, place.offer), (old.clone(), Some(default)));
+        assert!(settings.worlds_dir.is_none());
+
+        // Папки нет и создать её нельзя (на её пути файл): предупреждение.
+        let file = dir.path().join("файл");
+        std::fs::write(&file, b"").unwrap();
+        settings.worlds_dir = Some(file.join("Миры"));
+        let place = choose_place(&mut settings, old.clone(), None);
+        assert_eq!(place.root, old);
+        assert!(place.warning.unwrap().contains("нельзя писать"));
+        assert!(settings.worlds_dir.is_some(), "выбор мастера не забыт");
+    }
+
+    #[test]
+    fn play_after_the_copy_is_not_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("a"), dir.path().join("b"));
+        let open = Store::open(&old.join("game")).unwrap();
+        open.set_meta("name", "До переноса").unwrap();
+        copy_world(&old.join("game"), &new.join("game"), |db| {
+            open.backup_to(db)
+        })
+        .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        // Мастер ещё играет в старой папке: правка, картинка и новый мир.
+        open.set_meta("name", "После переноса").unwrap();
+        let asset = open.put_asset(b"late", "png").unwrap();
+        drop(open);
+        drop(Store::open_briefly(&old.join("late")).unwrap());
+
+        let mut settings = Settings {
+            worlds_dir: Some(new.clone()),
+            moved_from: Some(old.clone()),
+            ..Settings::default()
+        };
+        let place = choose_place(&mut settings, dir.path().join("worlds"), None);
+        assert_eq!(place.root, new);
+        assert!(settings.moved_from.is_none());
+        let copy = Store::open(&new.join("game")).unwrap();
+        assert_eq!(
+            copy.meta("name").unwrap().as_deref(),
+            Some("После переноса")
+        );
+        assert!(copy.asset_path(&asset).is_some());
+        assert!(new.join("late").join(DB_FILE).is_file());
+
+        // Свежий мир новой папки старым не затирается.
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        copy.set_meta("name", "Новая папка").unwrap();
+        drop(copy);
+        catch_up(&old, &new).unwrap();
+        let copy = Store::open(&new.join("game")).unwrap();
+        assert_eq!(copy.meta("name").unwrap().as_deref(), Some("Новая папка"));
+    }
+
+    #[test]
+    fn only_an_untouched_world_is_blank() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        assert!(blank(dir.path()).unwrap());
+        store
+            .save_character("a", &serde_json::json!({ "id": "a" }))
+            .unwrap();
+        assert!(!blank(dir.path()).unwrap());
+        store.delete_character("a").unwrap();
+        store.put_asset(b"map", "png").unwrap();
+        assert!(!blank(dir.path()).unwrap());
     }
 
     #[test]

@@ -329,6 +329,7 @@ fn snapshot(world: &World) -> R<WorldData> {
             })
             .collect(),
         active: world.active.clone(),
+        split: world.split.clone(),
         templates: world.templates.clone(),
         characters: world.characters.clone(),
         items: world.items.clone(),
@@ -367,7 +368,7 @@ struct Effects {
     outbound: Vec<rustforge_system_api::Outbound>,
     send_combat: bool,
     send_library: bool,
-    start_combat: Option<String>,
+    start_combat: Option<(String, Option<rustforge_system_api::CombatWait>)>,
 }
 
 impl Effects {
@@ -383,8 +384,8 @@ impl Effects {
             if self.send_library {
                 host.send_library();
             }
-            if let Some(scene) = self.start_combat
-                && let Err(e) = host.ensure_combat(&scene)
+            if let Some((scene, first)) = self.start_combat
+                && let Err(e) = host.ensure_combat(&scene, first)
             {
                 tracing::warn!("не удалось начать бой: {e}");
             }
@@ -454,6 +455,15 @@ impl GameSystem for RpcSystem {
         result.map(|_| ())
     }
 
+    fn turn_ending(&self, host: &dyn Host, world: &mut World, ended: &str) -> R {
+        let call = RpcCall::TurnEnding {
+            ended: ended.into(),
+        };
+        let (result, effects) = self.inner.call_world(world, call);
+        effects.send(host, false);
+        result.map(|_| ())
+    }
+
     fn turn_changed(
         &self,
         host: &dyn Host,
@@ -501,6 +511,95 @@ impl GameSystem for RpcSystem {
                 scene: scene.into(),
                 note: note.into(),
                 token: token.into(),
+            },
+        );
+        effects.send(host, false);
+        result.map(|_| ())
+    }
+
+    fn quest_reward(&self, reward: &Value) -> Result<(Value, String), String> {
+        decode(self.inner.reply(&RpcRequest {
+            call: RpcCall::QuestReward {
+                reward: reward.clone(),
+            },
+            world: None,
+        })?)
+    }
+
+    fn quest_done(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        title: &str,
+        reward: &Value,
+        heroes: &[String],
+    ) -> R {
+        let (result, effects) = self.inner.call_world(
+            world,
+            RpcCall::QuestDone {
+                title: title.into(),
+                reward: reward.clone(),
+                heroes: heroes.to_vec(),
+            },
+        );
+        effects.send(host, false);
+        result.map(|_| ())
+    }
+
+    fn zone_rule(&self, rule: &Value) -> Result<(Value, String), String> {
+        decode(self.inner.reply(&RpcRequest {
+            call: RpcCall::ZoneRule { rule: rule.clone() },
+            world: None,
+        })?)
+    }
+
+    fn zone_fires(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        scene: &str,
+        token: &str,
+        title: &str,
+        rule: &Value,
+    ) -> R {
+        let (result, effects) = self.inner.call_world(
+            world,
+            RpcCall::ZoneFires {
+                scene: scene.into(),
+                token: token.into(),
+                title: title.into(),
+                rule: rule.clone(),
+            },
+        );
+        effects.send(host, false);
+        result.map(|_| ())
+    }
+
+    fn leaving(&self, host: &dyn Host, world: &mut World, token: &str) -> Result<bool, String> {
+        let (result, effects) = self.inner.call_world(
+            world,
+            RpcCall::Leaving {
+                token: token.into(),
+            },
+        );
+        effects.send(host, false);
+        result.map(|v| v.as_bool().unwrap_or(false))
+    }
+
+    fn arrived(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        token: &str,
+        from: [i32; 2],
+        far: bool,
+    ) -> R {
+        let (result, effects) = self.inner.call_world(
+            world,
+            RpcCall::Arrived {
+                token: token.into(),
+                from,
+                far,
             },
         );
         effects.send(host, false);
@@ -965,8 +1064,11 @@ fn fallback_card(hero: &ActorRecord) -> HeroCard {
             approved: true,
             folder: None,
             look: None,
+            aura: 0,
         },
         darkvision: 0,
+        pierces_darkness: 0,
+        sure_footed: false,
         resources: Default::default(),
         health: None,
         death_save: false,

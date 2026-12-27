@@ -1,6 +1,7 @@
+import { locale } from '../i18n/lang'
 import type { Calendar } from '../protocol/Calendar'
 
-const dayFormat = new Intl.DateTimeFormat('ru', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const dayFormat = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
 export function calendarLabel(calendar: Calendar) {
   const time = new Date(Date.parse(`${calendar.date}T00:00:00Z`) + calendar.minute * 60_000)

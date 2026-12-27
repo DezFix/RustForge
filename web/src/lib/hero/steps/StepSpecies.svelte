@@ -2,12 +2,13 @@
   import type { Character } from '../character'
   import type { FeatPick } from '../../protocol/dnd5e/FeatPick'
   import type { HeroActions } from '../heroes'
+  import { isOwn, offered } from '../../own/own.svelte'
   import { findSpecies, srd } from '../srd'
 
   let { c, actions }: { c: Character; actions: HeroActions } = $props()
   const sp = $derived(findSpecies(c.sheet.species))
-  const originFeats = srd.feats.filter((f) => f.category === 'origin')
   const speciesFeat = $derived(c.sheet.feats.find((f) => f.source === 'species'))
+  const originFeats = $derived(srd.feats.filter((f) => f.category === 'origin' && offered(f.id, speciesFeat?.feat)))
 
   function pickSpecies(id: string) {
     if (id === c.sheet.species) return
@@ -26,9 +27,9 @@
 </script>
 
 <div class="cards">
-  {#each srd.species as s (s.id)}
+  {#each srd.species.filter((x) => offered(x.id, c.sheet.species)) as s (s.id)}
     <button class="choice" class:on={s.id === c.sheet.species} onclick={() => pickSpecies(s.id)}>
-      <b>{s.name}</b>
+      <b>{s.name}{#if isOwn(s.id)}<span class="tag">мир</span>{/if}</b>
       <small>{s.summary}</small>
       <small class="dim">скорость {s.speed} фт{s.darkvision ? ` · тёмное зрение ${s.darkvision}` : ''}</small>
     </button>

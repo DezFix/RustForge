@@ -2,11 +2,9 @@
 //! бросает спасбросок и наносит урон.
 
 use rustforge_core::dice::Formula;
-use rustforge_protocol::{
-    Audience, ChatBody, MASTER_ID, Note, NoteMechanism, ServerMsg, Token, combat::HpChange,
-};
+use rustforge_protocol::{Audience, ChatBody, MASTER_ID, Note, NoteMechanism, ServerMsg, Token};
 
-use super::battle::{adjust_damage, check, save};
+use super::battle::check;
 use super::*;
 use crate::rules;
 use crate::srd::Skill;
@@ -83,6 +81,15 @@ impl Ctx<'_> {
 
     /// Ловушка сработала на токен: спасбросок, урон и запись в летопись.
     pub(crate) fn trap_sprung(&self, inner: &mut World, scene: &str, note: &str, token: &str) -> R {
+        let deed = super::battle::Deed::Trap {
+            scene: scene.into(),
+            note: note.into(),
+            token: token.into(),
+        };
+        self.judge_in(inner, deed).map(|_| ())
+    }
+
+    pub(crate) fn spring_trap(&self, inner: &mut World, scene: &str, note: &str, token: &str) -> R {
         let Some(sd) = inner.scenes.iter().find(|sd| sd.scene.id == scene) else {
             return Ok(());
         };
@@ -93,67 +100,17 @@ impl Ctx<'_> {
             return Ok(());
         };
         let title = n.title.clone();
-        let (si, ti) = inner.find_token(token).ok_or("Такого токена нет.")?;
-        let target = inner.scenes[si].tokens[ti].clone();
-        let (pass, roll) = save(inner, &target, rule.save, rule.dc)?;
-        let base = if rule.damage.trim().is_empty() {
-            0
-        } else {
-            let f = Formula::parse(&rule.damage)?;
-            f.roll(&mut inner.rng).total.clamp(0, i32::from(u16::MAX)) as u16
-        };
-        let dealt = if pass {
-            if rule.half { base / 2 } else { 0 }
-        } else {
-            base
-        };
-        let damage = adjust_damage(inner, &target, dealt, &rule.damage_type);
-        let mut edits = Changes::default();
-        let mut reports = Vec::new();
-        if damage > 0 && target.hp().is_some() {
-            edits.apply_hp(
-                inner,
-                (si, ti),
-                HpChange::Damage(damage),
-                false,
-                &mut reports,
-            )?;
-        }
-        let text = format!(
-            "Ловушка «{title}»: {} — спасбросок {} {} против СЛ {}, {}{}.",
-            target.name,
-            rules::ability_short(rule.save.index()),
-            roll.map_or_else(|| "автопровал".into(), |r| r.to_string()),
-            rule.dc,
-            if pass { "успех" } else { "провал" },
-            if damage > 0 {
-                let kind = rule.damage_type.trim();
-                if kind.is_empty() {
-                    format!(" · {damage} урона")
-                } else {
-                    format!(" · {damage} урона ({kind})")
-                }
-            } else {
-                String::new()
-            }
-        );
-        let public = scene == inner.active && inner.player_sees(token);
-        let mut records = vec![entry(
+        self.harm(
             inner,
-            MASTER_ID,
-            if public {
-                Audience::Public
-            } else {
-                Audience::Master
+            token,
+            &super::triggers::Harm {
+                what: format!("Ловушка «{title}»"),
+                save: Some((rule.save, rule.dc)),
+                damage: &rule.damage,
+                kind: &rule.damage_type,
+                half: rule.half,
             },
-            ChatBody::Text { text },
-            0,
-        )];
-        for mut report in reports {
-            report.id = inner.next_chat.saturating_add(records.len() as u32);
-            records.push(report);
-        }
-        self.commit_battle(inner, edits, &records, None)
+        )
     }
 }
 

@@ -12,6 +12,7 @@ use rustforge_core::dice::Formula;
 use rustforge_protocol::combat::{RollEffect, TokenHp};
 use rustforge_protocol::{Audience, ChatBody, MASTER_ID, Portrait, ServerMsg};
 
+use super::own::check_drafts;
 use super::*;
 use crate::actions::{CharacterStart, SheetRoll};
 use crate::msg::Dnd5eMsg;
@@ -41,7 +42,7 @@ impl Ctx<'_> {
             item.id = new_id();
         }
         let derived = derive(&sheet);
-        if !derived.issues.is_empty() {
+        if derived.issues.iter().any(|i| !i.later) {
             return Err("Сохранить на сцене можно только готового героя.".into());
         }
         let hero = Character {
@@ -123,11 +124,12 @@ impl Ctx<'_> {
                 id,
                 master_controlled,
             } => self.set_character_control(actor, &id, master_controlled),
-            Dnd5eMsg::RollLevelHp { id } => self.roll_level_hp(actor, &id),
+            Dnd5eMsg::RollLevelHp { id, class } => self.roll_level_hp(actor, &id, &class),
             Dnd5eMsg::SetStartLevel { id, level } => self.set_start_level(actor, &id, level),
             Dnd5eMsg::LevelUp {
                 id,
                 roll_hp,
+                class,
                 subclass,
                 cantrips,
                 spells,
@@ -136,10 +138,12 @@ impl Ctx<'_> {
                 expertise,
                 skills,
                 masteries,
+                options,
             } => self.level_up_character(
                 actor,
                 &id,
                 roll_hp,
+                &class,
                 subclass,
                 cantrips,
                 spells,
@@ -147,7 +151,9 @@ impl Ctx<'_> {
                 feats,
                 (expertise, skills),
                 masteries,
+                options,
             ),
+            Dnd5eMsg::ChooseOptions { id, options } => self.choose_options(actor, &id, options),
             Dnd5eMsg::SheetRoll { id, roll, audience } => {
                 self.sheet_roll(actor, &id, roll, audience)
             }
@@ -210,12 +216,15 @@ impl Ctx<'_> {
                 inner.clean_imported_items(&mut s.inventory);
                 s.level_ready = false;
                 s.level_hp = None;
-                let draft = !derive(&s).issues.is_empty();
+                s.level_class.clear();
+                // Невыбранные варианты умений доберут из листа.
+                let draft = derive(&s).issues.iter().any(|i| !i.later);
                 (s, draft)
             }
         };
+        check_drafts(actor, &Sheet::default(), &sheet)?;
         let derived = derive(&sheet);
-        let draft = draft || !derived.issues.is_empty();
+        let draft = draft || derived.issues.iter().any(|i| !i.later);
         let mut c = Character {
             id,
             owner: (!is_master).then(|| actor.to_owned()),
@@ -262,12 +271,15 @@ impl Ctx<'_> {
             }
             sheet.coins = old.coins;
             sheet.slots_used = old.slots_used;
-            sheet.hp = old.hp;
+            sheet.hp.clone_from(&old.hp);
             sheet.granted.clone_from(&old.granted);
         }
         // Изменения листа не должны возвращать уже переданные или израсходованные предметы.
         sheet.inventory.clone_from(&old.inventory);
+        sheet.quiver.clone_from(&old.quiver);
+        sheet.spent.clone_from(&old.spent);
         let mut new = sanitize(sheet, &old);
+        check_drafts(actor, &old, &new)?;
         // Спасброски от смерти считает сервер; поправить их может мастер.
         if actor == MASTER_ID && !hero.draft {
             new.hp.death_successes = new.hp.death_successes.min(3);
@@ -280,6 +292,8 @@ impl Ctx<'_> {
             new.hp.death_successes = 0;
             new.hp.death_failures = 0;
         }
+        // Прибавки заклинаний к максимуму хитов держит бой, не лист.
+        new.hp.boosts.clone_from(&old.hp.boosts);
         new.resources_spent = old.resources_spent;
         // Формы меняются только своими намерениями.
         new.forms = old.forms;
@@ -537,7 +551,7 @@ impl Ctx<'_> {
     }
 
     /// Кость хитов следующего уровня до остальных выборов прокачки.
-    fn roll_level_hp(&self, actor: &str, id: &str) -> R {
+    fn roll_level_hp(&self, actor: &str, id: &str, class: &str) -> R {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
         let mut c = inner.hero(i);
@@ -545,9 +559,10 @@ impl Ctx<'_> {
         if c.sheet.level_hp.is_some() {
             return Err("Кость хитов этого уровня уже брошена.".into());
         }
-        let die = c.derived.hit_die;
+        let (class, die) = growing(&inner, &c, class)?;
         let roll = Formula::parse(&format!("1d{die}"))?.roll(&mut inner.rng);
         c.sheet.level_hp = Some(roll.total.clamp(1, i32::from(die)) as u8);
+        c.sheet.level_class = class;
         inner.set_hero(i, c.clone());
         inner.persist(|s| s.save_character(&c.id, &c));
         drop(inner);
@@ -585,6 +600,7 @@ impl Ctx<'_> {
         let level = level.clamp(1, crate::hero::MAX_LEVEL);
         let mut sheet = c.sheet.clone();
         sheet.level = level;
+        sheet.multi.clear();
         sheet.hp_rolls = vec![average_hp(class.hit_die); usize::from(level - 1)];
         sheet.level_hp = None;
         sheet.level_ready = false;
@@ -610,6 +626,7 @@ impl Ctx<'_> {
         actor: &str,
         id: &str,
         roll_hp: bool,
+        class: &str,
         subclass: Option<String>,
         cantrips: Option<Vec<String>>,
         spells: Option<Vec<String>>,
@@ -620,13 +637,18 @@ impl Ctx<'_> {
             Option<Vec<crate::srd::Skill>>,
         ),
         masteries: Option<Vec<String>>,
+        options: Option<std::collections::BTreeMap<String, Vec<String>>>,
     ) -> R {
         let mut inner = self.lock();
         let i = inner.editable(actor, id)?;
         let current = inner.hero(i);
         may_level_up(&inner, actor, &current)?;
-        let die = current.derived.hit_die;
+        let (class, die) = growing(&inner, &current, class)?;
         let thrown = current.sheet.level_hp;
+        // Брошенную кость не меняют на кость другого класса.
+        if thrown.is_some() && class != *rolled_for(&current.sheet) {
+            return Err("Кость хитов уже брошена для другого класса.".into());
+        }
         let roll = (roll_hp && thrown.is_none()).then(|| {
             let f = Formula::parse(&format!("1d{die}")).expect("кость хитов");
             f.roll(&mut inner.rng)
@@ -637,28 +659,40 @@ impl Ctx<'_> {
         });
         let mut c = current;
         let old_base = c.sheet.base;
-        level_up(&mut c.sheet, gain)?;
+        level_up(&mut c.sheet, &class, gain)?;
         let levelled = c.sheet.clone();
         if let Some(sub) = subclass.filter(|s| !s.is_empty()) {
-            let class = rules::class(&c.sheet.class).ok_or("Неизвестный класс.")?;
-            if c.sheet.level < 3 {
+            let known = rules::class(&class).ok_or("Неизвестный класс.")?;
+            if c.sheet.class_level(&class) < 3 {
                 return Err("Подкласс выбирается с 3 уровня.".into());
             }
-            if !c.sheet.subclass.is_empty() && c.sheet.subclass != sub {
-                return Err("Подкласс уже выбран.".into());
-            }
-            if !class.subclasses.iter().any(|s| s.id == sub) {
+            if !known.subclasses.iter().any(|s| s.id == sub) {
                 return Err("У этого класса нет такого подкласса.".into());
             }
-            c.sheet.subclass = sub;
+            let sheet = &mut c.system.sheet;
+            let own = match sheet.multi.iter_mut().find(|m| m.class == class) {
+                Some(m) => &mut m.subclass,
+                None => &mut sheet.subclass,
+            };
+            if !own.is_empty() && *own != sub {
+                return Err("Подкласс уже выбран.".into());
+            }
+            *own = sub;
         }
+        let sheet = &mut c.system.sheet;
+        let (own_cantrips, own_spells) = match sheet.multi.iter_mut().find(|m| m.class == class) {
+            Some(m) => (&mut m.cantrips, &mut m.spells),
+            None => (&mut sheet.cantrips, &mut sheet.spells),
+        };
         if let Some(cantrips) = cantrips {
-            c.sheet.cantrips = cantrips;
+            *own_cantrips = cantrips;
         }
         if let Some(spells) = spells {
-            c.sheet.spells = spells;
+            *own_spells = spells;
         }
-        let source = format!("level{}", c.sheet.level);
+        let level = format!("level{}", c.sheet.class_level(&class));
+        let source = hero::feat_source(&c.sheet, &class, &level);
+        let style = hero::feat_source(&c.sheet, &class, "style");
         if let Some(base) = base {
             // Старые клиенты присылают итоговую базу вместо выбора черты.
             let abilities = std::array::from_fn(|i| base[i].saturating_sub(old_base[i]));
@@ -680,10 +714,7 @@ impl Ctx<'_> {
             // повтор источника отбросит проверка листа ниже.
             let added = feats.strip_prefix(levelled.feats.as_slice());
             if added.is_none_or(|new| {
-                new.is_empty()
-                    || new
-                        .iter()
-                        .any(|p| p.source != source && p.source != "style")
+                new.is_empty() || new.iter().any(|p| p.source != source && p.source != style)
             }) {
                 return Err("Выберите одну черту нового уровня.".into());
             }
@@ -704,23 +735,36 @@ impl Ctx<'_> {
         if let Some(masteries) = masteries {
             c.sheet.masteries = masteries;
         }
+        let picked = options.is_some();
+        if let Some(options) = options {
+            c.sheet.options = options;
+        }
         // Выбор проверяется уже по новому уровню, но уровень и хиты остаются
         // теми, что выдал сервер.
         let verified = sanitize(c.sheet.clone(), &levelled);
         if verified.feats != c.sheet.feats
+            || verified.multi != c.sheet.multi
             || verified.cantrips != c.sheet.cantrips
             || verified.spells != c.sheet.spells
             || verified.expertise != c.sheet.expertise
             || verified.skills != c.sheet.skills
             || verified.masteries != c.sheet.masteries
+            || (picked && verified.options != c.sheet.options)
         {
             return Err("Проверьте выбор черты, заклинаний и навыков для нового уровня.".into());
         }
+        crate::options::swaps(&levelled, &verified, true)?;
+        check_drafts(actor, &levelled, &verified)?;
         c.sheet = verified;
         c.sheet.level_ready = false;
         c.derived = derive(&c.sheet);
         inner.set_hero(i, c.clone());
         inner.persist(|s| s.save_character(&c.id, &c));
+        let event = rustforge_protocol::campaign::SessionEvent::Level {
+            hero: hero_name(&c),
+            level: c.sheet.level,
+        };
+        super::progress::log_session(&inner, vec![event]);
         drop(inner);
         self.character_changed(&c);
         let name = hero_name(&c);
@@ -734,6 +778,51 @@ impl Ctx<'_> {
                 text: format!("{name} достигает {} уровня!", c.sheet.level),
             },
         )
+    }
+
+    /// Выбор внутри умений у готового героя.
+    fn choose_options(
+        &self,
+        actor: &str,
+        id: &str,
+        options: std::collections::BTreeMap<String, Vec<String>>,
+    ) -> R {
+        let mut inner = self.lock();
+        let i = inner.editable(actor, id)?;
+        let old = inner.hero(i);
+        if inner.combat.is_some() && actor != MASTER_ID {
+            return Err("Варианты умений выбирают вне боя.".into());
+        }
+        let mut sheet = old.sheet.clone();
+        sheet.options = options;
+        let mut sheet = sanitize(sheet.clone(), &old.sheet);
+        if !old.draft && actor != MASTER_ID {
+            for group in crate::options::swaps(&old.sheet, &sheet, false)? {
+                let key = format!("{}{group}", crate::options::SWAPPED);
+                sheet.resources_spent.insert(key, 1);
+            }
+        }
+        let c = inner.edit_hero(i, |c| {
+            c.sheet = sheet;
+            c.derived = derive(&c.sheet);
+        });
+        inner.persist(|s| s.save_character(&c.id, &c));
+        drop(inner);
+        self.character_changed(&c);
+        Ok(())
+    }
+
+    /// Помощь с этой проверкой потрачена: метки героя на сценах игроков.
+    pub(super) fn aid_spent(&self, w: &World, hero: &str, roll: &SheetRoll) -> Changes {
+        let mut edits = Changes::default();
+        if let SheetRoll::Skill { skill } = roll {
+            for t in w.watched_scenes().flat_map(|sd| &sd.tokens) {
+                if t.character.as_deref() == Some(hero) {
+                    super::battle::spend_aid(w, &mut edits, &t.id, *skill);
+                }
+            }
+        }
+        edits
     }
 
     fn sheet_roll(&self, actor: &str, id: &str, roll: SheetRoll, audience: Audience) -> R {
@@ -763,18 +852,7 @@ impl Ctx<'_> {
         if roll == SheetRoll::HitDie {
             return Err("Выберите кости хитов в окне короткого отдыха.".into());
         }
-        let (mut formula, mut label) = hero::sheet_formula(&c.sheet, &c.derived, &roll)?;
-        let scene = inner.active_scene();
-        if let Some(token) = scene
-            .tokens
-            .iter()
-            .filter(|t| t.character.as_deref() == Some(id))
-            .min_by_key(|t| t.hidden)
-            && let Some((adjusted, reason)) = super::battle::sheet_modifier(token, &roll, &formula)
-        {
-            formula = adjusted;
-            label.push_str(&format!(" · {reason}"));
-        }
+        let (result, label) = super::battle::class::checks::from_sheet(&mut inner, &c, &roll)?;
         // Урон и лечение можно «Применить» к токенам прямо из летописи.
         let effect = match &roll {
             SheetRoll::Damage { .. } => Some(RollEffect::Damage),
@@ -788,7 +866,10 @@ impl Ctx<'_> {
             ),
             _ => None,
         };
-        let result = Formula::parse(&formula)?.roll(&mut inner.rng);
+        let edits = self.aid_spent(&inner, id, &roll);
+        if !edits.tokens.is_empty() {
+            self.commit_changes(&mut inner, edits, &[], None, false)?;
+        }
         drop(inner);
         self.post(
             actor,
@@ -984,11 +1065,58 @@ impl HeroWorld for World {
     }
 }
 
+/// Классы из файла: разные, существующие, и хотя бы уровень первому.
+fn import_classes(s: &Sheet, level: u8) -> Vec<crate::sheet::ExtraClass> {
+    let mut left = level.saturating_sub(1);
+    let mut out: Vec<crate::sheet::ExtraClass> = Vec::new();
+    for m in &s.multi {
+        let new = m.class != s.class && out.iter().all(|o| o.class != m.class);
+        let level = m.level.min(left);
+        if new && level > 0 && rules::class(&m.class).is_some() {
+            left -= level;
+            out.push(crate::sheet::ExtraClass { level, ..m.clone() });
+        }
+    }
+    out
+}
+
+/// Для какого класса брошена кость хитов нового уровня.
+fn rolled_for(s: &Sheet) -> &String {
+    if s.level_class.is_empty() {
+        &s.class
+    } else {
+        &s.level_class
+    }
+}
+
+/// Какой класс растёт и его кость хитов: хватает ли характеристик и не
+/// запрещён ли мультикласс в этом мире.
+fn growing(w: &World, c: &Character, class: &str) -> Result<(String, u8), String> {
+    let class = if class.is_empty() {
+        &c.sheet.class
+    } else {
+        class
+    };
+    let known = rules::class(class).ok_or("Неизвестный класс.")?;
+    if c.sheet.class_level(class) == 0 {
+        if w.dnd().house.single_class {
+            return Err("Мультикласс в этом мире запрещён.".into());
+        }
+        let growth = hero::derive(&c.sheet).growth;
+        let why = growth.into_iter().find(|g| g.class == class).map(|g| g.why);
+        if let Some(why) = why.filter(|w| !w.is_empty()) {
+            return Err(format!("{}: {why}.", known.name));
+        }
+    }
+    Ok((class.to_owned(), known.hit_die))
+}
+
 /// Поля, которые обычно меняет только сервер, — при импорте берём из файла,
 /// но в разумных пределах.
 fn import_base(s: &Sheet) -> Sheet {
     let level = s.level.clamp(1, hero::MAX_LEVEL);
-    let die = rules::class(&s.class).map_or(12, |c| c.hit_die);
+    let dice = s.classes().filter_map(|c| rules::class(c.class));
+    let die = dice.map(|c| c.hit_die).max().unwrap_or(12);
     let mut hp_rolls: Vec<u8> = s.hp_rolls.iter().map(|g| (*g).clamp(1, die)).collect();
     hp_rolls.resize(usize::from(level - 1), average_hp(die));
     let rolled = if s.rolled.len() == 6 && s.rolled.iter().all(|v| (3..=18).contains(v)) {
@@ -999,6 +1127,7 @@ fn import_base(s: &Sheet) -> Sheet {
     // Те же наборы снаряжения — чтобы импорт не пересобрал инвентарь.
     Sheet {
         level,
+        multi: import_classes(s, level),
         hp_rolls,
         rolled,
         class: s.class.clone(),

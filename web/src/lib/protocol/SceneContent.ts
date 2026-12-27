@@ -9,6 +9,7 @@ import type { Token } from "./Token";
 import type { TrapMark } from "./TrapMark";
 import type { VisionView } from "./VisionView";
 import type { Wall } from "./Wall";
+import type { Zone } from "./Zone";
 
 /**
  * Содержимое одной сцены глазами получателя.
@@ -34,6 +35,10 @@ drawings: Array<Drawing>,
  * Механизмы (игрокам — видимые и без связей).
  */
 mechanisms: Array<Mechanism>, 
+/**
+ * Зоны (игрокам — видимые и без действий).
+ */
+zones: Array<Zone>, 
 /**
  * Найденные ловушки (место без описания).
  */

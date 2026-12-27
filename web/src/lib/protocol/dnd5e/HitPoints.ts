@@ -4,4 +4,17 @@ export type HitPoints = {
 /**
  * Текущие хиты; `None` — полные.
  */
-current: number | null, temp: number, diceUsed: number, deathSuccesses: number, deathFailures: number, };
+current: number | null, temp: number, 
+/**
+ * Потраченные кости хитов первого класса.
+ */
+diceUsed: number, 
+/**
+ * Потраченные кости других размеров: «10» → 2.
+ */
+diceOther?: { [key in string]: number }, deathSuccesses: number, deathFailures: number, 
+/**
+ * Прибавки заклинаний к максимуму хитов: id заклинания и число. Живут до
+ * долгого отдыха.
+ */
+boosts?: { [key in string]: number }, };

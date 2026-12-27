@@ -8,4 +8,4 @@ export type EconomyAction = { "kind": "setEconomy", enabled: boolean, } | { "kin
 /**
  * Сколько штук (по умолчанию одну).
  */
-quantity?: number, } | { "kind": "setShopRules", token: string, buysAll: boolean, remote: boolean, announce: boolean, } | { "kind": "sell", token: string, hero: string, item: string, } | { "kind": "saveRecipe", id: string | null, draft: RecipeDraft, } | { "kind": "removeRecipe", id: string, } | { "kind": "craft", hero: string, recipe: string, };
+quantity?: number, } | { "kind": "setShopRules", token: string, buysAll: boolean, remote: boolean, announce: boolean, } | { "kind": "sell", token: string, hero: string, item: string, } | { "kind": "saveRecipe", id: string | null, draft: RecipeDraft, } | { "kind": "removeRecipe", id: string, } | { "kind": "askCraft", hero: string, recipe: string, } | { "kind": "craft", hero: string, recipe: string, };

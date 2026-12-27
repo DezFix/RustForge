@@ -2,6 +2,7 @@
      характеристики, КЗ, скорость, временные хиты и атаки. Владелец выбирает
      форму кнопкой «Сменить форму» на токене. -->
 <script lang="ts">
+  import { both } from '../i18n/screen'
   import Icon from '../ui/Icon.svelte'
   import Medallion from './Medallion.svelte'
   import type { Character } from './character'
@@ -24,7 +25,7 @@
     const q = query.trim().toLowerCase()
     if (q.length < 2) return []
     return (table.wikiCatalog ?? [])
-      .filter((a) => a.id.startsWith('monster/') && a.title.toLowerCase().includes(q))
+      .filter((a) => a.id.startsWith('monster/') && both(a.title).toLowerCase().includes(q))
       .slice(0, 8)
   })
 

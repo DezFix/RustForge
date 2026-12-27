@@ -1,7 +1,8 @@
 import type { Character } from '../hero/character'
 import type { Token } from '../protocol/Token'
+import type { Skill } from '../protocol/dnd5e/Skill'
 import type { TurnResource } from '../protocol/TurnResource'
-import { findSpecies, findSpell } from '../hero/srd'
+import { findSpecies, findSpell, optionGroups, skillName } from '../hero/srd'
 import { TOKEN_STATES, conditionInfo } from './conditions'
 
 export const automatedAreas = new Set([
@@ -21,15 +22,23 @@ export function lifeStatus(t: Token) {
 export function knownSpells(hero: Character) {
   const s = hero.sheet
   const lineage = findSpecies(s.species)?.lineages.find((l) => l.id === s.lineage)
-  return new Set([...s.cantrips, ...s.spells, ...s.backgroundFeat.spells, ...s.feats.flatMap((f) => f.spells), ...(lineage?.cantrips ?? [])])
+  // Заклинания домена, арканум и прочее от умений сервер кладёт в список действий.
+  const known = hero.derived.actions.flatMap((a) => (a.id.startsWith('spell:') ? a.id.slice(6) : []))
+  return new Set([...known, ...s.cantrips, ...s.spells, ...s.backgroundFeat.spells, ...s.feats.flatMap((f) => f.spells), ...(lineage?.cantrips ?? [])])
 }
 
 /** Служебная отметка сервера «зона уже действовала в этом ходу». */
 export const ZONE_MARK = 'zone-mark'
 
+/** Состояния, в которых существо недееспособно. */
+export const OUT = ['incapacitated', 'stunned', 'paralyzed', 'petrified', 'unconscious']
+
+/** Отметки умений, которые нужны только серверу. */
+const inner = (id: string) => id === ZONE_MARK || id === 'steady-focus' || id === 'combat-prowess' || id.startsWith('after:')
+
 /** Эффекты, которые видны людям: без служебных отметок. */
 export function shownEffects(token: Token) {
-  return (token.effects ?? []).filter((e) => e.condition !== ZONE_MARK)
+  return (token.effects ?? []).filter((e) => !inner(e.condition))
 }
 
 export function tokenConditions(token: Token) {
@@ -42,15 +51,40 @@ const orders: Record<string, string> = {
   'command:grovel': 'Приказ: падай', 'command:halt': 'Приказ: стой', commanded: 'Исполняет приказ',
 }
 
+/** Последствия легендарных действий: их накладывает сервер. */
+const legends: Record<string, string> = {
+  'speed-zero': 'Скорость 0', 'speed-half': 'Скорость вдвое меньше', 'armor-minus': '−2 к КЗ', 'legend-ward': 'Мерцающий щит (+2 к КЗ)',
+  confused: 'Смятение', sealed: 'В упругой сфере',
+}
+
 /** Эффекты заклинаний, которые мастер может наложить сам. */
 const grantable = ['bless', 'bane', 'shield-of-faith', 'haste', 'slow', 'longstrider', 'barkskin', 'stoneskin', 'blur', 'darkvision', 'see-invisibility', 'protection-from-poison', 'divine-favor']
+
+/** Умения классов и видов: что включено и что наложено на цель. */
+const features: Record<string, string> = {
+  reckless: 'Безрассудная атака', 'steady-aim': 'Точное прицеливание', studied: 'Изучен: следующая атака воина — с преимуществом',
+  exposed: 'Открылся: следующая атака по нему — с преимуществом', sundered: 'Раскол: следующая атака по нему +5',
+  'no-opportunity': 'Без атак по возможности', staggered: 'Потрясён: помеха на следующий спасбросок', hurled: 'Брошен в ад',
+  quivering: 'Вибрации дрожащей ладони', dazed: 'Дезориентирован: движение, действие или бонусное действие — одно',
+  'sacred-weapon': 'Священное оружие', 'holy-nimbus': 'Святой нимб', 'smite-ward': 'Кара защиты: укрытие в ауре',
+  'superior-defense': 'Превосходная защита', 'large-form': 'Большая форма', 'innate-sorcery': 'Врождённое чародейство',
+  overchannel: 'Перегрузка', hamstrung: 'Подсечка: скорость −15 фт', chilled: 'Холод мороза: скорость −10 фт',
+  'multiattack-defense': 'Защита от мультиатаки',
+  'brutal:forceful': 'Жестокий удар: толчок', 'brutal:hamstring': 'Жестокий удар: подсечка',
+  'brutal:staggering': 'Жестокий удар: потрясение', 'brutal:sundering': 'Жестокий удар: раскол',
+  'tactical:push': 'Тактический мастер: толчок', 'tactical:sap': 'Тактический мастер: ослабление', 'tactical:slow': 'Тактический мастер: замедление',
+}
+const metamagic = optionGroups.find((g) => g.id === 'metamagic')?.options ?? []
 
 const battleEffects: Record<string, string> = { shield: 'Щит (+5 к КЗ)', 'half-cover': 'Укрытие наполовину (+2 к КЗ и спасброскам Ловкости)', 'three-quarters-cover': 'Укрытие на три четверти (+5 к КЗ и спасброскам Ловкости)' }
 
 export function effectName(id: string) {
   if (id.startsWith('image:')) return 'Образ'
   if (id.startsWith('polymorph:')) return 'Превращение'
-  return battleEffects[id] ?? orders[id] ?? conditionInfo(id)?.name ?? findSpell(id)?.name ?? findSpell(id.split(':')[0])?.name ?? id
+  if (id.startsWith('aided:')) return `Помощь: ${skillName(id.slice(6) as Skill)}`
+  if (id.startsWith('meta:')) return metamagic.find((o) => o.id === id.split(':')[1])?.name ?? 'Метамагия'
+  if (id.startsWith('bardic:')) return `Кость вдохновения: 1к${id.slice(7)}`
+  return features[id] ?? battleEffects[id] ?? orders[id] ?? legends[id] ?? conditionInfo(id)?.name ?? findSpell(id)?.name ?? findSpell(id.split(':')[0])?.name ?? id
 }
 
 export function remainingTime(until: number, round = 1) {

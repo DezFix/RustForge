@@ -59,7 +59,8 @@ impl Ctx<'_> {
             if focus.traits.silences && includes(area, px, at) {
                 silent = true;
             }
-            if focus.traits.obscures {
+            let pierces = focus.traits.truesight_pierces && w.sight(&caster).1 > 0;
+            if focus.traits.obscures && !pierces {
                 let d = (at.0 - from.0, at.1 - from.1);
                 let k = (((area.x - from.0) * d.0 + (area.y - from.1) * d.1)
                     / (d.0 * d.0 + d.1 * d.1).max(0.0001))

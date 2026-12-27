@@ -7,11 +7,17 @@ import type { CharacterStart } from "./CharacterStart";
 import type { EconomyAction } from "./EconomyAction";
 import type { FeatPick } from "./FeatPick";
 import type { HeroForm } from "./HeroForm";
+import type { HouseRules } from "./HouseRules";
 import type { InventoryAction } from "./InventoryAction";
+import type { Lock } from "./Lock";
+import type { LockTarget } from "./LockTarget";
+import type { LockTry } from "./LockTry";
+import type { OwnContent } from "./OwnContent";
 import type { ProgressAction } from "./ProgressAction";
 import type { Sheet } from "./Sheet";
 import type { SheetRoll } from "./SheetRoll";
 import type { Skill } from "./Skill";
+import type { StashAction } from "./StashAction";
 import type { TrapRule } from "./TrapRule";
 
 /**
@@ -21,7 +27,16 @@ export type Dnd5eMsg = { "type": "castTargets", center: [number, number] | null,
 /**
  * Выбранный вариант («deafened» у «Слепоты/глухоты»).
  */
-variant?: string, } | { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "approveCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "rollLevelHp", id: string, } | { "type": "setStartLevel", id: string, level: number, } | { "type": "levelUp", id: string, rollHp: boolean, 
+variant?: string, } | { "type": "createCharacter", id: string | null, start: CharacterStart, } | { "type": "updateCharacter", id: string, sheet: Sheet, } | { "type": "rerollCharacter", id: string, } | { "type": "rollAbilities", id: string, } | { "type": "finishCharacter", id: string, } | { "type": "approveCharacter", id: string, } | { "type": "deleteCharacter", id: string, } | { "type": "claimCharacter", id: string, } | { "type": "releaseCharacter", id: string, } | { "type": "assignCharacter", id: string, owner: string | null, } | { "type": "setCharacterControl", id: string, masterControlled: boolean, } | { "type": "rollLevelHp", id: string, 
+/**
+ * Какой класс растёт; пусто — первый.
+ */
+class?: string, } | { "type": "setStartLevel", id: string, level: number, } | { "type": "levelUp", id: string, rollHp: boolean, 
+/**
+ * Какой класс растёт; пусто — первый. Подкласс и заклинания ниже —
+ * этого класса.
+ */
+class?: string, 
 /**
  * Подкласс, если герой выбирает его на этом уровне (с 3-го).
  */
@@ -45,7 +60,11 @@ skills?: Array<Skill>,
 /**
  * Всё оружие «Оружейного мастерства» вместе с новым.
  */
-masteries?: Array<string>, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, 
+masteries?: Array<string>, 
+/**
+ * Весь выбор внутри умений вместе с новым.
+ */
+options?: { [key in string]: Array<string> }, } | { "type": "chooseOptions", id: string, options: { [key in string]: Array<string> }, } | { "type": "sheetRoll", id: string, roll: SheetRoll, audience: Audience, } | { "type": "useAction", hero: string, action: string, target?: string, placement?: PlacedArea, 
 /**
  * Клетка для призыва: `[столбец, строка]`.
  */
@@ -53,4 +72,4 @@ cell?: [number, number],
 /**
  * Что выбрано из `choices` действия (существо призыва).
  */
-choice?: string, } | { "type": "dismiss", token: string, } | { "type": "tokenDefense", token: string, } | { "type": "changeForm", hero: string, form?: string, } | { "type": "inventory", hero: string, action: InventoryAction, } | { "type": "setLevelAfterRest", enabled: boolean, } | { "type": "setSpellOpportunity", enabled: boolean, } | { "type": "economy", action: EconomyAction, } | { "type": "setTrap", note: string, rule: TrapRule | null, } | { "type": "battle", action: BattleAction, } | { "type": "progress", action: ProgressAction, } | { "type": "answerRequest", entry: number, hero: string, } | { "type": "requestRoll", roll: SheetRoll, dc?: number, hideDc: boolean, heroes: Array<string>, } | { "type": "setForms", hero: string, forms: Array<HeroForm>, } | { "type": "addBeastForm", hero: string, beast: string, } | { "type": "placeLibraryHero", sceneId: string, id: string, sheet: Sheet, token: TokenDraft, };
+choice?: string, } | { "type": "dismiss", token: string, } | { "type": "tokenDefense", token: string, } | { "type": "limits", token: string, target?: string, } | { "type": "changeForm", hero: string, form?: string, } | { "type": "inventory", hero: string, action: InventoryAction, } | { "type": "setLevelAfterRest", enabled: boolean, } | { "type": "setSpellOpportunity", enabled: boolean, } | { "type": "economy", action: EconomyAction, } | { "type": "stash", action: StashAction, } | { "type": "setHouseRules", rules: HouseRules, } | { "type": "saveOwn", content: OwnContent, } | { "type": "deleteOwn", id: string, } | { "type": "setLock", target: LockTarget, lock: Lock, } | { "type": "tryLock", target: LockTarget, hero: string, attempt: LockTry, } | { "type": "setTrap", note: string, rule: TrapRule | null, } | { "type": "battle", action: BattleAction, } | { "type": "progress", action: ProgressAction, } | { "type": "answerRequest", entry: number, hero: string, fix?: string, } | { "type": "requestRoll", roll: SheetRoll, dc?: number, hideDc: boolean, heroes: Array<string>, } | { "type": "setForms", hero: string, forms: Array<HeroForm>, } | { "type": "addBeastForm", hero: string, beast: string, } | { "type": "placeLibraryHero", sceneId: string, id: string, sheet: Sheet, token: TokenDraft, };

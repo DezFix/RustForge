@@ -12,6 +12,7 @@ use ts_rs::TS;
 
 pub mod actor;
 pub mod atmosphere;
+pub mod campaign;
 pub mod combat;
 pub mod drawing;
 pub mod hero;
@@ -25,6 +26,7 @@ pub mod tables;
 pub mod travel;
 pub mod vision;
 pub mod wiki;
+pub mod zone;
 
 pub use actor::{Actor, ActorRecord, Item, ItemRecord, SystemData};
 pub use hero::{HeroSummary, Portrait};
@@ -73,6 +75,12 @@ pub enum ClientMsg {
     // --- стол (все) ---
     /// Передвинуть токен в клетку. Игрок — только свой и только на активной сцене.
     MoveToken {
+        id: String,
+        col: i32,
+        row: i32,
+    },
+    /// Передвинуть токен так, чтобы зоны промолчали (мастер, Alt при перетаскивании).
+    QuietMove {
         id: String,
         col: i32,
         row: i32,
@@ -243,6 +251,37 @@ pub enum ClientMsg {
     CheckMechanism {
         id: String,
     },
+    /// Поставить зону: переход или событие (мастер).
+    CreateZone {
+        scene_id: String,
+        id: Option<String>,
+        zone: zone::ZoneDraft,
+    },
+    /// Изменить зону; сработавшая «один раз» снова готова.
+    UpdateZone {
+        id: String,
+        zone: zone::ZoneDraft,
+    },
+    DeleteZone {
+        id: String,
+    },
+    /// Что сделает зона, ничего не меняя (мастер).
+    CheckZone {
+        id: String,
+    },
+    /// Пройти через переход токеном, который на нём стоит. `party` — вести всю
+    /// группу или одного; выбирает только мастер.
+    UsePassage {
+        zone: String,
+        token: String,
+        #[serde(default)]
+        party: Option<bool>,
+    },
+    /// Снова показать карточку перехода, на котором стоит токен.
+    AskPassage {
+        zone: String,
+        token: String,
+    },
     SetAtmosphere {
         scene_id: String,
         atmosphere: atmosphere::Atmosphere,
@@ -341,9 +380,81 @@ pub enum ClientMsg {
     },
     /// Убрать из списка игроков всех, кто не в сети.
     ClearPlayers,
-    /// Показать всем картинку из медиатеки мира (`None` — скрыть).
+    /// Показать картинку из медиатеки мира (`None` — скрыть у всех).
     ShowImage {
         asset: Option<String>,
+        /// Кому (пусто — всем).
+        #[serde(default)]
+        to: Vec<String>,
+        /// Оставить в журнале игрока.
+        #[serde(default)]
+        keep: bool,
+    },
+    /// Убрать показанное из журнала игроков.
+    DeleteHandout {
+        id: String,
+    },
+    // --- только мастер: сохранённые встречи ---
+    SaveEncounter {
+        id: Option<String>,
+        encounter: campaign::EncounterDraft,
+    },
+    DeleteEncounter {
+        id: String,
+    },
+    /// Поставить встречу: токены скрыты от игроков. Без своих мест группа
+    /// встаёт вокруг клетки `at`; `ids` — id токенов (для отмены).
+    PlaceEncounter {
+        id: String,
+        scene_id: String,
+        at: [i32; 2],
+        ids: Vec<String>,
+    },
+    // --- только мастер: задания ---
+    SaveQuest {
+        id: Option<String>,
+        quest: campaign::QuestDraft,
+    },
+    DeleteQuest {
+        id: String,
+    },
+    /// Задание выполнено; награда — выбранным героям (пусто — без награды).
+    FinishQuest {
+        id: String,
+        heroes: Vec<String>,
+    },
+    // --- только мастер: итоги сессии ---
+    /// Прислать черновик итогов.
+    RecapOpen,
+    /// Номер и начало сессии.
+    RecapSetup {
+        number: u32,
+        #[ts(type = "number")]
+        since: i64,
+    },
+    /// Собрать черновик заново, забыв правки.
+    RecapFresh,
+    /// Правка черновика.
+    RecapText {
+        text: String,
+    },
+    /// Опубликовать итоги статьёй журнала.
+    RecapPublish {
+        text: String,
+    },
+    // --- заметки группы: пишут все, но по одному ---
+    /// Начать писать: остальные видят, кто пишет.
+    NotesTake,
+    NotesSave {
+        text: String,
+    },
+    /// Закончить писать.
+    NotesRelease,
+    /// Прислать прежние версии.
+    NotesHistory,
+    /// Вернуть прежнюю версию.
+    NotesRestore {
+        id: u32,
     },
     CreateCampaign {
         name: String,
@@ -360,6 +471,10 @@ pub enum ClientMsg {
         name: String,
     },
     /// Картинка мира на главной (ассет мира); `None` — карта первой сцены.
+    /// Как мастера видят за столом; пусто — «Мастер».
+    SetMasterName {
+        name: String,
+    },
     SetWorldPicture {
         asset: Option<String>,
     },
@@ -420,13 +535,26 @@ pub enum ClientMsg {
     WikiDelete {
         id: String,
     },
-    /// «Показать игрокам»: статья открывается у всех игроков.
+    /// «Показать…»: статья открывается у выбранных игроков.
     WikiShow {
         id: String,
+        /// Одна страница записи журнала (`None` — все открытые страницы).
+        #[serde(default)]
+        page: Option<String>,
+        /// Кому (пусто — всем).
+        #[serde(default)]
+        to: Vec<String>,
+        /// Оставить в журнале игрока.
+        #[serde(default)]
+        keep: bool,
     },
     /// Скопировать запись компендиума в мир (только мастер).
     WikiImport {
         id: String,
+        /// Текст на языке мастера; нет — как в компендиуме.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        text: Option<wiki::CopyText>,
     },
     /// Загрузить пакет компендиума в мир или заменить его (только мастер).
     PackSave {
@@ -445,6 +573,9 @@ pub enum ClientMsg {
         /// инициативе (правилами допустимо).
         #[serde(default)]
         group: bool,
+        /// Кто застигнут врасплох (id токенов): инициатива с помехой.
+        #[serde(default)]
+        surprised: Vec<String>,
     },
     EndCombat,
     /// Бросить инициативу за всех заново.
@@ -582,9 +713,36 @@ pub enum ServerMsg {
     },
 
     // --- стол ---
-    /// Картинка, показанная всем участникам (`None` — скрыть).
+    /// Картинка, показанная получателю (`None` — скрыть). Кому ещё она
+    /// показана, знает только мастер.
     ImageShown {
         asset: Option<String>,
+        #[serde(default)]
+        to: Vec<String>,
+    },
+    /// Показанное и оставленное в журнале (игроку — только своё).
+    Handouts {
+        handouts: Vec<campaign::Handout>,
+    },
+    /// Сохранённые встречи (только мастеру).
+    Encounters {
+        encounters: Vec<campaign::Encounter>,
+    },
+    /// Задания (игрокам — только открытое).
+    Quests {
+        quests: Vec<campaign::Quest>,
+    },
+    /// Заметки группы.
+    PartyNotes {
+        notes: campaign::PartyNotes,
+    },
+    /// Прежние версии заметок группы, новые — первыми.
+    NotesVersions {
+        versions: Vec<campaign::NotesVersion>,
+    },
+    /// Черновик итогов сессии (только мастеру).
+    Recap {
+        recap: campaign::SessionRecap,
     },
     /// Полное состояние стола глазами получателя (после входа).
     Snapshot {
@@ -594,6 +752,10 @@ pub enum ServerMsg {
     /// `None` — мастер вышел из героя или токена героя на сцене нет.
     Eyes {
         content: Option<Box<SceneContent>>,
+    },
+    /// Мастер назвался иначе.
+    MasterName {
+        name: String,
     },
     /// Игроков перевели на другую сцену: её содержимое целиком.
     SceneSwitch {
@@ -778,6 +940,29 @@ pub enum ServerMsg {
     MechanismCheck {
         check: mechanism::MechanismCheck,
     },
+    /// Зона (мастеру — целиком, игрокам — видимая и без действий).
+    ZoneUpsert {
+        scene_id: String,
+        zone: zone::Zone,
+    },
+    ZoneRemove {
+        scene_id: String,
+        id: String,
+    },
+    /// Итог проверки зоны (мастеру).
+    ZoneCheck {
+        check: zone::ZoneCheck,
+    },
+    /// Токен дошёл до перехода: спросить того, кто его двигал.
+    Passage {
+        card: zone::PassageCard,
+    },
+    /// Разовый звук зоны.
+    SoundCue {
+        asset: String,
+        /// Громкость, 0–100.
+        volume: u8,
+    },
     /// Что видят игроки: туман, глаза токенов, свет. Игрокам — без того, что под туманом.
     Vision {
         scene_id: String,
@@ -908,6 +1093,9 @@ pub struct TableView {
     pub eyes: Option<Box<SceneContent>>,
     /// Заметки мастера на этой сцене (игрокам — всегда пусто).
     pub notes: Vec<Note>,
+    /// Как зовут мастера за столом.
+    #[serde(default)]
+    pub master_name: String,
     /// Кампании и сцены (игрокам — `None`).
     pub library: Option<Library>,
     /// Библиотека токенов (игрокам — пусто).
@@ -915,6 +1103,17 @@ pub struct TableView {
     /// Таблицы случайных результатов (игрокам — пусто).
     #[serde(default)]
     pub roll_tables: Vec<tables::RollTable>,
+    /// Сохранённые встречи (игрокам — пусто).
+    #[serde(default)]
+    pub encounters: Vec<campaign::Encounter>,
+    /// Задания (игрокам — только открытое).
+    #[serde(default)]
+    pub quests: Vec<campaign::Quest>,
+    /// Показанное и оставленное в журнале (игроку — только своё).
+    #[serde(default)]
+    pub handouts: Vec<campaign::Handout>,
+    #[serde(default)]
+    pub party_notes: campaign::PartyNotes,
     pub roster: Vec<PlayerPublic>,
     /// Все герои мира кратко.
     pub heroes: Vec<HeroSummary>,
@@ -942,7 +1141,7 @@ pub struct TableView {
     pub chat: Vec<ChatEntry>,
     /// Игровая система мира.
     pub game_system: GameSystemInfo,
-    /// Картинка, показанная всем участникам.
+    /// Картинка, показанная получателю.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub shown_image: Option<String>,
@@ -1005,6 +1204,9 @@ pub struct SceneContent {
     /// Механизмы (игрокам — видимые и без связей).
     #[serde(default)]
     pub mechanisms: Vec<mechanism::Mechanism>,
+    /// Зоны (игрокам — видимые и без действий).
+    #[serde(default)]
+    pub zones: Vec<zone::Zone>,
     /// Найденные ловушки (место без описания).
     #[serde(default)]
     pub traps: Vec<TrapMark>,
@@ -1413,7 +1615,7 @@ pub struct TokenDraft {
 }
 
 /// Картинка-объект на сцене (мебель, декор); координаты — пиксели сцены.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SceneObject {
@@ -1423,6 +1625,22 @@ pub struct SceneObject {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    /// Поворот вокруг середины, градусы по часовой стрелке.
+    #[serde(default, skip_serializing_if = "no_turn")]
+    #[ts(as = "Option<u16>", optional)]
+    pub rotation: u16,
+    /// Скрыт от игроков: им не отправляется.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub hidden: bool,
+    /// Крыша или крона: над токенами, исчезает для игрока, чей герой внутри.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub roof: bool,
+    /// Порядок рисования: больше — выше.
+    #[serde(default, skip_serializing_if = "no_order")]
+    #[ts(as = "Option<i32>", optional)]
+    pub order: i32,
     /// Данные игровой системы на объекте (у D&D — сундук), как у токена.
     #[serde(flatten)]
     #[ts(skip)]
@@ -1438,6 +1656,30 @@ pub struct ObjectDraft {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    /// Поворот вокруг середины, градусы по часовой стрелке.
+    #[serde(default, skip_serializing_if = "no_turn")]
+    #[ts(as = "Option<u16>", optional)]
+    pub rotation: u16,
+    /// Скрыт от игроков: им не отправляется.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub hidden: bool,
+    /// Крыша или крона: над токенами, исчезает для игрока, чей герой внутри.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub roof: bool,
+    /// Порядок рисования: больше — выше.
+    #[serde(default, skip_serializing_if = "no_order")]
+    #[ts(as = "Option<i32>", optional)]
+    pub order: i32,
+}
+
+fn no_turn(v: &u16) -> bool {
+    *v == 0
+}
+
+fn no_order(v: &i32) -> bool {
+    *v == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -1619,6 +1861,9 @@ pub struct ChatEntry {
     /// «Половину»). Нажатие — намерение [`ClientMsg::ChatButton`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<CardButton>,
+    /// Текст набран человеком: клиент не переводит его на язык интерфейса.
+    #[serde(default)]
+    pub said: bool,
 }
 
 /// Кнопка под записью летописи.
@@ -1709,6 +1954,27 @@ pub struct RequestAnswer {
     pub total: Option<i32>,
     /// Прошёл ли СЛ (если она задана).
     pub success: Option<bool>,
+    /// Чем ещё можно исправить неудачу.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<RollFix>>", optional)]
+    pub fixes: Vec<RollFix>,
+    /// Что для этого уже потрачено.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub used: Vec<String>,
+    /// Бросок, пока его можно исправить.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub roll: Option<RollResult>,
+}
+
+/// Умение, которым герой исправит неудачный бросок.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RollFix {
+    pub id: String,
+    pub label: String,
 }
 
 /// Результат броска (считает сервер).

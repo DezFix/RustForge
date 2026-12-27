@@ -7,7 +7,7 @@
   import type { MasterCtl } from '../TableScreen.svelte'
   import { onMount } from 'svelte'
   import { migrateOldLibrary } from './migrate'
-  import { storageInfo, storageMove, storageOpen, type StorageInfo } from '../../master/worlds'
+  import { storageInfo, storageOpen, type StorageInfo } from '../../master/worlds'
   import { IMAGE_EXT, MEDIA_MIME, type MediaPick, SOUND_EXT, UVTT_EXT, VIDEO_EXT, extOf, label, sizeText, uploadFile, videoStill } from './media'
 
   let { table, link, master, pick, onClose, onBackground, onPlace, onShow, onPlaylist, onMapSound, onPreview, previewing }: {
@@ -37,17 +37,6 @@
   /** Место хранения (только в приложении мастера; в отладке команды нет). */
   let storage = $state<StorageInfo | null>(null)
   onMount(() => { storageInfo().then((s) => (storage = s)).catch(() => (storage = null)) })
-  async function moveStorage() {
-    try {
-      const text = await storageMove()
-      if (text) {
-        message = text
-        storage = await storageInfo()
-      }
-    } catch (e) {
-      message = String(e)
-    }
-  }
 
   const lib = $derived(table.media ?? { folders: [], files: [] })
   const kind = $derived(pick?.accept ?? filter)
@@ -264,7 +253,7 @@
           {#if f.kind !== 'sound'}
             {#if onBackground}<button class="b sm primary" disabled={!fits(f)} onclick={() => onBackground(f)}>Фон сцены</button>{/if}
             {#if onPlace && f.kind === 'image'}<button class="b sm" onclick={() => onPlace(f)}>На сцену картинкой</button>{/if}
-            {#if onShow}<button class="b sm" onclick={() => onShow(f)}>Показать всем</button>{/if}
+            {#if onShow}<button class="b sm" onclick={() => onShow(f)}>Показать…</button>{/if}
           {:else}
             {#if onPreview}<button class="b sm" onclick={() => onPreview(previewing === f.asset ? undefined : f)}>{previewing === f.asset ? 'Стоп' : 'Прослушать'}</button>{/if}
             {#if onPlaylist}<button class="b sm primary" onclick={() => onPlaylist(f)}>В плейлист сцены</button>{/if}
@@ -291,9 +280,8 @@
   {#if storage && !pick}
     <div class="foot store">
       <Icon name="folder" size={14} />
-      <span class="dim grow path" title={storage.media}>Хранится: {storage.media}{storage.pending ? ` · после перезапуска миры — в ${storage.pending}` : ''}</span>
+      <span class="dim grow path" title={storage.media}>Хранится: {storage.media}</span>
       <button class="b sm" onclick={() => storageOpen('media').catch((e) => (message = String(e)))} title="Открыть папку медиатеки в проводнике">Открыть папку</button>
-      <button class="b sm ghost" onclick={moveStorage} title="Выбрать общую папку миров вместе с медиатеками; миры скопируются, старые останутся. Миры со своим местом не переносятся">Общая папка миров…</button>
     </div>
   {/if}
   {#if pick || busy || message}

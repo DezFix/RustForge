@@ -8,19 +8,26 @@ mod economy;
 mod forms;
 mod heroes;
 mod inventory;
+mod locks;
+mod own;
 mod progress;
 mod requests;
+mod stash;
 mod summons;
 mod traps;
+mod triggers;
+pub(crate) use progress::quest_reward;
+pub(crate) use triggers::zone_rule;
 
 pub(crate) use battle::BattleChanges;
-pub(crate) use battle::STANDARD;
 pub(crate) use battle::flight::move_speed;
+pub(crate) use battle::{STANDARD, cunning, turn};
 pub(crate) use economy::{
     EconomyWorld, META_ECONOMY, chest_up_close, merchant_shop, open_placed_merchants,
 };
 pub(crate) use heroes::HeroWorld;
 pub(crate) use inventory::InventoryWorld;
+pub(crate) use own::{META_OWN, own_for};
 pub(crate) use progress::{META_LEVEL_AFTER_REST, META_SPELL_OPPORTUNITY};
 pub(crate) use progress::{
     check_rest_clock, defeated_foe, remember_long_rest, rest_minutes, rest_targets, stage_rest,
@@ -29,6 +36,7 @@ pub(crate) use rustforge_system_api::grid::{cell_center, extent, segs};
 pub(crate) use rustforge_system_api::{
     Changes, CombatState, Outbound, Visibility, World, character_vis, entry, new_id, now_ms,
 };
+pub(crate) use stash::{META_HOUSE, META_STASH};
 pub(crate) use traps::trap_fires;
 
 use crate::economy::{Chest, Recipe, Shop};
@@ -154,6 +162,26 @@ pub struct Dnd5eState {
     /// сами потратить кости хитов (до следующего отдыха или боя).
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub(crate) rest_open: std::collections::BTreeSet<String>,
+    /// Общая сумка группы.
+    #[serde(default)]
+    pub(crate) stash: crate::economy::Stash,
+    #[serde(default)]
+    pub(crate) house: crate::house::HouseRules,
+    /// Своё содержимое мастера. Приходя в модуль, попадает в справочник:
+    /// после сбоя модуль начинает с пустой памятью.
+    #[serde(default, deserialize_with = "crate::own::restore")]
+    pub(crate) own: Vec<crate::own::OwnContent>,
+}
+
+/// Сохранённое в мире значение; нет — обычное.
+pub(crate) fn saved<T: serde::de::DeserializeOwned + Default>(
+    world: &World,
+    key: &str,
+) -> anyhow::Result<T> {
+    Ok(match world.store.meta(key)? {
+        Some(json) => serde_json::from_str(&json)?,
+        None => T::default(),
+    })
 }
 
 /// Доступ к состоянию D&D и к данным системы на токенах и объектах.
@@ -224,8 +252,15 @@ pub(crate) fn hero_card(c: &Character) -> HeroCard {
             approved: c.approved,
             folder: None,
             look: crate::hero::forms::active(&c.sheet).and_then(crate::hero::forms::look),
+            aura: battle::class::auras::radius(&c.system),
         },
         darkvision: c.derived.darkvision,
+        pierces_darkness: match crate::options::invocation(&c.sheet, "devils-sight") {
+            true => crate::options::DEVILS_SIGHT,
+            false => 0,
+        }
+        .max(crate::worn::total(&c.sheet).truesight),
+        sure_footed: crate::worn::total(&c.sheet).easy_terrain,
         resources: [(HP.to_owned(), token_hp(c))].into(),
         health: status.map(str::to_owned),
         death_save: status == Some("Без сознания"),
@@ -293,6 +328,10 @@ pub(crate) struct Ctx<'h> {
     pub(crate) interrupted: std::cell::RefCell<Vec<rustforge_system_api::CombatWait>>,
     /// Заклинание творится вместо атаки по возможности: действие — реакцией.
     pub(crate) reacting: std::cell::Cell<bool>,
+    /// Действие началось вне боя: ресурсы хода за него не тратятся.
+    pub(crate) free: std::cell::Cell<bool>,
+    /// Приписка к карточке удара: «Легендарное действие: Удар хвостом».
+    pub(crate) remark: std::cell::RefCell<Option<String>>,
 }
 
 impl<'h> Ctx<'h> {
@@ -302,6 +341,8 @@ impl<'h> Ctx<'h> {
             counter: Default::default(),
             interrupted: Default::default(),
             reacting: Default::default(),
+            free: Default::default(),
+            remark: Default::default(),
         }
     }
 }

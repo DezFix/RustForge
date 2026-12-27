@@ -44,6 +44,12 @@ pub const MASTER_COLOR: &str = "#c99a45";
 pub const CHAT_KEEP: usize = 200;
 pub const META_ACTIVE: &str = "active_scene";
 pub const META_COMBAT: &str = "combat";
+/// Кто из игроков сейчас не на общей сцене (JSON: игрок → сцена).
+pub const META_SPLIT: &str = "split_scenes";
+/// Какая идёт сессия и её черновик итогов (JSON ядра).
+pub const META_SESSION: &str = "session";
+/// Токены, поставленные из сохранённых встреч (JSON: токен → встреча).
+pub const META_PLACED: &str = "encounter_tokens";
 
 // ---------------------------------------------------------------------------
 // Рассылка
@@ -216,6 +222,8 @@ pub struct SceneData {
     pub lights: Vec<Light>,
     /// Механизмы: рычаги, кнопки, нажимные плиты.
     pub mechanisms: Vec<rustforge_protocol::mechanism::Mechanism>,
+    /// Зоны: переходы и события.
+    pub zones: Vec<rustforge_protocol::zone::Zone>,
     /// Открытые клетки тумана.
     pub revealed: HashSet<[i32; 2]>,
     /// Память тумана: клетки, которые уже видели токены игроков.
@@ -239,6 +247,7 @@ impl SceneData {
             walls: Vec::new(),
             lights: Vec::new(),
             mechanisms: Vec::new(),
+            zones: Vec::new(),
             revealed: HashSet::new(),
             explored: HashSet::new(),
             explored_key: None,
@@ -275,12 +284,30 @@ pub struct CombatState {
     /// Прерванный реакцией переход: ядро продолжит его, когда все решат.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub walk: Option<CombatWalk>,
+    /// Кто сейчас ходит вне очереди: система дала ему движение реакцией.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loose: Option<String>,
+    /// Ход закончен, но ещё не передан: система решает, кто вмешается.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passing: Option<Passing>,
+    /// Застигнутые врасплох: их инициатива бросается с помехой.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub surprised: Vec<String>,
     #[serde(default)]
     pub archived_foes: BTreeMap<String, rustforge_protocol::progress::DefeatedFoe>,
     /// Выведенные мастером из боя: прежняя инициатива и ресурсы хода —
     /// при возврате в тот же бой они восстанавливаются.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub benched: BTreeMap<String, Benched>,
+}
+
+/// Промежуток между ходами (у 5e — легендарные действия). Ставит система в
+/// `turn_ending`; ядро передаёт ход, когда никто не решает и не движется.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Passing {
+    /// Кто сейчас действует между ходами.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mover: Option<String>,
 }
 
 /// Участник, временно выведенный из боя.
@@ -310,6 +337,17 @@ pub struct CombatWait {
     pub text: String,
     #[serde(default)]
     pub options: Vec<rustforge_protocol::combat::PromptOption>,
+    /// Свой заголовок карточки и подпись отказа; `None` — обычная реакция.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<String>,
+    /// Своя карточка системы вместо обычных кнопок.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Ждать без таймера: молчание — не отказ.
+    #[serde(default)]
+    pub patient: bool,
     /// Что система сделает по решению; ядро внутрь не смотрит.
     #[serde(default)]
     pub data: serde_json::Value,
@@ -323,9 +361,27 @@ pub struct CombatWalk {
     /// Кто на этот уход уже ответил.
     #[serde(default)]
     pub passed: Vec<String>,
+    /// Токен уходит со сцены через этот переход (id зоны), а не идёт в `to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passage: Option<String>,
+    /// Кто вёл токен: ему покажут карточку перехода в конце пути.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
+/// Данные системы на токене, пока за него бросают инициативу: застигнут
+/// врасплох. В мире эта отметка не хранится.
+pub const SURPRISED: &str = "surprised";
+
 impl CombatState {
+    /// Чей токен сейчас двигается по карте.
+    pub fn mover(&self) -> Option<&str> {
+        self.loose.as_deref().or_else(|| match &self.passing {
+            Some(between) => between.mover.as_deref(),
+            None => self.current(),
+        })
+    }
+
     /// Токен, чей сейчас ход.
     pub fn current(&self) -> Option<&str> {
         self.order.get(self.turn).map(|x| x.token.as_str())
@@ -352,7 +408,8 @@ impl CombatState {
         if !self.in_order(token) {
             return Ok(());
         }
-        let current = self.current() == Some(token);
+        // Законченный ход уже ничей, даже пока его не передали.
+        let current = self.passing.is_none() && self.current() == Some(token);
         let Some(res) = self
             .budgets
             .get_mut(token)
@@ -419,6 +476,9 @@ mod combat_tests {
             waiting: None,
             queue: Vec::new(),
             walk: None,
+            loose: None,
+            passing: None,
+            surprised: Vec::new(),
             archived_foes: BTreeMap::new(),
             benched: BTreeMap::new(),
         };
@@ -471,7 +531,10 @@ pub struct World {
     pub password: String,
     pub campaigns: Vec<Campaign>,
     pub scenes: Vec<SceneData>,
+    /// Общая сцена игроков.
     pub active: String,
+    /// Кто ушёл с общей сцены через переход: игрок → его сцена.
+    pub split: BTreeMap<String, String>,
     pub templates: Vec<TokenTemplate>,
     pub characters: Vec<ActorRecord>,
     /// Предметы мира (данные системы — JSON).
@@ -491,25 +554,31 @@ pub struct World {
     pub rng: fastrand::Rng,
     /// Игровая система мира: правила, листы, бой по правилам.
     pub system: Arc<dyn GameSystem>,
-    /// Видит ли игрок токен на активной сцене (считает зрение ядра).
+    /// Видят ли токен игроки на его сцене (считает зрение ядра).
     pub sees_token: fn(&World, &str) -> bool,
-    /// Видит ли игрок объект на активной сцене.
+    /// Видят ли объект игроки на его сцене.
     pub sees_object: fn(&World, &SceneObject) -> bool,
 }
 
 impl World {
     /// Тёмное зрение токена, футы: своё или героя.
     pub fn darkvision(&self, t: &Token) -> u16 {
+        self.sight(t).0
+    }
+
+    /// Тёмное зрение и зрение сквозь магическую тьму, футы.
+    pub fn sight(&self, t: &Token) -> (u16, u16) {
         let own = t.vision.map_or(0, |v| v.darkvision);
-        let hero = self
+        let (hero, pierces) = self
             .hero_at(t)
-            .map_or(0, |c| self.system.hero_card(c).darkvision);
+            .map(|c| self.system.hero_card(c))
+            .map_or((0, 0), |c| (c.darkvision, c.pierces_darkness));
         let magic = if t.effects.iter().any(|e| e.condition == "darkvision") {
             150
         } else {
             0
         };
-        own.max(hero).max(magic)
+        (own.max(hero).max(magic), pierces)
     }
 
     pub fn player_sees(&self, id: &str) -> bool {
@@ -552,14 +621,61 @@ impl World {
         self.scene(&self.active).unwrap_or_else(|| &self.scenes[0])
     }
 
-    /// Кому слать линейку, пинг, шаблон: с активной сцены — всем, с другой — мастеру.
+    /// Сцена, которую видит участник: ушедший через переход — свою, остальные
+    /// (и мастер) — общую.
+    pub fn scene_id_for(&self, actor: &str) -> &str {
+        self.split
+            .get(actor)
+            .filter(|id| self.scene(id).is_some())
+            .unwrap_or(&self.active)
+    }
+
+    pub fn scene_for(&self, actor: &str) -> &SceneData {
+        self.scene(self.scene_id_for(actor))
+            .unwrap_or_else(|| self.active_scene())
+    }
+
+    /// Открыта ли сцена хоть кому-то из игроков.
+    pub fn watched(&self, scene_id: &str) -> bool {
+        scene_id == self.active || self.split.values().any(|id| id == scene_id)
+    }
+
+    /// Сцены, открытые игрокам: общая и те, куда ушла часть группы.
+    pub fn watched_scenes(&self) -> impl Iterator<Item = &SceneData> {
+        self.scenes.iter().filter(|s| self.watched(&s.scene.id))
+    }
+
+    /// Кому слать линейку, пинг, шаблон: мастеру и тем, кто на этой сцене.
     /// Содержимое сцен игрокам рассылает только [`Table::sync_players`].
     pub fn vis(&self, scene_id: &str) -> Visibility {
-        if scene_id != self.active {
-            Visibility::Master
-        } else {
-            Visibility::All
+        if !self.watched(scene_id) {
+            return Visibility::Master;
         }
+        if self.split.is_empty() {
+            return Visibility::All;
+        }
+        let mut ids = self.players_on(scene_id);
+        ids.push(MASTER_ID.to_owned());
+        Visibility::Only(ids)
+    }
+
+    /// Игроки, которые сейчас на сцене.
+    pub fn players_on(&self, scene_id: &str) -> Vec<String> {
+        self.players
+            .iter()
+            .map(|p| p.stored.id.clone())
+            .filter(|id| self.scene_id_for(id) == scene_id)
+            .collect()
+    }
+
+    /// Идёт ли на сцене бой: он начат здесь или сюда перешёл его участник.
+    pub fn fight_here(&self, scene_id: &str) -> bool {
+        self.combat.as_ref().is_some_and(|c| {
+            c.scene_id == scene_id
+                || self
+                    .scene(scene_id)
+                    .is_some_and(|sd| sd.tokens.iter().any(|t| c.in_order(&t.id)))
+        })
     }
 
     pub fn find_token(&self, id: &str) -> Option<(usize, usize)> {
@@ -589,6 +705,7 @@ impl World {
                 || s.lights.iter().any(|l| l.id == id)
                 || s.drawings.iter().any(|d| d.id == id)
                 || s.mechanisms.iter().any(|m| m.id == id)
+                || s.zones.iter().any(|z| z.id == id)
         }) || self.templates.iter().any(|t| t.id == id)
             || self.characters.iter().any(|c| c.id == id);
         if taken {
@@ -624,17 +741,37 @@ impl World {
         })
     }
 
+    /// Бой целиком (мастеру) или глазами игроков на общей сцене.
     pub fn combat_view(&self, master: bool) -> Option<CombatView> {
+        self.combat_on((!master).then_some(self.active.as_str()))
+    }
+
+    /// Бой глазами игроков на сцене `viewed`; `None` — глазами мастера.
+    pub fn combat_on(&self, viewed: Option<&str>) -> Option<CombatView> {
         let c = self.combat.as_ref()?;
-        // Игрокам — только бой на активной сцене и без скрытых токенов.
-        if !master && c.scene_id != self.active {
+        // Игрокам — только бой, который идёт на их сцене, без скрытых токенов.
+        if viewed.is_some_and(|scene| !self.fight_here(scene)) {
             return None;
         }
-        let visible = |id: &str| master || self.player_sees(id);
+        let master = viewed.is_none();
+        let here = viewed.unwrap_or(&c.scene_id);
+        // Ушедшего на другую сцену спутника помнят и те, кто остался.
+        let visible = |id: &str| {
+            master
+                || self.find_token(id).is_some_and(|(si, ti)| {
+                    let sd = &self.scenes[si];
+                    let t = &sd.tokens[ti];
+                    if sd.scene.id == here {
+                        self.player_sees(id)
+                    } else {
+                        !t.hidden && (t.owner.is_some() || t.character.is_some())
+                    }
+                })
+        };
         let current = c.order.get(c.turn).map(|x| x.token.clone());
         Some(CombatView {
             id: c.id.clone(),
-            scene_id: c.scene_id.clone(),
+            scene_id: here.to_owned(),
             round: c.round,
             death_save_available: current
                 .as_ref()
@@ -660,12 +797,32 @@ impl World {
                 .map(|id| c.resources(id).to_vec())
                 .unwrap_or_default(),
             waiting: self.awaiting().is_some_and(|w| visible(&w.token)),
+            loose: c
+                .loose
+                .clone()
+                .or_else(|| c.passing.as_ref()?.mover.clone())
+                .filter(|id| visible(id)),
+            passing: c.passing.is_some(),
             turn: current.filter(|id| visible(id)),
             order: c
                 .order
                 .iter()
                 .filter(|x| visible(&x.token))
                 .cloned()
+                .collect(),
+            away: c
+                .order
+                .iter()
+                .filter(|x| visible(&x.token))
+                .filter_map(|x| {
+                    let (si, ti) = self.find_token(&x.token)?;
+                    let scene = &self.scenes[si].scene;
+                    (scene.id != here).then(|| rustforge_protocol::combat::AwayToken {
+                        token: x.token.clone(),
+                        name: self.scenes[si].tokens[ti].name.clone(),
+                        scene: scene.name.clone(),
+                    })
+                })
                 .collect(),
         })
     }
@@ -758,12 +915,18 @@ impl World {
                 }
                 if let Some(active) = &edits.active {
                     store.set_meta(META_ACTIVE, active)?;
+                    if !self.split.is_empty() {
+                        store.set_meta(META_SPLIT, "")?;
+                    }
                 }
                 for record in records {
                     store.append_chat(record)?;
                 }
                 if let Some(entry) = &updated {
                     store.update_chat(entry)?;
+                }
+                for (key, value) in &edits.meta {
+                    store.set_meta(key, value)?;
                 }
                 if let Some(combat) = &edits.combat {
                     store.set_meta(META_COMBAT, &serde_json::to_string(combat)?)?;
@@ -800,6 +963,7 @@ impl World {
         }
         if let Some(active) = edits.active {
             self.active = active.clone();
+            self.split.clear();
             send(Outbound::to(
                 Visibility::Master,
                 ServerMsg::TravelSwitch { scene_id: active },
@@ -974,6 +1138,8 @@ pub struct Changes {
     pub campaign: Option<(usize, Campaign)>,
     pub active: Option<String>,
     pub combat: Option<CombatState>,
+    /// Данные системы о мире: ключ и значение.
+    pub meta: Vec<(String, String)>,
 }
 
 impl Changes {
@@ -1091,5 +1257,6 @@ pub fn entry(
         audience,
         buttons: inner.system.card_buttons(&body),
         body,
+        said: false,
     }
 }

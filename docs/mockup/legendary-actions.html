@@ -1,0 +1,102 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RustForge — макет: легендарные действия</title><style>
+:root {
+  --ink:#0b0a09; --brass:#c9aa71; --brass-hi:#e6cf9c; --text:#e8e2da; --muted:#9d958d; --dim:#6f6862;
+  --accent:#ff6400; --panel-solid:#232120; --panel-2:#2c2a28; --line:#4a4542; --line-hi:#7a6f68; --bad:#c9473b;
+  --serif:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif; --sans:'Signika','Segoe UI',system-ui,sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--ink); color: var(--text); font: 14px/1.4 var(--sans); }
+button { font: inherit; color: inherit; }
+.b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 4px; cursor: pointer; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font: 13px var(--sans); white-space: nowrap; }
+.b:hover:not(:disabled) { border-color: var(--line-hi); } .b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b:disabled { opacity: .45; cursor: default; } .b.primary { border-color: var(--accent); color: #fff; } .b.on { background: #ff640022; border-color: var(--accent); color: #fff; }
+.b.ghost { background: none; border-color: transparent; color: var(--muted); } .b.sm { height: 24px; padding: 0 7px; font-size: 12px; }
+.dim { color: var(--dim); } .muted { color: var(--muted); } .sp { flex: 1; } .small { font-size: 12px; }
+.g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 1200px; margin: auto; }
+@media (max-width: 860px) { .g { grid-template-columns: 1fr; } }
+section { border: 1px solid var(--line); border-radius: 6px; background: #12100f; padding: 12px 14px; }
+h2 { font: 600 18px var(--serif); margin: 0 0 4px; color: var(--brass-hi); } section > p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.w { background: var(--panel-solid); border: 1px solid var(--line-hi); border-radius: 6px; overflow: hidden; }
+.w > header { background: #000a; border-bottom: 1px solid var(--line); padding: 6px 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; } .w > div { padding: 10px; }
+.card { border-color: var(--accent); }
+.pips { display: inline-flex; gap: 4px; } .pips i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--accent); background: var(--accent); } .pips i.off { background: none; opacity: .5; }
+.act { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); } .act:last-of-type { border: 0; }
+.act > div { flex: 1; min-width: 0; } .act small { display: block; color: var(--muted); font-size: 12px; } .act.off > div { opacity: .5; }
+.cb { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 4px; } .cb.active { border-color: var(--accent); background: #ff640014; }
+.cb .t { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--brass); background: #45598a; display: grid; place-items: center; font: 600 15px var(--serif); } .cb .e { background: #7a2a1f; }
+.cb .n { flex: 1; } .cb small { display: block; color: var(--dim); font-size: 11.5px; } .init { width: 38px; text-align: center; font-weight: 700; background: #0006; border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.say { margin-top: 6px; padding: 7px 10px; border-left: 2px solid var(--brass); background: #0005; font-size: 13px; } .say.m { border-color: var(--dim); color: var(--muted); }
+.ask { margin-top: 12px; padding: 8px 10px; border: 1px dashed var(--accent); border-radius: 4px; font-size: 13px; } .ask b { color: #ffb27a; }
+.sec { margin: 0; font: 600 11.5px var(--sans); color: var(--brass); text-transform: uppercase; letter-spacing: .5px; }
+[hidden] { display: none !important; }
+</style></head><body><div class="g">
+
+<section><h2>1. Карточка после чужого хода</h2><p>Попробуйте: нажмите «Следующий ход», выберите действие или пропустите.</p>
+  <div class="w"><header>Раунд <span id="rnd">1</span></header><div>
+    <div id="order"></div>
+    <div class="row" style="margin-top:8px"><button class="b primary" id="next" style="flex:1">Следующий ход</button></div>
+  </div></div>
+  <div class="w card" id="card" style="margin-top:12px" hidden><header>Легендарные действия: Красный дракон<span class="sp"></span><span class="pips" data-pips></span></header><div>
+    <span id="after"></span>
+    <div id="acts"></div>
+    <div class="row" style="margin-top:8px"><button class="b" id="skip">Пропустить</button><button class="b ghost" id="mute">Не спрашивать до его хода</button></div>
+  </div></div>
+</section>
+
+<section><h2>2. Окно существа</h2><p>Там же, где атаки. Счётчик мастер может поправить.</p>
+  <div class="w"><header>Красный дракон</header><div>
+    <div class="row"><p class="sec">Легендарные действия</p><span class="sp"></span><button class="b sm" id="minus" aria-label="Потратить">−</button><span class="pips" data-pips></span><button class="b sm" id="plus" aria-label="Вернуть">+</button></div>
+    <div id="list"></div>
+    <label class="row small muted" style="margin-top:6px"><input type="checkbox" id="lair"> в логове: 4 действия вместо 3</label>
+  </div></div>
+  <ul><li>В свой ход, без сознания или недееспособным дракон их не совершает: кнопки гаснут с причиной.</li>
+  <li>Отметка «в логове» заодно даёт четвёртое легендарное сопротивление.</li></ul>
+</section>
+
+<section><h2>3. Что в летописи</h2><p>Игроки видят само действие. Запас, пропуск и отметка логова остаются у мастера.</p>
+  <div id="log"></div>
+</section>
+
+<section><h2>4. Как это считает сервер</h2>
+  <ul style="margin-top:0"><li>Запас полон в начале хода самого существа.</li>
+  <li>После каждого чужого хода — одно действие, не больше.</li>
+  <li>«Не может совершить снова до начала своего следующего хода» — действие гаснет само.</li>
+  <li>Атаки и спасброски сервер бросает сам: после выбора мастер щёлкает по цели или ставит область.</li>
+  <li>Заклинания («Палящий луч», «Ужас») сервер объявляет, герои могут ответить «Контрзаклинанием»; эффект разыгрывает мастер, как сейчас.</li>
+  <li>Прыжок, полёт, телепортация: дракон получает движение вне хода, мастер двигает его по карте.</li>
+  <li>Боссов несколько — карточки идут по очереди инициативы.</li></ul>
+  <div class="ask"><b>Решить:</b> карточка держит бой: пока мастер не выбрал или не пропустил, следующий ход не начинается. Предлагаю так, потому что иначе момент легко проскочить. Лишние щелчки снимает «Не спрашивать до его хода».</div>
+</section>
+</div><script>
+const A = [
+  { n: 'Повелительное присутствие', t: 'Заклинание «Приказ» 2-го круга', once: true },
+  { n: 'Огненные лучи', t: 'Заклинание «Палящий луч»', once: true },
+  { n: 'Прыжок', t: 'Половина скорости и одна атака разрывом' },
+]
+const O = [['Лира', 23], ['Грумм', 17], ['Красный дракон', 12], ['Мирен', 8]]
+let turn = 0, round = 1, max = 3, left = 3, used = new Set(), muted = false, wait = false
+const $ = (id) => document.getElementById(id)
+const boss = () => O[turn][0] === 'Красный дракон'
+const say = (text, m) => $('log').insertAdjacentHTML('afterbegin', `<div class="say${m ? ' m' : ''}">${text}${m ? ' <span class="small dim">· видит мастер</span>' : ''}</div>`)
+function pass() { turn = (turn + 1) % O.length; if (!turn) round++; if (boss()) { left = max; used.clear(); muted = false; say('Красный дракон · легендарные действия восстановлены', true) } wait = false; draw() }
+function act(i) { left--; if (A[i].once) used.add(i); say(`Красный дракон · Легендарное действие: <b>${A[i].n}</b>`); pass() }
+function draw() {
+  $('rnd').textContent = round
+  $('order').innerHTML = O.map(([n, v], i) => `<div class="cb${i === turn ? ' active' : ''}"><span class="t${n[0] === 'К' ? ' e' : ''}">${n[0]}</span><span class="n">${n}${n[0] === 'К' ? `<small>легендарные ${left}/${max}</small>` : ''}</span><span class="init">${v}</span></div>`).join('')
+  document.querySelectorAll('[data-pips]').forEach((p) => (p.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < left ? '' : 'off'}"></i>`).join('')))
+  const rows = (btn) => A.map((a, i) => { const off = !left || used.has(i); return `<div class="act${off ? ' off' : ''}"><div>${a.n}<small>${used.has(i) ? 'снова — после его следующего хода' : a.t}</small></div>${btn ? `<button class="b${off ? '' : ' primary'}" data-i="${i}"${off ? ' disabled' : ''}>Выполнить</button>` : ''}</div>` }).join('')
+  $('acts').innerHTML = rows(true); $('list').innerHTML = rows(false)
+  $('after').textContent = `После хода: ${O[turn][0]}. Можно совершить одно действие.`
+  $('card').hidden = !wait; $('next').disabled = wait
+}
+$('next').onclick = () => { if (!boss() && left && !muted) { wait = true; draw() } else pass() }
+$('acts').onclick = (e) => { const b = e.target.closest('button'); if (b) act(+b.dataset.i) }
+$('skip').onclick = pass
+$('mute').onclick = () => { muted = true; pass() }
+$('minus').onclick = () => { left = Math.max(0, left - 1); draw() }
+$('plus').onclick = () => { left = Math.min(max, left + 1); draw() }
+$('lair').onchange = (e) => { const was = max; max = e.target.checked ? 4 : 3; left = Math.max(0, Math.min(max, left + max - was)); draw() }
+say('Грумм · Секира → Красный дракон: попадание, 11 урона'); draw()
+</script></body></html>

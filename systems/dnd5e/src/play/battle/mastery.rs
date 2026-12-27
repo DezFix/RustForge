@@ -19,6 +19,9 @@ pub(crate) struct Mastery {
     pub name: String,
     pub ability: i32,
     pub dc: u8,
+    /// Каким оружием и на сколько футов («Рассечение»).
+    pub weapon: String,
+    pub reach: u16,
 }
 
 /// «Задевание»: при промахе — урон, равный модификатору характеристики.
@@ -39,6 +42,13 @@ pub(super) fn after_hit(
     damaged: bool,
     audience: &Audience,
 ) -> R {
+    // «Рассечение» работает и тогда, когда первое существо пало.
+    if m.name == "Рассечение" {
+        if let Some(text) = turn::open_cleave(w, edits, caster, t, &m.weapon, m.reach) {
+            reports.push(kinds::note(w, audience.clone(), text, reports.len()));
+        }
+        return Ok(());
+    }
     let Some(pos) = w.find_token(&t.id) else {
         return Ok(());
     };
@@ -62,7 +72,7 @@ pub(super) fn after_hit(
     let text = match m.name.as_str() {
         "Опрокидывание" => {
             let (ok, roll) = save(w, t, Ability::Con, m.dc)?;
-            let immune = kinds::immune(t, "prone");
+            let immune = kinds::immune_now(w, t, "prone");
             let target = edits.token(w, pos);
             if !ok && !immune && !target.conditions.iter().any(|c| c == "prone") {
                 target.conditions.push("prone".into());
@@ -107,14 +117,6 @@ pub(super) fn after_hit(
                 t.name, caster.name
             )
         }
-        "Рассечение" => format!(
-            "{} · Рассечение: раз в ход можно атаковать второе существо в 5 фт от цели (урон без модификатора)",
-            caster.name
-        ),
-        "Надрез" => format!(
-            "{} · Надрез: дополнительная атака лёгким оружием входит в действие «Атака»",
-            caster.name
-        ),
         _ => return Ok(()),
     };
     reports.push(kinds::note(w, audience.clone(), text, reports.len()));
@@ -123,6 +125,7 @@ pub(super) fn after_hit(
 
 /// «Изматывание» и «Ослабление» тратятся на первой же атаке.
 pub(super) fn spend_marks(w: &World, edits: &mut Changes, caster: &Token, t: &Token) {
+    help::spend_distraction(w, edits, caster, t);
     if let Some(pos) = w.find_token(&t.id)
         && t.effects
             .iter()

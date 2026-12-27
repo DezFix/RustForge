@@ -3,8 +3,8 @@
 <script lang="ts">
   import { masteryWeapons } from '../srd'
 
-  let { classId, max, value, onChange }: { classId: string; max: number; value: string[]; onChange: (v: string[]) => void } = $props()
-  const weapons = $derived(masteryWeapons(classId))
+  let { classes, max, value, onChange }: { classes: string[]; max: number; value: string[]; onChange: (v: string[]) => void } = $props()
+  const weapons = $derived(masteryWeapons(classes))
   const TIPS: Record<string, string> = {
     'Задевание': 'промах всё равно наносит урон, равный модификатору характеристики',
     'Замедление': 'попадание с уроном: скорость цели −10 фт до вашего следующего хода',

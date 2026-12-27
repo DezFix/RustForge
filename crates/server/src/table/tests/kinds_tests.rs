@@ -64,6 +64,10 @@ fn cleric(t: &Table, level: u8) {
     hero.sheet.class = "cleric".into();
     hero.sheet.level = level;
     hero.derived = rustforge_dnd5e::hero::derive(&hero.sheet);
+    // Сложность «Изгнания нежити» — жреца, и она тоже непосильная.
+    for c in &mut hero.derived.casters {
+        c.dc = magic.as_ref().map_or(c.dc, |m| m.dc);
+    }
     hero.derived.spellcasting = magic;
     w.characters[0] = hero.to_record().unwrap();
 }
@@ -479,17 +483,24 @@ fn aura_of_life_covers_allies_and_revives_them() {
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
             group: false,
+            surprised: Vec::new(),
         },
     );
     super::automation_tests::give_turn(&t, "caster");
     let hp = |id: &str| t.lock().token(id).unwrap().resource("hp").unwrap().current;
-    t.act(
-        MASTER_ID,
-        ClientMsg::ChangeHp {
-            id: "down".into(),
-            change: HpChange::Damage(hp("down")),
-        },
-    );
+    // Герой случайный: орк с «Неукротимостью» первый раз остаётся
+    // с 1 хитом и падает только со второго.
+    for _ in 0..2 {
+        if hp("down") > 0 {
+            t.act(
+                MASTER_ID,
+                ClientMsg::ChangeHp {
+                    id: "down".into(),
+                    change: HpChange::Damage(hp("down")),
+                },
+            );
+        }
+    }
     assert_eq!(hp("down"), 0);
     allowed(&t, &player, cast("aura-of-life", None));
     let on = |id: &str| states(&t, id).contains(&"aura-of-life".to_owned());

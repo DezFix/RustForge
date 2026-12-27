@@ -13,7 +13,15 @@ token: string, name: string,
 /**
  * Кто вызвал реакцию («Скелет») и что случилось («уходит…»).
  */
-who: string, text: string, options: Array<PromptOption>, 
+who: string, text: string, 
+/**
+ * Заголовок карточки и подпись отказа; `None` — «Реакция», «Пропустить».
+ */
+title?: string, pass?: string, 
+/**
+ * Своя карточка системы (у 5e — `legendary`); `None` — обычные кнопки.
+ */
+kind?: string, options: Array<PromptOption>, 
 /**
  * Сколько секунд осталось и сколько давалось; `None` — без таймера.
  */

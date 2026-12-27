@@ -5,27 +5,36 @@ pub use rustforge_core::dice;
 
 mod abilities;
 pub mod actions;
+pub mod ammo;
 mod arms;
 mod articles;
 pub mod casting;
 mod content;
+pub mod crafts;
 pub mod creature;
+pub mod deeds;
 pub mod economy;
 pub mod hero;
+pub mod house;
 pub mod inventory;
+pub mod loot;
 pub mod magic;
 mod msg;
 pub mod npc;
+pub mod options;
+pub mod own;
 pub mod rules;
 pub mod sheet;
 pub mod srd;
 pub mod summons;
 pub mod traps;
+pub mod triggers;
+mod worn;
 
 pub use articles::{SRD_SOURCE, item_data, item_of};
 pub use sheet::{Character, HeroData, Sheet};
 
-pub use msg::{Dnd5eEvent, Dnd5eMsg};
+pub use msg::{Dnd5eEvent, Dnd5eMsg, StashAction};
 mod play;
 #[doc(hidden)]
 pub use play::Dnd5eState;
@@ -114,6 +123,9 @@ impl GameSystem for Dnd5e {
                 magic::register(&h);
             }
         }
+        // Своё содержимое — тоже: без него лист потерял бы подкласс.
+        let own: Vec<own::OwnContent> = play::saved(world, play::META_OWN)?;
+        own.iter().for_each(own::register);
         // Расчёты листа пересчитываем: правила могли обновиться.
         for i in 0..world.all_heroes().len() {
             world.edit_hero(i, |c| {
@@ -147,6 +159,9 @@ impl GameSystem for Dnd5e {
             spell_opportunity: world.store.meta(play::META_SPELL_OPPORTUNITY)?.as_deref()
                 == Some("1"),
             rest_open: Default::default(),
+            stash: play::saved(world, play::META_STASH)?,
+            house: play::saved(world, play::META_HOUSE)?,
+            own,
         });
         play::open_placed_merchants(world)
     }
@@ -164,6 +179,8 @@ impl GameSystem for Dnd5e {
                 | Dnd5eMsg::Battle { .. }
                 | Dnd5eMsg::ChangeForm { .. }
                 | Dnd5eMsg::Economy { .. }
+                | Dnd5eMsg::Stash { .. }
+                | Dnd5eMsg::TryLock { .. }
                 | Dnd5eMsg::Progress { .. }
         );
         if acts && actor != MASTER_ID && ctx.lock().paused {
@@ -184,6 +201,10 @@ impl GameSystem for Dnd5e {
 
     fn new_round(&self, host: &dyn Host, world: &mut World, scene: &str, round: u32) -> R {
         Ctx::new(host).expire_battle_effects(world, scene, Some(round))
+    }
+
+    fn turn_ending(&self, host: &dyn Host, world: &mut World, ended: &str) -> R {
+        Ctx::new(host).turn_ending(world, ended)
     }
 
     fn turn_changed(
@@ -233,9 +254,7 @@ impl GameSystem for Dnd5e {
                 .and_then(|a| a.usage.token.as_ref())
                 .map_or(0, |m| i32::from(m.initiative))
         };
-        let plain = format!("1d20{bonus:+}");
-        play::battle::sheet_modifier(token, &actions::SheetRoll::Initiative, &plain)
-            .map_or(plain, |(formula, _)| formula)
+        play::battle::class::checks::initiative(world, token, &format!("1d20{bonus:+}"))
     }
 
     fn is_condition(&self, id: &str) -> bool {
@@ -299,13 +318,16 @@ impl GameSystem for Dnd5e {
             .collect()
     }
 
-    fn view_for(&self, world: &World, _viewer: &str) -> SystemData {
+    fn view_for(&self, world: &World, viewer: &str) -> SystemData {
         let mut data = SystemData::default();
         data.set("recipes", Some(&world.recipes_for_play()));
         data.set("economyActive", Some(&world.dnd().economy_active));
         data.set("levelAfterRest", Some(&world.dnd().level_after_rest));
         data.set("spellOpportunity", Some(&world.dnd().spell_opportunity));
+        data.set("stash", Some(&world.dnd().stash));
+        data.set("houseRules", Some(&world.dnd().house));
         data.set("homebrewSpells", Some(&magic::homebrew_list()));
+        data.set("ownContent", Some(&play::own_for(world, viewer)));
         data
     }
 
@@ -334,6 +356,7 @@ impl GameSystem for Dnd5e {
                 opened: false,
                 loot: Vec::new(),
                 unseen: false,
+                lock: None,
             }),
         );
         Some(data.0)
@@ -348,6 +371,55 @@ impl GameSystem for Dnd5e {
         token: &str,
     ) -> R {
         Ctx::new(host).trap_sprung(world, scene, note, token)
+    }
+
+    fn quest_reward(
+        &self,
+        reward: &serde_json::Value,
+    ) -> Result<(serde_json::Value, String), String> {
+        play::quest_reward(reward)
+    }
+
+    fn quest_done(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        title: &str,
+        reward: &serde_json::Value,
+        heroes: &[String],
+    ) -> R {
+        Ctx::new(host).quest_done(world, title, reward, heroes)
+    }
+
+    fn zone_rule(&self, rule: &serde_json::Value) -> Result<(serde_json::Value, String), String> {
+        play::zone_rule(rule)
+    }
+
+    fn zone_fires(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        scene: &str,
+        token: &str,
+        title: &str,
+        rule: &serde_json::Value,
+    ) -> R {
+        Ctx::new(host).zone_fires(world, scene, token, title, rule)
+    }
+
+    fn leaving(&self, host: &dyn Host, world: &mut World, token: &str) -> Result<bool, String> {
+        Ctx::new(host).leaving(world, token)
+    }
+
+    fn arrived(
+        &self,
+        host: &dyn Host,
+        world: &mut World,
+        token: &str,
+        from: [i32; 2],
+        far: bool,
+    ) -> R {
+        Ctx::new(host).arrived(world, token, from, far)
     }
 
     fn token_moved(
@@ -368,7 +440,9 @@ impl GameSystem for Dnd5e {
             ctx.halt(world, token, at)?;
         }
         ctx.token_moved(world, scene, token, path)?;
-        ctx.cross_fields(world, token, path, false)?;
+        ctx.walk_fields(world, token, path)?;
+        ctx.tread(world, token, path)?;
+        ctx.settle_grapples(world)?;
         match (leave, path.last()) {
             (Some(p), Some(&at)) => ctx.ask_leave(world, token, at, p),
             _ => Ok(()),
@@ -400,6 +474,16 @@ impl GameSystem for Dnd5e {
         {
             token.health = Some(rustforge_protocol::combat::health_word(&hp).to_owned());
         }
+        // Итог Скрытности знают мастер и владелец (в листе), планы врагов — мастер.
+        token.system.set::<u8>(play::battle::HIDDEN, None);
+        if token.owner.is_none() && token.character.is_none() {
+            token.system.set::<u8>(play::battle::ready::READY, None);
+            token.system.set::<u8>(play::battle::limited::SPENT, None);
+            token
+                .system
+                .set::<u8>(play::battle::legendary::LEGENDARY, None);
+            token.system.set::<u8>(play::battle::legendary::LAIR, None);
+        }
         // Купленные у героев экземпляры игроки видят просто запасом товара.
         if let Some(mut shop) = play::shop_of(token) {
             for offer in &mut shop.offers {
@@ -424,6 +508,7 @@ impl GameSystem for Dnd5e {
         // Добычу видит только тот, кто стоит у открытого сундука.
         chest.unseen = chest.opened && !chest.locked;
         chest.loot.clear();
+        chest.lock = chest.lock.map(|l| l.for_players());
         play::set_chest(object, Some(&chest));
         true
     }
@@ -517,6 +602,7 @@ impl GameSystem for Dnd5e {
         records: &mut Vec<ChatEntry>,
     ) -> R {
         stage_rest(world, MASTER_ID, kind, heroes, edits, records)?;
+        play::battle::limited::rest(world, edits, &campaign.id, kind == RestKind::Long);
         remember_long_rest(campaign, kind, heroes);
         Ok(())
     }
@@ -531,11 +617,11 @@ impl From<Dnd5eMsg> for ClientMsg {
 /// Заклинание дождалось решений о «Контрзаклинании»: выполнить его намерение.
 fn finish_spell(host: &dyn Host, resume: Option<play::battle::Resume>) {
     let Some(resume) = resume else { return };
-    let ctx = Ctx::new(host);
-    ctx.counter.set(resume.counter);
-    let result = serde_json::from_value(resume.msg)
-        .map_err(|_| "Неизвестное намерение.".to_owned())
-        .and_then(|msg| ctx.dispatch(&resume.actor, msg));
+    let result = Ctx::new(host).judge(play::battle::Deed::Msg {
+        actor: resume.actor.clone(),
+        msg: resume.msg,
+        counter: resume.counter,
+    });
     if let Err(reason) = result {
         host.send(rustforge_system_api::Outbound::to(
             rustforge_system_api::Visibility::Only(vec![resume.actor]),
@@ -545,8 +631,45 @@ fn finish_spell(host: &dyn Host, resume: Option<play::battle::Resume>) {
 }
 
 impl Ctx<'_> {
-    /// Выполнить намерение; заклинания и урон могут вызвать чужую реакцию.
+    /// Выполнить намерение. Действие в бою может остановиться на вопросе
+    /// мастеру о «Легендарном сопротивлении».
     fn dispatch(&self, actor: &str, msg: Dnd5eMsg) -> R {
+        if let Dnd5eMsg::Battle { action } = &msg
+            && let crate::actions::BattleAction::Legendary {
+                token,
+                name,
+                target,
+                attack,
+                placement,
+                preview: None,
+                cell,
+            } = &**action
+        {
+            let act = play::battle::legendary::Act {
+                name: name.clone(),
+                target: target.clone(),
+                attack: attack.clone(),
+                placement: placement.clone(),
+                cell: *cell,
+            };
+            return self.legendary(actor, token, &act);
+        }
+        if !matches!(
+            msg,
+            Dnd5eMsg::UseAction { .. } | Dnd5eMsg::CastTargets { .. } | Dnd5eMsg::Battle { .. }
+        ) {
+            return self.dispatch_now(actor, msg);
+        }
+        let deed = play::battle::Deed::Msg {
+            actor: actor.into(),
+            msg: serde_json::to_value(&msg).map_err(|e| e.to_string())?,
+            counter: self.counter.get(),
+        };
+        self.judge(deed).map(|_| ())
+    }
+
+    /// Заклинания и урон могут вызвать чужую реакцию.
+    pub(crate) fn dispatch_now(&self, actor: &str, msg: Dnd5eMsg) -> R {
         let source = self.acting(&msg);
         if source.is_none() {
             return self.run(actor, msg);
@@ -559,12 +682,13 @@ impl Ctx<'_> {
     fn acting(&self, msg: &Dnd5eMsg) -> Option<String> {
         use crate::actions::BattleAction as B;
         let w = self.lock();
-        let combat = w.combat.as_ref()?;
+        w.combat.as_ref()?;
         match msg {
             Dnd5eMsg::UseAction { hero, .. } | Dnd5eMsg::CastTargets { hero, .. } => w
-                .scene(&combat.scene_id)?
-                .tokens
+                .scenes
                 .iter()
+                .filter(|sd| w.fight_here(&sd.scene.id))
+                .flat_map(|sd| &sd.tokens)
                 .find(|t| t.character.as_ref() == Some(hero))
                 .map(|t| t.id.clone()),
             Dnd5eMsg::Battle { action } => match &**action {
@@ -576,6 +700,7 @@ impl Ctx<'_> {
                     ..
                 }
                 | B::Declare { source, .. } => Some(source.clone()),
+                B::Ready { token, .. } | B::LegendaryStrike { token, .. } => Some(token.clone()),
                 _ => None,
             },
             _ => None,
@@ -586,6 +711,7 @@ impl Ctx<'_> {
         let ctx = self;
         match msg {
             Dnd5eMsg::Inventory { hero, action } => ctx.inventory_act(actor, &hero, action),
+            Dnd5eMsg::Limits { token, target } => ctx.limits(actor, token, target.as_deref()),
             Dnd5eMsg::TokenDefense { token } => ctx.token_defense(actor, &token),
             Dnd5eMsg::UseAction {
                 hero,
@@ -610,10 +736,15 @@ impl Ctx<'_> {
                     )),
                     (c, None) => c.map(|v| v.to_string()),
                 };
+                // Умение на несколько целей приходит под своим полным именем.
+                let action = match spell.starts_with("feat:") {
+                    true => spell,
+                    false => format!("spell:{spell}"),
+                };
                 ctx.use_action(
                     actor,
                     &hero,
-                    &format!("spell:{spell}"),
+                    &action,
                     None,
                     None,
                     center,
@@ -623,6 +754,16 @@ impl Ctx<'_> {
             }
             Dnd5eMsg::Dismiss { token } => ctx.dismiss(actor, &token),
             Dnd5eMsg::Economy { action } => ctx.economy_act(actor, *action),
+            Dnd5eMsg::Stash { action } => ctx.stash_act(actor, action),
+            Dnd5eMsg::SetHouseRules { rules } => ctx.set_house_rules(actor, rules),
+            Dnd5eMsg::SaveOwn { content } => ctx.save_own(actor, *content),
+            Dnd5eMsg::DeleteOwn { id } => ctx.delete_own(actor, &id),
+            Dnd5eMsg::SetLock { target, lock } => ctx.set_lock(actor, target, lock),
+            Dnd5eMsg::TryLock {
+                target,
+                hero,
+                attempt,
+            } => ctx.try_lock(actor, target, &hero, attempt),
             Dnd5eMsg::SetLevelAfterRest { enabled } => ctx.set_level_after_rest(actor, enabled),
             Dnd5eMsg::SetSpellOpportunity { enabled } => ctx.set_spell_opportunity(actor, enabled),
             Dnd5eMsg::Battle { action } => ctx.battle_act(actor, *action),
@@ -637,7 +778,9 @@ impl Ctx<'_> {
                 hide_dc,
                 heroes,
             } => ctx.request_roll(actor, roll, dc, hide_dc, heroes),
-            Dnd5eMsg::AnswerRequest { entry, hero } => ctx.answer_request(actor, entry, &hero),
+            Dnd5eMsg::AnswerRequest { entry, hero, fix } => {
+                ctx.answer_request(actor, entry, &hero, fix.as_deref())
+            }
             Dnd5eMsg::PlaceLibraryHero { .. } if actor != MASTER_ID => {
                 Err("Это может только мастер.".to_owned())
             }

@@ -1,5 +1,7 @@
 // Случайный НПЦ: имя, внешность и черта из своих списков (не из книг).
+// Готовый НПЦ — уже текст мастера, поэтому складывается сразу на его языке.
 // Числа для боя берутся у существа бестиария SRD, на которое он похож.
+import { tr } from '../i18n/screen'
 import type { NpcGood } from '../protocol/dnd5e/NpcGood'
 
 export type Sex = 'm' | 'f'
@@ -156,8 +158,8 @@ export const roleOf = (id: Role) => ROLES.find((r) => r.id === id)!
 
 export function randomName(folk: Folk, sex: Sex, not = ''): string {
   const f = folkOf(folk)
-  const first = other(f.first[sex === 'm' ? 0 : 1], not.split(' ')[0])
-  return `${first} ${pick(f.last)}`
+  const first = other(f.first[sex === 'm' ? 0 : 1].map(tr), not.split(' ')[0])
+  return `${first} ${tr(pick(f.last))}`
 }
 
 export function randomNpc(role: Role, folk: Folk | '', sex: Sex | '', before?: RandomNpc | null, trade?: Trade): RandomNpc {
@@ -165,12 +167,12 @@ export function randomNpc(role: Role, folk: Folk | '', sex: Sex | '', before?: R
   const s = sex || pick(['m', 'f'] as const)
   const own = folkOf(f)
   const look = pick([...own.looks, ...(s === 'm' ? own.male ?? [] : [])])
-  const looks = `${look}, ${pick(ROLE_LOOKS[role])}`
-  return { role, trade: role === 'trader' ? trade ?? before?.trade ?? pick(TRADES).id : undefined, folk: f, sex: s, name: randomName(f, s, before?.name), face: other(own.faces[s === 'm' ? 0 : 1], before?.face), looks: `${looks[0].toUpperCase()}${looks.slice(1)}.`, trait: other(TRAITS, before?.trait) }
+  const looks = `${tr(look)}, ${tr(pick(ROLE_LOOKS[role]))}`
+  return { role, trade: role === 'trader' ? trade ?? before?.trade ?? pick(TRADES).id : undefined, folk: f, sex: s, name: randomName(f, s, before?.name), face: other(own.faces[s === 'm' ? 0 : 1], before?.face), looks: `${looks[0].toUpperCase()}${looks.slice(1)}.`, trait: other(TRAITS.map(tr), before?.trait) }
 }
 
 /** «дварф, трактирщица», «гном, алхимик». */
-export const kindOf = (n: RandomNpc) => `${folkOf(n.folk).name[n.sex === 'm' ? 0 : 1]}, ${(tradeOf(n.trade) ?? roleOf(n.role)).name[n.sex === 'm' ? 0 : 1]}`
+export const kindOf = (n: RandomNpc) => tr(`${folkOf(n.folk).name[n.sex === 'm' ? 0 : 1]}, ${(tradeOf(n.trade) ?? roleOf(n.role)).name[n.sex === 'm' ? 0 : 1]}`)
 
 /** Товары лавки этого вида: 6–8 разных. Цена 0 — по статье; без цены в
     статье лавка покажет «нужна цена». */

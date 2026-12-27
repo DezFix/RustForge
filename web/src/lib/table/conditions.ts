@@ -41,6 +41,7 @@ const spellEffects: ConditionInfo[] = [
   ['bless', 'Благословение', 'M12 2v20M2 12h20M5 5l14 14M5 19L19 5'],
   ['bane', 'Порча', 'M3 5l9 7 9-7M3 12l9 7 9-7'],
   ['shield-of-faith', 'Щит веры', 'M12 2l9 4v7l-9 9-9-9V6zM12 7v9M8 11h8'],
+  ['rage', 'Ярость', 'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 3-7 1 1 2 2 2 4 1-2 1-5 1-9z'],
   ['haste', 'Ускорение', 'M4 4l8 8-8 8M12 4l8 8-8 8'],
   ['haste-fatigue', 'Усталость после ускорения', 'M3 5l9 7 9-7M3 12l9 7 9-7'],
   ['slow', 'Замедление', 'M4 3h16M4 21h16M6 3v5l12 8v5M18 3v5L6 16v5'],
@@ -63,10 +64,19 @@ const spellEffects: ConditionInfo[] = [
   ['dragon-wings', 'Драконьи крылья', 'M12 20V9M12 9C9 4 5 4 2 6c1 5 4 7 10 7M12 9c3-5 7-5 10-3-1 5-4 7-10 7'],
   ['disengaged', 'Отход', 'M19 5l-9 9M10 8v6h6M5 20h14'],
   ['power-word-stop', 'Скорость 0', 'M4 4l16 16M20 4L4 20'],
+  ['distracted', 'Отвлечён: следующая атака по нему — с преимуществом', 'M12 3a9 9 0 1 0 0.01 0zM12 8a4 4 0 1 0 0.01 0z'],
+  ['reckless', 'Безрассудная атака', 'M5 19L19 5M14 5h5v5M5 5l5 5M14 14l5 5'],
+  ['sacred-weapon', 'Священное оружие', 'M12 2v14M8 12h8M12 16v5M5 5l2 2M19 5l-2 2'],
+  ['holy-nimbus', 'Святой нимб', 'M12 3a9 9 0 1 0 0.01 0zM12 8a4 4 0 1 0 0.01 0z'],
+  ['superior-defense', 'Превосходная защита', 'M12 2l9 4v7l-9 9-9-9V6zM12 7v9M8 11h8'],
+  ['innate-sorcery', 'Врождённое чародейство', 'M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z'],
+  ['dazed', 'Дезориентирован', 'M12 3a9 9 0 1 0 0.01 0zM8 9h.01M16 9h.01M8 16l2-2 2 2 2-2 2 2'],
+  ['hurled', 'Брошен в ад', 'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 3-7 1 1 2 2 2 4 1-2 1-5 1-9z'],
+  ['large-form', 'Большая форма', 'M4 10V4h6M20 14v6h-6M4 4l7 7M20 20l-7-7'],
   ['mastery-vex', 'Изматывание: следующая атака по нему — с преимуществом', 'M12 2l9 10-9 10L3 12zM8 12h8M12 8v8'],
   ['mastery-sap', 'Ослабление: помеха на следующую атаку', 'M3 5l9 7 9-7M3 12l9 7 9-7'],
   ['mastery-slow', 'Замедление оружием: скорость −10 фт', 'M4 3h16M4 21h16M6 3v5l12 8v5M18 3v5L6 16v5'],
-].map(([id, name, path]) => ({ id, name, path, color: ['bane','power-word-stop','slow','haste-fatigue','mastery-sap','mastery-slow'].includes(id) ? 0xe78c98 : 0xf1c16e }))
+].map(([id, name, path]) => ({ id, name, path, color: ['bane','power-word-stop','slow','haste-fatigue','mastery-sap','mastery-slow','dazed','hurled'].includes(id) ? 0xe78c98 : 0xf1c16e }))
 export const conditionInfo = (id: string) => TOKEN_STATES.find((c) => c.id === id) ?? spellEffects.find((c) => c.id === id)
 
 export const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`

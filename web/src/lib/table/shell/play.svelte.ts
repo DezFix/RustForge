@@ -13,7 +13,7 @@ import { dispositionOf } from '../board/tokens'
 import { runMacro, type MacroStep } from './macro'
 import type { TableUi } from '../ui.svelte'
 import type { Intent } from '../../intent'
-import { fill, get, toAct, type SheetAct } from '../../sheet/layout'
+import { fill, get, switchedOn, toAct, type SheetAct } from '../../sheet/layout'
 
 /** Ячейка хотбара. `attack`, `spell`, `item` — ячейки, сохранённые до этапа 18. */
 export type HotSlot =
@@ -40,7 +40,8 @@ export function dragSlot(e: DragEvent, slot: HotSlot) {
 /** id действия системы для ячейки хотбара. */
 export function slotAction(s: HotSlot): string | null {
   switch (s.kind) {
-    case 'action': return s.action
+    // «Помощь» раньше была одной строкой, теперь это два разных действия.
+    case 'action': return s.action === 'std:help' ? 'help:distract' : s.action
     case 'attack': return `weapon:${s.index}`
     case 'spell': return `spell:${s.spell}`
     case 'item': return `item:${s.item}`
@@ -48,7 +49,12 @@ export function slotAction(s: HotSlot): string | null {
   }
 }
 
+/** Заклинания, где с кругом растёт число снарядов, а не целей. */
+const DARTS = ['magic-missile', 'scorching-ray', 'eldritch-blast']
 const NO_TOKEN = 'Поставьте героя на активную сцену: действие идёт от его токена.'
+
+/** Умение класса или вида из `deeds.rs`. */
+const FEAT = (a: SheetAct) => a.id.startsWith('feat:')
 
 export class Play {
   transformation = $state<{ beast: string; choose: (id: string) => void } | null>(null)
@@ -87,6 +93,11 @@ export class Play {
   /** Разметка листа персонажа от системы мира. */
   get layout() {
     return this.table.gameSystem?.sheets?.actor ?? null
+  }
+
+  /** Эффекты на токене героя: по ним видно, какие переключатели включены. */
+  effects(hero: string): string[] {
+    return (this.tokenOf(hero)?.effects ?? []).map((e) => e.condition)
   }
 
   /** Попросить у системы список действий (если она не кладёт его в запись). */
@@ -133,11 +144,14 @@ export class Play {
   #targets(actor: string, a: SheetAct): { max: number; circle: number | null } {
     const selected = (a.slot ?? '').split('|')[0] || a.choices[0]?.id
     const circle = selected === undefined ? null : Number(selected)
+    if (FEAT(a)) return { max: a.pick?.count ?? 1, circle: null }
     const record = this.table.characters.find((c) => c.id === actor)
     if (!record || !a.id.startsWith('spell:') || this.table.gameSystem?.id !== 'dnd5e') return { max: 1, circle }
     const level = record.sheet.level
     // Без ячейки (дар, бесплатное сотворение) — круг самого заклинания, как на сервере.
-    const n = circle || Number(/(\d+) круг/.exec(a.detail)?.[1] ?? 1)
+    // «Удвоенное заклинание» считает цели на круг выше; снарядов оно не добавляет.
+    const twin = this.effects(actor).includes('meta:twinned') && !DARTS.includes(a.id.slice(6))
+    const n = (circle || Number(/(\d+) круг/.exec(a.detail)?.[1] ?? 1)) + (twin ? 1 : 0)
     const limits: Record<string, number> = {
       'magic-missile': n + 2, 'scorching-ray': n + 1,
       'eldritch-blast': 1 + [5, 11, 17].filter((v) => level >= v).length,
@@ -150,9 +164,14 @@ export class Play {
     return { max: limits[a.id.slice(6)] ?? (a.pick ? a.pick.count + a.pick.perCircle * Math.max(0, n - a.pick.level) : 1), circle }
   }
 
+  /** Умение с вариантами, из которых ещё не выбрали («Лечить» или «Излучение»). */
+  #asks(a: SheetAct) {
+    return FEAT(a) && a.aim !== 'cell' && !a.slot && a.choices.length > 1
+  }
+
   /** Действие без вопросов: ни области, ни вариантов, ни нескольких целей. */
   direct(actor: string, a: SheetAct): boolean {
-    return (a.aim === 'none' || a.aim === 'token') && !a.variants?.length && a.id !== 'spell:polymorph' && this.#targets(actor, a).max <= 1
+    return (a.aim === 'none' || a.aim === 'token') && (!a.variants?.length || !!a.amount) && !this.#asks(a) && a.id !== 'spell:polymorph' && a.id !== 'std:ready' && (a.id !== 'help:check' || !!a.slot) && this.#targets(actor, a).max <= 1
   }
 
   /** Намерение действия для макроса: цель — выбранная. Ничего не отправляет. */
@@ -184,12 +203,30 @@ export class Play {
   /** Сделать действие персонажа: без цели — сразу, с целью — по выбранной
    *  или щелчком по токену, с областью — шаблоном на карте. Намерение
    *  собирается по шаблону `use` из разметки системы. */
-  act(actor: string, a: SheetAct, accepted?: string) {
+  act(actor: string, a: SheetAct, accepted?: string): void {
     const record = this.table.characters.find((c) => c.id === actor)
     const template = this.layout?.actions?.use
     if (!record || template === undefined) return this.table.flash('Система не умеет выполнять действия.')
     if (record.masterControlled && !this.table.me?.isMaster) return this.table.flash('Героем управляет мастер.')
     if (a.unavailable) return this.table.flash(a.unavailable)
+    if (a.id === 'std:ready') {
+      this.table.readyFor = this.tokenOf(actor)?.id ?? null
+      if (!this.table.readyFor) this.table.flash(NO_TOKEN)
+      return
+    }
+    // «Помощь» из хотбара: навык выбирают перед тем, как указать союзника.
+    if (a.id === 'help:check' && !a.slot && a.choices.length) {
+      this.variantPick = { label: a.name, options: a.choices, pick: a.choices[0].id, choose: (id) => this.act(actor, { ...a, slot: id }, accepted) }
+      return
+    }
+    if (this.#asks(a)) {
+      // Включённый переключатель хотбара выключается тем же вариантом.
+      const on = switchedOn(a, this.effects(actor))
+      if (on) return this.act(actor, { ...a, slot: on }, accepted)
+      this.variantPick = { label: a.name, options: a.choices, pick: a.choices[0].id, choose: (id) => this.act(actor, { ...a, slot: id }, accepted) }
+      return
+    }
+    if (FEAT(a) && a.aim !== 'cell' && !a.slot && a.choices.length) a = { ...a, slot: a.choices[0].id }
     const current = this.#breaks(actor, a)
     if (current && current !== accepted) {
       this.replacement = { old: current, next: a.name, resume: () => this.act(actor, a, current) }
@@ -200,7 +237,7 @@ export class Play {
       this.transformation = { beast: 'wolf', choose: (id) => this.act(actor, { ...a, slot: (a.slot ?? a.choices[0]?.id ?? '4') + '|' + id }, accepted) }
       return
     }
-    if (a.variants?.length && !a.slot?.includes('|')) {
+    if (a.variants?.length && !a.amount && !a.slot?.includes('|')) {
       const options = a.variants
       this.variantPick = { label: a.name, options, pick: options[0].id, choose: (id) => this.act(actor, { ...a, slot: (a.slot ?? '') + '|' + id }, accepted) }
       return
@@ -248,13 +285,19 @@ export class Play {
       const { max, circle } = this.#targets(actor, a)
       if (max > 1) {
         this.table.areaTemplate = this.table.placedArea = this.table.summonPick = null
-        const repeat = ['magic-missile', 'scorching-ray', 'eldritch-blast'].includes(spell)
+        const repeat = DARTS.includes(spell)
         this.table.attackPick = { source: source.id, hero: actor, group: {
           hero: actor, spell, label: a.name, circle, max, repeat, ids: [], center: null, variant: variant || undefined,
           area: ({ 'mass-cure-wounds': 'сфера радиусом 30 фт', sleep: 'сфера радиусом 5 фт', slow: 'куб со стороной 40 фт' } as Record<string, string>)[spell],
         } }
         return
       }
+    }
+    const several = FEAT(a) ? this.#targets(actor, a).max : 1
+    if (several > 1) {
+      this.table.areaTemplate = this.table.placedArea = this.table.summonPick = null
+      this.table.attackPick = { source: source.id, hero: actor, group: { hero: actor, spell: a.id, label: a.name, circle: null, max: several, repeat: false, ids: [], center: null } }
+      return
     }
     const target = this.#aimed(source, a)
     if (target) {

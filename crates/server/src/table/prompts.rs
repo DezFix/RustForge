@@ -47,6 +47,9 @@ impl Inner {
             who: wait.who.clone(),
             text: wait.text.clone(),
             options: wait.options.clone(),
+            title: wait.title.clone(),
+            pass: wait.pass.clone(),
+            kind: wait.kind.clone(),
             seconds: shown.and_then(|s| s.until).map(|until| {
                 until
                     .saturating_duration_since(Instant::now())
@@ -102,9 +105,12 @@ impl Table {
             }
             moved = true;
         }
+        moved |= self.pass_turn();
         let mut inner = self.lock();
-        let now = inner.awaiting().map(|w| (w.id.clone(), w.token.clone()));
-        if now.as_ref().map(|(id, _)| id) == inner.shown_prompt.as_ref().map(|s| &s.id) {
+        let now = inner
+            .awaiting()
+            .map(|w| (w.id.clone(), w.token.clone(), w.patient));
+        if now.as_ref().map(|(id, ..)| id) == inner.shown_prompt.as_ref().map(|s| &s.id) {
             return moved;
         }
         if let Some(old) = inner.shown_prompt.take() {
@@ -113,8 +119,8 @@ impl Table {
                 ServerMsg::CombatPrompt { prompt: None },
             ));
         }
-        if let Some((id, token)) = now {
-            let total = inner.prompt_seconds();
+        if let Some((id, token, patient)) = now {
+            let total = if patient { 0 } else { inner.prompt_seconds() };
             let wait = Duration::from_secs(total.into());
             let to = inner.prompt_readers(&token);
             inner.shown_prompt = Some(ShownPrompt {
@@ -183,14 +189,28 @@ impl Table {
         let Some(walk) = combat.walk.clone() else {
             return false;
         };
-        let current = combat.current() == Some(walk.token.as_str());
+        // Кто-то двигается реакцией — прерванный переход подождёт.
+        if combat.loose.as_ref().is_some_and(|id| *id != walk.token) {
+            return false;
+        }
+        let current = combat.mover() == Some(walk.token.as_str());
         let place = inner.find_token(&walk.token).filter(|&(si, ti)| {
             let t = &inner.scenes[si].tokens[ti];
             current && !inner.system.is_down(t) && inner.system.can_act(t)
         });
         let done = match place {
             Some((si, ti)) => {
-                let result = self.walk_in_combat(&mut inner, MASTER_ID, si, ti, walk.to);
+                let result = match &walk.passage {
+                    Some(zone) => {
+                        // Все ответили: прерванный уход больше не ждёт.
+                        let inner = &mut *inner;
+                        self.pass(inner, zone, &walk.token, false)
+                    }
+                    None => {
+                        let by = walk.by.as_deref().unwrap_or(MASTER_ID);
+                        self.walk_in_combat(&mut inner, MASTER_ID, si, ti, walk.to, Some(by))
+                    }
+                };
                 if let Err(e) = result {
                     tracing::debug!("переход после реакции не продолжен: {e}");
                 }

@@ -2,8 +2,10 @@
      предметов, журнала, таблиц, звука, компендиумов и настроек. Сворачивается
      в узкую колонку. Игрок не видит вкладок мастера. -->
 <script lang="ts">
+  import { both } from '../../i18n/screen'
   import type { Snippet } from 'svelte'
   import Icon, { type IconName } from '../../ui/Icon.svelte'
+  import LangSwitch from '../../i18n/LangSwitch.svelte'
   import Medallion from '../../hero/Medallion.svelte'
   import Chronicle from '../Chronicle.svelte'
   import DiceTray from '../DiceTray.svelte'
@@ -20,6 +22,10 @@
   import type { MasterCtl } from '../TableScreen.svelte'
   import type { SideTab, TableUi } from '../ui.svelte'
   import CombatTab from './CombatTab.svelte'
+  import type { Handout } from '../../protocol/Handout'
+  import QuestsPanel from '../../campaign/QuestsPanel.svelte'
+  import NotesPanel from '../../campaign/NotesPanel.svelte'
+  import HandoutsPanel from '../../campaign/HandoutsPanel.svelte'
   import Catalog from './Catalog.svelte'
   import Compendium from './Compendium.svelte'
   import RollTables from './RollTables.svelte'
@@ -45,6 +51,9 @@
     onRandomNpc,
     onBoundaries,
     onEncounter,
+    onQuest,
+    onHandout,
+    onRecap,
     onWiki,
     onScene,
     onTemplate,
@@ -52,7 +61,9 @@
     onSettings,
     onMedia,
     onRecipes,
+    onOwn,
     onHelp,
+    onTour,
     settings,
     footer,
     selectedSource = $bindable(''),
@@ -84,8 +95,14 @@
     onNpc?: () => void
     onRandomNpc?: () => void
     onBoundaries?: () => void
-    /** Конструктор встречи (мастер). */
+    /** Сохранённые встречи (мастер). */
     onEncounter?: () => void
+    /** Окно задания (мастер). */
+    onQuest: (id: string) => void
+    /** Открыть показанное мастером. */
+    onHandout: (h: Handout) => void
+    /** Итоги сессии (мастер). */
+    onRecap?: () => void
     /** Полная вики (поиск, правка). */
     onWiki: () => void
     /** Настройки сцены (окно). */
@@ -98,7 +115,11 @@
     onMedia?: () => void
     /** Книга рецептов (системы с ремеслом). */
     onRecipes?: () => void
+    /** Своё содержимое (мастер). */
+    onOwn?: () => void
     onHelp: () => void
+    /** Обучение «Знакомство со столом». */
+    onTour?: () => void
     /** Кнопки приложения во вкладке настроек (врата, выход). */
     settings?: Snippet
     /** Выход из мира — в самом низу настроек. */
@@ -132,6 +153,9 @@
     if ((['items', 'journal', 'compendium'].includes(current.id) || (current.id === 'actors' && isMaster)) && !table.wikiCatalog) link.send({ type: 'wikiCatalog' })
   })
 
+  const JOURNAL = [['articles', 'Статьи'], ['quests', 'Задания'], ['notes', 'Заметки группы'], ['shown', 'Показанное']] as const
+  /** Что открыто в журнале. */
+  let view = $state<(typeof JOURNAL)[number][0]>('articles')
   let query = $state('')
   /** Статья журнала, которую мастер собирается удалить (второй щелчок подтверждает). */
   let dropArticle = $state('')
@@ -140,7 +164,7 @@
     query = ''
   })
   const norm = (s: string) => s.toLowerCase().replaceAll('ё', 'е')
-  const match = (a: ArticleMeta) => !query || norm(`${a.title} ${a.subtitle}`).includes(norm(query))
+  const match = (a: ArticleMeta) => !query || norm(`${both(a.title)} ${both(a.subtitle)}`).includes(norm(query))
   const catalog = $derived(table.wikiCatalog ?? [])
   /** Предметы мира — в папках мастера, справочник системы — в своих папках. */
   const items = $derived<CatalogEntry[]>(catalog.filter((a) => a.inventoryItem).map((a) => ({
@@ -209,7 +233,7 @@
 <aside class="sidebar" class:collapsed={ui.collapsed} aria-label="Боковая панель">
   <div class="tabs" class:labeled={ui.tabLabels && !ui.collapsed} role="tablist">
     {#each tabs as t (t.id)}
-      <button role="tab" class:on={current.id === t.id && !ui.collapsed} aria-selected={current.id === t.id} title={t.title} aria-label={t.title}
+      <button role="tab" data-tour={ui.collapsed || current.id !== t.id ? `tab-${t.id}` : undefined} class:on={current.id === t.id && !ui.collapsed} aria-selected={current.id === t.id} title={t.title} aria-label={t.title}
         onclick={() => { if (ui.collapsed) ui.collapsed = false; ui.tab = t.id }}>
         <Icon name={t.icon} size={16} />
         {#if ui.tabLabels && !ui.collapsed}<span class="tl">{t.short ?? t.title}</span>{/if}
@@ -224,7 +248,7 @@
 
   {#if !ui.collapsed}
     <div class="content">
-      <header><h3>{current.title}</h3></header>
+      <header><h3>{current.title}</h3>{#if current.id === 'chat' && onRecap}<button class="b sm" onclick={onRecap} title="Черновик итогов сессии по записям летописи">Итоги</button>{/if}</header>
 
       {#if current.id === 'chat'}
         <div class="chat">
@@ -245,8 +269,8 @@
             <button class="b sm" onclick={onHeroes} >{isMaster ? 'Герои' : 'Выбрать героя'}</button>
             {#if isMaster && onNpc}<button class="b sm" onclick={onNpc} title="Новый НПЦ: из бестиария, торговец, сюжетный персонаж">НПЦ</button>{/if}
             {#if isMaster && onRandomNpc}<button class="b sm" onclick={onRandomNpc} title="Имя, внешность и черта одним нажатием">Случайный НПЦ</button>{/if}
-            {#if isMaster && onParty}<button class="b sm" onclick={onParty} title="Все герои: хиты, КЗ, спасброски, состояния">Партия</button>{/if}
-            {#if isMaster && onEncounter}<button class="b sm" onclick={onEncounter} title="Набрать существ и увидеть сложность встречи">Встречи</button>{/if}
+            {#if onParty}<button class="b sm" onclick={onParty} title={isMaster ? 'Все герои и общая сумка' : 'Общая сумка группы'}>Группа</button>{/if}
+            {#if isMaster && onEncounter}<button class="b sm" onclick={onEncounter} title="Собрать, сохранить и поставить встречу">Встречи</button>{/if}
           {/snippet}
           {#snippet row(e)}
             {#if e.kind === 'hero'}
@@ -282,6 +306,18 @@
         <p class="hint pad">Перетащите предмет на лист персонажа или в хотбар.</p>
 
       {:else if current.id === 'journal'}
+        <div class="views" role="tablist">
+          {#each JOURNAL as [id, name] (id)}
+            <button class="b sm" class:on={view === id} role="tab" aria-selected={view === id} onclick={() => (view = id)}>{name}</button>
+          {/each}
+        </div>
+        {#if view === 'quests'}
+          <div class="scroll"><QuestsPanel {table} {link} {isMaster} onOpen={onQuest} /></div>
+        {:else if view === 'notes'}
+          <div class="scroll"><NotesPanel {table} {link} /></div>
+        {:else if view === 'shown'}
+          <div class="scroll"><HandoutsPanel {table} {link} {isMaster} onOpen={onHandout} /></div>
+        {:else}
         <div class="search">
           <input class="f" placeholder="Поиск в журнале" bind:value={query} aria-label="Поиск в журнале" />
           {#if isMaster}<button class="b sm" onclick={onWiki} title="Новая статья — в вики">Новая</button>{/if}
@@ -294,7 +330,7 @@
               {#each list as a (a.id)}
                 <div class="jrow">
                   <button class="item lnk" onclick={() => onArticle(a.id)}>
-                    <span class="nm">{a.title}<small>{a.subtitle || a.summary}</small></span>
+                    <span class="nm"><span translate="no">{a.title}</span><small>{a.subtitle || a.summary}</small></span>
                     {#if isMaster && !a.visible}<span class="badge">скрыта</span>{/if}
                   </button>
                   {#if isMaster}
@@ -310,6 +346,7 @@
           {/each}
           {#if !journal.length}<p class="empty">{query ? 'Ничего не нашлось.' : 'Журнал пуст. Статьи мира пишутся в вики.'}</p>{/if}
         </div>
+        {/if}
 
       {:else if current.id === 'tables' && isMaster}
         <RollTables {table} {link} />
@@ -334,7 +371,7 @@
         </div>
 
       {:else if current.id === 'compendium'}
-        <Compendium {table} {link} {isMaster} {onArticle} {onWiki} />
+        <Compendium {table} {link} {isMaster} {onArticle} {onWiki} {onOwn} />
 
       {:else if current.id === 'settings'}
         <div class="scroll">
@@ -350,6 +387,8 @@
             <label class="check"><input type="checkbox" checked={dice3d.on} onchange={(e) => dice3d.set(e.currentTarget.checked)} />Показывать 3D-кубики</label>
             <button class="b sm" onclick={() => { ui.windows.forget(); table.flash('Положения окон сброшены.') }}><Icon name="window" size={14} />Сбросить положения окон</button>
             <button class="b sm" onclick={onHelp}>Горячие клавиши (?)</button>
+            {#if onTour}<button class="b sm" onclick={onTour}>Знакомство со столом</button>{/if}
+            {#if !isMaster}<div class="lang">Язык <LangSwitch /></div>{/if}
           </div>
           {#if isMaster}
             <div class="sect">Мир</div>
@@ -383,8 +422,12 @@
   .tabs .fold { flex: 0 0 22px; }
   .dot { position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
   .content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  header { padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
-  h3 { margin: 0; font: 600 15px var(--serif); letter-spacing: .5px; text-transform: uppercase; color: var(--brass); }
+  header { display: flex; align-items: center; padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
+  .views { display: flex; padding: 6px 8px 2px; }
+  .views .b { flex: 1 1 auto; padding: 0 5px; border-radius: 0; margin-left: -1px; }
+  .views .b:first-child { border-radius: 4px 0 0 4px; }
+  .views .b:last-child { border-radius: 0 4px 4px 0; }
+  h3 { flex: 1; margin: 0; font: 600 15px var(--serif); letter-spacing: .5px; text-transform: uppercase; color: var(--brass); }
   .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .chat :global(.chronicle) { flex: 1; min-height: 0; }
   .scroll { flex: 1; overflow: auto; padding: 6px 8px; }
@@ -404,6 +447,7 @@
   .hint { color: var(--dim); font-size: 12px; margin: 4px 2px; }
   .hint.pad { padding: 0 10px 6px; margin: 0; }
   .tpl { color: #f3e5c8; font: 700 15px var(--serif); border-radius: 50%; }
+  .lang { display: flex; align-items: center; gap: 8px; font-size: 13px; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
   .vol { display: grid; gap: 3px; font-size: 12.5px; color: var(--dim); }
   .vol input { width: 100%; accent-color: var(--brass); }

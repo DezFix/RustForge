@@ -145,6 +145,10 @@ impl Table {
                         y: o.y,
                         w: o.w,
                         h: o.h,
+                        rotation: 0,
+                        hidden: false,
+                        roof: false,
+                        order: 0,
                         system: SystemData(o.system.clone()),
                     };
                     store.save_object(&scene.id, &object)?;

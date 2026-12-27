@@ -24,7 +24,15 @@ pub const ABI_VERSION: u32 = 2;
 
 /// Ключи настроек мира, которые принадлежат ядру: система их не читает
 /// и не пишет (кроме активной сцены и боя, которые пишет общий `commit`).
-pub const CORE_META: [&str; 4] = ["name", "system_id", "system_title", "system_version"];
+pub const CORE_META: [&str; 7] = [
+    "name",
+    "system_id",
+    "system_title",
+    "system_version",
+    crate::META_SESSION,
+    crate::META_PLACED,
+    crate::META_SPLIT,
+];
 
 /// Сцена в снимке: то, что читают правила.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,6 +87,7 @@ pub struct WorldData {
     pub campaigns: Vec<Campaign>,
     pub scenes: Vec<SceneSnap>,
     pub active: String,
+    pub split: BTreeMap<String, String>,
     pub templates: Vec<TokenTemplate>,
     pub characters: Vec<ActorRecord>,
     pub items: Vec<ItemRecord>,
@@ -97,7 +106,7 @@ pub struct WorldData {
     /// Зерно для новых id.
     pub ids: u64,
     pub store: StoreSnap,
-    /// Какие токены и объекты активной сцены видят игроки.
+    /// Какие токены и объекты видят игроки на своих сценах.
     pub seen_tokens: Vec<String>,
     pub seen_objects: Vec<String>,
 }
@@ -165,6 +174,11 @@ pub enum StoreOp {
     UpdateChat {
         entry: Box<ChatEntry>,
     },
+    /// Событие сессии для итогов мастера.
+    LogSession {
+        at: i64,
+        event: rustforge_protocol::campaign::SessionEvent,
+    },
 }
 
 /// [`Changes`] в виде, пригодном для JSON.
@@ -182,6 +196,8 @@ pub struct ChangesData {
     pub campaign: Option<(usize, Campaign)>,
     pub active: Option<String>,
     pub combat: Option<CombatState>,
+    #[serde(default)]
+    pub meta: Vec<(String, String)>,
 }
 
 impl From<Changes> for ChangesData {
@@ -204,6 +220,7 @@ impl From<Changes> for ChangesData {
             added_walls: c.added_walls,
             removed_walls: c.removed_walls,
             removed_tokens: c.removed_tokens,
+            meta: c.meta,
             objects: c.objects,
             heroes,
             scene: c.scene,
@@ -230,6 +247,7 @@ impl From<ChangesData> for Changes {
             added_walls: c.added_walls,
             removed_walls: c.removed_walls,
             removed_tokens: c.removed_tokens,
+            meta: c.meta,
             objects: c.objects,
             heroes: c.heroes.into_iter().collect(),
             scene: c.scene,
@@ -252,9 +270,37 @@ pub enum RpcCall {
         msg: Value,
     },
     EndCombat,
+    QuestReward {
+        reward: serde_json::Value,
+    },
+    QuestDone {
+        title: String,
+        reward: serde_json::Value,
+        heroes: Vec<String>,
+    },
+    ZoneRule {
+        rule: Value,
+    },
+    ZoneFires {
+        scene: String,
+        token: String,
+        title: String,
+        rule: Value,
+    },
+    Leaving {
+        token: String,
+    },
+    Arrived {
+        token: String,
+        from: [i32; 2],
+        far: bool,
+    },
     NewRound {
         scene: String,
         round: u32,
+    },
+    TurnEnding {
+        ended: String,
     },
     TurnChanged {
         ended: Option<String>,
@@ -393,8 +439,13 @@ impl RpcCall {
                 | Self::Act { .. }
                 | Self::EndCombat
                 | Self::NewRound { .. }
+                | Self::TurnEnding { .. }
                 | Self::TurnChanged { .. }
                 | Self::TrapSprung { .. }
+                | Self::ZoneFires { .. }
+                | Self::QuestDone { .. }
+                | Self::Leaving { .. }
+                | Self::Arrived { .. }
                 | Self::TokenMoved { .. }
                 | Self::ChangeHp { .. }
                 | Self::Elevate { .. }
@@ -426,7 +477,7 @@ pub struct RpcReply {
     pub send_combat: bool,
     pub send_library: bool,
     /// Сцену, где нужно начать бой после вызова (атака героя по НПЦ).
-    pub start_combat: Option<String>,
+    pub start_combat: Option<(String, Option<crate::CombatWait>)>,
 }
 
 /// id, название и версия системы.
@@ -490,17 +541,16 @@ mod host {
                 StoreSnap::default()
             };
             let (seen_tokens, seen_objects) = if full {
-                let active = world.active_scene();
                 (
-                    active
-                        .tokens
-                        .iter()
+                    world
+                        .watched_scenes()
+                        .flat_map(|sd| &sd.tokens)
                         .filter(|t| world.player_sees(&t.id))
                         .map(|t| t.id.clone())
                         .collect(),
-                    active
-                        .objects
-                        .iter()
+                    world
+                        .watched_scenes()
+                        .flat_map(|sd| &sd.objects)
                         .filter(|o| world.player_sees_object(o))
                         .map(|o| o.id.clone())
                         .collect(),
@@ -524,6 +574,7 @@ mod host {
                     })
                     .collect(),
                 active: world.active.clone(),
+                split: world.split.clone(),
                 templates: world.templates.clone(),
                 characters: world.characters.clone(),
                 items: world.items.clone(),
@@ -563,8 +614,9 @@ mod host {
                     sd.notes = snap.notes;
                 }
             }
-            if world.scene(&self.active).is_some() {
+            if self.active != world.active && world.scene(&self.active).is_some() {
                 world.active = self.active;
+                world.split.clear();
             }
             world.templates = self.templates;
             world.characters = self.characters;
@@ -609,6 +661,7 @@ mod host {
                 Self::SaveCampaign { campaign } => store.save_campaign(campaign),
                 Self::AppendChat { entry } => store.append_chat(entry),
                 Self::UpdateChat { entry } => store.update_chat(entry),
+                Self::LogSession { at, event } => store.log_session(*at, event),
             }
         }
     }

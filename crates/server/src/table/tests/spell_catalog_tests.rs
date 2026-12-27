@@ -35,6 +35,7 @@ fn cast_entire_spell_catalog() {
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
             group: false,
+            surprised: Vec::new(),
         },
     );
     let mut combat = t.lock().combat.clone().unwrap();
@@ -207,6 +208,19 @@ fn cast_entire_spell_catalog() {
                     choice,
                 }
             };
+            // «Кары» творятся сразу после попадания по этой цели.
+            if matches!(
+                sp.id.as_str(),
+                "ensnaring-strike" | "searing-smite" | "shining-smite"
+            ) {
+                let mut w = t.lock();
+                let hit = w.chat.iter().find(|e| {
+                    matches!(&e.body, ChatBody::Strike { outcome }
+                        if outcome.hit && outcome.source == caster && outcome.target == target)
+                });
+                let hit = hit.expect("было попадание").clone();
+                w.chat.push_back(hit);
+            }
             t.act(&player, msg);
             let msgs = seen(&mut rx, &player);
             if let Some(reason) = msgs.iter().find_map(|m| {
@@ -583,6 +597,7 @@ fn magic_survives_encounters_and_reload() {
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
             group: false,
+            surprised: Vec::new(),
         },
     );
     t.act(MASTER_ID, ClientMsg::NextTurn);
@@ -674,6 +689,7 @@ fn shield_is_decided_by_defender_before_damage() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     let mut rx = t.subscribe();
@@ -957,6 +973,7 @@ fn sleeper_is_shaken_awake_by_a_neighbours_action() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     seen(&mut rx, MASTER_ID);
@@ -1055,6 +1072,7 @@ fn spell_zones_act_on_entry_and_turns() {
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
             group: false,
+            surprised: Vec::new(),
         },
     );
     {

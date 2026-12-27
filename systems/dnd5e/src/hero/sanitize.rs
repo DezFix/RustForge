@@ -97,7 +97,9 @@ pub fn apply_kits(sheet: &mut Sheet) {
             let Some(item) = rules::item(id) else {
                 continue;
             };
-            if let Some(existing) = items.iter_mut().find(|i| i.item == item.id) {
+            // Оружие и доспехи — каждый отдельно, остальное стопкой.
+            let single = matches!(item.kind, ItemKind::Weapon | ItemKind::Armor);
+            if let Some(existing) = items.iter_mut().find(|i| i.item == item.id && !single) {
                 existing.qty += ki.qty;
                 continue;
             }
@@ -110,11 +112,11 @@ pub fn apply_kits(sheet: &mut Sheet) {
                 (None, ItemKind::Weapon) => true,
                 _ => false,
             };
-            items.push(InventoryItem {
+            let one = InventoryItem {
                 id: String::new(),
                 item: item.id.clone(),
                 name: item.name.clone(),
-                qty: ki.qty,
+                qty: if single { 1 } else { ki.qty },
                 equipped,
                 weight: None,
                 kind: None,
@@ -123,7 +125,9 @@ pub fn apply_kits(sheet: &mut Sheet) {
                 cost: None,
                 image: None,
                 instance: None,
-            });
+            };
+            let entries = if single { ki.qty.max(1) } else { 1 };
+            items.extend(std::iter::repeat_n(one, usize::from(entries)));
         }
     }
     fit_hands(&mut items);
@@ -219,15 +223,60 @@ pub fn assign_item_ids(items: &mut [InventoryItem]) {
     }
 }
 
+/// Заговоры и заклинания класса: только из его списка и не больше положенного.
+fn class_list(ctx: &Ctx, class: &str) -> (Vec<String>, Vec<String>) {
+    let (cantrips, spells) = ctx.sheet.class_spells(class);
+    let keep = |ids: &[String], max: u8, levels: std::ops::RangeInclusive<u8>| {
+        let mut out: Vec<String> = Vec::new();
+        for id in ids {
+            let fits = rules::spell(id)
+                .is_some_and(|s| levels.contains(&s.level) && s.classes.iter().any(|c| c == class));
+            if out.len() < usize::from(max) && !out.contains(id) && fits {
+                out.push(id.clone());
+            }
+        }
+        out
+    };
+    (
+        keep(cantrips, ctx.cantrips_max(class), 0..=0),
+        keep(
+            spells,
+            ctx.prepared_max(class),
+            1..=ctx.max_spell_level(class),
+        ),
+    )
+}
+
 /// Сколько заклинаний мастер может даровать одному герою.
 const MAX_GRANTED: usize = 30;
 
 pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     // Только сервер.
     new.level = prev.level.clamp(1, super::MAX_LEVEL);
+    // Состав классов растёт только с уровнем; здесь — выбор внутри них.
+    if !prev.multi.is_empty() {
+        new.class.clone_from(&prev.class);
+    }
+    let asked = std::mem::replace(&mut new.multi, prev.multi.clone());
+    for own in &mut new.multi {
+        let Some(pick) = asked.iter().find(|m| m.class == own.class) else {
+            continue;
+        };
+        own.subclass.clone_from(&pick.subclass);
+        own.cantrips.clone_from(&pick.cantrips);
+        own.spells.clone_from(&pick.spells);
+        let known = |c: &crate::srd::Class| c.subclasses.iter().any(|s| s.id == own.subclass);
+        if own.level < 3 || !rules::class(&own.class).is_some_and(known) {
+            own.subclass.clear();
+        }
+    }
     new.hp_rolls = prev.hp_rolls.clone();
     new.rolled = prev.rolled.clone();
     new.level_hp = prev.level_hp.filter(|_| new.class == prev.class);
+    new.level_class = match new.level_hp {
+        Some(_) => prev.level_class.clone(),
+        None => String::new(),
+    };
 
     new.name = cut(&new.name, MAX_NAME);
     if !is_color(&new.color) {
@@ -251,7 +300,9 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     if class.is_none() {
         new.class.clear();
     }
-    if new.level < 3 || !class.is_some_and(|c| c.subclasses.iter().any(|s| s.id == new.subclass)) {
+    if new.first_level() < 3
+        || !class.is_some_and(|c| c.subclasses.iter().any(|s| s.id == new.subclass))
+    {
         new.subclass.clear();
     }
     let background = rules::background(&new.background);
@@ -290,16 +341,10 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
 
     // Черты.
     let level = new.level;
-    let feat_levels: Vec<u8> = class
-        .map(|c| {
-            c.feat_levels
-                .iter()
-                .copied()
-                .filter(|l| *l <= level)
-                .collect()
-        })
-        .unwrap_or_default();
-    let style_ok = class.is_some_and(|c| c.fighting_style > 0 && level >= c.fighting_style);
+    let (feat_levels, styles) = {
+        let ctx = Ctx::new(&new);
+        (ctx.feat_levels(), ctx.styles())
+    };
     let mut feats: Vec<FeatPick> = Vec::new();
     for mut pick in std::mem::take(&mut new.feats) {
         let Some(f) = rules::feat(&pick.feat) else {
@@ -309,19 +354,16 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
             "species" => {
                 species.is_some_and(|s| s.origin_feat) && f.category == FeatCategory::Origin
             }
-            "style" => style_ok && f.category == FeatCategory::FightingStyle,
-            src => src
-                .strip_prefix("level")
-                .and_then(|l| l.parse::<u8>().ok())
-                .is_some_and(|l| {
-                    feat_levels.contains(&l)
-                        && f.level <= l
-                        && match f.category {
-                            FeatCategory::EpicBoon => l >= 19,
-                            FeatCategory::FightingStyle => style_ok,
-                            _ => true,
-                        }
-                }),
+            src if styles.iter().any(|s| s == src) => f.category == FeatCategory::FightingStyle,
+            src => feat_levels.iter().any(|(own, l)| {
+                own == src
+                    && f.level <= level
+                    && match f.category {
+                        FeatCategory::EpicBoon => *l >= 19,
+                        FeatCategory::FightingStyle => !styles.is_empty(),
+                        _ => true,
+                    }
+            }),
         };
         let duplicate = feats.iter().any(|p| p.source == pick.source)
             || (!f.repeatable
@@ -368,12 +410,14 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     new.languages = languages;
 
     // «Оружейное мастерство»: только подходящее классу оружие, не больше положенного.
-    let picks = usize::from(super::mastery_picks(class.map(|c| c.id.as_str()), level));
+    let asked = std::mem::take(&mut new.masteries);
+    let ctx = Ctx::new(&new);
+    let picks = usize::from(ctx.mastery_picks());
     let mut masteries: Vec<String> = Vec::new();
-    for id in std::mem::take(&mut new.masteries) {
+    for id in asked {
         let ok = crate::rules::item(&id)
             .and_then(|i| i.weapon.as_ref())
-            .is_some_and(|w| super::mastery_allowed(class, w));
+            .is_some_and(|w| ctx.mastery_allowed(w));
         if ok && !masteries.contains(&id) && masteries.len() < picks {
             masteries.push(id);
         }
@@ -399,16 +443,27 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
     }
     new.background_feat = bf;
 
+    // Варианты умений — до заклинаний: «Чудотворец» даёт ещё один заговор.
+    crate::options::clean(&mut new);
+
     // Навыки: без повторов и без навыков предыстории, не больше положенного.
     let ctx = Ctx::new(&new);
     let picks = usize::from(ctx.skill_picks());
     let bg_skills: Vec<Skill> = background.map(|b| b.skills.clone()).unwrap_or_default();
-    let mut allowed: Vec<Skill> = class.map(|c| c.skills.from.clone()).unwrap_or_default();
-    let any = class.is_some_and(|c| c.skills.from.is_empty())
+    // Навыки второго класса — тоже из его списка; пустой список — любые.
+    let lists = ctx
+        .parts
+        .iter()
+        .filter(|p| p.first || p.class.multiclass.skills > 0);
+    let mut allowed: Vec<Skill> = lists
+        .clone()
+        .flat_map(|p| p.class.skills.from.clone())
+        .collect();
+    let any = lists.clone().any(|p| p.class.skills.from.is_empty())
         || species
             .and_then(|s| s.skill_choice.as_ref())
             .is_some_and(|c| c.from.is_empty())
-        || ctx.subclass.is_some_and(|s| s.skills > 0)
+        || (ctx.parts.iter()).any(|p| p.subclass.is_some_and(|s| s.skills > 0))
         || ctx.has_feat("skilled");
     if let Some(c) = species.and_then(|s| s.skill_choice.as_ref()) {
         allowed.extend(c.from.iter().copied());
@@ -437,37 +492,28 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
 
     // Заклинания класса.
     let ctx = Ctx::new(&new);
-    let max_level = ctx.max_spell_level();
-    let cantrips_max = usize::from(ctx.cantrips_max());
-    let prepared_max = usize::from(ctx.prepared_max());
-    let in_list = |id: &String| rules::spell(id).filter(|s| s.classes.contains(&new.class));
-    let mut cantrips: Vec<String> = Vec::new();
-    for id in &new.cantrips {
-        if cantrips.len() < cantrips_max
-            && !cantrips.contains(id)
-            && in_list(id).is_some_and(|s| s.level == 0)
-        {
-            cantrips.push(id.clone());
+    let lists: Vec<_> = new
+        .classes()
+        .map(|c| (c.class.to_owned(), class_list(&ctx, c.class)))
+        .collect();
+    for (class, (cantrips, spells)) in lists {
+        match new.multi.iter_mut().find(|m| m.class == class) {
+            Some(m) => (m.cantrips, m.spells) = (cantrips, spells),
+            None => (new.cantrips, new.spells) = (cantrips, spells),
         }
     }
-    let mut spells: Vec<String> = Vec::new();
-    for id in &new.spells {
-        if spells.len() < prepared_max
-            && !spells.contains(id)
-            && in_list(id).is_some_and(|s| s.level >= 1 && s.level <= max_level)
-        {
-            spells.push(id.clone());
-        }
+    let mut known: Vec<String> = Vec::new();
+    for c in new.classes() {
+        let (cantrips, spells) = new.class_spells(c.class);
+        known.extend(cantrips.iter().chain(spells).cloned());
     }
-    new.cantrips = cantrips;
-    new.spells = spells;
     let mut granted: Vec<String> = Vec::new();
     for id in &new.granted {
         if granted.len() < MAX_GRANTED
             && !granted.contains(id)
-            && !new.cantrips.contains(id)
-            && !new.spells.contains(id)
+            && !known.contains(id)
             && rules::spell(id).is_some()
+            && !crate::own::is(id)
         {
             granted.push(id.clone());
         }
@@ -514,12 +560,17 @@ pub fn sanitize(mut new: Sheet, prev: &Sheet) -> Sheet {
 
     // Состояние.
     new.hp.temp = new.hp.temp.min(999);
-    new.hp.dice_used = new.hp.dice_used.min(new.level);
+    let dice = super::hit_dice(&new);
+    new.hp.dice_used = new.hp.dice_used.min(dice.first().map_or(0, |d| d.max));
+    new.hp.dice_other.retain(|die, used| {
+        let own = dice.iter().skip(1).find(|d| d.die.to_string() == *die);
+        *used = (*used).min(own.map_or(0, |d| d.max));
+        *used > 0
+    });
     new.hp.death_successes = new.hp.death_successes.min(3);
     new.hp.death_failures = new.hp.death_failures.min(3);
-    let ctx = Ctx::new(&new);
-    let caster = ctx.caster().map(|c| super::slots(c.kind, new.level).0);
-    new.slots_used = std::array::from_fn(|i| new.slots_used[i].min(caster.map_or(0, |s| s[i])));
+    let (slots, ..) = super::multi::all_slots(&Ctx::new(&new));
+    new.slots_used = std::array::from_fn(|i| new.slots_used[i].min(slots[i]));
     new.xp = new.xp.min(999_999);
 
     let d = &mut new.details;

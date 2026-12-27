@@ -8,7 +8,7 @@ use rustforge_dnd5e::srd::Ability;
 use rustforge_protocol::combat::{PlacedArea, TokenHp};
 use rustforge_protocol::wiki::AreaShape;
 
-const HP: u16 = 200;
+pub(super) const HP: u16 = 200;
 
 /// Маг игрока в клетке 5:5; СЛ 40 — спасброски по нему всегда провальны.
 pub(super) fn mage(spells: &[&str]) -> (Arc<Table>, tempfile::TempDir, String, String) {
@@ -20,6 +20,11 @@ pub(super) fn mage(spells: &[&str]) -> (Arc<Table>, tempfile::TempDir, String, S
     {
         let mut w = t.lock();
         let mut hero = w.characters.hero(0);
+        // Случайный голиаф после попадания спрашивает о даре великанов, и бой
+        // ждёт ответа.
+        hero.sheet.species = "human".into();
+        hero.sheet.lineage.clear();
+        hero.derived = rustforge_dnd5e::hero::derive(&hero.sheet);
         hero.sheet.spells.extend(spells.iter().map(|s| (*s).into()));
         hero.derived.spellcasting = Some(SpellStats {
             ability: Ability::Cha,
@@ -27,6 +32,7 @@ pub(super) fn mage(spells: &[&str]) -> (Arc<Table>, tempfile::TempDir, String, S
             attack: 40,
             slots: [4, 3, 3, 3, 3, 3, 0, 0, 0],
             pact_level: 0,
+            pact: 0,
             cantrips_max: 0,
             prepared_max: 9,
             max_level: 6,
@@ -39,6 +45,27 @@ pub(super) fn mage(spells: &[&str]) -> (Arc<Table>, tempfile::TempDir, String, S
     (token.col, token.row) = (5, 5);
     put(&t, &scene, "caster", token);
     (t, dir, scene, player)
+}
+
+/// Герой без своих реакций: случайный бывает знатоком «Щита» или
+/// «Адского возмездия» (колдун, тифлинг), а от паладина остаётся кара после
+/// попадания, и бой ждёт его ответа.
+pub(super) fn plain(hero: &mut rustforge_dnd5e::sheet::Character, class: &str) {
+    let sheet = &mut hero.sheet;
+    sheet.class = class.into();
+    sheet.subclass.clear();
+    sheet.species = "human".into();
+    sheet.lineage.clear();
+    let own = |s: &String| s != "shield" && s != "hellish-rebuke" && !s.ends_with("-smite");
+    sheet.spells.retain(own);
+    // «Щит» приходит и от черты «Посвящённый в магию».
+    for feat in sheet.feats.iter_mut().chain([&mut sheet.background_feat]) {
+        feat.spells.retain(own);
+    }
+    let casting = hero.derived.spellcasting.clone();
+    hero.derived = rustforge_dnd5e::hero::derive(&hero.sheet);
+    hero.derived.spellcasting = casting;
+    hero.derived.actions = rustforge_dnd5e::casting::hero_actions(&hero.sheet, &hero.derived);
 }
 
 pub(super) fn put(t: &Table, scene: &str, id: &str, token: TokenDraft) {
@@ -110,15 +137,30 @@ pub(super) fn allowed(t: &Table, who: &str, msg: impl Into<ClientMsg>) {
     assert!(!denied(&msgs), "{msgs:?}");
 }
 
-/// Сделать токен текущим участником боя.
+/// Сделать токен текущим участником боя; карточки легендарных действий
+/// пропускаются.
 pub(super) fn give_turn(t: &Table, id: &str) {
-    for _ in 0..20 {
+    for _ in 0..40 {
+        let asked = t.snapshot(MASTER_ID, None).prompt;
+        if let Some(p) = asked.filter(|p| p.kind.as_deref() == Some("legendary")) {
+            let (id, option) = (p.id, "pass".into());
+            t.act(MASTER_ID, ClientMsg::AnswerPrompt { id, option });
+            continue;
+        }
         if t.lock().combat.as_ref().unwrap().current() == Some(id) {
             return;
         }
         t.act(MASTER_ID, ClientMsg::NextTurn);
     }
-    panic!("ход не дошёл до {id}");
+    // Что держит ход: без этого случайное падение не разобрать.
+    let mut rx = t.subscribe();
+    t.act(MASTER_ID, ClientMsg::NextTurn);
+    let why = seen(&mut rx, MASTER_ID);
+    let snap = t.snapshot(MASTER_ID, None);
+    panic!(
+        "ход не дошёл до {id}: карточка {:?}, бой {:?}, ответ {why:?}",
+        snap.prompt, snap.combat
+    );
 }
 
 #[test]
@@ -187,6 +229,7 @@ fn command_is_obeyed_on_the_next_turn() {
             ClientMsg::StartCombat {
                 scene_id: scene.clone(),
                 group: false,
+                surprised: Vec::new(),
             },
         );
         give_turn(&t, "caster");
@@ -256,6 +299,7 @@ fn summoned_dragon_fights_without_manual_counting() {
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "caster");
@@ -332,6 +376,18 @@ fn creature_save_on_one_target_applies_the_condition() {
     let name = "Паутина (перезарядка 5–6)";
     // СЛ 13 и бонус 0: за полсотни попыток провал случится.
     for _ in 0..50 {
+        // Паутина одна до перезарядки: мастер возвращает её вручную.
+        allowed(
+            &t,
+            MASTER_ID,
+            Dnd5eMsg::Battle {
+                action: Box::new(BattleAction::SetUses {
+                    token: "spider".into(),
+                    ability: name.into(),
+                    left: 1,
+                }),
+            },
+        );
         allowed(
             &t,
             MASTER_ID,
@@ -369,6 +425,7 @@ fn master_marks_cover_dodging_and_burning() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "caster");

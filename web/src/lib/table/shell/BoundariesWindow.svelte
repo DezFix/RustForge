@@ -23,7 +23,7 @@
   {#each list as b (b.id)}
     <div class="row">
       <span class="tag" class:sys={b.kind === 'line'}>{b.kind === 'line' ? 'Граница' : 'Вуаль'}</span>
-      <span class="t">{b.text}</span>
+      <span class="t" translate="no">{b.text}</span>
       <span class="dim">{b.kind === 'line' ? 'в игре не бывает' : 'только за кадром'}</span>
       {#if isMaster}<button class="b ghost sq" title="Убрать тему" aria-label="Убрать тему «{b.text}»" onclick={() => link.send({ type: 'boundary', action: { kind: 'remove', id: b.id } })}><Icon name="close" size={13} /></button>{/if}
     </div>

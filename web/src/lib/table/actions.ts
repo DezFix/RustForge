@@ -13,6 +13,7 @@ import type { Atmosphere } from '../protocol/Atmosphere'
 import type { Wall } from '../protocol/Wall'
 import type { WallDraft } from '../protocol/WallDraft'
 import type { History } from './history.svelte'
+import type { Encounter } from '../protocol/Encounter'
 import { newId, type TableState } from './state.svelte'
 
 export const tokenDraft = (t: Token): TokenDraft => ({
@@ -24,7 +25,7 @@ export const tokenDraft = (t: Token): TokenDraft => ({
 export const wallDraft = (w: Wall): WallDraft => ({ x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, blocks: { ...w.blocks }, door: w.door ? { ...w.door } : null })
 const lightDraft = (l: Light): LightDraft => ({ x: l.x, y: l.y, bright: l.bright, dim: l.dim, color: l.color, flame: l.flame, disabled: l.disabled, hidden: l.hidden })
 const cellKey = (c: [number, number]) => `${c[0]},${c[1]}`
-const objectDraft = (o: SceneObject): ObjectDraft => ({ asset: o.asset, x: o.x, y: o.y, w: o.w, h: o.h })
+const objectDraft = (o: SceneObject): ObjectDraft => ({ asset: o.asset, x: o.x, y: o.y, w: o.w, h: o.h, rotation: o.rotation, hidden: o.hidden, roof: o.roof, order: o.order })
 const noteDraft = (n: Note): NoteDraft => ({ x: n.x, y: n.y, title: n.title, text: n.text, mechanism: n.mechanism })
 
 export class MasterActions {
@@ -39,6 +40,13 @@ export class MasterActions {
     const id = newId()
     this.history.do('Новый токен', [{ type: 'createToken', sceneId: this.sceneId, id, token }], [{ type: 'deleteToken', id }])
     return id
+  }
+
+  /** Сохранённая встреча на карту одним шагом отмены; вернёт id токенов. */
+  placeEncounter(e: Encounter, at: [number, number]): string[] {
+    const ids = e.tokens.map(() => newId())
+    this.history.do('Встреча', [{ type: 'placeEncounter', id: e.id, sceneId: this.sceneId, at, ids }], ids.map((id) => ({ type: 'deleteToken', id })))
+    return ids
   }
 
   updateToken(t: Token, patch: Partial<TokenDraft>) {

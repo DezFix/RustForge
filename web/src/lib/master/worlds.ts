@@ -1,5 +1,6 @@
 // Миры мастера (Rust: app/src-tauri/src/worlds.rs) и системные диалоги.
 import { backend } from './backend'
+import { lang } from '../i18n/lang'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import type { WorldInfo } from '../protocol/WorldInfo'
 import type { LanOffer } from '../protocol/LanOffer'
@@ -62,17 +63,40 @@ export const shareDiscover = () => backend.invoke<LanOffer[]>('share_discover')
 export const shareImport = (offer: LanOffer) => backend.invoke<WorldInfo>('share_import', { offer })
 
 /** Где лежат миры и медиатека открытого мира. */
-export type StorageInfo = { worlds: string; media: string; pending: string | null }
+export type StorageInfo = { worlds: string; media: string; offer: string | null; warning: string | null }
 export const storageInfo = () => backend.invoke<StorageInfo>('storage_info')
+/** Сколько миров в общей папке, сколько занимают и сколько свободно, байты. */
+export type StorageUsage = { worlds: number; bytes: number; free: number | null }
+export const storageUsage = () => backend.invoke<StorageUsage>('storage_usage')
 export const storageOpen = (which: 'worlds' | 'media') => backend.invoke<void>('storage_open', { which })
+/** Перенести миры из данных приложения в «Документы» (предложенная папка). */
+export const storageMoveDefault = () => backend.invoke<string>('storage_move_default')
+/** Оставить миры на месте и больше не спрашивать. */
+export const storageKeep = () => backend.invoke<void>('storage_keep')
 /** Выбрать папку для нового мира. `null` — передумал. */
 export async function pickWorldPlace(): Promise<string | null> {
   const path = await open({ title: 'Где хранить новый мир и его медиатеку', directory: true, multiple: false })
   return !path || Array.isArray(path) ? null : path
 }
-/** Выбрать новую папку миров: миры копируются туда. `null` — передумал. */
-export async function storageMove(): Promise<string | null> {
+/** Выбрать новую папку миров; `target` — где именно будут миры. `null` — передумал. */
+export async function storagePick(): Promise<{ path: string; target: string } | null> {
   const path = await open({ title: 'Где хранить миры', directory: true, multiple: false })
   if (!path || Array.isArray(path)) return null
-  return backend.invoke<string>('storage_move', { path })
+  return { path, target: await backend.invoke<string>('storage_target', { path }) }
 }
+/** Сменить папку миров: `carry` — вместе с мирами. */
+export const storageMove = (path: string, carry: boolean) => backend.invoke<string>('storage_move', { path, carry })
+
+/** Копия мира, сделанная приложением. */
+export type WorldBackup = { file: string; at: number; heroes: number; scenes: number }
+export const worldBackups = (id: string) => backend.invoke<WorldBackup[]>('world_backups', { id })
+export const worldRestore = (id: string, file: string) => backend.invoke<WorldInfo>('world_restore', { id, file })
+export const worldFromBackup = (id: string, file: string, name: string) =>
+  backend.invoke<WorldInfo>('world_from_backup', { id, file, name })
+
+/** Есть ли в поставке мир-пример. */
+export const canExample = () => backend.invoke<boolean>('example_ready')
+/** Добавить мир-пример на полку. */
+export const worldExample = () => backend.invoke<WorldInfo>('world_example', { lang })
+/** Убрать пустой мир, заведённый приложением при первом запуске. */
+export const dropBlankWorld = () => backend.invoke<void>('world_drop_blank')

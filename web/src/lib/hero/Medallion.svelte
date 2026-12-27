@@ -3,6 +3,7 @@
   import type { Portrait } from '../protocol/Portrait'
   import type { TableLink } from '../table/state.svelte'
   import { wikiArtUrl } from '../wiki/art'
+  import { tr } from '../i18n/screen'
 
   let {
     portrait,
@@ -41,10 +42,10 @@
       live = false
     }
   })
-  const initial = $derived((name.trim()[0] ?? '?').toUpperCase())
+  const initial = $derived((tr(name).trim()[0] ?? '?').toUpperCase())
 </script>
 
-<span class="med" style="--c:{color};width:{size}px;height:{size}px;font-size:{Math.round(size * 0.42)}px;{ring ? `--ring:${ring}` : ''}">
+<span class="med" translate="no" style="--c:{color};width:{size}px;height:{size}px;font-size:{Math.round(size * 0.42)}px;{ring ? `--ring:${ring}` : ''}">
   {#if src}<img {src} alt="" draggable="false" />{:else}{initial}{/if}
 </span>
 

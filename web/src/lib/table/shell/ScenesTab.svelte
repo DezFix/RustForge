@@ -218,7 +218,7 @@
     {:else}
       <button class="lnk" onclick={() => master.view(s.id)} title="Показать у себя">
         <span class="av"><SceneThumb scene={s} {link} /></span>
-        <span class="nm">{s.name}<small>{s.mapKind === 'world' ? 'карта мира · путешествия' : 'тактическая'}{s.id === lib.activeSceneId ? ' · игроки здесь' : ''}</small></span>
+        <span class="nm"><span translate="no">{s.name}</span><small>{s.mapKind === 'world' ? 'карта мира · путешествия' : 'тактическая'}{s.id === lib.activeSceneId ? ' · игроки здесь' : ''}</small></span>
       </button>
       <span class="acts">
         {#if s.id !== lib.activeSceneId}

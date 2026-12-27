@@ -5,6 +5,7 @@
   import Builder from './Builder.svelte'
   import { HeroActions, type HeroView } from './heroes'
   import LevelUp from './LevelUp.svelte'
+  import OptionsRow from './OptionsRow.svelte'
   import Medallion from './Medallion.svelte'
   import RestDialog from './RestDialog.svelte'
   import { srd } from './srd'
@@ -64,6 +65,8 @@
       view = { screen: 'sheet', id: view.id }
     }
   })
+  /** Чего не хватает кроме выбора умений: для него своя строка. */
+  const blocking = $derived(open?.derived?.issues?.find((i) => open.draft || !i.later))
   let importer: HTMLInputElement
   let confirmDelete = $state<string | null>(null)
   let portrait = $state(false)
@@ -175,12 +178,13 @@
       {:else if open && (view?.screen === 'sheet' || !canBuild)}
         {#if table.gameSystem?.sheets?.actor}
           <div class="sheet-wrap">
-            {#if open.derived?.issues?.length && canBuild}
-              <button class="b sm todo" onclick={() => (actions.edit(open, { step: open.derived.issues[0].step }), (view = { screen: 'builder', id: open.id }))}>Не всё выбрано: {open.derived.issues[0].text} — открыть конструктор</button>
+            {#if !open.draft && !readOnly && open.sheet}<OptionsRow c={open} {link} {isMaster} inCombat={table.inCombat} />{/if}
+            {#if blocking && canBuild}
+              <button class="b sm todo" onclick={() => (actions.edit(open, { step: blocking.step }), (view = { screen: 'builder', id: open.id }))}>Не всё выбрано: {blocking.text} — открыть конструктор</button>
             {/if}
             <SystemSheet record={open as unknown as { id: string; name: string } & Record<string, unknown>} sheets={table.gameSystem.sheets} {link}
               readOnly={readOnly || (open.masterControlled && !table.me?.isMaster)} isMaster={!!table.me?.isMaster} heroes={table.heroes}
-              acts={play && !table.gameSystem.sheets.actor.actions?.items ? play.acts(open.id) : undefined} onAct={play ? (a) => play.act(open.id, a) : undefined} />
+              acts={play && !table.gameSystem.sheets.actor.actions?.items ? play.acts(open.id) : undefined} onAct={play ? (a) => play.act(open.id, a) : undefined} effects={play?.effects(open.id)} />
           </div>
         {:else}
           <p class="wait">Система мира не прислала разметку листа.</p>
@@ -252,7 +256,7 @@
 </div>
 
 {#if levelUp && open && !readOnly}
-  <LevelUp c={open} {link} afterRest={table.levelAfterRest} onClose={() => (levelUp = false)} />
+  <LevelUp c={open} {link} afterRest={table.levelAfterRest} singleClass={table.houseRules.singleClass} onClose={() => (levelUp = false)} />
 {/if}
 {#if resting && open && !readOnly}
   <RestDialog heroes={[open]} {link} onClose={() => (resting = false)} />

@@ -120,13 +120,20 @@ impl Table {
             .sound_mix(&viewer)
             .iter()
             .any(|track| track.asset == name)
-            .then(|| inner.store.asset_path(name))
-            .flatten()
+            .then_some(())
+            .or_else(|| inner.cue_for(&viewer, name).then_some(()))
+            .and_then(|()| inner.store.asset_path(name))
     }
 }
 
 /// Встроенный эмбиент: файл `ambient/<id>.ogg` из веб-интерфейса.
 const AMBIENT_PREFIX: &str = "ambient:";
+
+pub(super) fn is_ambient(asset: &str) -> bool {
+    asset
+        .strip_prefix(AMBIENT_PREFIX)
+        .is_some_and(|id| !id.is_empty() && id.len() <= 40 && rustforge_core::is_simple_id(id))
+}
 
 impl Inner {
     fn check_track(&self, track: &mut AudioTrack, playlist: bool) -> R {
@@ -142,8 +149,8 @@ impl Inner {
             {
                 return Err("Введите прямую HTTPS-ссылку на аудио без логина и пароля.".into());
             }
-        } else if let Some(id) = track.asset.strip_prefix(AMBIENT_PREFIX) {
-            if id.is_empty() || id.len() > 40 || !rustforge_core::is_simple_id(id) {
+        } else if track.asset.starts_with(AMBIENT_PREFIX) {
+            if !is_ambient(&track.asset) {
                 return Err("Неизвестный встроенный фон.".into());
             }
         } else if !rustforge_storage::is_sound_asset(&track.asset)
@@ -158,7 +165,7 @@ impl Inner {
     }
 
     pub(super) fn sound_mix(&self, viewer: &str) -> Vec<AudibleTrack> {
-        let sd = self.active_scene();
+        let sd = self.scene_for(viewer);
         let Some(audio) = &sd.scene.audio else {
             return Vec::new();
         };
@@ -221,7 +228,6 @@ impl Inner {
     }
 
     pub(super) fn sync_sound(&mut self, out: &mut Vec<Outbound>) {
-        let scene_id = self.active.clone();
         let ids: Vec<_> = self
             .players
             .iter()
@@ -230,6 +236,7 @@ impl Inner {
             .collect();
         self.shown_sound.retain(|id, _| ids.contains(id));
         for id in ids {
+            let scene_id = self.scene_id_for(&id).to_owned();
             let tracks = self.sound_mix(&id);
             if self
                 .shown_sound

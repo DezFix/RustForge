@@ -1,9 +1,19 @@
 // Состояние стола на клиенте: применяет события сервера. Источник правды — сервер.
+import type { Encounter } from '../protocol/Encounter'
+import type { Handout } from '../protocol/Handout'
+import type { NotesVersion } from '../protocol/NotesVersion'
+import type { PartyNotes } from '../protocol/PartyNotes'
+import type { Quest } from '../protocol/Quest'
+import type { SessionRecap } from '../protocol/SessionRecap'
 import type { MediaLibrary } from '../protocol/MediaLibrary'
 import type { DungeonPreview } from '../protocol/DungeonPreview'
 import type { SettingValues } from '../protocol/SettingValues'
 import type { RollTable } from '../protocol/RollTable'
-import { economyOf, levelAfterRestOf, shopOf, spellOpportunityOf } from '../economy/data'
+import type { HouseRules } from '../protocol/dnd5e/HouseRules'
+import type { Stash } from '../protocol/dnd5e/Stash'
+import type { OwnContent } from '../protocol/dnd5e/OwnContent'
+import { registerOwn } from '../own/own.svelte'
+import { economyOf, houseRulesOf, levelAfterRestOf, stashOf, shopOf, spellOpportunityOf } from '../economy/data'
 import { registerHomebrew, type Homebrew } from '../hero/srd'
 import { asHero, type Character } from '../hero/character'
 import type { CompendiumPack } from '../protocol/CompendiumPack'
@@ -14,6 +24,9 @@ import type { Area } from '../protocol/Area'
 import type { Article } from '../protocol/Article'
 import type { ArticleMeta } from '../protocol/ArticleMeta'
 import type { WikiHit } from '../protocol/WikiHit'
+import type { WikiFilter } from '../protocol/WikiFilter'
+import { shownHits, shownMeta } from '../i18n/wiki'
+import { keepNames } from '../i18n/screen'
 import type { CombatView } from '../protocol/CombatView'
 import type { CombatReward } from '../protocol/dnd5e/CombatReward'
 import type { Calendar } from '../protocol/Calendar'
@@ -40,6 +53,9 @@ export type TokenTemplate = Actor<TemplateData>
 import type { Recipe } from '../protocol/dnd5e/Recipe'
 import type { Light } from '../protocol/Light'
 import type { Mechanism } from '../protocol/Mechanism'
+import type { PassageCard } from '../protocol/PassageCard'
+import type { Zone } from '../protocol/Zone'
+import type { ZoneCheck } from '../protocol/ZoneCheck'
 import type { MechanismCheck } from '../protocol/MechanismCheck'
 import type { TrapMark } from '../protocol/TrapMark'
 import type { Drawing } from '../protocol/Drawing'
@@ -90,6 +106,14 @@ export class TableState {
   mechanisms = $state<Mechanism[]>([])
   /** Последняя проверка связей механизма (у мастера). */
   mechanismCheck = $state<MechanismCheck | null>(null)
+  /** Зоны сцены (игрокам — только открытые и без содержимого). */
+  zones = $state<Zone[]>([])
+  /** Последняя проверка зоны (у мастера). */
+  zoneCheck = $state<ZoneCheck | null>(null)
+  /** Карточка перехода, на который встал токен. */
+  passage = $state<PassageCard | null>(null)
+  /** Разовый звук зоны: играется, когда меняется номер. */
+  cue = $state<{ n: number; asset: string; volume: number } | null>(null)
   /** Найденные ловушки (игрокам — метки без описания). */
   traps = $state<TrapMark[]>([])
   /** Рисунки сцены (видят все на сцене). */
@@ -129,6 +153,8 @@ export class TableState {
   /** Пакеты компендиумов (системы и мира). */
   wikiPacks = $state<CompendiumPack[]>([])
   wikiHits = $state<{ req: number; hits: WikiHit[]; total: number; micros: number } | null>(null)
+  /** Последний запрос поиска: по-английски ответ дополняется здесь же. */
+  wikiAsk: { req: number; query: string; filter: WikiFilter } | null = null
   wikiTarget = $state<string | null>(null)
   monsterArt = $state<Record<string, string>>({})
   soundMix = $state<AudibleTrack[]>([])
@@ -138,16 +164,32 @@ export class TableState {
   /** Домашнее правило: уровень только после долгого отдыха. */
   levelAfterRest = $state(false)
   spellOpportunity = $state(false)
+  stash = $state<Stash>({ items: [], coins: { gp: 0, sp: 0, cp: 0 } })
+  /** Своё содержимое мастера: ему — всё, игрокам — открытое. */
+  own = $state.raw<OwnContent[]>([])
+  houseRules = $state<HouseRules>({ pickBreaks: false, failSprings: false, singleClass: false })
   /** Статья, которую мастер показал игрокам. */
   wikiShown = $state<Article | null>(null)
-  /** Картинка, показанная всем поверх стола. */
-  shownImage = $state<{ asset: string } | null>(null)
+  /** Картинка поверх стола; `to` — кому показана (у мастера, пусто — всем; после входа неизвестно). */
+  shownImage = $state<{ asset: string; to?: string[] } | null>(null)
+  /** Сохранённые встречи (только у мастера). */
+  encounters = $state<Encounter[]>([])
+  /** Задания: игрокам — только открытые цели и награды. */
+  quests = $state<Quest[]>([])
+  /** Показанное и оставленное в журнале. */
+  handouts = $state<Handout[]>([])
+  partyNotes = $state<PartyNotes>({ text: '', by: '', at: 0, writer: null })
+  notesVersions = $state<NotesVersion[]>([])
+  /** Черновик итогов сессии (только у мастера). */
+  recap = $state<SessionRecap | null>(null)
   /** Бой на столе. */
   combat = $state<CombatView | null>(null)
   /** Мастеру: что отменит кнопка «Отменить» в бою. */
   combatUndo = $state<string | null>(null)
   combatReward = $state<CombatReward | null>(null)
   movement = $state<MovementView | null>(null)
+  /** Как зовут мастера. */
+  masterName = $state('Мастер')
   /** Мастер поставил игру на паузу. */
   paused = $state(false)
   /** Шаблоны областей других участников. */
@@ -157,18 +199,22 @@ export class TableState {
   /** Шаблон области заклинания, который ставят на карту (только у себя). */
   /** `action` — действие героя из списка системы (сотворить по шаблону). */
   /** `ability` — способность существа с областью (дыхание). */
-  areaTemplate = $state<{ ability?: { source: string; name: string }; moveImage?: { source: string; key: string }; area: Area; label: string; spell?: string; hero?: string; run?: unknown } | null>(null)
+  areaTemplate = $state<{ ability?: { source: string; name: string; legendary?: boolean }; moveImage?: { source: string; key: string }; area: Area; label: string; spell?: string; hero?: string; run?: unknown } | null>(null)
   placedArea = $state<PlacedArea | null>(null)
   areaPreviewRequest = $state(0)
   areaPreview = $state<{ request: number; area: PlacedArea; targets: string[] } | null>(null)
   /** Ждём щелчка по цели: действие героя (`hero` + `action`) или атака монстра. */
   /** Призыв: существо выбрано, ждём щелчок по клетке. `run` — намерение с `$cell`. */
-  summonPick = $state<{ knock?: boolean; hand?: { guide: boolean; cell?: [number, number] }; hero: string; label: string; choices: { id: string; name: string }[]; choice: string; run: unknown } | null>(null)
+  summonPick = $state<{ knock?: boolean; hand?: { guide: boolean; cell?: [number, number] }; hero: string; label: string; hint?: string; choices: { id: string; name: string }[]; choice: string; run: unknown } | null>(null)
   attackPick = $state<{ source: string; attack?: AttackChoice; hero?: string; run?: unknown
     group?: { hero: string; spell: string; label: string; circle: number | null; max: number; repeat: boolean; ids: string[]; area?: string; center: [number, number] | null; variant?: string }
   } | null>(null)
   /** КЗ и скорость токенов, как их посчитал сервер. */
   defense = $state<Record<string, TokenDefense>>({})
+  /** Почему засада и захват сейчас невозможны: токен → действие → причина. */
+  limits = $state<Record<string, Record<string, string>>>({})
+  /** Чей токен готовит действие (открыто окно «Подготовка»). */
+  readyFor = $state<string | null>(null)
   /** Действия персонажей, присланные системой по запросу листа. */
   systemActions = $state<Record<string, unknown[]>>({})
   battleVisuals = $state<{ id: number; at: number; visual: BattleVisual }[]>([])
@@ -192,6 +238,7 @@ export class TableState {
       this.attackPick = null
       this.summonPick = null
       this.battleVisuals = []
+      this.passage = null
     }
     this.scene = c.scene
     this.calendar = c.calendar
@@ -201,6 +248,8 @@ export class TableState {
     this.lights = c.lights
     this.mechanisms = c.mechanisms ?? []
     this.mechanismCheck = null
+    this.zones = c.zones ?? []
+    this.zoneCheck = null
     this.traps = c.traps ?? []
     this.drawings = c.drawings ?? []
     this.vision = c.vision
@@ -212,8 +261,13 @@ export class TableState {
     this.lostScene = false
   }
 
-  /** Сообщения, которые к столу не относятся (вход, ping), игнорируются. */
   apply(msg: Incoming) {
+    this.#take(msg)
+    keepNames([...new Set([...this.roster, ...this.heroes, ...this.characters].map((x) => x.name).filter((n) => n && n !== 'Безымянный герой'))])
+  }
+
+  /** Сообщения, которые к столу не относятся (вход, ping), игнорируются. */
+  #take(msg: Incoming) {
     // Ответ системы на запрос действий персонажа (системы из пакета).
     const raw = msg as unknown as { event?: string; actor?: string; actions?: unknown[] }
     if (raw.event === 'actions' && raw.actor && Array.isArray(raw.actions)) {
@@ -224,6 +278,7 @@ export class TableState {
       case 'snapshot':
         this.me = msg.table.me
         this.paused = msg.table.paused ?? false
+        this.masterName = msg.table.masterName || 'Мастер'
         this.#show(msg.table.content)
         this.eyes = msg.table.eyes ?? null
         this.notes = msg.table.notes
@@ -244,12 +299,19 @@ export class TableState {
         if (this.shownImage?.asset !== msg.table.shownImage) {
           this.shownImage = msg.table.shownImage ? { asset: msg.table.shownImage } : null
         }
+        this.encounters = msg.table.encounters ?? []
+        this.quests = msg.table.quests ?? []
+        this.handouts = msg.table.handouts ?? []
+        if (msg.table.partyNotes) this.partyNotes = msg.table.partyNotes
         this.settings = msg.table.settings ?? { values: {} }
         this.media = msg.table.media ?? null
         ;({ recipes: this.recipes, economyActive: this.economyActive } = economyOf(msg.table))
         registerHomebrew((msg.table as { homebrewSpells?: Homebrew[] }).homebrewSpells ?? [])
+        this.setOwn((msg.table as { ownContent?: OwnContent[] }).ownContent ?? [])
         this.levelAfterRest = levelAfterRestOf(msg.table)
         this.spellOpportunity = spellOpportunityOf(msg.table)
+        this.stash = stashOf(msg.table)
+        this.houseRules = houseRulesOf(msg.table)
         break
       case 'trapTriggered':
         this.flash(`Ловушка остановила движение: ${msg.token}`)
@@ -331,6 +393,21 @@ export class TableState {
       case 'trapMarks':
         if (this.#here(msg.sceneId)) this.traps = msg.traps
         break
+      case 'zoneUpsert':
+        if (this.#here(msg.sceneId)) upsert(this.zones, msg.zone)
+        break
+      case 'zoneRemove':
+        if (this.#here(msg.sceneId)) this.zones = this.zones.filter((z) => z.id !== msg.id)
+        break
+      case 'zoneCheck':
+        this.zoneCheck = msg.check
+        break
+      case 'passage':
+        this.passage = msg.card
+        break
+      case 'soundCue':
+        this.cue = { n: (this.cue?.n ?? 0) + 1, asset: msg.asset, volume: msg.volume }
+        break
       case 'mechanismCheck':
         this.mechanismCheck = msg.check
         break
@@ -397,6 +474,9 @@ export class TableState {
       case 'tokenDefense':
         this.defense[msg.token] = msg.defense
         break
+      case 'limits':
+        this.limits[msg.token] = msg.reasons
+        break
       case 'battleAreaPreview':
         if (this.#here(msg.sceneId) && this.placedArea && this.areaPreviewRequest === msg.request) {
           this.areaPreview = { request: msg.request, area: msg.area, targets: msg.targets }
@@ -428,12 +508,25 @@ export class TableState {
       case 'levelRule':
         this.levelAfterRest = msg.levelAfterRest
         break
+      case 'stash':
+        this.stash = msg.stash
+        break
+      case 'ownContent':
+        this.setOwn(msg.content)
+        break
+      case 'houseRules':
+        this.houseRules = msg.rules
+        break
       case 'opportunityRule':
         this.spellOpportunity = msg.spellOpportunity
         break
       case 'wikiResults':
         // Ответ на устаревший запрос не нужен.
-        if (!this.wikiHits || msg.req >= this.wikiHits.req) this.wikiHits = { req: msg.req, hits: msg.hits, total: msg.total, micros: msg.micros }
+        if (!this.wikiHits || msg.req >= this.wikiHits.req) {
+          const ask = this.wikiAsk?.req === msg.req ? this.wikiAsk : null
+          const found = ask ? shownHits(this.wikiCatalog, msg.hits, msg.total, ask.query, ask.filter) : msg
+          this.wikiHits = { req: msg.req, hits: found.hits, total: found.total, micros: msg.micros }
+        }
         break
       case 'wikiArticle':
         this.wikiCache[msg.article.meta.id] = msg.article
@@ -444,6 +537,10 @@ export class TableState {
         break
       case 'combatUndo':
         this.combatUndo = msg.label
+        break
+      case 'masterName':
+        this.masterName = msg.name
+        if (this.me?.isMaster) this.me = { ...this.me, name: msg.name }
         break
       case 'paused':
         this.paused = msg.paused
@@ -470,7 +567,7 @@ export class TableState {
         // Игроку о закрытой статье существа приходит только картинка для токена.
         if (this.wikiCatalog && (this.me?.isMaster || msg.meta.visible)) upsert(this.wikiCatalog, msg.meta)
         const hit = this.wikiHits?.hits.find((h) => h.meta.id === msg.meta.id)
-        if (hit) hit.meta = msg.meta
+        if (hit) hit.meta = shownMeta(msg.meta)
         if (this.wikiShown?.meta.id === msg.meta.id) this.wikiShown.meta = msg.meta
         if (this.wikiCache[msg.meta.id]) this.wikiCache[msg.meta.id].meta = msg.meta
         if (msg.meta.id.startsWith('monster/')) {
@@ -493,7 +590,25 @@ export class TableState {
         this.wikiShown = msg.article
         break
       case 'imageShown':
-        this.shownImage = msg.asset ? { asset: msg.asset } : null
+        this.shownImage = msg.asset ? { asset: msg.asset, to: msg.to ?? [] } : null
+        break
+      case 'encounters':
+        this.encounters = msg.encounters
+        break
+      case 'quests':
+        this.quests = msg.quests
+        break
+      case 'handouts':
+        this.handouts = msg.handouts
+        break
+      case 'partyNotes':
+        this.partyNotes = msg.notes
+        break
+      case 'notesVersions':
+        this.notesVersions = msg.versions
+        break
+      case 'recap':
+        this.recap = msg.recap
         break
       case 'settings':
         this.settings = msg.settings
@@ -508,6 +623,11 @@ export class TableState {
         this.flash(msg.reason)
         break
     }
+  }
+
+  setOwn(list: OwnContent[]) {
+    registerOwn(list)
+    this.own = list
   }
 
   resetWiki() {
@@ -547,6 +667,12 @@ export class TableState {
     return !t.hidden && (t.owner === this.me.id || (!!hero && hero.owner === this.me.id)) && !hero?.masterControlled
   }
 
+  /** Токен этого игрока: свой или своего героя, кто бы им сейчас ни управлял. */
+  isMine(t: Token): boolean {
+    const me = this.me?.id
+    return !!me && (t.owner === me || this.character(t.character)?.owner === me)
+  }
+
   /** Доступно ли перемещение по карте в текущем ходу. */
   canWalk(t: Token): boolean {
     if (this.paused && !this.me?.isMaster) return false
@@ -554,7 +680,7 @@ export class TableState {
   }
 
   playerName(id: string | null): string {
-    if (!id) return 'Мастер'
+    if (!id || id === 'master') return this.masterName
     return this.roster.find((p) => p.id === id)?.name ?? '—'
   }
 
@@ -568,15 +694,17 @@ export class TableState {
 
   /** Токен, чей сейчас ход. */
   get turnToken(): string | null {
-    return this.combat && this.combat.sceneId === this.scene?.id ? this.combat.turn : null
+    return this.inCombat ? this.combat!.turn : null
   }
 
+  /** Бой идёт на этой сцене: начат здесь или сюда перешёл его участник. */
   get inCombat(): boolean {
-    return !!this.combat && this.combat.sceneId === this.scene?.id
+    const c = this.combat
+    return !!c && (c.sceneId === this.scene?.id || c.order.some((x) => this.tokens.some((t) => t.id === x.token)))
   }
 
   get turnMovement(): MovementView | null {
-    return this.movement?.sceneId === this.scene?.id && this.movement?.token === this.turnToken
+    return this.movement?.sceneId === this.scene?.id && this.movement?.token === (this.combat?.loose ?? this.turnToken)
       ? this.movement
       : null
   }

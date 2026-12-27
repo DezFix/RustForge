@@ -386,8 +386,176 @@ fn articles_show_srd_facts_once() {
     }
 }
 
+/// Что даёт предмет мастера, видно в его статье, а не только в тексте.
+#[test]
+fn a_world_item_shows_what_it_gives() {
+    let draft: WikiDraft = serde_json::from_value(serde_json::json!({
+        "section": "homebrew", "title": "Плащ", "summary": "", "visible": true,
+        "item": {
+            "kind": "Чудесный предмет", "rarity": "редкий",
+            "props": [{ "prop": "ac", "value": "1" }],
+            "extra": { "damage": "1d6", "damageType": "огонь" },
+        },
+    }))
+    .unwrap();
+    let article = world_article(&[], "world/cloak", &draft);
+    let gives = article.facts.iter().find(|f| f.label == "Даёт").unwrap();
+    assert!(gives.value.contains("+1"), "{}", gives.value);
+    assert!(gives.value.contains("1к6 огонь"), "{}", gives.value);
+}
+
 fn fact_of_spell(w: &rustforge_wiki::Wiki, id: &str) -> String {
     let article = w.get(&format!("spell/{id}")).unwrap();
     let fact = article.facts.iter().find(|f| f.label == "Длительность");
     fact.map(|f| f.value.clone()).unwrap_or_default()
+}
+
+/// Английская вика — отдельные тексты по тем же id. Автоматика о них не знает:
+/// механика одна, поэтому числа и состав у обеих вик обязаны совпадать.
+mod english {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[derive(serde::Deserialize)]
+    struct Text {
+        title: String,
+        subtitle: String,
+        summary: String,
+        body: String,
+        facts: Vec<[String; 2]>,
+    }
+
+    fn english() -> BTreeMap<String, Text> {
+        serde_json::from_str(include_str!("../lang/en/articles.json")).expect("articles.json")
+    }
+
+    /// Броски в тексте: «8d6», «2к8» — одно и то же.
+    fn dice(text: &str) -> BTreeMap<String, usize> {
+        let chars: Vec<char> = text.chars().collect();
+        let mut out = BTreeMap::new();
+        for i in 1..chars.len().saturating_sub(1) {
+            if !matches!(chars[i], 'd' | 'к') || !chars[i - 1].is_ascii_digit() {
+                continue;
+            }
+            let mut from = i;
+            while from > 0 && chars[from - 1].is_ascii_digit() {
+                from -= 1;
+            }
+            let to = (i + 1..chars.len())
+                .find(|n| !chars[*n].is_ascii_digit())
+                .unwrap_or(chars.len());
+            if to > i + 1 {
+                let count: String = chars[from..i].iter().collect();
+                let sides: String = chars[i + 1..to].iter().collect();
+                *out.entry(format!("{count}d{sides}")).or_default() += 1;
+            }
+        }
+        out
+    }
+
+    fn cyrillic(text: &str) -> bool {
+        text.chars().any(|c| ('\u{400}'..'\u{530}').contains(&c))
+    }
+
+    #[test]
+    fn english_wiki_has_the_same_articles() {
+        let ru: BTreeSet<String> = articles().into_iter().map(|a| a.meta.id).collect();
+        let en: BTreeSet<String> = english().into_keys().collect();
+        assert_eq!(
+            ru.difference(&en).collect::<Vec<_>>(),
+            Vec::<&String>::new()
+        );
+        assert_eq!(
+            en.difference(&ru).collect::<Vec<_>>(),
+            Vec::<&String>::new()
+        );
+    }
+
+    #[test]
+    fn english_wiki_is_all_english() {
+        for (id, a) in english() {
+            for text in [&a.title, &a.subtitle, &a.summary, &a.body]
+                .into_iter()
+                .chain(a.facts.iter().flatten())
+            {
+                assert!(!cyrillic(text), "{id}: {text}");
+            }
+            assert!(!a.title.is_empty() && !a.body.is_empty(), "{id}: пусто");
+        }
+    }
+
+    #[test]
+    fn english_wiki_has_the_same_numbers() {
+        let en = english();
+        let mut wrong = Vec::new();
+        for a in articles() {
+            let e = &en[&a.meta.id];
+            assert_eq!(a.facts.len(), e.facts.len(), "{}: сведения", a.meta.id);
+            for (r, [_, value]) in a.facts.iter().zip(&e.facts) {
+                if dice(&r.value) != dice(value) {
+                    wrong.push(format!("{}: {} — {value}", a.meta.id, r.value));
+                }
+            }
+            if dice(&a.body) != dice(&e.body) {
+                wrong.push(format!(
+                    "{}: {:?} — {:?}",
+                    a.meta.id,
+                    dice(&a.body),
+                    dice(&e.body)
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Особенности, действия и разделы — одни и те же: ничего не потеряно.
+    #[test]
+    fn english_wiki_has_the_same_parts() {
+        let en = english();
+        let parts = |body: &str| {
+            let count = |mark: &str| body.lines().filter(|l| l.starts_with(mark)).count();
+            [count("### "), count("- **"), count("**_"), count("|")]
+        };
+        let wrong: Vec<String> = articles()
+            .iter()
+            .filter(|a| {
+                ["spell/", "magic/", "monster/"]
+                    .iter()
+                    .any(|k| a.meta.id.starts_with(k))
+            })
+            .filter(|a| parts(&a.body) != parts(&en[&a.meta.id].body))
+            .map(|a| {
+                format!(
+                    "{}: {:?} — {:?}",
+                    a.meta.id,
+                    parts(&a.body),
+                    parts(&en[&a.meta.id].body)
+                )
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn english_links_lead_to_articles() {
+        let en = english();
+        let titles: BTreeSet<String> = en.values().map(|a| a.title.to_lowercase()).collect();
+        for (id, a) in &en {
+            for link in a.body.split("[[").skip(1) {
+                let target = link.split(['|', ']']).next().unwrap_or_default();
+                assert!(
+                    titles.contains(&target.to_lowercase()),
+                    "{id}: [[{target}]]"
+                );
+            }
+        }
+    }
+
+    /// Русские статьи файлом — для `tools/srd-en.mjs`, который собирает английские.
+    #[test]
+    #[ignore = "пишет файл из RUSTFORGE_WIKI_DUMP"]
+    fn dump() {
+        let path = std::env::var("RUSTFORGE_WIKI_DUMP").expect("куда писать");
+        std::fs::write(path, serde_json::to_vec(&articles()).unwrap()).unwrap();
+    }
 }

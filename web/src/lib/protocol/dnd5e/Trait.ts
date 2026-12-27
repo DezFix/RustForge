@@ -3,4 +3,8 @@
 /**
  * Именованное свойство или умение с описанием.
  */
-export type Trait = { name: string, text: string, };
+export type Trait = { name: string, text: string, 
+/**
+ * Сопротивление этим видам урона действует всегда.
+ */
+resist?: Array<string>, };

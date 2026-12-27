@@ -36,5 +36,5 @@ export const LIGHT_PRESETS = [
   { id: 'torch', name: 'Факел', bright: 20, dim: 40, color: '#ffb35c', flame: true },
   { id: 'fire', name: 'Костёр', bright: 20, dim: 40, color: '#ff7a3c', flame: true },
   { id: 'lantern', name: 'Фонарь', bright: 30, dim: 60, color: '#ffd98a', flame: false },
-  { id: 'magic', name: 'Магия', bright: 20, dim: 40, color: '#9fe6f7', flame: false },
+  { id: 'magic', name: 'Магический свет', bright: 20, dim: 40, color: '#9fe6f7', flame: false },
 ]

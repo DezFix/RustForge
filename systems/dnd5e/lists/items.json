@@ -500,6 +500,11 @@
   "hint": "очень редкий"
  },
  {
+  "id": "item/needles",
+  "name": "Иглы для духовой трубки",
+  "hint": "ammo"
+ },
+ {
   "id": "item/gaming-set",
   "name": "Игровой набор",
   "hint": "tool"
@@ -1278,6 +1283,11 @@
   "id": "item/studded-leather-armor",
   "name": "Проклёпанная кожа",
   "hint": "armor"
+ },
+ {
+  "id": "item/firearm-bullets",
+  "name": "Пули",
+  "hint": "ammo"
  },
  {
   "id": "magic/dust-of-disappearance",

@@ -1,7 +1,7 @@
 //! Реакции: атака по возможности, «Контрзаклинание», «Адское возмездие»,
 //! «Невероятное уклонение», таймер и очередь решений.
 
-use super::automation_tests::{allowed, foe, give_turn, mage, put};
+use super::automation_tests::{allowed, foe, give_turn, mage, plain, put};
 use super::*;
 use rustforge_dnd5e::actions::AttackChoice;
 use rustforge_protocol::combat::CombatPrompt;
@@ -66,14 +66,11 @@ fn walk(col: i32, row: i32) -> ClientMsg {
     }
 }
 
-/// Хитов хватит на любой удар; класс задан, чтобы случайный герой не
-/// оказался плутом или знатоком «Щита».
+/// Хитов хватит на любой удар, своих реакций у героя нет.
 fn tough(t: &Table, class: &str) {
     let mut w = t.lock();
     let mut hero = w.characters.hero(0);
-    hero.sheet.class = class.into();
-    hero.sheet.subclass.clear();
-    hero.sheet.spells.retain(|s| s != "shield");
+    plain(&mut hero, class);
     hero.sheet.level = 20;
     hero.sheet.hp_rolls = vec![12; 19];
     hero.sheet.hp.current = None;
@@ -104,6 +101,7 @@ fn leaving_reach_asks_every_foe_and_then_the_walk_goes_on() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "caster");
@@ -148,6 +146,7 @@ fn disengage_and_a_spent_reaction_do_not_provoke() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "caster");
@@ -189,6 +188,7 @@ fn a_hero_decides_for_himself_and_silence_means_pass() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "north");
@@ -221,6 +221,7 @@ fn counterspell_breaks_the_spell_but_not_the_slot() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     let cast = || Dnd5eMsg::CastTargets {
@@ -244,6 +245,12 @@ fn counterspell_breaks_the_spell_but_not_the_slot() {
     let (mut broken, mut passed) = (false, false);
     for _ in 0..60 {
         give_turn(&t, "caster");
+        {
+            // Своих «Контрзаклинаний» у архимага три в день, а исхода ждём любого.
+            let mut w = t.lock();
+            let (s, i) = w.find_token("lich").unwrap();
+            w.scenes[s].tokens[i].system.0.remove("spent");
+        }
         let before = slots(&t);
         allowed(&t, &player, cast());
         let p = prompt(&t, MASTER_ID).expect("архимаг может сорвать заклинание");
@@ -300,6 +307,7 @@ fn the_master_declares_a_monster_spell_and_heroes_may_counter() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "lich");
@@ -356,14 +364,21 @@ fn until_hit(t: &Table, ready: impl Fn(&Table) -> bool) {
 
 #[test]
 fn hellish_rebuke_answers_the_damage() {
-    let (t, _dir, scene, player) = mage(&["hellish-rebuke"]);
+    let (t, _dir, scene, player) = mage(&[]);
     tough(&t, "wizard");
+    {
+        let mut w = t.lock();
+        let mut hero = w.characters.hero(0);
+        hero.sheet.spells.push("hellish-rebuke".into());
+        w.characters[0] = hero.to_record().unwrap();
+    }
     bandit(&t, &scene, "north", 5, 4);
     t.act(
         MASTER_ID,
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     until_hit(&t, |t| prompt(t, &player).is_some());
@@ -386,6 +401,7 @@ fn uncanny_dodge_halves_the_damage() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     until_hit(&t, |t| prompt(t, &player).is_some());
@@ -406,4 +422,139 @@ fn uncanny_dodge_halves_the_damage() {
     allowed(&t, &player, answer(&p, "dodge"));
     assert_eq!(rolled(&t), full / 2);
     assert_eq!(before - hp(&t, "caster"), full / 2);
+}
+
+#[test]
+fn leaving_the_fight_by_the_stairs_provokes_and_then_goes_on() {
+    use rustforge_protocol::zone::{PassageWho, ZoneDraft, ZoneKind, ZoneSpot};
+    let (t, _dir, scene, player) = mage(&[]);
+    tough(&t, "wizard");
+    bandit(&t, &scene, "north", 5, 4);
+    let campaign_id = t.snapshot(MASTER_ID, None).content.scene.campaign_id;
+    let cellar = ClientMsg::CreateScene {
+        campaign_id,
+        id: Some("cellar".into()),
+        name: "Подвал".into(),
+    };
+    allowed(&t, MASTER_ID, cellar);
+    let (col, row) = cell(&t, "caster");
+    let zone = ClientMsg::CreateZone {
+        scene_id: scene.clone(),
+        id: Some("stairs".into()),
+        zone: ZoneDraft {
+            name: "Люк".into(),
+            col,
+            row,
+            w: 1,
+            h: 1,
+            hidden: false,
+            off: false,
+            back: false,
+            what: ZoneKind::Passage {
+                to: Some(ZoneSpot {
+                    scene_id: "cellar".into(),
+                    col: 2,
+                    row: 2,
+                }),
+                who: PassageWho::One,
+            },
+        },
+    };
+    allowed(&t, MASTER_ID, zone);
+    allowed(
+        &t,
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene.clone(),
+            group: false,
+            surprised: Vec::new(),
+        },
+    );
+    give_turn(&t, "caster");
+    let down = ClientMsg::UsePassage {
+        zone: "stairs".into(),
+        token: "caster".into(),
+        party: None,
+    };
+    allowed(&t, &player, down);
+    let here = |t: &Table| {
+        let w = t.lock();
+        w.scenes[w.find_token("caster").unwrap().0].scene.id.clone()
+    };
+    assert_eq!(here(&t), scene, "сначала отвечает враг");
+    let p = prompt(&t, MASTER_ID).expect("атака по возможности");
+    allowed(&t, MASTER_ID, answer(&p, "pass"));
+    assert_eq!(here(&t), "cellar");
+    assert!(prompt(&t, MASTER_ID).is_none());
+    assert!(t.lock().combat.as_ref().unwrap().walk.is_none());
+}
+
+/// Зона-событие на клетках (col, row) во весь рост сцены.
+fn trigger(t: &Table, scene: &str, col: i32, when: &str, rule: serde_json::Value) {
+    let zone = serde_json::json!({
+        "name": "Порог", "col": col, "row": 0, "w": 1, "h": 12, "what": {
+            "kind": "event", "when": when, "whom": "heroes",
+            "acts": [{ "kind": "rule", "rule": rule }],
+        },
+    });
+    let msg = ClientMsg::CreateZone {
+        scene_id: scene.into(),
+        id: Some("trigger".into()),
+        zone: serde_json::from_value(zone).unwrap(),
+    };
+    allowed(t, MASTER_ID, msg);
+}
+
+#[test]
+fn a_hero_rolls_the_zone_check_and_falls_only_after_failing_it() {
+    let (t, _dir, scene, player) = mage(&[]);
+    tough(&t, "wizard");
+    let rule = serde_json::json!({
+        "kind": "check", "roll": { "kind": "save", "ability": "str" },
+        "dc": 30, "condition": "prone",
+    });
+    trigger(&t, &scene, 7, "enter", rule);
+    allowed(&t, &player, walk(9, 5));
+    assert_eq!(cell(&t, "caster").0, 7, "встал на краю зоны");
+    let down = |t: &Table| {
+        let w = t.lock();
+        let token = w.token("caster").unwrap();
+        token.conditions.iter().any(|c| c == "prone")
+    };
+    assert!(!down(&t), "сначала бросок");
+    let entry = {
+        let w = t.lock();
+        let asked =
+            |e: &&rustforge_protocol::ChatEntry| matches!(&e.body, ChatBody::Request { .. });
+        w.chat.iter().find(asked).expect("запрос в летописи").id
+    };
+    let hero = t.lock().characters[0].id.clone();
+    let msg = serde_json::json!({ "type": "answerRequest", "entry": entry, "hero": hero });
+    allowed(&t, &player, ClientMsg::System(msg));
+    assert!(down(&t), "провал СЛ 30 сбивает с ног");
+}
+
+#[test]
+fn a_turn_that_starts_in_the_zone_hurts() {
+    let (t, _dir, scene, _player) = mage(&[]);
+    tough(&t, "wizard");
+    bandit(&t, &scene, "north", 5, 1);
+    let (col, _) = cell(&t, "caster");
+    let rule = serde_json::json!({
+        "kind": "damage", "save": null, "dc": 10, "damage": "1d1+6", "damageType": "огонь",
+    });
+    trigger(&t, &scene, col, "turn", rule);
+    let before = hp(&t, "caster");
+    allowed(
+        &t,
+        MASTER_ID,
+        ClientMsg::StartCombat {
+            scene_id: scene,
+            group: false,
+            surprised: Vec::new(),
+        },
+    );
+    give_turn(&t, "north");
+    allowed(&t, MASTER_ID, ClientMsg::NextTurn);
+    assert_eq!(hp(&t, "caster"), before - 7);
 }

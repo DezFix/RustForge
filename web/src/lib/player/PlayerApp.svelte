@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../ui/Icon.svelte'
+  import LangSwitch from '../i18n/LangSwitch.svelte'
   import { APP_NAME } from '../brand'
   import TableScreen from '../table/TableScreen.svelte'
   import type { HeroView } from '../hero/heroes'
@@ -8,6 +9,7 @@
 
   const HERO_KEY = 'rustforge.hero'
   const PICKED_KEY = 'rustforge.heroPicked'
+  const TOUR_KEY = 'rustforge.tour'
 
   const conn = new PlayerConnection(() => {
     if (requested) showPicker()
@@ -19,6 +21,11 @@
   let chosen = $state<string | null>(localStorage.getItem(HERO_KEY))
   let picked = $state(localStorage.getItem(PICKED_KEY) === '1')
   let desk = $state<HeroView | null>(null)
+  // Обучение предлагается при первом входе за стол.
+  let tour = $state<'off' | 'ask' | 'on'>(localStorage.getItem(TOUR_KEY) ? 'off' : 'ask')
+  $effect(() => {
+    if (tour !== 'ask') localStorage.setItem(TOUR_KEY, '1')
+  })
   // Запрос ещё в пути. Переходим дальше только после назначения владельца.
   let requested = $state<string | null>(null)
   const selected = $derived(conn.table.hero(chosen))
@@ -80,11 +87,11 @@
 </script>
 
 {#if (conn.phase === 'online' || conn.phase === 'reconnecting') && conn.table.me && picked && !requested && !pendingHero && (!chosen || owned)}
-  <TableScreen table={conn.table} link={conn.link} bind:desk heroId={heroId} onChoose={pick} onPickHero={showPicker}>
+  <TableScreen table={conn.table} link={conn.link} bind:desk bind:tour heroId={heroId} onChoose={pick} onPickHero={showPicker}>
     {#snippet settings()}
-      <button class="b sm" onclick={showPicker}><Icon name="users" size={14} />Выбрать героя</button>
+      <button class="b sm" data-tour="pick-hero" onclick={showPicker}><Icon name="users" size={14} />Выбрать героя</button>
       {#if hero}
-        <button class="b sm" onclick={() => (desk = { screen: hero.draft ? 'builder' : 'sheet', id: hero.id })}><Icon name="scroll" size={14} />Мой герой: {hero.sheet?.name || hero.name || 'без имени'}</button>
+        <button class="b sm" data-tour="my-hero" onclick={() => (desk = { screen: hero.draft ? 'builder' : 'sheet', id: hero.id })}><Icon name="scroll" size={14} />Мой герой: {hero.sheet?.name || hero.name || 'без имени'}</button>
       {/if}
       <button class="b sm" onclick={leave} title="Встать из-за стола">Выйти из игры</button>
     {/snippet}
@@ -147,6 +154,7 @@
       <button class="b primary big" disabled={conn.phase === 'connecting' || !name.trim()}>
         {conn.phase === 'connecting' ? 'Стучимся…' : 'Войти'}
       </button>
+      <div class="lang"><span class="note">Язык</span><LangSwitch /></div>
       <p class="note">Имя запоминается на этом устройстве: в следующий раз вход в один щелчок.</p>
     </form>
   </main>
@@ -165,6 +173,7 @@
   .about { flex: 1; padding: 60px 50px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 8px; }
   .about h1 { font: 700 44px var(--serif); margin: 0; letter-spacing: 1px; color: var(--text); }
   .about p { color: #cfc6bb; max-width: 560px; margin: 0; font-size: 15px; }
+  .lang { display: flex; align-items: center; gap: 8px; }
   .card {
     width: 360px; margin: auto 60px auto 0; background: var(--panel); border: 1px solid var(--line-hi); border-radius: 8px; padding: 18px;
     display: flex; flex-direction: column; gap: 10px; box-shadow: 0 8px 40px #000c; flex: none;

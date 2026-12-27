@@ -1,6 +1,7 @@
 // Разметка листа от системы: чтение значений по путям, шаблоны подписей и
 // подстановка значений в намерения. Смысл полей знает только система —
 // здесь лишь механика (см. `crates/protocol/src/sheet.rs`).
+import type { Snippet } from 'svelte'
 import type { Area } from '../protocol/Area'
 import type { SheetLayout } from '../protocol/SheetLayout'
 import type { TableLink } from '../table/state.svelte'
@@ -139,6 +140,10 @@ export interface SheetAct {
   /** Из чего выбирать для `aim: cell` (существа призыва). */
   choices: { id: string; name: string }[]
   unavailable?: string | null
+  /** Ресурсы хода, которыми можно заплатить вместо `cost`. */
+  orCost?: string[]
+  /** Ресурс хода, который сначала открывает другая атака. */
+  needs?: string
   ranged: boolean
   /** Подпись кнопки. */
   verb: string
@@ -149,6 +154,18 @@ export interface SheetAct {
   variants?: { id: string; name: string }[]
   /** Помогает цели: ложится на себя и союзников, а не на отмеченного врага. */
   helpful?: boolean
+  /** Переключатель «на этот ход»: начало id эффекта на токене героя. */
+  toggle?: string
+  /** Счётчик: сколько единиц запаса можно вложить («Возложение рук»). */
+  amount?: number
+}
+
+/** Включённый вариант переключателя: `''` — включён без вариантов, `null` — выключен. */
+export function switchedOn(a: SheetAct, effects: string[]): string | null {
+  if (!a.toggle) return null
+  if (!a.choices.length) return effects.includes(a.toggle) ? '' : null
+  // «Толчок и Подсечка» — два эффекта сразу.
+  return a.choices.find((c) => c.id.split('+').every((x) => effects.includes(`${a.toggle}:${x}`)))?.id ?? null
 }
 
 const VERBS: Record<string, string> = { attack: 'Атаковать', spell: 'Сотворить', item: 'Использовать' }
@@ -163,6 +180,8 @@ export function toAct(raw: Record<string, unknown>): SheetAct {
     name: String(raw.name ?? raw.id),
     detail: String(raw.detail ?? raw.hint ?? ''),
     cost: String(raw.cost ?? ''),
+    orCost: Array.isArray(raw.orCost) ? (raw.orCost as string[]) : [],
+    needs: typeof raw.needs === 'string' ? raw.needs : undefined,
     group,
     aim,
     area: (raw.area as Area | null | undefined) ?? undefined,
@@ -171,6 +190,8 @@ export function toAct(raw: Record<string, unknown>): SheetAct {
     choices: Array.isArray(raw.choices) ? (raw.choices as { id: string; name: string }[]) : [],
     variants: Array.isArray(raw.variants) && raw.variants.length ? (raw.variants as { id: string; name: string }[]) : undefined,
     helpful: !!raw.helpful,
+    toggle: typeof raw.toggle === 'string' ? raw.toggle : undefined,
+    amount: Number(raw.amount ?? 0) || undefined,
     pick: raw.aim && Number(raw.targets ?? 0) > 0 ? { count: Number(raw.targets), perCircle: Number(raw.perCircle ?? 0), level: Number(raw.level ?? 0) } : undefined,
     verb: typeof raw.verb === 'string' ? raw.verb : raw.id === 'spell:misty-step' ? 'Переместиться' : aim === 'cell' ? 'Призвать' : aim === 'area' ? 'Наложить' : aim === 'token' && group !== 'spell' ? 'Атаковать' : VERBS[group] ?? 'Выполнить',
   }
@@ -187,7 +208,11 @@ export interface SheetCtx {
   /** Лист предмета для раскрытия строк. */
   item?: SheetLayout
   acts: SheetAct[]
+  /** Эффекты на токене героя: по ним видно, что включено. */
+  effects?: string[]
   onAct?: (a: SheetAct) => void
   /** Кнопки карточки предмета от стола (лавка открыта рядом — «Продать»). */
   itemActs?: (row: { id: string }) => { label: string; run: () => void }[]
+  /** Второй раздел рядом с вещами (у D&D — «Ремесло»). */
+  itemTab?: { label: string; body: Snippet }
 }

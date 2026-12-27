@@ -1,0 +1,2004 @@
+{
+ "groups": [
+  {
+   "id": "champion-style",
+   "class": "fighter",
+   "subclass": "champion",
+   "name": "Второй боевой стиль",
+   "hint": "",
+   "picks": [
+    {
+     "level": 7,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "archery",
+     "name": "Стрельба",
+     "text": "+2 к броскам атаки дальнобойным оружием."
+    },
+    {
+     "id": "defense",
+     "name": "Оборона",
+     "text": "+1 к КЗ в доспехе."
+    },
+    {
+     "id": "great-weapon-fighting",
+     "name": "Сражение большим оружием",
+     "text": "1 и 2 на костях урона двуручного оружия считаются как 3."
+    },
+    {
+     "id": "two-weapon-fighting",
+     "name": "Сражение двумя оружиями",
+     "text": "Модификатор характеристики к урону второй рукой."
+    }
+   ],
+   "needs": "",
+   "swap": "level"
+  },
+  {
+   "id": "divine-order",
+   "class": "cleric",
+   "subclass": "",
+   "name": "Божественный порядок",
+   "hint": "",
+   "picks": [
+    {
+     "level": 1,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "protector",
+     "name": "Защитник",
+     "text": "Владение воинским оружием и тяжёлыми доспехами."
+    },
+    {
+     "id": "thaumaturge",
+     "name": "Чудотворец",
+     "text": "Ещё один заговор жреца; модификатор Мудрости (минимум +1) к проверкам Магии и Религии."
+    }
+   ],
+   "needs": "",
+   "swap": ""
+  },
+  {
+   "id": "blessed-strikes",
+   "class": "cleric",
+   "subclass": "",
+   "name": "Благословенные удары",
+   "hint": "",
+   "picks": [
+    {
+     "level": 7,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "divine-strike",
+     "name": "Божественный удар",
+     "text": "Раз в свой ход попадание оружием: +1к8 урона излучением, с 14 уровня +2к8."
+    },
+    {
+     "id": "potent-spellcasting",
+     "name": "Могучие заговоры",
+     "text": "Модификатор Мудрости к урону заговоров жреца; с 14 уровня ещё и временные хиты."
+    }
+   ],
+   "needs": "",
+   "swap": ""
+  },
+  {
+   "id": "primal-order",
+   "class": "druid",
+   "subclass": "",
+   "name": "Первобытный порядок",
+   "hint": "",
+   "picks": [
+    {
+     "level": 1,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "magician",
+     "name": "Маг",
+     "text": "Ещё один заговор друида; модификатор Мудрости (минимум +1) к проверкам Магии и Природы."
+    },
+    {
+     "id": "warden",
+     "name": "Страж",
+     "text": "Владение воинским оружием и средними доспехами."
+    }
+   ],
+   "needs": "",
+   "swap": ""
+  },
+  {
+   "id": "circle-land",
+   "class": "druid",
+   "subclass": "land",
+   "name": "Местность круга",
+   "hint": "Местность можно сменить после долгого отдыха.",
+   "picks": [
+    {
+     "level": 3,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "arid",
+     "name": "Засушливая",
+     "text": "«Размытость», «Огненные руки», «Огненный снаряд», дальше «Огненный шар», «Гниль», «Каменная стена». С 10 уровня сопротивление огню."
+    },
+    {
+     "id": "polar",
+     "name": "Полярная",
+     "text": "«Туманное облако», «Удержание личности», «Луч холода», дальше «Слякотный дождь», «Град», «Конус холода». С 10 уровня сопротивление холоду."
+    },
+    {
+     "id": "temperate",
+     "name": "Умеренная",
+     "text": "«Туманный шаг», «Шоковый захват», «Усыпление», дальше «Молния», «Свобода перемещения», «Шаг сквозь деревья». С 10 уровня сопротивление электричеству."
+    },
+    {
+     "id": "tropical",
+     "name": "Тропическая",
+     "text": "«Кислотные брызги», «Луч болезни», «Паутина», дальше «Удушающее облако», «Превращение», «Нашествие насекомых». С 10 уровня сопротивление яду."
+    }
+   ],
+   "needs": "",
+   "swap": "long"
+  },
+  {
+   "id": "elemental-fury",
+   "class": "druid",
+   "subclass": "",
+   "name": "Стихийная ярость",
+   "hint": "",
+   "picks": [
+    {
+     "level": 7,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "potent-spellcasting",
+     "name": "Могучие заговоры",
+     "text": "Модификатор Мудрости к урону заговоров друида; с 15 уровня дальность заговоров +300 фт."
+    },
+    {
+     "id": "primal-strike",
+     "name": "Первобытный удар",
+     "text": "Раз в свой ход попадание оружием или атакой зверя: +1к8 урона стихией, с 15 уровня +2к8."
+    }
+   ],
+   "needs": "",
+   "swap": ""
+  },
+  {
+   "id": "metamagic",
+   "class": "sorcerer",
+   "subclass": "",
+   "name": "Метамагия",
+   "hint": "",
+   "picks": [
+    {
+     "level": 2,
+     "count": 2
+    },
+    {
+     "level": 10,
+     "count": 4
+    },
+    {
+     "level": 17,
+     "count": 6
+    }
+   ],
+   "options": [
+    {
+     "id": "careful",
+     "name": "Аккуратное заклинание",
+     "text": "1 очко: союзники в области сами проходят спасбросок и не получают урона."
+    },
+    {
+     "id": "distant",
+     "name": "Далёкое заклинание",
+     "text": "1 очко: дальность вдвое больше, касание достаёт на 30 фт."
+    },
+    {
+     "id": "empowered",
+     "name": "Усиленное заклинание",
+     "text": "1 очко: после броска урона перебросить кости в числе до модификатора Харизмы."
+    },
+    {
+     "id": "extended",
+     "name": "Продлённое заклинание",
+     "text": "1 очко: длительность вдвое больше (до 24 часов), концентрация с преимуществом."
+    },
+    {
+     "id": "heightened",
+     "name": "Повышенное заклинание",
+     "text": "2 очка: одна цель спасается с помехой."
+    },
+    {
+     "id": "quickened",
+     "name": "Ускоренное заклинание",
+     "text": "2 очка: бонусным действием вместо действия."
+    },
+    {
+     "id": "seeking",
+     "name": "Ищущее заклинание",
+     "text": "1 очко: перебросить промах атакой заклинания."
+    },
+    {
+     "id": "subtle",
+     "name": "Тонкое заклинание",
+     "text": "1 очко: без слов и жестов, его не сорвать «Контрзаклинанием»."
+    },
+    {
+     "id": "transmuted",
+     "name": "Преобразованное заклинание",
+     "text": "1 очко: сменить вид урона на другую стихию."
+    },
+    {
+     "id": "twinned",
+     "name": "Удвоенное заклинание",
+     "text": "1 очко: ещё одна цель, если на круге выше целей больше."
+    }
+   ],
+   "needs": "",
+   "swap": "level"
+  },
+  {
+   "id": "elemental-affinity",
+   "class": "sorcerer",
+   "subclass": "draconic",
+   "name": "Стихийное сродство",
+   "hint": "",
+   "picks": [
+    {
+     "level": 6,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "acid",
+     "name": "Кислота",
+     "text": "Модификатор Харизмы к урону кислотой и сопротивление ей."
+    },
+    {
+     "id": "cold",
+     "name": "Холод",
+     "text": "Модификатор Харизмы к урону холодом и сопротивление ему."
+    },
+    {
+     "id": "fire",
+     "name": "Огонь",
+     "text": "Модификатор Харизмы к урону огнём и сопротивление ему."
+    },
+    {
+     "id": "lightning",
+     "name": "Электричество",
+     "text": "Модификатор Харизмы к урону электричеством и сопротивление ему."
+    },
+    {
+     "id": "poison",
+     "name": "Яд",
+     "text": "Модификатор Харизмы к урону ядом и сопротивление ему."
+    }
+   ],
+   "needs": "",
+   "swap": ""
+  },
+  {
+   "id": "invocations",
+   "class": "warlock",
+   "subclass": "",
+   "name": "Таинственные воззвания",
+   "hint": "",
+   "picks": [
+    {
+     "level": 1,
+     "count": 1
+    },
+    {
+     "level": 2,
+     "count": 3
+    },
+    {
+     "level": 5,
+     "count": 5
+    },
+    {
+     "level": 7,
+     "count": 6
+    },
+    {
+     "level": 9,
+     "count": 7
+    },
+    {
+     "level": 12,
+     "count": 8
+    },
+    {
+     "level": 15,
+     "count": 9
+    },
+    {
+     "level": 18,
+     "count": 10
+    }
+   ],
+   "options": [
+    {
+     "id": "agonizing-blast",
+     "name": "Мучительный взрыв",
+     "text": "Модификатор Харизмы к урону каждого луча «Мистического заряда».",
+     "level": 2
+    },
+    {
+     "id": "armor-of-shadows",
+     "name": "Доспех теней",
+     "text": "«Доспехи мага» на себя без ячейки."
+    },
+    {
+     "id": "ascendant-step",
+     "name": "Восходящий шаг",
+     "text": "«Левитация» на себя без ячейки.",
+     "level": 5
+    },
+    {
+     "id": "devils-sight",
+     "name": "Дьявольское зрение",
+     "text": "Видите в тусклом свете и темноте, даже магической, на 120 фт.",
+     "level": 2
+    },
+    {
+     "id": "devouring-blade",
+     "name": "Пожирающий клинок",
+     "text": "Действием «Атака» три удара оружием договора.",
+     "level": 12,
+     "needs": "thirsting-blade"
+    },
+    {
+     "id": "eldritch-mind",
+     "name": "Мистический разум",
+     "text": "Преимущество на спасброски Телосложения ради концентрации."
+    },
+    {
+     "id": "eldritch-smite",
+     "name": "Мистическая кара",
+     "text": "Раз в ход при попадании оружием договора: ячейка договора, +1к8 силовым полем и ещё 1к8 за круг; Огромную и меньшую цель сбивает с ног.",
+     "level": 5,
+     "needs": "pact-of-the-blade"
+    },
+    {
+     "id": "eldritch-spear",
+     "name": "Мистическое копьё",
+     "text": "Дальность «Мистического заряда» +30 фт за уровень колдуна.",
+     "level": 2
+    },
+    {
+     "id": "fiendish-vigor",
+     "name": "Сила исчадия",
+     "text": "«Псевдожизнь» на себя без ячейки, кости дают максимум.",
+     "level": 2
+    },
+    {
+     "id": "gaze-of-two-minds",
+     "name": "Взгляд двух разумов",
+     "text": "Действием воспринимаете мир чувствами согласного существа.",
+     "level": 5
+    },
+    {
+     "id": "gift-of-the-depths",
+     "name": "Дар глубин",
+     "text": "Дышите под водой, скорость плавания; «Дыхание под водой» раз в день без ячейки.",
+     "level": 5
+    },
+    {
+     "id": "gift-of-the-protectors",
+     "name": "Дар защитников",
+     "text": "Записанные в книгу теней вместо 0 хитов остаются с 1, раз до долгого отдыха.",
+     "level": 9,
+     "needs": "pact-of-the-tome"
+    },
+    {
+     "id": "investment-of-the-chain-master",
+     "name": "Дар хозяина цепи",
+     "text": "Фамильяр сильнее: полёт или плавание, атака бонусным действием.",
+     "level": 5,
+     "needs": "pact-of-the-chain"
+    },
+    {
+     "id": "lessons-of-the-first-ones",
+     "name": "Уроки первых",
+     "text": "Черта происхождения на выбор.",
+     "level": 2
+    },
+    {
+     "id": "lifedrinker",
+     "name": "Пьющий жизнь",
+     "text": "Раз в ход попадание оружием договора: +1к6 некротикой, излучением или психической энергией; можно потратить кость хитов и вылечиться.",
+     "level": 9,
+     "needs": "pact-of-the-blade"
+    },
+    {
+     "id": "mask-of-many-faces",
+     "name": "Маска многих лиц",
+     "text": "«Маскировка» без ячейки.",
+     "level": 2
+    },
+    {
+     "id": "master-of-myriad-forms",
+     "name": "Мастер мириад форм",
+     "text": "«Смена обличья» без ячейки.",
+     "level": 5
+    },
+    {
+     "id": "misty-visions",
+     "name": "Туманные видения",
+     "text": "«Немой образ» без ячейки.",
+     "level": 2
+    },
+    {
+     "id": "one-with-shadows",
+     "name": "Единство с тенями",
+     "text": "В тусклом свете или темноте «Невидимость» на себя без ячейки.",
+     "level": 5
+    },
+    {
+     "id": "otherworldly-leap",
+     "name": "Потусторонний прыжок",
+     "text": "«Прыжок» на себя без ячейки.",
+     "level": 2
+    },
+    {
+     "id": "pact-of-the-blade",
+     "name": "Договор клинка",
+     "text": "Бонусным действием призываете оружие договора: владение им, атака и урон Харизмой."
+    },
+    {
+     "id": "pact-of-the-chain",
+     "name": "Договор цепи",
+     "text": "«Поиск фамильяра» без ячейки, действием."
+    },
+    {
+     "id": "pact-of-the-tome",
+     "name": "Договор гримуара",
+     "text": "Книга теней: три заговора и два ритуала 1 круга любых классов."
+    },
+    {
+     "id": "repelling-blast",
+     "name": "Отталкивающий взрыв",
+     "text": "Попадание «Мистическим зарядом» отталкивает Большую и меньшую цель на 10 фт.",
+     "level": 2
+    },
+    {
+     "id": "thirsting-blade",
+     "name": "Жаждущий клинок",
+     "text": "Две атаки оружием договора действием «Атака».",
+     "level": 5,
+     "needs": "pact-of-the-blade"
+    },
+    {
+     "id": "visions-of-distant-realms",
+     "name": "Видения дальних краёв",
+     "text": "«Арканный глаз» без ячейки.",
+     "level": 9
+    },
+    {
+     "id": "whispers-of-the-grave",
+     "name": "Шёпот могилы",
+     "text": "«Разговор с мёртвыми» без ячейки.",
+     "level": 7
+    },
+    {
+     "id": "witch-sight",
+     "name": "Ведьмино зрение",
+     "text": "Истинное зрение на 30 фт.",
+     "level": 15
+    }
+   ],
+   "needs": "",
+   "swap": "level"
+  },
+  {
+   "id": "tome-cantrips",
+   "class": "warlock",
+   "subclass": "",
+   "name": "Книга теней: заговоры",
+   "hint": "Заговоры любых классов.",
+   "picks": [
+    {
+     "level": 1,
+     "count": 3
+    }
+   ],
+   "spells": {
+    "classes": [],
+    "min": 0,
+    "max": 0,
+    "ritual": false
+   },
+   "options": [],
+   "needs": "invocations:pact-of-the-tome",
+   "swap": "rest"
+  },
+  {
+   "id": "tome-rituals",
+   "class": "warlock",
+   "subclass": "",
+   "name": "Книга теней: ритуалы",
+   "hint": "Ритуалы 1 круга любых классов.",
+   "picks": [
+    {
+     "level": 1,
+     "count": 2
+    }
+   ],
+   "spells": {
+    "classes": [],
+    "min": 1,
+    "max": 1,
+    "ritual": true
+   },
+   "options": [],
+   "needs": "invocations:pact-of-the-tome",
+   "swap": "rest"
+  },
+  {
+   "id": "arcanum-6",
+   "class": "warlock",
+   "subclass": "",
+   "name": "Таинственный арканум: 6 круг",
+   "hint": "",
+   "picks": [
+    {
+     "level": 11,
+     "count": 1
+    }
+   ],
+   "spells": {
+    "classes": [
+     "warlock"
+    ],
+    "min": 6,
+    "max": 6,
+    "ritual": false
+   },
+   "options": [],
+   "needs": "",
+   "swap": "level"
+  },
+  {
+   "id": "arcanum-7",
+   "class": "warlock",
+   "subclass": "",
+   "name": "Таинственный арканум: 7 круг",
+   "hint": "",
+   "picks": [
+    {
+     "level": 13,
+     "count": 1
+    }
+   ],
+   "spells": {
+    "classes": [
+     "warlock"
+    ],
+    "min": 7,
+    "max": 7,
+    "ritual": false
+   },
+   "options": [],
+   "needs": "",
+   "swap": "level"
+  },
+  {
+   "id": "arcanum-8",
+   "class": "warlock",
+   "subclass": "",
+   "name": "Таинственный арканум: 8 круг",
+   "hint": "",
+   "picks": [
+    {
+     "level": 15,
+     "count": 1
+    }
+   ],
+   "spells": {
+    "classes": [
+     "warlock"
+    ],
+    "min": 8,
+    "max": 8,
+    "ritual": false
+   },
+   "options": [],
+   "needs": "",
+   "swap": "level"
+  },
+  {
+   "id": "arcanum-9",
+   "class": "warlock",
+   "subclass": "",
+   "name": "Таинственный арканум: 9 круг",
+   "hint": "",
+   "picks": [
+    {
+     "level": 17,
+     "count": 1
+    }
+   ],
+   "spells": {
+    "classes": [
+     "warlock"
+    ],
+    "min": 9,
+    "max": 9,
+    "ritual": false
+   },
+   "options": [],
+   "needs": "",
+   "swap": "level"
+  },
+  {
+   "id": "fiendish-resilience",
+   "class": "warlock",
+   "subclass": "fiend",
+   "name": "Стойкость исчадия",
+   "hint": "Вид урона можно сменить после отдыха.",
+   "picks": [
+    {
+     "level": 10,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "acid",
+     "name": "Кислота",
+     "text": "Сопротивление: урон кислотой."
+    },
+    {
+     "id": "bludgeoning",
+     "name": "Дробящий",
+     "text": "Сопротивление: дробящий урон."
+    },
+    {
+     "id": "cold",
+     "name": "Холод",
+     "text": "Сопротивление: урон холодом."
+    },
+    {
+     "id": "fire",
+     "name": "Огонь",
+     "text": "Сопротивление: урон огнём."
+    },
+    {
+     "id": "lightning",
+     "name": "Электричество",
+     "text": "Сопротивление: урон электричеством."
+    },
+    {
+     "id": "necrotic",
+     "name": "Некротика",
+     "text": "Сопротивление: некротический урон."
+    },
+    {
+     "id": "piercing",
+     "name": "Колющий",
+     "text": "Сопротивление: колющий урон."
+    },
+    {
+     "id": "poison",
+     "name": "Яд",
+     "text": "Сопротивление: урон ядом."
+    },
+    {
+     "id": "psychic",
+     "name": "Психическая энергия",
+     "text": "Сопротивление: психический урон."
+    },
+    {
+     "id": "radiant",
+     "name": "Излучение",
+     "text": "Сопротивление: урон излучением."
+    },
+    {
+     "id": "slashing",
+     "name": "Рубящий",
+     "text": "Сопротивление: рубящий урон."
+    },
+    {
+     "id": "thunder",
+     "name": "Звук",
+     "text": "Сопротивление: урон звуком."
+    }
+   ],
+   "needs": "",
+   "swap": "rest"
+  },
+  {
+   "id": "hunters-prey",
+   "class": "ranger",
+   "subclass": "hunter",
+   "name": "Добыча охотника",
+   "hint": "Можно сменить после отдыха.",
+   "picks": [
+    {
+     "level": 3,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "colossus-slayer",
+     "name": "Убийца колоссов",
+     "text": "Раз в ход попадание оружием по раненой цели: +1к8 урона."
+    },
+    {
+     "id": "horde-breaker",
+     "name": "Убийца орд",
+     "text": "Раз в ход ещё одна атака тем же оружием по другому существу в 5 фт от первой цели."
+    }
+   ],
+   "needs": "",
+   "swap": "rest"
+  },
+  {
+   "id": "defensive-tactics",
+   "class": "ranger",
+   "subclass": "hunter",
+   "name": "Оборонительная тактика",
+   "hint": "Можно сменить после отдыха.",
+   "picks": [
+    {
+     "level": 7,
+     "count": 1
+    }
+   ],
+   "options": [
+    {
+     "id": "escape-the-horde",
+     "name": "Бегство от орды",
+     "text": "Провоцированные атаки по вам с помехой."
+    },
+    {
+     "id": "multiattack-defense",
+     "name": "Защита от множественных атак",
+     "text": "Попав по вам, существо до конца хода бьёт вас с помехой."
+    }
+   ],
+   "needs": "",
+   "swap": "rest"
+  },
+  {
+   "id": "magical-discoveries",
+   "class": "bard",
+   "subclass": "lore",
+   "name": "Магические открытия",
+   "hint": "Заклинания из списков жреца, друида или волшебника, на которые есть ячейки.",
+   "picks": [
+    {
+     "level": 6,
+     "count": 2
+    }
+   ],
+   "spells": {
+    "classes": [
+     "cleric",
+     "druid",
+     "wizard"
+    ],
+    "min": 0,
+    "max": 9,
+    "ritual": false
+   },
+   "options": [],
+   "needs": "",
+   "swap": "level"
+  },
+  {
+   "id": "spell-mastery-1",
+   "class": "wizard",
+   "subclass": "",
+   "name": "Мастерство заклинаний: 1 круг",
+   "hint": "Без ячейки сколько угодно раз.",
+   "picks": [
+    {
+     "level": 18,
+     "count": 1
+    }
+   ],
+   "spells": {
+    "classes": [
+     "wizard"
+    ],
+    "min": 1,
+    "max": 1,
+    "ritual": false
+   },
+   "options": [],
+   "needs": "",
+   "swap": "long"
+  },
+  {
+   "id": "spell-mastery-2",
+   "class": "wizard",
+   "subclass": "",
+   "name": "Мастерство заклинаний: 2 круг",
+   "hint": "Без ячейки сколько угодно раз.",
+   "picks": [
+    {
+     "level": 18,
+     "count": 1
+    }
+   ],
+   "spells": {
+    "classes": [
+     "wizard"
+    ],
+    "min": 2,
+    "max": 2,
+    "ritual": false
+   },
+   "options": [],
+   "needs": "",
+   "swap": "long"
+  },
+  {
+   "id": "signature-spells",
+   "class": "wizard",
+   "subclass": "",
+   "name": "Фирменные заклинания",
+   "hint": "Каждое раз до отдыха без ячейки.",
+   "picks": [
+    {
+     "level": 20,
+     "count": 2
+    }
+   ],
+   "spells": {
+    "classes": [
+     "wizard"
+    ],
+    "min": 3,
+    "max": 3,
+    "ritual": false
+   },
+   "options": [],
+   "needs": "",
+   "swap": ""
+  },
+  {
+   "id": "wild-shapes",
+   "class": "druid",
+   "subclass": "",
+   "name": "Известные облики",
+   "hint": "Звери для «Дикого облика». После долгого отдыха один можно заменить.",
+   "picks": [
+    {
+     "level": 2,
+     "count": 4
+    },
+    {
+     "level": 4,
+     "count": 6
+    },
+    {
+     "level": 8,
+     "count": 8
+    }
+   ],
+   "options": [
+    {
+     "id": "baboon",
+     "name": "Бабуин",
+     "text": "Опасность 0 · КЗ 12 · 30 футов, лазание 30 футов."
+    },
+    {
+     "id": "badger",
+     "name": "Барсук",
+     "text": "Опасность 0 · КЗ 11 · 20 футов, рытьё 5 футов."
+    },
+    {
+     "id": "raven",
+     "name": "Ворон",
+     "text": "Опасность 0 · КЗ 12 · 10 футов, полёт 50 футов.",
+     "level": 8
+    },
+    {
+     "id": "giant-fire-beetle",
+     "name": "Гигантский огненный жук",
+     "text": "Опасность 0 · КЗ 13 · 30 футов, лазание 30 футов."
+    },
+    {
+     "id": "hyena",
+     "name": "Гиена",
+     "text": "Опасность 0 · КЗ 11 · 50 футов."
+    },
+    {
+     "id": "vulture",
+     "name": "Гриф",
+     "text": "Опасность 0 · КЗ 10 · 10 футов, полёт 50 футов.",
+     "level": 8
+    },
+    {
+     "id": "goat",
+     "name": "Козёл",
+     "text": "Опасность 0 · КЗ 10 · 40 футов, лазание 30 футов."
+    },
+    {
+     "id": "cat",
+     "name": "Кошка",
+     "text": "Опасность 0 · КЗ 12 · 40 футов, лазание 40 футов."
+    },
+    {
+     "id": "crab",
+     "name": "Краб",
+     "text": "Опасность 0 · КЗ 11 · 20 футов, плавание 20 футов."
+    },
+    {
+     "id": "rat",
+     "name": "Крыса",
+     "text": "Опасность 0 · КЗ 10 · 20 футов, лазание 20 футов."
+    },
+    {
+     "id": "weasel",
+     "name": "Ласка",
+     "text": "Опасность 0 · КЗ 13 · 30 футов, лазание 30 футов."
+    },
+    {
+     "id": "bat",
+     "name": "Летучая мышь",
+     "text": "Опасность 0 · КЗ 12 · 5 футов, полёт 30 футов.",
+     "level": 8
+    },
+    {
+     "id": "frog",
+     "name": "Лягушка",
+     "text": "Опасность 0 · КЗ 11 · 20 футов, плавание 20 футов."
+    },
+    {
+     "id": "seahorse",
+     "name": "Морской конёк",
+     "text": "Опасность 0 · КЗ 12 · 5 футов, плавание 20 футов."
+    },
+    {
+     "id": "deer",
+     "name": "Олень",
+     "text": "Опасность 0 · КЗ 13 · 50 футов."
+    },
+    {
+     "id": "eagle",
+     "name": "Орёл",
+     "text": "Опасность 0 · КЗ 12 · 10 футов, полёт 60 футов.",
+     "level": 8
+    },
+    {
+     "id": "octopus",
+     "name": "Осьминог",
+     "text": "Опасность 0 · КЗ 12 · 5 футов, плавание 30 футов."
+    },
+    {
+     "id": "spider",
+     "name": "Паук",
+     "text": "Опасность 0 · КЗ 12 · 20 футов, лазание 20 футов."
+    },
+    {
+     "id": "piranha",
+     "name": "Пиранья",
+     "text": "Опасность 0 · КЗ 13 · 5 футов, плавание 40 футов."
+    },
+    {
+     "id": "scorpion",
+     "name": "Скорпион",
+     "text": "Опасность 0 · КЗ 11 · 10 футов."
+    },
+    {
+     "id": "owl",
+     "name": "Сова",
+     "text": "Опасность 0 · КЗ 11 · 5 футов, полёт 60 футов.",
+     "level": 8
+    },
+    {
+     "id": "jackal",
+     "name": "Шакал",
+     "text": "Опасность 0 · КЗ 12 · 40 футов."
+    },
+    {
+     "id": "hawk",
+     "name": "Ястреб",
+     "text": "Опасность 0 · КЗ 13 · 10 футов, полёт 60 футов.",
+     "level": 8
+    },
+    {
+     "id": "lizard",
+     "name": "Ящерица",
+     "text": "Опасность 0 · КЗ 10 · 20 футов, лазание 20 футов."
+    },
+    {
+     "id": "camel",
+     "name": "Верблюд",
+     "text": "Опасность 1/8 · КЗ 10 · 50 футов."
+    },
+    {
+     "id": "giant-rat",
+     "name": "Гигантская крыса",
+     "text": "Опасность 1/8 · КЗ 13 · 30 футов, лазание 30 футов."
+    },
+    {
+     "id": "giant-weasel",
+     "name": "Гигантская ласка",
+     "text": "Опасность 1/8 · КЗ 13 · 40 футов, лазание 30 футов."
+    },
+    {
+     "id": "giant-crab",
+     "name": "Гигантский краб",
+     "text": "Опасность 1/8 · КЗ 15 · 30 футов, плавание 30 футов."
+    },
+    {
+     "id": "blood-hawk",
+     "name": "Кровавый ястреб",
+     "text": "Опасность 1/8 · КЗ 12 · 10 футов, полёт 60 футов.",
+     "level": 8
+    },
+    {
+     "id": "mastiff",
+     "name": "Мастиф",
+     "text": "Опасность 1/8 · КЗ 12 · 40 футов."
+    },
+    {
+     "id": "mule",
+     "name": "Мул",
+     "text": "Опасность 1/8 · КЗ 10 · 40 футов."
+    },
+    {
+     "id": "pony",
+     "name": "Пони",
+     "text": "Опасность 1/8 · КЗ 10 · 40 футов."
+    },
+    {
+     "id": "venomous-snake",
+     "name": "Ядовитая змея",
+     "text": "Опасность 1/8 · КЗ 12 · 30 футов, плавание 30 футов."
+    },
+    {
+     "id": "riding-horse",
+     "name": "Верховая лошадь",
+     "text": "Опасность 1/4 · КЗ 11 · 60 футов."
+    },
+    {
+     "id": "wolf",
+     "name": "Волк",
+     "text": "Опасность 1/4 · КЗ 12 · 40 футов."
+    },
+    {
+     "id": "giant-bat",
+     "name": "Гигантская летучая мышь",
+     "text": "Опасность 1/4 · КЗ 13 · 10 футов, полёт 60 футов.",
+     "level": 8
+    },
+    {
+     "id": "giant-frog",
+     "name": "Гигантская лягушка",
+     "text": "Опасность 1/4 · КЗ 11 · 30 футов, плавание 30 футов."
+    },
+    {
+     "id": "giant-centipede",
+     "name": "Гигантская сороконожка",
+     "text": "Опасность 1/4 · КЗ 14 · 30 футов, лазание 30 футов."
+    },
+    {
+     "id": "giant-venomous-snake",
+     "name": "Гигантская ядовитая змея",
+     "text": "Опасность 1/4 · КЗ 14 · 40 футов, плавание 40 футов."
+    },
+    {
+     "id": "giant-lizard",
+     "name": "Гигантская ящерица",
+     "text": "Опасность 1/4 · КЗ 12 · 40 футов, лазание 40 футов."
+    },
+    {
+     "id": "giant-badger",
+     "name": "Гигантский барсук",
+     "text": "Опасность 1/4 · КЗ 13 · 30 футов, рытьё 10 футов."
+    },
+    {
+     "id": "giant-wolf-spider",
+     "name": "Гигантский паук-волк",
+     "text": "Опасность 1/4 · КЗ 13 · 40 футов, лазание 40 футов."
+    },
+    {
+     "id": "boar",
+     "name": "Кабан",
+     "text": "Опасность 1/4 · КЗ 11 · 40 футов."
+    },
+    {
+     "id": "elk",
+     "name": "Лось",
+     "text": "Опасность 1/4 · КЗ 10 · 50 футов."
+    },
+    {
+     "id": "panther",
+     "name": "Пантера",
+     "text": "Опасность 1/4 · КЗ 13 · 50 футов, лазание 40 футов."
+    },
+    {
+     "id": "pteranodon",
+     "name": "Птеранодон",
+     "text": "Опасность 1/4 · КЗ 13 · 10 футов, полёт 60 футов.",
+     "level": 8
+    },
+    {
+     "id": "draft-horse",
+     "name": "Тягловая лошадь",
+     "text": "Опасность 1/4 · КЗ 10 · 40 футов."
+    },
+    {
+     "id": "constrictor-snake",
+     "name": "Удав",
+     "text": "Опасность 1/4 · КЗ 13 · 30 футов, плавание 30 футов."
+    },
+    {
+     "id": "warhorse",
+     "name": "Боевой конь",
+     "text": "Опасность 1/2 · КЗ 11 · 60 футов.",
+     "level": 4
+    },
+    {
+     "id": "giant-wasp",
+     "name": "Гигантская оса",
+     "text": "Опасность 1/2 · КЗ 13 · 10 футов, полёт 50 футов.",
+     "level": 8
+    },
+    {
+     "id": "giant-goat",
+     "name": "Гигантский козёл",
+     "text": "Опасность 1/2 · КЗ 11 · 40 футов, лазание 30 футов.",
+     "level": 4
+    },
+    {
+     "id": "giant-seahorse",
+     "name": "Гигантский морской конёк",
+     "text": "Опасность 1/2 · КЗ 14 · 5 футов, плавание 40 футов.",
+     "level": 4
+    },
+    {
+     "id": "crocodile",
+     "name": "Крокодил",
+     "text": "Опасность 1/2 · КЗ 12 · 20 футов, плавание 30 футов.",
+     "level": 4
+    },
+    {
+     "id": "ape",
+     "name": "Обезьяна",
+     "text": "Опасность 1/2 · КЗ 12 · 30 футов, лазание 30 футов.",
+     "level": 4
+    },
+    {
+     "id": "reef-shark",
+     "name": "Рифовая акула",
+     "text": "Опасность 1/2 · КЗ 12 · 5 футов, плавание 30 футов.",
+     "level": 4
+    },
+    {
+     "id": "black-bear",
+     "name": "Чёрный медведь",
+     "text": "Опасность 1/2 · КЗ 11 · 30 футов, лазание 30 футов, плавание 30 футов.",
+     "level": 4
+    },
+    {
+     "id": "brown-bear",
+     "name": "Бурый медведь",
+     "text": "Опасность 1 · КЗ 11 · 40 футов, лазание 30 футов.",
+     "level": 8
+    },
+    {
+     "id": "giant-hyena",
+     "name": "Гигантская гиена",
+     "text": "Опасность 1 · КЗ 12 · 50 футов.",
+     "level": 8
+    },
+    {
+     "id": "giant-toad",
+     "name": "Гигантская жаба",
+     "text": "Опасность 1 · КЗ 11 · 30 футов, плавание 30 футов.",
+     "level": 8
+    },
+    {
+     "id": "giant-octopus",
+     "name": "Гигантский осьминог",
+     "text": "Опасность 1 · КЗ 11 · 10 футов, плавание 60 футов.",
+     "level": 8
+    },
+    {
+     "id": "giant-spider",
+     "name": "Гигантский паук",
+     "text": "Опасность 1 · КЗ 14 · 30 футов, лазание 30 футов.",
+     "level": 8
+    },
+    {
+     "id": "lion",
+     "name": "Лев",
+     "text": "Опасность 1 · КЗ 12 · 50 футов.",
+     "level": 8
+    },
+    {
+     "id": "dire-wolf",
+     "name": "Лютый волк",
+     "text": "Опасность 1 · КЗ 14 · 50 футов.",
+     "level": 8
+    },
+    {
+     "id": "tiger",
+     "name": "Тигр",
+     "text": "Опасность 1 · КЗ 13 · 40 футов.",
+     "level": 8
+    }
+   ],
+   "swap": "long"
+  }
+ ],
+ "always": [
+  {
+   "class": "cleric",
+   "subclass": "life",
+   "lineage": "",
+   "level": 3,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "aid",
+    "bless",
+    "cure-wounds",
+    "lesser-restoration"
+   ]
+  },
+  {
+   "class": "cleric",
+   "subclass": "life",
+   "lineage": "",
+   "level": 5,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "mass-healing-word",
+    "revivify"
+   ]
+  },
+  {
+   "class": "cleric",
+   "subclass": "life",
+   "lineage": "",
+   "level": 7,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "aura-of-life",
+    "death-ward"
+   ]
+  },
+  {
+   "class": "cleric",
+   "subclass": "life",
+   "lineage": "",
+   "level": 9,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "greater-restoration",
+    "mass-cure-wounds"
+   ]
+  },
+  {
+   "class": "paladin",
+   "subclass": "devotion",
+   "lineage": "",
+   "level": 3,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "protection-from-evil-and-good",
+    "shield-of-faith"
+   ]
+  },
+  {
+   "class": "paladin",
+   "subclass": "devotion",
+   "lineage": "",
+   "level": 5,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "aid",
+    "zone-of-truth"
+   ]
+  },
+  {
+   "class": "paladin",
+   "subclass": "devotion",
+   "lineage": "",
+   "level": 9,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "beacon-of-hope",
+    "dispel-magic"
+   ]
+  },
+  {
+   "class": "paladin",
+   "subclass": "devotion",
+   "lineage": "",
+   "level": 13,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "freedom-of-movement",
+    "guardian-of-faith"
+   ]
+  },
+  {
+   "class": "paladin",
+   "subclass": "devotion",
+   "lineage": "",
+   "level": 17,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "commune",
+    "flame-strike"
+   ]
+  },
+  {
+   "class": "sorcerer",
+   "subclass": "draconic",
+   "lineage": "",
+   "level": 3,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "alter-self",
+    "chromatic-orb",
+    "command",
+    "dragons-breath"
+   ]
+  },
+  {
+   "class": "sorcerer",
+   "subclass": "draconic",
+   "lineage": "",
+   "level": 5,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "fear",
+    "fly"
+   ]
+  },
+  {
+   "class": "sorcerer",
+   "subclass": "draconic",
+   "lineage": "",
+   "level": 7,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "arcane-eye",
+    "charm-monster"
+   ]
+  },
+  {
+   "class": "sorcerer",
+   "subclass": "draconic",
+   "lineage": "",
+   "level": 9,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "legend-lore",
+    "summon-dragon"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "fiend",
+   "lineage": "",
+   "level": 3,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "burning-hands",
+    "command",
+    "scorching-ray",
+    "suggestion"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "fiend",
+   "lineage": "",
+   "level": 5,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "fireball",
+    "stinking-cloud"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "fiend",
+   "lineage": "",
+   "level": 7,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "fire-shield",
+    "wall-of-fire"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "fiend",
+   "lineage": "",
+   "level": 9,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "geas",
+    "insect-plague"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 3,
+   "needs": "circle-land:arid",
+   "free": "",
+   "spells": [
+    "blur",
+    "burning-hands",
+    "fire-bolt"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 5,
+   "needs": "circle-land:arid",
+   "free": "",
+   "spells": [
+    "fireball"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 7,
+   "needs": "circle-land:arid",
+   "free": "",
+   "spells": [
+    "blight"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 9,
+   "needs": "circle-land:arid",
+   "free": "",
+   "spells": [
+    "wall-of-stone"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 3,
+   "needs": "circle-land:polar",
+   "free": "",
+   "spells": [
+    "fog-cloud",
+    "hold-person",
+    "ray-of-frost"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 5,
+   "needs": "circle-land:polar",
+   "free": "",
+   "spells": [
+    "sleet-storm"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 7,
+   "needs": "circle-land:polar",
+   "free": "",
+   "spells": [
+    "ice-storm"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 9,
+   "needs": "circle-land:polar",
+   "free": "",
+   "spells": [
+    "cone-of-cold"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 3,
+   "needs": "circle-land:temperate",
+   "free": "",
+   "spells": [
+    "misty-step",
+    "shocking-grasp",
+    "sleep"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 5,
+   "needs": "circle-land:temperate",
+   "free": "",
+   "spells": [
+    "lightning-bolt"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 7,
+   "needs": "circle-land:temperate",
+   "free": "",
+   "spells": [
+    "freedom-of-movement"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 9,
+   "needs": "circle-land:temperate",
+   "free": "",
+   "spells": [
+    "tree-stride"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 3,
+   "needs": "circle-land:tropical",
+   "free": "",
+   "spells": [
+    "acid-splash",
+    "ray-of-sickness",
+    "web"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 5,
+   "needs": "circle-land:tropical",
+   "free": "",
+   "spells": [
+    "stinking-cloud"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 7,
+   "needs": "circle-land:tropical",
+   "free": "",
+   "spells": [
+    "polymorph"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "land",
+   "lineage": "",
+   "level": 9,
+   "needs": "circle-land:tropical",
+   "free": "",
+   "spells": [
+    "insect-plague"
+   ]
+  },
+  {
+   "class": "druid",
+   "subclass": "",
+   "lineage": "",
+   "level": 1,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "speak-with-animals"
+   ]
+  },
+  {
+   "class": "paladin",
+   "subclass": "",
+   "lineage": "",
+   "level": 2,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "divine-smite"
+   ]
+  },
+  {
+   "class": "paladin",
+   "subclass": "",
+   "lineage": "",
+   "level": 5,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "find-steed"
+   ]
+  },
+  {
+   "class": "ranger",
+   "subclass": "",
+   "lineage": "",
+   "level": 1,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "hunters-mark"
+   ]
+  },
+  {
+   "class": "bard",
+   "subclass": "",
+   "lineage": "",
+   "level": 20,
+   "needs": "",
+   "free": "",
+   "spells": [
+    "power-word-heal",
+    "power-word-kill"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 9,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "contact-other-plane"
+   ]
+  },
+  {
+   "class": "sorcerer",
+   "subclass": "draconic",
+   "lineage": "",
+   "level": 18,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "summon-dragon"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 1,
+   "needs": "invocations:armor-of-shadows",
+   "free": "will",
+   "spells": [
+    "mage-armor"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 5,
+   "needs": "invocations:ascendant-step",
+   "free": "will",
+   "spells": [
+    "levitate"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 2,
+   "needs": "invocations:fiendish-vigor",
+   "free": "will",
+   "spells": [
+    "false-life"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 5,
+   "needs": "invocations:gift-of-the-depths",
+   "free": "day",
+   "spells": [
+    "water-breathing"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 2,
+   "needs": "invocations:mask-of-many-faces",
+   "free": "will",
+   "spells": [
+    "disguise-self"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 5,
+   "needs": "invocations:master-of-myriad-forms",
+   "free": "will",
+   "spells": [
+    "alter-self"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 2,
+   "needs": "invocations:misty-visions",
+   "free": "will",
+   "spells": [
+    "silent-image"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 5,
+   "needs": "invocations:one-with-shadows",
+   "free": "will",
+   "spells": [
+    "invisibility"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 2,
+   "needs": "invocations:otherworldly-leap",
+   "free": "will",
+   "spells": [
+    "jump"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 1,
+   "needs": "invocations:pact-of-the-chain",
+   "free": "will",
+   "spells": [
+    "find-familiar"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 9,
+   "needs": "invocations:visions-of-distant-realms",
+   "free": "will",
+   "spells": [
+    "arcane-eye"
+   ]
+  },
+  {
+   "class": "warlock",
+   "subclass": "",
+   "lineage": "",
+   "level": 7,
+   "needs": "invocations:whispers-of-the-grave",
+   "free": "will",
+   "spells": [
+    "speak-with-dead"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "elf:drow",
+   "level": 3,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "faerie-fire"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "elf:drow",
+   "level": 5,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "darkness"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "elf:high",
+   "level": 3,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "detect-magic"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "elf:high",
+   "level": 5,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "misty-step"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "elf:wood",
+   "level": 3,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "longstrider"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "elf:wood",
+   "level": 5,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "pass-without-trace"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "tiefling:abyssal",
+   "level": 3,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "ray-of-sickness"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "tiefling:abyssal",
+   "level": 5,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "hold-person"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "tiefling:chthonic",
+   "level": 3,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "false-life"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "tiefling:chthonic",
+   "level": 5,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "ray-of-enfeeblement"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "tiefling:infernal",
+   "level": 3,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "hellish-rebuke"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "tiefling:infernal",
+   "level": 5,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "darkness"
+   ]
+  },
+  {
+   "class": "",
+   "subclass": "",
+   "lineage": "gnome:forest",
+   "level": 1,
+   "needs": "",
+   "free": "day",
+   "spells": [
+    "speak-with-animals"
+   ]
+  }
+ ]
+}

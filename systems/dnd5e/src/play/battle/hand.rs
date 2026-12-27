@@ -81,7 +81,7 @@ impl Ctx<'_> {
         let round = w
             .combat
             .as_ref()
-            .filter(|c| c.scene_id == scene.scene.id)
+            .filter(|_| w.fight_here(&scene.scene.id))
             .map_or(1, |c| c.round);
         let origin = center(grid, &caster);
         let to = cell_center(grid, col, row, 1);
@@ -213,7 +213,7 @@ impl Ctx<'_> {
                     y: to.1 - size / 2.,
                     w: size,
                     h: size,
-                    system: Default::default(),
+                    ..Default::default()
                 };
                 set_chest(
                     &mut bag,
@@ -224,6 +224,7 @@ impl Ctx<'_> {
                         opened: true,
                         loot: vec![taken],
                         unseen: false,
+                        lock: None,
                     }),
                 );
                 hand.bag = Some(bag.id.clone());

@@ -46,6 +46,7 @@ fn macro_runs_in_order_and_stops_at_the_first_refusal() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "caster");
@@ -124,6 +125,7 @@ fn macro_spends_the_action_and_the_bonus_action() {
         ClientMsg::StartCombat {
             scene_id: scene,
             group: false,
+            surprised: Vec::new(),
         },
     );
     give_turn(&t, "caster");

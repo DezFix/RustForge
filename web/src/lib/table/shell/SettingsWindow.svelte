@@ -21,6 +21,12 @@
     { key: 'attackSpeed', label: 'Скорость анимации удара', type: 'number', default: 1, min: 0.5, max: 3 },
   ]
 
+  const HOUSE = [
+    { key: 'pickBreaks', label: 'поломка воровских инструментов', text: 'Ломаются, если вскрытие замка провалено на 5 и больше. В SRD инструменты не ломаются.' },
+    { key: 'failSprings', label: 'ловушка при сильном провале', text: 'Игла в замке срабатывает и при провале вскрытия на 5 и больше. По SRD — когда замок открыт не ключом.' },
+    { key: 'singleClass', label: 'запретить мультикласс', text: 'Новый уровень можно взять только в своём классе. По SRD герой берёт и другой, если хватает характеристик.' },
+  ] as const
+
   function set(key: string, value: unknown) {
     link.send({ type: 'setSetting', scope: 'core', key, value })
   }
@@ -82,6 +88,11 @@
       <label class="row"><input type="checkbox" checked={table.spellOpportunity} disabled={!isMaster}
         onchange={(e) => link.send({ type: 'setSpellOpportunity', enabled: e.currentTarget.checked })} />Домашнее правило: заклинания вместо атаки по возможности</label>
       <p class="dim">По правилам SRD это только рукопашный удар. Заклинание отмечают в «Мастерской магии».</p>
+      {#each HOUSE as h (h.key)}
+        <label class="row"><input type="checkbox" checked={table.houseRules[h.key]} disabled={!isMaster}
+          onchange={(e) => link.send({ type: 'setHouseRules', rules: { ...table.houseRules, [h.key]: e.currentTarget.checked } })} />Домашнее правило: {h.label}</label>
+        <p class="dim">{h.text}</p>
+      {/each}
     {:else}
       <p class="dim">У системы нет параметров.</p>
     {/if}

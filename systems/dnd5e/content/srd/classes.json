@@ -68,6 +68,12 @@
     "value": 10
    }
   ],
+  "multiclass": {
+   "martial": true,
+   "armor": [
+    "shield"
+   ]
+  },
   "featLevels": [
    4,
    8,
@@ -319,6 +325,13 @@
     22
    ]
   },
+  "multiclass": {
+   "skills": 1,
+   "armor": [
+    "light"
+   ],
+   "tools": "Музыкальный инструмент"
+  },
   "featLevels": [
    4,
    8,
@@ -554,6 +567,13 @@
     22
    ]
   },
+  "multiclass": {
+   "armor": [
+    "light",
+    "medium",
+    "shield"
+   ]
+  },
   "featLevels": [
    4,
    8,
@@ -780,6 +800,12 @@
     22
    ]
   },
+  "multiclass": {
+   "armor": [
+    "light",
+    "shield"
+   ]
+  },
   "featLevels": [
    4,
    8,
@@ -996,6 +1022,15 @@
     "gold": 155
    }
   ],
+  "multiclass": {
+   "any": true,
+   "martial": true,
+   "armor": [
+    "light",
+    "medium",
+    "shield"
+   ]
+  },
   "featLevels": [
    4,
    6,
@@ -1234,6 +1269,7 @@
     "value": 30
    }
   ],
+  "multiclass": {},
   "featLevels": [
    4,
    8,
@@ -1501,6 +1537,14 @@
     15
    ]
   },
+  "multiclass": {
+   "martial": true,
+   "armor": [
+    "light",
+    "medium",
+    "shield"
+   ]
+  },
   "featLevels": [
    4,
    8,
@@ -1744,6 +1788,15 @@
     15
    ]
   },
+  "multiclass": {
+   "martial": true,
+   "skills": 1,
+   "armor": [
+    "light",
+    "medium",
+    "shield"
+   ]
+  },
   "featLevels": [
    4,
    8,
@@ -1982,6 +2035,13 @@
     "gold": 100
    }
   ],
+  "multiclass": {
+   "skills": 1,
+   "armor": [
+    "light"
+   ],
+   "tools": "Воровские инструменты"
+  },
   "featLevels": [
    4,
    8,
@@ -2256,6 +2316,7 @@
     22
    ]
   },
+  "multiclass": {},
   "featLevels": [
    4,
    8,
@@ -2486,6 +2547,11 @@
     15
    ]
   },
+  "multiclass": {
+   "armor": [
+    "light"
+   ]
+  },
   "featLevels": [
    4,
    8,
@@ -2695,6 +2761,7 @@
     25
    ]
   },
+  "multiclass": {},
   "featLevels": [
    4,
    8,

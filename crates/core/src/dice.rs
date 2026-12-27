@@ -2,7 +2,7 @@
 //!
 //! Поддерживается: `NdM`, `dM` (= `1dM`), `d%` (= d100), сложение и вычитание
 //! слагаемых, числа, модификаторы `khN`/`klN`/`dhN`/`dlN` (N по умолчанию 1),
-//! `k` = `kh`. Русская «к» работает как `d`: `2к6+3`.
+//! `k` = `kh`, `r1` — единицы один раз перебрасываются. Русская «к» работает как `d`: `2к6+3`.
 
 use rustforge_protocol::{DieRoll, RollResult, RollTerm};
 
@@ -25,6 +25,8 @@ pub enum Term {
         count: u32,
         sides: u32,
         keep: Option<Keep>,
+        /// Один раз перебросить единицы.
+        reroll: bool,
     },
     Flat(u32),
 }
@@ -51,8 +53,16 @@ impl Formula {
             }
             match term {
                 Term::Flat(v) => out.push_str(&v.to_string()),
-                Term::Dice { count, sides, keep } => {
+                Term::Dice {
+                    count,
+                    sides,
+                    keep,
+                    reroll,
+                } => {
                     out.push_str(&format!("{count}d{sides}"));
+                    if *reroll {
+                        out.push_str("r1");
+                    }
                     if let Some(k) = keep {
                         out.push_str(&keep_text(*k));
                     }
@@ -70,7 +80,9 @@ impl Formula {
             .map(|(neg, term)| {
                 let (hi, lo) = match term {
                     Term::Flat(v) => (*v as i32, *v as i32),
-                    Term::Dice { count, sides, keep } => {
+                    Term::Dice {
+                        count, sides, keep, ..
+                    } => {
                         let kept = match keep {
                             None => *count,
                             Some(Keep::High(n) | Keep::Low(n)) => (*n).min(*count),
@@ -97,8 +109,17 @@ impl Formula {
                         value: *v,
                     });
                 }
-                Term::Dice { count, sides, keep } => {
-                    let values: Vec<u32> = (0..*count).map(|_| rng.u32(1..=*sides)).collect();
+                Term::Dice {
+                    count,
+                    sides,
+                    keep,
+                    reroll,
+                } => {
+                    let mut one = || match rng.u32(1..=*sides) {
+                        1 if *reroll => rng.u32(1..=*sides),
+                        value => value,
+                    };
+                    let values: Vec<u32> = (0..*count).map(|_| one()).collect();
                     let kept = kept_mask(&values, *keep);
                     let subtotal: i64 = values
                         .iter()
@@ -268,6 +289,10 @@ impl Parser {
         if sides == 0 || sides > MAX_SIDES {
             return Err(format!("Граней должно быть от 1 до {MAX_SIDES}."));
         }
+        let reroll = self.peek() == Some('r') && self.chars.get(self.pos + 1) == Some(&'1');
+        if reroll {
+            self.pos += 2;
+        }
         let keep = self.keep()?;
         if let Some(Keep::High(n) | Keep::Low(n) | Keep::DropHigh(n) | Keep::DropLow(n)) = keep
             && (n == 0 || n > count)
@@ -276,7 +301,12 @@ impl Parser {
                 "Нельзя оставить или отбросить {n} из {count} кубов."
             ));
         }
-        Ok(Term::Dice { count, sides, keep })
+        Ok(Term::Dice {
+            count,
+            sides,
+            keep,
+            reroll,
+        })
     }
 
     fn keep(&mut self) -> Result<Option<Keep>, String> {
@@ -328,6 +358,7 @@ mod tests {
         assert_eq!(norm("2к6+3"), "2d6+3");
         assert_eq!(norm("d%-2"), "1d100-2");
         assert_eq!(norm("-1+1d4"), "-1+1d4");
+        assert_eq!(norm("2d20r1kh1+3"), "2d20r1kh1+3");
         assert_eq!(norm("8d6 + 1d8 - 2"), "8d6+1d8-2");
     }
 

@@ -29,13 +29,13 @@ pub fn sheet_formula(
     let (formula, what) = match roll {
         SheetRoll::Ability { ability } => {
             let i = ability.index();
-            let jack = if sheet.class == "bard" && sheet.level >= 2 {
+            let jack = if sheet.is("bard", 2) {
                 i32::from(d.prof) / 2
             } else {
                 0
             };
             (
-                d20(i32::from(d.mods[i]) + jack),
+                d20(i32::from(d.mods[i]) + jack + i32::from(crate::worn::total(sheet).checks)),
                 format!("проверка {}", rules::ability_name(i).to_lowercase()),
             )
         }
@@ -93,8 +93,11 @@ pub fn sheet_formula(
             (d20(i32::from(s.attack)), "атака заклинанием".into())
         }
         SheetRoll::SpellEffect { spell } => {
-            let known = sheet.cantrips.contains(spell)
-                || sheet.spells.contains(spell)
+            let listed = |c: &super::multi::ClassLevel| {
+                let (cantrips, spells) = sheet.class_spells(c.class);
+                cantrips.contains(spell) || spells.contains(spell)
+            };
+            let known = sheet.classes().any(|c| listed(&c))
                 || sheet.granted.contains(spell)
                 || sheet.background_feat.spells.contains(spell)
                 || sheet.feats.iter().any(|f| f.spells.contains(spell))

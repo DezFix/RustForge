@@ -84,7 +84,7 @@
     {#snippet tools()}<button class="b sm" onclick={() => start()}>+ Таблица</button>{/snippet}
     {#snippet row(e)}
       <span class="av">{e.t.formula.replace(/^1d/, 'к')}</span>
-      <span class="nm">{e.name}<small>{e.sub} · щелчок — бросить</small></span>
+      <span class="nm"><span translate="no">{e.name}</span><small>{e.sub} · щелчок — бросить</small></span>
       <span class="acts">
         <span role="button" tabindex="0" class="mini" title="Бросить тайно, только себе" onclick={(ev) => { ev.stopPropagation(); roll(e.t, true) }} onkeydown={(ev) => ev.key === 'Enter' && roll(e.t, true)}><Icon name="eyeoff" size={13} /></span>
         <span role="button" tabindex="0" class="mini" title="Править таблицу" onclick={(ev) => { ev.stopPropagation(); start(e.t) }} onkeydown={(ev) => ev.key === 'Enter' && start(e.t)}><Icon name="edit" size={13} /></span>

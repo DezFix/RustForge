@@ -48,10 +48,7 @@ impl Table {
         let mut library_changed = false;
         match action {
             TravelAction::SetMapKind { map_kind, .. } => {
-                if inner
-                    .combat
-                    .as_ref()
-                    .is_some_and(|combat| combat.scene_id == scene_id)
+                if inner.fight_here(&scene_id)
                     || campaign
                         .detour
                         .as_ref()

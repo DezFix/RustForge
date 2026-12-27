@@ -6,8 +6,10 @@ use rustforge_protocol::{
 };
 
 use super::movement::TrapScene;
+use super::zones::ZoneScene;
 use super::{
-    Inner, META_ACTIVE, META_NAME, Outbound, SceneData, Table, Visibility, new_id, new_scene,
+    Inner, META_ACTIVE, META_NAME, META_SPLIT, Outbound, SceneData, Table, Visibility, new_id,
+    new_scene,
 };
 
 use rustforge_system_api::character_vis;
@@ -136,7 +138,7 @@ impl Table {
     // Токены
     // ------------------------------------------------------------------
 
-    pub(super) fn move_token(&self, actor: &str, id: &str, col: i32, row: i32) -> R {
+    pub(super) fn move_token(&self, actor: &str, id: &str, col: i32, row: i32, quiet: bool) -> R {
         let mut inner = self.lock();
         let Some((si, ti)) = inner.find_token(id) else {
             return Err("Такого токена нет.".into());
@@ -148,19 +150,18 @@ impl Table {
         }
         let is_master = actor == MASTER_ID;
         if !is_master
-            && (sd.scene.id != inner.active || t.hidden || !inner.controls_token(actor, t))
+            && (sd.scene.id != inner.scene_id_for(actor)
+                || t.hidden
+                || !inner.controls_token(actor, t))
         {
             let real = t.clone();
             drop(inner);
             self.bounce(actor, &real);
             return Err("Это не ваш токен.".into());
         }
-        if inner
-            .combat
-            .as_ref()
-            .is_some_and(|combat| combat.scene_id == sd.scene.id)
-        {
-            return self.walk_in_combat(&mut inner, actor, si, ti, [col, row]);
+        if inner.fight_here(&sd.scene.id) {
+            let by = (!quiet).then_some(actor);
+            return self.walk_in_combat(&mut inner, actor, si, ti, [col, row], by);
         }
         if !is_master && inner.system.is_down(t) {
             let real = t.clone();
@@ -178,6 +179,9 @@ impl Table {
             self.bounce(actor, &real);
             return Err("До этой клетки нет свободного маршрута.".into());
         };
+        if !quiet {
+            sd.stop_at_zone(t, &mut path);
+        }
         let traps = sd.stop_at_trap(t, &mut path, &|n, t| inner.system.trap_fires(n, t));
         let view = super::vision::View::new(sd, &inner);
         let mut public_path = if !t.hidden && path.iter().copied().all(|cell| view.knows_cell(cell))
@@ -199,6 +203,9 @@ impl Table {
             public_path.truncate(path.len());
         }
         self.hold_plates(&mut inner, id, path.len().saturating_sub(1));
+        if !quiet {
+            self.walk_zones(&mut inner, actor, &scene_id, &token, &path);
+        }
         let owner_path = (public_path != path && !token.hidden).then(|| path.clone());
         self.send(Outbound::to(
             Visibility::Master,
@@ -235,7 +242,9 @@ impl Table {
         let sd = &inner.scenes[si];
         let t = &sd.tokens[ti];
         if actor != MASTER_ID
-            && (sd.scene.id != inner.active || t.hidden || !inner.controls_token(actor, t))
+            && (sd.scene.id != inner.scene_id_for(actor)
+                || t.hidden
+                || !inner.controls_token(actor, t))
         {
             return Err("Это не ваш токен.".into());
         }
@@ -276,15 +285,15 @@ impl Table {
 
     /// Вернуть токен на место у того, кто пытался его сдвинуть (если он его видит).
     fn bounce(&self, actor: &str, real: &Token) {
-        let shown = self
-            .lock()
-            .shown
-            .tokens
-            .iter()
-            .find(|t| t.id == real.id)
-            .cloned();
-        if let Some(token) = shown {
-            let scene_id = self.lock().shown.scene.id.clone();
+        let shown = {
+            let inner = self.lock();
+            let scene_id = inner.scene_id_for(actor).to_owned();
+            let content = inner.shown.get(&scene_id);
+            content
+                .and_then(|s| s.tokens.iter().find(|t| t.id == real.id))
+                .map(|t| (scene_id, t.clone()))
+        };
+        if let Some((scene_id, token)) = shown {
             self.send(Outbound::to(
                 Visibility::Only(vec![actor.to_owned()]),
                 ServerMsg::TokenUpsert { scene_id, token },
@@ -292,7 +301,7 @@ impl Table {
         }
     }
 
-    fn create_token(&self, scene_id: &str, id: Option<String>, draft: TokenDraft) -> R {
+    pub(super) fn create_token(&self, scene_id: &str, id: Option<String>, draft: TokenDraft) -> R {
         let mut inner = self.lock();
         let id = inner.fresh_id(id)?;
         let grid = inner
@@ -374,7 +383,7 @@ impl Table {
         let token = &inner.scenes[si].tokens[ti];
         let scene_id = inner.scenes[si].scene.id.clone();
         let changed_combat = inner.combat.as_ref().and_then(|combat| {
-            if combat.scene_id != scene_id || !combat.order.iter().any(|x| x.token == id) {
+            if !combat.in_order(id) {
                 return None;
             }
             let foe = inner.system.defeated_foe(combat, token)?;
@@ -842,6 +851,7 @@ impl Table {
                 }
                 if let Some(next) = &next {
                     store.set_meta(META_ACTIVE, next)?;
+                    store.set_meta(META_SPLIT, "")?;
                 }
                 for (_, scene) in &updated_maps {
                     store.save_scene(scene)?;
@@ -860,11 +870,17 @@ impl Table {
             self.send(Outbound::to(Visibility::Master, ServerMsg::Scene { scene }));
         }
         inner.scenes.retain(|s| s.scene.id != scene_id);
+        let stranded = inner.split.values().any(|id| id == scene_id);
         if let Some(next) = next {
             inner.active = next;
+            inner.split.clear();
+        } else if stranded {
+            // Кто был на удалённой сцене, возвращается к остальным.
+            inner.split.retain(|_, id| id != scene_id);
+            inner.save_split();
         }
         drop(inner);
-        if was_active {
+        if was_active || stranded {
             self.sync_players();
             self.send_combat();
         }
@@ -902,6 +918,7 @@ impl Table {
             .store
             .transaction(|store| {
                 store.set_meta(META_ACTIVE, scene_id)?;
+                store.set_meta(META_SPLIT, "")?;
                 if returning {
                     store.save_campaign(&campaign)?;
                 }
@@ -912,6 +929,7 @@ impl Table {
                 "Не удалось переключить сцену.".to_owned()
             })?;
         inner.active = scene_id.to_owned();
+        inner.split.clear();
         if returning {
             inner.campaigns[index] = campaign;
         }
@@ -1225,6 +1243,10 @@ fn object(id: String, d: ObjectDraft) -> SceneObject {
         y: d.y,
         w: d.w,
         h: d.h,
+        rotation: d.rotation % 360,
+        hidden: d.hidden,
+        roof: d.roof,
+        order: d.order.clamp(-10_000, 10_000),
         system: Default::default(),
     }
 }

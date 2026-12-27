@@ -4,6 +4,7 @@
      другого героя, его портрет или строку отряда (передать), на карту (положить
      на землю) или в окно лавки (продать). -->
 <script lang="ts">
+  import { both } from '../i18n/screen'
   import ItemArt from '../hero/ItemArt.svelte'
   import type { SheetWidget } from '../protocol/SheetWidget'
   import type { SheetButton as Button } from '../protocol/SheetButton'
@@ -18,17 +19,26 @@
   const rows = $derived(((get(scope.record, w.items) as Row[] | undefined) ?? []).filter((x) => x && typeof x === 'object'))
   let filter = $state(0)
   let query = $state('')
+  let second = $state(false)
   let picked = $state<string | null>(null)
   const at = (row: unknown): Scope => ({ ...scope, row })
   const t = (text: string) => tr(text, scope.lang)
   const visible = $derived(rows.filter((row) => {
     const f = w.filters[filter]
     if (f && !when(f.when, at(row))) return false
-    return !query.trim() || row.name.toLowerCase().includes(query.trim().toLowerCase())
+    return !query.trim() || both(row.name).toLowerCase().includes(query.trim().toLowerCase())
   }))
   const cells = $derived(Math.max(w.cells || 0, Math.ceil((visible.length + 1) / 6) * 6))
   const selected = $derived(rows.find((r) => r.id === picked) ?? null)
-  const slotRows = $derived(w.slots.map((s) => rows.find((row) => when(s.when, at(row))) ?? null))
+  // Одинаковых мест бывает два (кольца): одна вещь занимает одно.
+  const slotRows = $derived.by(() => {
+    const placed = new Set<Row>()
+    return w.slots.map((s) => {
+      const row = rows.find((r) => !placed.has(r) && when(s.when, at(r))) ?? null
+      if (row) placed.add(row)
+      return row
+    })
+  })
   const shown = (buttons: Button[], s: Scope) => buttons.filter((b) => (!b.master || ctx.isMaster) && when(b.when, s))
 
   function send(template: unknown, s: Scope, input?: unknown) {
@@ -53,6 +63,13 @@
 </script>
 
 <div class="inv">
+  {#if ctx.itemTab}
+    <div class="seg" role="tablist">
+      <button class="b sm" class:on={!second} role="tab" aria-selected={!second} onclick={() => (second = false)}>Вещи</button>
+      <button class="b sm" class:on={second} role="tab" aria-selected={second} onclick={() => (second = true)}>{ctx.itemTab.label}</button>
+    </div>
+  {/if}
+  {#if second && ctx.itemTab}{@render ctx.itemTab.body()}{:else}
   <div class="tools">
     <input class="f q" placeholder="Поиск предмета" bind:value={query} />
     {#each w.filters as f, fi (fi)}
@@ -117,9 +134,11 @@
       {/if}
     </aside>
   </div>
+  {/if}
 </div>
 
 <style>
+  .seg { display: flex; gap: 4px; margin-bottom: 6px; }
   .inv { display: grid; gap: 8px; }
   .tools { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
   .q { flex: 0 1 170px; min-width: 100px; height: 26px; }

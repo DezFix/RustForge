@@ -1,0 +1,15 @@
+{
+ "smiths-tools": ["dagger", "handaxe", "javelin", "light-hammer", "mace", "sickle", "spear", "battleaxe", "flail", "glaive", "greataxe", "greatsword", "halberd", "lance", "longsword", "maul", "morningstar", "pike", "rapier", "scimitar", "shortsword", "trident", "warhammer", "war-pick", "chain-shirt", "scale-mail", "breastplate", "half-plate-armor", "ring-mail", "chain-mail", "splint-armor", "plate-armor", "ball-bearings", "caltrops", "crowbar", "firearm-bullets", "sling-bullets"],
+ "woodcarvers-tools": ["club", "greatclub", "quarterstaff", "dart", "light-crossbow", "shortbow", "blowgun", "hand-crossbow", "heavy-crossbow", "longbow", "arcane-focus", "arrows", "bolts", "druidic-focus", "ink-pen", "needles"],
+ "leatherworkers-tools": ["sling", "whip", "hide-armor", "leather-armor", "studded-leather-armor", "backpack", "map-case", "parchment", "pouch", "quiver", "waterskin"],
+ "tinkers-tools": ["musket", "pistol", "bell", "bullseye-lantern", "hooded-lantern", "mirror", "tinderbox"],
+ "weavers-tools": ["padded-armor", "bedroll", "blanket", "fine-clothes", "robe", "rope", "travelers-clothes"],
+ "carpenters-tools": ["club", "greatclub", "quarterstaff", "chest", "torch"],
+ "alchemists-supplies": ["component-pouch", "oil", "paper", "perfume"],
+ "herbalism-kit": ["candle", "healers-kit"],
+ "calligraphers-supplies": ["ink"],
+ "jewelers-tools": ["arcane-focus", "holy-symbol"],
+ "painters-supplies": ["druidic-focus", "holy-symbol"],
+ "potters-tools": ["lamp"],
+ "cooks-utensils": ["rations"]
+}

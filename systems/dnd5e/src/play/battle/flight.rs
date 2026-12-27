@@ -29,6 +29,7 @@ fn fly_text(speed: &str) -> u16 {
 pub(crate) fn fly_speed(world: &World, t: &Token) -> u16 {
     let natural = monster(t).map_or(0, |m| fly_text(&m.speed));
     let spell = if has(t, "fly") { 60 } else { 0 };
+    let spell = buffs(t).map(|m| m.fly).fold(spell, u16::max);
     let wings = if has(t, WINGS) && beast_form(t).is_none() {
         world.hero_on(t).map_or(0, |h| {
             if sorcerer_wings(&h.sheet) {
@@ -40,7 +41,11 @@ pub(crate) fn fly_speed(world: &World, t: &Token) -> u16 {
     } else {
         0
     };
-    match natural.max(spell).max(wings) {
+    let worn = match gear::of(world, t).filter(|g| g.fly_same) {
+        Some(_) => world.hero_on(t).map_or(0, |h| u16::from(h.derived.speed)),
+        None => 0,
+    };
+    match natural.max(spell).max(wings).max(worn) {
         0 => 0,
         base => slowed(t, base),
     }
@@ -48,11 +53,18 @@ pub(crate) fn fly_speed(world: &World, t: &Token) -> u16 {
 
 /// Парящий не падает от состояний: «Полёт» и существа с пометкой «парение».
 fn hovers(t: &Token) -> bool {
-    has(t, "fly") || monster(t).is_some_and(|m| m.speed.contains("парение"))
+    has(t, "fly")
+        || ward::aloft(t)
+        || buffs(t).any(|m| m.fly > 0)
+        || monster(t).is_some_and(|m| m.speed.contains("парение"))
 }
 
 /// Скорость, с которой токен движется сейчас: в воздухе — полётом.
 pub(crate) fn move_speed(world: &World, t: &Token) -> u16 {
+    // Поднятый заклинанием висит на месте.
+    if ward::aloft(t) {
+        return 0;
+    }
     if t.flying {
         match fly_speed(world, t) {
             // Мастер поднял существо без крыльев — считаем обычной скоростью.
@@ -81,7 +93,10 @@ fn drops(world: &World, before: &Token, now: &Token) -> bool {
     }
     let lost_wings = fly_speed(world, before) > 0 && fly_speed(world, now) == 0;
     let grounded = has_any(now, &GROUNDING) && !has_any(before, &GROUNDING);
-    if hovers(now) {
+    if ward::aloft(before) && !ward::aloft(now) && fly_speed(world, now) == 0 {
+        return true;
+    }
+    if hovers(now) || gear::of(world, now).is_some_and(|g| g.hover && !lost_wings) {
         return false;
     }
     lost_wings || grounded
@@ -99,7 +114,12 @@ fn fall(
     let feet = std::mem::take(&mut t.elevation);
     t.flying = false;
     let t = t.clone();
-    let dice = (feet / 10).min(20);
+    // «Кольцо падения пёрышком»: приземление без урона.
+    // «Левитация» опускает плавно, «Падение пёрышком» — без урона.
+    let soft = gear::of(world, &t).is_some_and(|g| g.soft)
+        || has(&world.scenes[pos.0].tokens[pos.1], "levitate")
+        || buffs(&t).any(|m| m.soft_fall);
+    let dice = if soft { 0 } else { (feet / 10).min(20) };
     let mut dealt = 0;
     if dice > 0 {
         let base = Formula::parse(&format!("{dice}d6"))?
@@ -107,8 +127,9 @@ fn fall(
             .total
             .max(0) as u16;
         dealt = adjust_damage(world, &t, base, "дробящ");
+        dealt = class::save::soften_fall(world, edits, &t, dealt, reports)?;
     }
-    let public = world.scenes[pos.0].scene.id == world.active && world.player_sees(&t.id);
+    let public = world.watched(&world.scenes[pos.0].scene.id) && world.player_sees(&t.id);
     let audience = if public {
         Audience::Public
     } else {
@@ -232,9 +253,7 @@ impl Ctx<'_> {
                 .ok_or("Отход нужен только в бою.")?;
             // Хитрое действие плута, шаг ветра монаха, «Ловкий побег» гоблина.
             let quick = world.token(token).is_some_and(|t| {
-                world.hero_on(t).is_some_and(|h| {
-                    matches!(h.sheet.class.as_str(), "rogue" | "monk") && h.sheet.level >= 2
-                }) || super::monster_bonus(t, "Отход")
+                super::turn::nimble(&world, t) || super::monster_bonus(t, "Отход")
             }) && combat
                 .resources(token)
                 .iter()
@@ -312,15 +331,12 @@ impl Ctx<'_> {
         let mut next = t.clone();
         next.elevation = feet;
         next.flying = flying;
-        let fight = world
-            .combat
-            .clone()
-            .filter(|c| c.in_order(token) && c.scene_id == world.scenes[pos.0].scene.id);
+        let fight = world.combat.clone().filter(|c| c.in_order(token));
         if let Some(mut combat) = fight {
             retune(world, &mut combat, &t, &next);
             let climb = feet.abs_diff(t.elevation);
             // Мастер правит высоту чужого хода без счёта.
-            if !master || combat.current() == Some(token) {
+            if !master || combat.mover() == Some(token) {
                 combat.spend(master, token, crate::casting::MOVEMENT, climb)?;
             }
             edits.combat = Some(combat);
@@ -350,6 +366,12 @@ impl Ctx<'_> {
             return Ok(());
         };
         let now = world.scenes[pos.0].tokens[pos.1].clone();
+        if exhaustion::forgotten(&now) {
+            let mut edits = Changes::default();
+            exhaustion::set(edits.token(world, pos), 0);
+            self.commit_battle(world, edits, &[], None)?;
+        }
+        self.settle_grapples(world)?;
         if !drops(world, before, &now) {
             return Ok(());
         }
@@ -380,6 +402,19 @@ pub(super) fn retune(world: &World, combat: &mut CombatState, old: &Token, new: 
         .get_mut(&new.id)
         .and_then(|list| list.iter_mut().find(|r| r.movement))
     {
+        // Легендарное движение — доля скорости, а не вся.
+        if combat
+            .passing
+            .as_ref()
+            .is_some_and(|p| p.mover.as_deref() == Some(new.id.as_str()))
+        {
+            let scaled =
+                |n: u16| (u32::from(n) * u32::from(after) / u32::from(before.max(1))) as u16;
+            let used = m.max.saturating_sub(m.left);
+            m.max = scaled(m.max);
+            m.left = m.max.saturating_sub(used);
+            return;
+        }
         let used = m.max.saturating_sub(m.left);
         m.max = if after == 0 {
             0

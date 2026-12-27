@@ -22,6 +22,34 @@ pub struct ItemTemplate {
     pub cost: String,
     pub damage: Option<String>,
     pub armor: Option<u8>,
+    /// Обычный предмет SRD, которым служит этот: оружие или доспех.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base: Option<String>,
+    /// Что даёт, пока надет: выбрано из `content/props.json`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ItemProp>>", optional)]
+    pub props: Vec<ItemProp>,
+    /// Добавочный урон оружия или боеприпаса при попадании.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub extra: Option<crate::sheet::DamagePart>,
+    /// Боеприпас: каким обычным он служит (`arrows`, `bolts`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ammo: Option<String>,
+    /// Сигнальный боеприпас: свистит и не ранит.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub signal: bool,
+}
+
+/// Свойство предмета мастера: строка списка и выбранная величина.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "dnd5e/")]
+pub struct ItemProp {
+    pub prop: String,
+    pub value: String,
 }
 
 /// Снимок свойств при выдаче предмета. Сохраняется вместе с героем.
@@ -41,6 +69,46 @@ pub struct ItemInstance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub base: Option<String>,
+    /// Разновидность: «+2», вид сопротивления, пояс великана.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub variant: Option<String>,
+}
+
+/// Вид предмета у ягод из одноимённого заклинания.
+pub const BERRIES: &str = "Чудо-ягоды";
+
+/// Десять ягод (SRD 5.2.1): съесть одну — бонусное действие и 1 хит. Через
+/// сутки исчезают: их убирает долгий отдых.
+pub fn goodberries(sp: &crate::srd::Spell) -> crate::sheet::InventoryItem {
+    crate::sheet::InventoryItem {
+        id: String::new(),
+        item: String::new(),
+        name: BERRIES.into(),
+        qty: 10,
+        equipped: false,
+        weight: Some(0.0),
+        kind: Some(BERRIES.into()),
+        damage: None,
+        armor: None,
+        cost: None,
+        image: None,
+        instance: Some(ItemInstance {
+            template: ItemTemplate {
+                kind: BERRIES.into(),
+                consumable: true,
+                formula: Some("1".into()),
+                effect: Some(RollEffect::Healing),
+                ..Default::default()
+            },
+            description: sp.text.clone(),
+            charges: 0,
+            attuned: false,
+            spell: None,
+            base: None,
+            variant: None,
+        }),
+    }
 }
 
 /// Свиток заклинания SRD.

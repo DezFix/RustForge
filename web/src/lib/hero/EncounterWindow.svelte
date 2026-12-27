@@ -1,11 +1,21 @@
 <!-- Конструктор встречи: мастер набирает существ из бестиария SRD и видит сложность
      по бюджету опыта SRD 5.2 для партии; «На карту» ставит группу скрытой от игроков. -->
 <script lang="ts">
+  import { locale } from '../i18n/lang'
+  import { both } from '../i18n/screen'
   import type { MonsterToken } from '../protocol/MonsterToken'
-  import type { TableLink, TableState } from '../table/state.svelte'
+  import { untrack } from 'svelte'
+  import type { Encounter } from '../protocol/Encounter'
+  import { newId, type TableLink, type TableState } from '../table/state.svelte'
+  import { gathered } from '../campaign/group'
   import { DIFFICULTIES, crOf, crValue, crXp, difficulty, partyBudget } from './encounter'
 
-  let { table, link, onPlace }: { table: TableState; link: TableLink; onPlace: (group: MonsterToken[]) => void } = $props()
+  let { table, link, onPlace, edit, onSaved }: {
+    table: TableState; link: TableLink; onPlace: (group: MonsterToken[]) => void
+    /** Сохранённая встреча, состав которой правят. */
+    edit?: Encounter
+    onSaved: () => void
+  } = $props()
 
   interface Pick { id: string; name: string; cr: string; count: number }
 
@@ -24,7 +34,7 @@
   let query = $state('')
   const found = $derived.by(() => {
     const q = query.trim().toLowerCase()
-    const list = q ? bestiary.filter((m) => m.name.toLowerCase().includes(q) || m.cr === q) : bestiary
+    const list = q ? bestiary.filter((m) => both(m.name).toLowerCase().includes(q) || m.cr === q) : bestiary
     return list.slice(0, 40)
   })
 
@@ -48,8 +58,25 @@
 
   const tokens = $derived(group.map((p) => ({ p, t: table.wikiCache[`monster/${p.id}`]?.use.token })))
   const ready = $derived(group.length > 0 && tokens.every((x) => x.t))
+  const crew = () => tokens.flatMap(({ p, t }) => (t ? Array.from({ length: p.count }, () => t) : []))
   function place() {
-    onPlace(tokens.flatMap(({ p, t }) => (t ? Array.from({ length: p.count }, () => t) : [])))
+    onPlace(crew())
+  }
+
+  // --- сохранить на потом ---
+  let name = $state(untrack(() => edit?.name ?? ''))
+  let here = $state(untrack(() => (edit ? !!edit.scene : true)))
+  untrack(() => {
+    for (const t of edit?.tokens ?? []) {
+      const m = bestiary.find((x) => x.id === t.stat)
+      if (m) add(m)
+    }
+  })
+  function save() {
+    const scene = here ? (edit?.scene ?? table.scene?.id ?? null) : null
+    link.send({ type: 'saveEncounter', id: edit?.id ?? newId(), encounter: { name, scene, spots: false, tokens: gathered(crew(), 0, 0) } })
+    table.flash(`Встреча «${name.trim()}» сохранена.`)
+    onSaved()
   }
 </script>
 
@@ -61,7 +88,7 @@
     {:else}<p class="dim">Готовых героев нет.</p>{/each}
     <div class="budget">
       {#each DIFFICULTIES as name, i (name)}
-        <div class:on={grade === i}><small>{name}</small><b>{budget[i].toLocaleString('ru')}</b></div>
+        <div class:on={grade === i}><small>{name}</small><b>{budget[i].toLocaleString(locale)}</b></div>
       {/each}
     </div>
   </section>
@@ -70,7 +97,7 @@
     <input class="f" type="search" placeholder="Существо или ПО (например, 1/2)…" bind:value={query} />
     <ul class="list">
       {#each found as m (m.id)}
-        <li><button onclick={() => add(m)} title="Добавить во встречу"><span>{m.name}</span><small>ПО {m.cr} · {crXp(m.cr).toLocaleString('ru')}</small></button></li>
+        <li><button onclick={() => add(m)} title="Добавить во встречу"><span>{m.name}</span><small>ПО {m.cr} · {crXp(m.cr).toLocaleString(locale)}</small></button></li>
       {/each}
     </ul>
   </section>
@@ -82,17 +109,22 @@
         <button class="b sm" onclick={() => change(p, -1)}>−</button><b>{p.count}</b><button class="b sm" onclick={() => change(p, 1)}>+</button>
         <span class="nm">{p.name}</span>
         <small class:warn={level > 0 && crValue(p.cr) > level} title={level > 0 && crValue(p.cr) > level ? 'ПО выше уровня партии: одно действие может вывести героя из боя' : ''}>ПО {p.cr}</small>
-        <small>{(crXp(p.cr) * p.count).toLocaleString('ru')}</small>
+        <small>{(crXp(p.cr) * p.count).toLocaleString(locale)}</small>
       </div>
     {:else}<p class="dim">Щёлкните существо слева, чтобы добавить.</p>{/each}
     <div class="sum">
-      <span>Опыт: <b>{total.toLocaleString('ru')}</b></span>
+      <span>Опыт: <b>{total.toLocaleString(locale)}</b></span>
       <span class="grade g{grade}">{grade < 0 ? '—' : grade < 3 ? DIFFICULTIES[grade] : 'Выше высокой'}</span>
     </div>
     {#if levels.length && count > levels.length * 2}
       <p class="note">Существ больше двух на героя: SRD советует брать хрупких, иначе бой затянется.</p>
     {/if}
     <button class="b primary wide" onclick={place} disabled={!ready}>{ready || !group.length ? 'На карту (скрыто от игроков)' : 'Загружаем статблоки…'}</button>
+    <form class="keep" onsubmit={(e) => { e.preventDefault(); save() }}>
+      <input class="f" bind:value={name} maxlength="80" placeholder="Название встречи" aria-label="Название встречи" />
+      <button class="b" disabled={!ready || !name.trim()}>Сохранить</button>
+    </form>
+    <label class="chk"><input type="checkbox" bind:checked={here} />для сцены «{table.library?.scenes.find((s) => s.id === (edit?.scene ?? table.scene?.id))?.name ?? table.scene?.name}»</label>
   </section>
 </div>
 
@@ -124,4 +156,6 @@
   .g3 { border-color: #e05a4a; color: #ff7a6a; }
   .note { color: #e0a040; font-size: 12px; margin: 4px 0; }
   .wide { margin-top: 6px; }
+  .keep { display: flex; gap: 6px; margin-top: 4px; }
+  .keep .f { flex: 1; min-width: 0; }
 </style>

@@ -1,0 +1,86 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RustForge — макет: бой без дыр</title><style>
+:root {
+  --ink:#0b0a09; --brass:#c9aa71; --brass-hi:#e6cf9c; --text:#e8e2da; --muted:#9d958d; --dim:#6f6862;
+  --accent:#ff6400; --panel:#1b1a19ee; --panel-solid:#232120; --panel-2:#2c2a28; --line:#4a4542; --line-hi:#7a6f68;
+  --ok:#5fae5f; --bad:#c9473b; --life:#6fbf7a; --cyan:#5a8fd6;
+  --serif:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif; --sans:'Signika','Segoe UI',system-ui,sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0;   background: var(--ink); color: var(--text); font: 14px/1.4 var(--sans); }
+button { font: inherit; color: inherit; }
+.b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 4px; cursor: pointer; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font: 13px var(--sans); white-space: nowrap; }
+.b:hover:not(:disabled) { border-color: var(--line-hi); }
+.b:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b:disabled { opacity: .45; cursor: default; }
+.b.primary { border-color: var(--accent); color: #fff; }
+.b.primary:hover:not(:disabled), .b.on { background: #ff640022; border-color: var(--accent); color: #fff; }
+.b.ghost { background: none; border-color: transparent; color: var(--muted); }
+.b.sm { height: 24px; padding: 0 7px; font-size: 12px; }
+.tag { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 9px; background: #ffffff14; color: var(--muted); white-space: nowrap; }
+.tag.ok { background: #5fae5f26; color: #a8e0a8; }
+.tag.sys { background: #ff640022; color: #ffb27a; }
+.dim { color: var(--dim); } .muted { color: var(--muted); } .sp { flex: 1; } .small { font-size: 12px; }
+[hidden] { display: none !important; }
+
+
+body{padding:16px}.g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;max-width:1380px;margin:auto}
+section{border:1px solid var(--line);border-radius:6px;background:#12100f;padding:12px 14px}section>h2{font:600 18px var(--serif);margin:0 0 4px;color:var(--brass-hi)}
+section>p{margin:0 0 10px;color:var(--muted);font-size:13px}.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.row+.row{margin-top:7px}
+.w{background:var(--panel-solid);border:1px solid var(--line-hi);border-radius:6px;overflow:hidden;margin-top:10px}.w>header{background:#000a;border-bottom:1px solid var(--line);padding:6px 10px;font-weight:600;display:flex}.w>div{padding:10px}
+.f{background:#0006;border:1px solid var(--line);border-radius:4px;color:var(--text);height:26px;padding:3px 8px;font:13px var(--sans);display:inline-flex;align-items:center}
+.map{position:relative;height:190px;border:1px solid var(--line);border-radius:4px;background:#1d2024 repeating-linear-gradient(0deg,#ffffff0c 0 1px,transparent 1px 44px),repeating-linear-gradient(90deg,#ffffff0c 0 1px,transparent 1px 44px);overflow:hidden}
+.t{position:absolute;width:44px;height:44px;border-radius:50%;border:2px solid var(--brass);background:#45598a;display:grid;place-items:center;font:600 18px var(--serif)}.t.e{background:#7a2a1f}
+.bad{position:absolute;background:#000e;border:1px solid var(--line-hi);border-radius:9px;font-size:11px;padding:0 6px;white-space:nowrap}.hb{width:34px;height:34px;display:grid;place-items:center;background:#000c;border:1px solid var(--line);border-radius:6px;color:var(--text);font-size:15px}.hb.on{border-color:var(--accent)}
+.bar{height:4px;background:#2a0f0b;border-radius:2px;margin-top:8px}.bar i{display:block;width:60%;height:100%;background:var(--accent)}ul{margin:6px 0;padding-left:18px;color:var(--muted);font-size:13px}.x{width:34px;height:34px;border-radius:6px;border:1px solid var(--bad);background:#3a1512;color:#ffb09c;font-weight:700;display:grid;place-items:center}
+@media(max-width:900px){.g{grid-template-columns:1fr}}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}.seg button{height:28px;padding:0 10px;background:var(--panel-2);border:0;border-right:1px solid var(--line);cursor:pointer;font:13px var(--sans)}.seg button:last-child{border:0}.seg button.on{background:#ff640022;color:#fff;box-shadow:inset 0 0 0 1px var(--accent)}
+.act{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.act:last-child{border:0}.act>div:first-child{flex:1;min-width:0}.act small{display:block;color:var(--dim)}.act.off{opacity:.5}
+.say{margin-top:8px;padding:7px 10px;border-left:2px solid var(--brass);background:#0005;font-size:13px}.ask{margin-top:10px;padding:8px 10px;border:1px dashed var(--accent);border-radius:4px;font-size:13px}.ask b{color:#ffb27a}
+.who{display:flex;align-items:center;gap:10px;padding:5px 0}.who .t{position:static;width:30px;height:30px;font-size:14px}.who label{margin-left:auto;display:flex;gap:6px;align-items:center;cursor:pointer}
+section>h3{font:600 13px var(--sans);color:var(--brass);text-transform:uppercase;margin:14px 0 0}</style></head><body><div class="g">
+<section><h2>1. Захват и толчок</h2><p>Это варианты безоружного удара, а не отдельные действия: каждый занимает одну атаку, в том числе дополнительную.</p>
+<div class="w"><header>Действия: Грумм</header><div><div class="act "><div>Безоружный удар<small><span id="us">+7 · 5 дробящий</span></small></div><button class="b primary">Атаковать</button></div>
+<div class="row"><span class="seg" data-seg="us"><button class="on" data-t="+7 · 5 дробящий">Урон</button><button data-t="спасбросок СЛ 15 · цель схвачена">Захват</button><button data-t="спасбросок СЛ 15 · цель отодвинута на 5 фт">Оттолкнуть</button><button data-t="спасбросок СЛ 15 · цель сбита с ног">Сбить с ног</button></span></div>
+</div></div>
+<div class="say">Грумм хватает Огра 1 · спасбросок Силы 11 против СЛ 15 — <b>схвачен</b></div>
+<ul><li>Сила или Ловкость: сервер берёт то, что у цели лучше, и не задаёт вопросов.</li><li>Варианты гаснут с причиной: «цель крупнее вас больше чем на размер», «нет свободной руки».</li></ul>
+<h3>Кто схвачен</h3><div class="w"><header>Действия: Огр 1</header><div><div class="act "><div>Высвободиться<small>Атлетика или Акробатика против СЛ 15 · держит Грумм</small></div><button class="b">Выполнить</button></div></div></div>
+<h3>Кто держит</h3><div class="w"><header>Действия: Грумм</header><div><div class="act "><div>Отпустить: Огр 1<small>без затрат хода</small></div><button class="b">Отпустить</button></div></div></div></section>
+
+<section><h2>2. Внезапность</h2><p>Застигнутые врасплох бросают инициативу с помехой. Хода они не теряют: так в редакции 2024.</p>
+<div class="w"><header>Начать бой<span class="sp"></span><span class="dim small">5 участников</span></header><div>
+<div class="row"><button class="b sm" data-all="e">Все враги врасплох</button><button class="b sm" data-all="h">Все герои врасплох</button><button class="b sm ghost" data-all="">Сбросить</button></div>
+<div class="who" style="margin-top:8px"><span class="t">Г</span>Грумм<label><input type="checkbox" data-k="h"> врасплох</label></div>
+<div class="who"><span class="t">Л</span>Лира<label><input type="checkbox" data-k="h"> врасплох</label></div>
+<div class="who"><span class="t e">О</span>Огр 1<label><input type="checkbox" data-k="e" checked> врасплох</label></div>
+<div class="who"><span class="t e">О</span>Огр 2<label><input type="checkbox" data-k="e" checked> врасплох</label></div>
+<div class="who"><span class="t e">Л</span>Лучник<label><input type="checkbox" data-k="e"> врасплох</label></div>
+<div class="row" style="margin-top:8px"><span class="sp"></span><button class="b ghost">Отмена</button><button class="b primary">Бросить инициативу</button></div></div></div>
+<div class="say">Бой! Инициатива: Лира 23, Лучник 20, Грумм 7, Огр 1 4 <span class="tag">врасплох</span>, Огр 2 2 <span class="tag">врасплох</span></div>
+<div class="ask"><b>Решить:</b> окно открывается при каждом «Начать бой» (один лишний щелчок) или только по отдельной кнопке «С внезапностью…» рядом. Предлагаю второе: обычный бой начинается так же быстро, как сейчас.</div></section>
+
+<section><h2>3. Помощь</h2><p>Два варианта по правилам. Действует до начала вашего следующего хода и сгорает после одного броска.</p>
+<div class="w"><header>Помощь</header><div><div class="row"><span class="seg" data-seg="hp"><button class="on" data-t="Щёлкните по врагу в 5 футах от вас. Следующая атака любого союзника по нему — с преимуществом.">Отвлечь врага</button><button data-t="Щёлкните по союзнику и выберите навык, которым владеете сами. Его следующая проверка этого навыка — с преимуществом.">Помочь с проверкой</button></span></div>
+<p class="muted small" id="hp" style="margin:8px 0">Щёлкните по врагу в 5 футах от вас. Следующая атака любого союзника по нему — с преимуществом.</p>
+<div class="row" id="sk" hidden><span class="tag">Навык для проверки:</span><button class="b sm on">Атлетика</button><button class="b sm">Восприятие</button><button class="b sm">Выживание</button></div></div></div>
+<div class="map" style="height:110px;margin-top:10px"><div class="t" style="left:70px;top:32px">Г</div><div class="t e" style="left:114px;top:32px">О</div><span class="bad" style="left:140px;top:18px">отвлечён · Грумм</span></div></section>
+
+<section><h2>4. Засада</h2><p>Прятаться можно вне поля зрения врагов: в сильном заслонении, за укрытием на три четверти или полным. Нужно 15 и больше.</p>
+<div class="w"><header>Действия: Лира</header><div><div class="act "><div>Засада<small>проверка Ловкости (Скрытность) СЛ 15 — спрятаться</small></div><button class="b">Выполнить</button></div><div class="act off"><div>Засада<small>вас видит Огр 1: нужно укрытие на три четверти или темнота</small></div><button class="b" disabled>Выполнить</button></div></div></div>
+<div class="map" style="height:110px;margin-top:10px"><div style="position:absolute;left:132px;top:0;width:5px;height:76px;background:var(--brass)"></div><div class="t" style="left:70px;top:28px;opacity:.55;border-style:dashed">Л</div><span class="bad" style="left:40px;top:80px">скрыта · 19</span><div class="t e" style="left:220px;top:28px">О</div></div>
+<ul><li>Атаки Лиры — с преимуществом, по ней — с помехой. Число 19 видят только она и мастер.</li><li>Скрытность спадает сама после её атаки или заклинания со словами. Враг находит её «Поиском» на 19 и выше. Мастер снимает её щелчком по значку, если герой зашумел.</li><li>Мастер может разрешить спрятаться там, где расчёт не позволяет.</li></ul></section>
+
+<section><h2>5. Подготовка</h2><p>Что сделать и когда. Условие выбирается из списка, печатать не нужно.</p>
+<div class="w"><header>Подготовка: Лира</header><div><div class="row"><span class="muted" style="width:70px">Сделаю</span><button class="b sm on">Короткий лук</button><button class="b sm">Кинжал</button><button class="b sm">Заклинание…</button><button class="b sm">Движение</button></div>
+<div class="row"><span class="muted" style="width:70px">Когда враг</span><button class="b sm on">войдёт в досягаемость</button><button class="b sm">покажется</button><button class="b sm">атакует союзника</button><button class="b sm">начнёт колдовать</button><button class="b sm">другое — решу сам</button></div>
+<div class="row"><span class="sp"></span><button class="b primary">Подготовить</button></div></div></div>
+<div class="w" style="border-color:var(--accent)"><header>Подготовлено: Короткий лук<span class="sp"></span><span class="dim small">12 с</span></header><div>Огр 1 вошёл в досягаемость.<div class="row" style="margin-top:8px"><button class="b primary">Выстрелить · реакция</button><button class="b">Пропустить</button></div><div class="bar"><i></i></div></div></div>
+<ul><li>Карточка та же, что у «Щита» и «Невероятного уклонения».</li><li>«Другое»: до начала следующего хода у игрока есть кнопка «Сработало».</li><li>Подготовленное заклинание сразу тратит ячейку и держится концентрацией.</li></ul></section>
+
+<section><h2>6. Истощение</h2><p>Шесть уровней. Меняет мастер — там же, где остальные состояния: в палитре у токена и в окне «Действия».</p>
+<div class="w"><header>Состояния: Грумм</header><div><div class="row"><span class="hb">◐</span><span class="hb">♥</span><span class="hb">✦</span><span class="hb on" style="position:relative">⌛<span class="bad" id="exb" style="right:-8px;top:-8px">2</span></span><span class="hb">↓</span></div>
+<div class="row" style="margin-top:10px"><b>Истощение</b><button class="b sm" id="exm" aria-label="Меньше">−</button><b id="exn" style="min-width:34px;text-align:center">2 / 6</b><button class="b sm" id="exp" aria-label="Больше">+</button><span class="muted" id="ext">−4 к броскам к20 · −10 фт скорости</span></div></div></div>
+<ul><li>Щелчок по значку прибавляет уровень, «−» и «+» меняют точно.</li><li>Долгий отдых снимает один уровень. На листе героя видны уровень и штрафы.</li><li>Шестой уровень — смерть: перед ним мастера спрашивают один раз.</li></ul></section>
+</div><script>document.querySelectorAll('[data-seg]').forEach(s=>s.onclick=e=>{const b=e.target.closest('button');if(!b)return;s.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));document.getElementById(s.dataset.seg).textContent=b.dataset.t;if(s.dataset.seg==='hp')sk.hidden=/врагу/.test(b.dataset.t)});
+document.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>document.querySelectorAll('[data-k]').forEach(c=>c.checked=c.dataset.k===b.dataset.all));
+let n=2;const ex=d=>{n=Math.max(0,Math.min(6,n+d));exn.textContent=n+' / 6';exb.textContent=n;exb.hidden=!n;ext.textContent=n===6?'смерть':n?`−${n*2} к броскам к20 · −${n*5} фт скорости`:'нет'};exm.onclick=()=>ex(-1);exp.onclick=()=>ex(1);</script></body></html>

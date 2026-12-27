@@ -1,5 +1,6 @@
 <!-- Свойства выбранной стены, двери или источника света (редактор мастера). -->
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import Icon from '../ui/Icon.svelte'
   import type { Light } from '../protocol/Light'
   import type { Wall } from '../protocol/Wall'
@@ -7,7 +8,11 @@
   import WallChecks from './WallChecks.svelte'
   import { LIGHT_PRESETS } from './walls'
 
-  let { wall, light, actions }: { wall?: Wall; light?: Light; actions: MasterActions } = $props()
+  let { wall, light, actions, lock }: {
+    wall?: Wall; light?: Light; actions: MasterActions
+    /** Свойства замка от системы мира. */
+    lock?: Snippet<[Wall]>
+  } = $props()
 
   const LIGHT_COLORS = ['#ffb35c', '#ffd98a', '#ff7a3c', '#9fe6f7', '#8fd17a', '#c99bff']
   const num = (e: Event) => Math.max(0, Math.min(1000, Math.round(Number((e.currentTarget as HTMLInputElement).value) || 0)))
@@ -26,6 +31,7 @@
       <button class="b" class:on={wall.door.open} onclick={() => wall.door && actions.updateWall(wall, { door: { open: true, locked: false, secret: false } }, 'Дверь открыта')}>Открыта</button>
     </div>
     <label class="chk"><input type="checkbox" checked={wall.door.locked} disabled={wall.door.open} onchange={(e) => wall.door && actions.updateWall(wall, { door: { ...wall.door, locked: (e.currentTarget as HTMLInputElement).checked } })} />Заперта</label>
+    {#if wall.door.locked && !wall.door.open}{@render lock?.(wall)}{/if}
     <label class="chk"><input type="checkbox" checked={wall.door.secret} disabled={wall.door.open} onchange={(e) => wall.door && actions.updateWall(wall, { door: { ...wall.door, secret: (e.currentTarget as HTMLInputElement).checked } })} />Тайная дверь</label>
     {#if wall.door.secret}<p class="hint">Игроки видят здесь глухую стену, пока герой не найдёт дверь (у D&D 5e — тихое Восприятие против СЛ 15 в 10 фт) или её не откроют.</p>{/if}
     <p class="hint">В режиме «Игра» дверь открывается и закрывается кликом по значку.</p>

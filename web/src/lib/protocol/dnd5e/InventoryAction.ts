@@ -3,8 +3,8 @@
 /**
  * Действие с инвентарём героя.
  */
-export type InventoryAction = { "kind": "add", article: string, quantity: number, } | { "kind": "addCustom", name: string, weight: number, cost: string, damage: string | null, armor: number | null, } | { "kind": "drop", item: string, quantity: number, } | { "kind": "ground", item: string, quantity: number, } | { "kind": "draftQuantity", item: string, quantity: number, } | { "kind": "transfer", item: string, quantity: number, to: string, } | { "kind": "equip", item: string, equipped: boolean, } | { "kind": "attune", item: string, attuned: boolean, } | { "kind": "weaponBase", item: string, base: string, } | { "kind": "image", item: string, asset: string | null, } | { "kind": "recharge", item: string, } | { "kind": "use", item: string, 
+export type InventoryAction = { "kind": "add", article: string, quantity: number, } | { "kind": "addCustom", name: string, weight: number, cost: string, damage: string | null, armor: number | null, } | { "kind": "drop", item: string, quantity: number, } | { "kind": "ground", item: string, quantity: number, } | { "kind": "draftQuantity", item: string, quantity: number, } | { "kind": "transfer", item: string, quantity: number, to: string, } | { "kind": "equip", item: string, equipped: boolean, } | { "kind": "attune", item: string, attuned: boolean, } | { "kind": "weaponBase", item: string, base: string, } | { "kind": "variant", item: string, variant: string, } | { "kind": "image", item: string, asset: string | null, } | { "kind": "recharge", item: string, } | { "kind": "use", item: string, 
 /**
  * Устарело: заклинание свитка хранится в самом свитке.
  */
-spell: string | null, charges: number, } | { "kind": "unpack", item: string, } | { "kind": "scrollSpell", item: string, spell: string, };
+spell: string | null, charges: number, } | { "kind": "load", item: string, } | { "kind": "gather" } | { "kind": "unpack", item: string, } | { "kind": "scrollSpell", item: string, spell: string, };

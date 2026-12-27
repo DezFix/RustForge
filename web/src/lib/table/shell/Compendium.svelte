@@ -8,13 +8,17 @@
   import type { CompendiumPack } from '../../protocol/CompendiumPack'
   import type { TableLink, TableState } from '../state.svelte'
   import { dragItem } from './catalog'
+  import { copyText, shownMeta } from '../../i18n/wiki'
+  import { locale } from '../../i18n/lang'
 
-  let { table, link, isMaster, onArticle, onWiki }: {
+  let { table, link, isMaster, onArticle, onWiki, onOwn }: {
     table: TableState
     link: TableLink
     isMaster: boolean
     onArticle: (id: string, kind?: 'article' | 'item') => void
     onWiki: () => void
+    /** Свои подклассы, виды, предыстории и черты (мастер). */
+    onOwn?: () => void
   } = $props()
 
   const LIMIT = 300
@@ -31,7 +35,9 @@
     if (!q) return
     const timer = setTimeout(() => {
       req = Math.max(req, table.wikiHits?.req ?? 0) + 1
-      link.send({ type: 'wikiSearch', req, query: q, filter: { section: null, level: null, school: null, class: null, cr: null, ...filter } })
+      const ask = { section: null, level: null, school: null, class: null, cr: null, ...filter }
+      table.wikiAsk = { req, query: q, filter: ask }
+      link.send({ type: 'wikiSearch', req, query: q, filter: ask })
     }, 220)
     return () => clearTimeout(timer)
   })
@@ -39,7 +45,7 @@
   const packs = $derived(table.wikiPacks.filter((p) => p.source === 'system'))
   const searching = $derived(!!query.trim())
   const hits = $derived<ArticleMeta[]>(searching && table.wikiHits?.req === req ? table.wikiHits.hits.map((h) => h.meta).filter((m) => isSystem(m.pack)) : [])
-  const entries = $derived<ArticleMeta[]>(pack ? (table.wikiCatalog ?? []).filter((a) => a.pack === pack!.id) : [])
+  const entries = $derived<ArticleMeta[]>(pack ? (table.wikiCatalog ?? []).filter((a) => a.pack === pack!.id).map(shownMeta).sort((a, b) => a.title.localeCompare(b.title, locale)) : [])
   const shown = $derived(searching ? hits : entries)
   const packName = (id?: string | null) => table.wikiPacks.find((p) => p.id === id)?.label ?? ''
 
@@ -56,6 +62,13 @@
 
 <div class="scroll">
   {#if !pack && !searching}
+    {#if onOwn}
+      <div class="row">
+        <button class="item" onclick={onOwn} title="Свои подклассы, виды, предыстории и черты">
+          <span class="av"><Icon name="quill" size={15} /></span><span class="nm">Своё содержимое</span><span class="badge">{table.own.length}</span>
+        </button>
+      </div>
+    {/if}
     {#each packs as p (p.id)}
       <div class="row">
         <button class="item" onclick={() => (pack = p)}>
@@ -73,7 +86,7 @@
           <span class="nm">{a.title}<small>{searching && !pack ? `${packName(a.pack)} · ` : ''}{a.subtitle}</small></span>
         </button>
         {#if isMaster}
-          <button class="mini" onclick={() => link.send({ type: 'wikiImport', id: a.id })} title="Скопировать в «Мой мир»: статью можно править, игроки её пока не видят">В мир</button>
+          <button class="mini" onclick={() => link.send({ type: 'wikiImport', id: a.id, text: copyText(a.id) })} title="Скопировать в «Мой мир»: статью можно править, игроки её пока не видят">В мир</button>
         {/if}
       </div>
     {:else}

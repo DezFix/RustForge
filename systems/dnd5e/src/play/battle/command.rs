@@ -84,7 +84,75 @@ fn route(
     path
 }
 
+/// Кто под «Смятением» (SRD 5.2.1).
+pub(super) const CONFUSED: &str = "confused";
+
 impl Ctx<'_> {
+    /// «Смятение»: что делает цель в этот ход, решает 1к10. Бонусных действий
+    /// и реакций у неё нет.
+    pub(super) fn waver(&self, w: &mut World, id: &str) -> R {
+        let Some(pos) = w.find_token(id) else {
+            return Ok(());
+        };
+        let t = w.scenes[pos.0].tokens[pos.1].clone();
+        if !has(&t, CONFUSED) {
+            return Ok(());
+        }
+        let roll = Formula::parse("1d10")?.roll(&mut w.rng).total;
+        let grid = w.scenes[pos.0].scene.grid.clone();
+        let near: Vec<String> = w.scenes[pos.0]
+            .tokens
+            .iter()
+            .filter(|o| o.id != t.id && within(&grid, &t, o, 5))
+            .filter(|o| o.hp().is_none_or(|hp| hp.max == 0 || hp.current > 0))
+            .map(|o| o.name.clone())
+            .collect();
+        // Что остаётся от хода: движение и действие.
+        let (moves, acts, text) = match roll {
+            1 => {
+                let side = ["на север", "на восток", "на юг", "на запад"][w.rng.usize(0..4)];
+                (
+                    true,
+                    false,
+                    format!("идёт {side} на всю скорость, без действий"),
+                )
+            }
+            2..=6 => (false, false, "не двигается и не действует".to_owned()),
+            7 | 8 if near.is_empty() => (false, false, "бить некого: ход пропадает".into()),
+            7 | 8 => {
+                let who = &near[w.rng.usize(0..near.len())];
+                (
+                    false,
+                    true,
+                    format!("не двигается и один раз бьёт рядом стоящего: {who}"),
+                )
+            }
+            _ => (true, true, "действует как хочет".into()),
+        };
+        let mut edits = Changes::default();
+        if let Some(mut combat) = w.combat.clone() {
+            for r in combat.budgets.get_mut(id).into_iter().flatten() {
+                let keep = if r.movement {
+                    moves
+                } else {
+                    acts && r.id == crate::casting::ACTION
+                };
+                if !keep {
+                    r.left = 0;
+                }
+            }
+            edits.combat = Some(combat);
+        }
+        let audience = if w.player_sees(id) {
+            Audience::Public
+        } else {
+            Audience::Master
+        };
+        let text = format!("«Смятение» · {} · 1к10: {roll} · {text}.", t.name);
+        let record = entry(w, MASTER_ID, audience, ChatBody::Text { text }, 0);
+        self.commit_battle(w, edits, &[record], None)
+    }
+
     /// Исполнить приказ, который ждёт этого существа.
     pub(super) fn obey(&self, w: &mut World, id: &str) -> R {
         let Some(pos) = w.find_token(id) else {
@@ -169,7 +237,7 @@ impl Ctx<'_> {
         self.commit_battle(w, edits, &[record], None)?;
         if path.len() > 1 {
             // Клетки по пути могут быть опасны: паутина, шипы, зоны.
-            self.cross_fields(w, id, &path, false)?;
+            self.walk_fields(w, id, &path)?;
         }
         Ok(())
     }

@@ -30,6 +30,14 @@ pub struct HeroSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub look: Option<Portrait>,
+    /// Круг действия умения вокруг токена, футы (аура паладина); 0 — нет.
+    #[serde(default, skip_serializing_if = "no_aura")]
+    #[ts(as = "Option<u16>", optional)]
+    pub aura: u16,
+}
+
+fn no_aura(feet: &u16) -> bool {
+    *feet == 0
 }
 
 /// Старые миры не хранили подтверждение: их герои уже играли.

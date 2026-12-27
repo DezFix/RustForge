@@ -7,7 +7,7 @@ import type { WallBlocks } from '../protocol/WallBlocks'
 import type { AreaShape } from '../protocol/AreaShape'
 
 /** Слои инструментов слева (как в Foundry). */
-export type LayerId = 'token' | 'measure' | 'tiles' | 'draw' | 'walls' | 'lights' | 'surface' | 'sounds' | 'notes' | 'fog'
+export type LayerId = 'token' | 'measure' | 'tiles' | 'draw' | 'walls' | 'zones' | 'lights' | 'surface' | 'sounds' | 'notes' | 'fog'
 
 /** Инструмент слоя: что делает доска и что ещё включается. */
 export interface ToolDef {
@@ -87,7 +87,16 @@ export const LAYERS: LayerDef[] = [
       { id: 'door', icon: 'door', title: 'Дверь', board: 'door' },
       { id: 'lever', icon: 'lever', title: 'Рычаг: держит положение', board: 'mechanism' },
       { id: 'button', icon: 'button', title: 'Кнопка: срабатывает при нажатии', board: 'mechanism' },
+      { id: 'erase', icon: 'trash', title: 'Ластик', key: 'E', board: 'erase' },
+    ],
+  },
+  {
+    id: 'zones', icon: 'zone', title: 'Зоны', edit: true, tools: [
+      { id: 'select', icon: 'select', title: 'Выбор', key: 'V', board: 'select' },
+      { id: 'passage', icon: 'stairs', title: 'Переход: лестница, люк, портал', key: 'Z', board: 'zone' },
+      { id: 'event', icon: 'zone', title: 'Событие: текст, звук, свет, дверь, проверка или урон', board: 'zone' },
       { id: 'plate', icon: 'plate', title: 'Нажимная плита: включена, пока на ней стоят', board: 'mechanism' },
+      { id: 'trap', icon: 'bolt', title: 'Ловушка: останавливает героя, её можно найти и обезвредить', board: 'note' },
       { id: 'erase', icon: 'trash', title: 'Ластик', key: 'E', board: 'erase' },
     ],
   },

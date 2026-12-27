@@ -9,6 +9,7 @@ use rustforge_system_api::grid::area_contains;
 
 use super::combat::META_COMBAT;
 use super::vision::{View, cell_center, segs};
+use super::zones::ZoneScene;
 use super::{Inner, Outbound, SceneData, Table, Visibility};
 
 type Cell = [i32; 2];
@@ -135,7 +136,7 @@ impl Table {
         let owner = moved
             .owner
             .clone()
-            .filter(|o| !moved.hidden && sd.scene.id == inner.active && o != MASTER_ID);
+            .filter(|o| !moved.hidden && inner.scene_id_for(o) == scene_id && o != MASTER_ID);
         let job = SprungTraps {
             scene_id,
             token: moved.id.clone(),
@@ -217,16 +218,15 @@ impl Table {
         let is_master = actor == MASTER_ID;
         if sd.scene.map_kind == rustforge_protocol::travel::MapKind::World
             || (!is_master
-                && (sd.scene.id != inner.active || t.hidden || !inner.controls_token(actor, t)))
+                && (sd.scene.id != inner.scene_id_for(actor)
+                    || t.hidden
+                    || !inner.controls_token(actor, t)))
         {
             return Ok(());
         }
         let (c, r) = rustforge_system_api::tokens::clamp_cell(&sd.scene.grid, t.size, col, row);
         let dest = [c, r];
-        let in_combat = inner
-            .combat
-            .as_ref()
-            .is_some_and(|combat| combat.scene_id == sd.scene.id);
+        let in_combat = inner.fight_here(&sd.scene.id);
         let plan = if !in_combat {
             Some(MovementPlan::new(
                 &inner,
@@ -271,6 +271,8 @@ impl Table {
         Ok(())
     }
 
+    /// `by` — кто ведёт токен: ему покажут карточку перехода; `None` — зоны
+    /// молчат.
     pub(super) fn walk_in_combat(
         &self,
         inner: &mut Inner,
@@ -278,6 +280,7 @@ impl Table {
         scene_index: usize,
         token_index: usize,
         dest: Cell,
+        by: Option<&str>,
     ) -> Result<(), String> {
         if let Some(wait) = inner.awaiting() {
             return Err(wait.reason.clone());
@@ -300,6 +303,9 @@ impl Table {
         let mut path = plan
             .path_to(dest)
             .ok_or("Эта клетка вне доступного маршрута.")?;
+        if by.is_some() {
+            sd.stop_at_zone(token, &mut path);
+        }
         let traps = sd.stop_at_trap(token, &mut path, &|n, t| inner.system.trap_fires(n, t));
         let walked = plan.feet_to(*path.last().expect("начало пути")) as u16;
         if let Some(m) = combat
@@ -315,7 +321,7 @@ impl Table {
         let scene_id = sd.scene.id.clone();
         // Группа получает маршрут только там, где уже видела клетки до перемещения.
         let view = View::new(sd, inner);
-        let public_path = if sd.scene.id == inner.active
+        let public_path = if inner.watched(&sd.scene.id)
             && !token.hidden
             && path.iter().copied().all(|cell| view.knows_cell(cell))
         {
@@ -373,7 +379,27 @@ impl Table {
             public_path.truncate(path.len());
             inner.combat = Some(combat);
         }
+        // Движение реакцией пройдено целиком — ход снова у того, чья очередь.
+        if let Some(mut combat) = inner.combat.clone()
+            && combat.loose.as_deref() == Some(moved.id.as_str())
+            && combat.movement(&moved.id).is_none_or(|m| m.left == 0)
+        {
+            combat.loose = None;
+            inner.combat = Some(combat);
+            inner.save_combat();
+        }
         self.hold_plates(inner, &moved.id, path.len().saturating_sub(1));
+        if let Some(by) = by {
+            // Путь прервала реакция — запомнить, чей он.
+            if let Some(walk) = inner.combat.as_mut().and_then(|c| c.walk.as_mut())
+                && walk.token == moved.id
+                && walk.by.is_none()
+            {
+                walk.by = Some(by.to_owned());
+                inner.save_combat();
+            }
+            self.walk_zones(inner, by, &scene_id, &moved, &path);
+        }
         // Мастеру — сразу новый остаток хода: строка «осталось» в бою
         // уменьшается вместе с подсветкой зоны.
         self.send(Outbound::to(
@@ -461,11 +487,14 @@ impl Inner {
 
     fn turn_token(&self, viewer: &str) -> Option<(&SceneData, &Token)> {
         let combat = self.combat.as_ref()?;
-        let sd = self.scene(&combat.scene_id)?;
-        let id = &combat.order.get(combat.turn)?.token;
-        let token = sd.tokens.iter().find(|token| &token.id == id)?;
+        // Участник мог уйти со сцены боя — ходит он там, где стоит.
+        let (si, ti) = self.find_token(combat.mover()?)?;
+        let sd = &self.scenes[si];
+        let token = &sd.tokens[ti];
         (viewer == MASTER_ID
-            || (sd.scene.id == self.active && !token.hidden && self.controls_token(viewer, token)))
+            || (sd.scene.id == self.scene_id_for(viewer)
+                && !token.hidden
+                && self.controls_token(viewer, token)))
         .then_some((sd, token))
     }
 
@@ -596,9 +625,13 @@ impl MovementPlan {
                     !blocked_step(a, b, &walls)
                 })
         };
+        let sure = inner
+            .hero_at(token)
+            .is_some_and(|h| inner.system.hero_card(h).sure_footed);
         let fields: Vec<_> = sd
             .tokens
             .iter()
+            .filter(|_| !sure)
             .filter_map(|t| t.concentration.as_ref())
             .filter(|c| c.traits.difficult)
             .filter_map(|c| c.area.as_ref())
@@ -608,7 +641,7 @@ impl MovementPlan {
             .scene
             .surfaces
             .iter()
-            .filter(|_| !token.flying)
+            .filter(|_| !token.flying && !sure)
             // Лёд — тоже труднопроходимая местность.
             .filter(|s| {
                 matches!(

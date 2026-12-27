@@ -291,6 +291,7 @@ fn combat_attack_damage_and_turn_hooks() {
         ClientMsg::StartCombat {
             scene_id,
             group: false,
+            surprised: Vec::new(),
         },
     );
     let combat = f.table.snapshot(MASTER_ID, None).combat.unwrap();
@@ -626,6 +627,7 @@ fn system_manifest_packs_become_compendium_and_import() {
         MASTER_ID,
         ClientMsg::WikiImport {
             id: goblin.id.clone(),
+            text: None,
         },
     );
     let snap = f.table.snapshot(MASTER_ID, None);

@@ -765,6 +765,7 @@ fn fogged_monsters_stay_out_of_initiative() {
         ClientMsg::StartCombat {
             scene_id: scene.clone(),
             group: false,
+            surprised: Vec::new(),
         },
     );
     let order = |viewer: &str| {

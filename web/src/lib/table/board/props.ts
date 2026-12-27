@@ -1,5 +1,6 @@
 // Слои сцены: картинки и сундуки, заметки мастера, свет, звуки, двери.
-import { Container, Graphics, Sprite, Text } from 'pixi.js'
+import { tr } from '../../i18n/screen'
+import { Circle, Container, Graphics, Sprite, Text, type FederatedPointerEvent } from 'pixi.js'
 import { chestOf } from '../../economy/data'
 import type { Light } from '../../protocol/Light'
 import type { Mechanism } from '../../protocol/Mechanism'
@@ -8,16 +9,18 @@ import type { Note } from '../../protocol/Note'
 import type { SceneObject } from '../../protocol/SceneObject'
 import type { SoundSource } from '../../protocol/SoundSource'
 import type { Wall } from '../../protocol/Wall'
+import type { Zone } from '../../protocol/Zone'
+import { zoneTitle } from '../zones'
 import type { Textures } from './textures'
 import { BRASS, CYAN, SANS, clear, type BoardCtx } from './views'
 
 export const WALL = 0x66c6dd
 export const DOOR = 0xf0d388
 
-export function drawObject(textures: Textures, root: Container, o: SceneObject, isSel: boolean) {
+export function drawObject(textures: Textures, root: Container, o: SceneObject, isSel: boolean, onHandle?: (e: FederatedPointerEvent, h: Handle) => void) {
   clear(root)
   const chest = chestOf(o)
-  root.alpha = chest?.hidden ? 0.58 : 1
+  root.alpha = chest?.hidden || o.hidden ? 0.58 : 1
   if (chest) {
     // Сундук — картинка (закрыт/открыт); у запертого — медный замок.
     const { w, h } = o
@@ -57,11 +60,80 @@ export function drawObject(textures: Textures, root: Container, o: SceneObject, 
   if (isSel) {
     const g = new Graphics()
     g.rect(-3, -3, o.w + 6, o.h + 6).stroke({ width: 2, color: CYAN })
-    for (const [x, y] of [[0, 0], [o.w, 0], [0, o.h], [o.w, o.h]]) {
-      g.rect(x - 5, y - 5, 10, 10).fill({ color: 0x0b1a20 }).stroke({ width: 2, color: CYAN })
-    }
+    root.addChild(g)
+    if (onHandle) drawHandles(root, o, onHandle)
+  }
+}
+
+/** Ручка объекта: угол или край (−1, 0, 1 по осям) либо поворот. */
+export type Handle = { hx: number; hy: number } | 'turn'
+
+/** Квадраты на краях и углах меняют размер, кружок над объектом поворачивает. */
+function drawHandles(root: Container, o: SceneObject, onHandle: (e: FederatedPointerEvent, h: Handle) => void) {
+  const r = Math.max(5, Math.min(12, Math.min(o.w, o.h) / 9))
+  const stem = r * 5
+  root.addChild(new Graphics().moveTo(o.w / 2, 0).lineTo(o.w / 2, -stem).stroke({ width: 2, color: CYAN }))
+  const add = (x: number, y: number, h: Handle, cursor: string) => {
+    const g = new Graphics()
+    if (h === 'turn') g.circle(0, 0, r)
+    else g.rect(-r, -r, 2 * r, 2 * r)
+    g.fill({ color: 0x0b1a20 }).stroke({ width: 2, color: CYAN })
+    g.position.set(x, y)
+    // Попасть легче, чем кажется: у мелкого предмета ручки мелкие.
+    g.hitArea = new Circle(0, 0, r * 1.8)
+    g.eventMode = 'static'
+    g.cursor = cursor
+    g.on('pointerdown', (e) => onHandle(e, h))
     root.addChild(g)
   }
+  for (const hy of [-1, 0, 1]) {
+    for (const hx of [-1, 0, 1]) {
+      if (!hx && !hy) continue
+      const cursor = !hx ? 'ns-resize' : !hy ? 'ew-resize' : hx === hy ? 'nwse-resize' : 'nesw-resize'
+      add((o.w * (hx + 1)) / 2, (o.h * (hy + 1)) / 2, { hx, hy }, cursor)
+    }
+  }
+  add(o.w / 2, -stem, 'turn', 'grab')
+}
+
+export type Box = { x: number; y: number; w: number; h: number; rotation: number }
+
+const RAD = Math.PI / 180
+
+/** Объект после перетаскивания ручки к точке `p`. `free` — угол не держит
+ *  пропорции, а поворот идёт без шага. */
+export function reshape(b: Box, h: Handle, p: { x: number; y: number }, free: boolean): Box {
+  const [cx, cy] = [b.x + b.w / 2, b.y + b.h / 2]
+  if (h === 'turn') {
+    const deg = Math.atan2(p.y - cy, p.x - cx) / RAD + 90
+    const step = free ? 1 : 15
+    return { ...b, rotation: ((Math.round(deg / step) * step) % 360 + 360) % 360 }
+  }
+  const [cos, sin] = [Math.cos(b.rotation * RAD), Math.sin(b.rotation * RAD)]
+  // Противоположный край остаётся на месте.
+  const [lx, ly] = [(-h.hx * b.w) / 2, (-h.hy * b.h) / 2]
+  const [ax, ay] = [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos]
+  const [dx, dy] = [p.x - ax, p.y - ay]
+  let w = h.hx ? (dx * cos + dy * sin) * h.hx : b.w
+  let hh = h.hy ? (dy * cos - dx * sin) * h.hy : b.h
+  if (h.hx && h.hy && !free) {
+    const k = Math.max(w / b.w, hh / b.h)
+    w = b.w * k
+    hh = b.h * k
+  }
+  const side = (v: number) => Math.min(20000, Math.max(8, Math.round(v)))
+  w = side(w)
+  hh = side(hh)
+  const [mx, my] = [(h.hx * w) / 2, (h.hy * hh) / 2]
+  const [nx, ny] = [ax + mx * cos - my * sin, ay + mx * sin + my * cos]
+  return { ...b, x: Math.round(nx - w / 2), y: Math.round(ny - hh / 2), w, h: hh }
+}
+
+/** Точка внутри объекта с учётом поворота. */
+export function within(o: SceneObject, p: { x: number; y: number }): boolean {
+  const a = (o.rotation ?? 0) * RAD
+  const [dx, dy] = [p.x - o.x - o.w / 2, p.y - o.y - o.h / 2]
+  return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= o.w / 2 && Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) <= o.h / 2
 }
 
 export function drawNote(ctx: BoardCtx, root: Container, n: Note, isSel: boolean) {
@@ -74,7 +146,7 @@ export function drawNote(ctx: BoardCtx, root: Container, n: Note, isSel: boolean
   g.moveTo(0, r * 0.2).lineTo(0, r * 0.55).stroke({ width: 2, color: 0xcbb8ff })
   root.addChild(g)
   const label = new Text({
-    text: n.mechanism?.kind === 'trap' ? `${n.mechanism.armed ? 'Ловушка' : 'Разоружена'}${n.mechanism.found ? ' (найдена)' : ''} · ${n.title}` : n.mechanism?.kind === 'lever' ? `Рычаг · ${n.title}` : n.title,
+    text: tr(n.mechanism?.kind === 'trap' ? `${n.mechanism.armed ? 'Ловушка' : 'Разоружена'}${n.mechanism.found ? ' (найдена)' : ''}${n.title && n.title !== 'Ловушка' ? ` · ${n.title}` : ''}` : n.mechanism?.kind === 'lever' ? `Рычаг · ${n.title}` : n.title),
     style: { fontFamily: SANS, fontSize: Math.max(10, ctx.cell() * 0.2), fill: 0xcbb8ff, stroke: { color: 0x000000, width: 3 } },
   })
   label.anchor.set(0.5, 0)
@@ -96,7 +168,7 @@ export function drawLight(ctx: BoardCtx, root: Container, l: Light, isSel: boole
   root.addChild(g)
   const state = l.disabled ? 'выключен' : l.hidden ? 'скрыт' : `свет ${Math.max(l.bright, l.dim)} / ${l.bright} фт`
   const label = new Text({
-    text: l.name ? `${l.name} · ${state}` : state,
+    text: tr(l.name ? `${l.name} · ${state}` : state),
     style: { fontFamily: SANS, fontSize: Math.max(10, ctx.cell() * 0.18), fill: 0x9fe6f7, stroke: { color: 0x000000, width: 3 } },
   })
   label.anchor.set(0.5, 0)
@@ -214,7 +286,7 @@ export function drawMechanism(ctx: BoardCtx, textures: Textures, root: Container
   }).catch(() => {})
   if (master && ctx.editing()) {
     const label = new Text({
-      text: (m.hidden ? 'скрыт · ' : '') + (m.label.trim() || (m.kind === 'lever' ? 'рычаг' : m.kind === 'button' ? 'кнопка' : 'плита')),
+      text: tr((m.hidden ? 'скрыт · ' : '') + (m.label.trim() || (m.kind === 'lever' ? 'рычаг' : m.kind === 'button' ? 'кнопка' : 'плита'))),
       style: { fontFamily: SANS, fontSize: Math.max(10, c * 0.16), fill: 0x9fe6f7, stroke: { color: 0x000000, width: 3 } },
     })
     label.anchor.set(0.5, 0)
@@ -222,6 +294,46 @@ export function drawMechanism(ctx: BoardCtx, textures: Textures, root: Container
     root.addChild(label)
   }
   root.hitArea = { contains: (x: number, y: number) => Math.abs(x) <= side / 2 && Math.abs(y) <= side / 2 }
+}
+
+/** Зона: рамка клеток; у перехода — ступени в середине, у мастера — подпись. */
+export function drawZone(ctx: BoardCtx, root: Container, z: Zone, isSel: boolean, master: boolean, editing: boolean) {
+  clear(root)
+  const c = ctx.cell()
+  const [w, h] = [z.w * c, z.h * c]
+  const passage = z.what.kind === 'passage'
+  const color = z.off ? 0x8a7f74 : passage ? 0x7fb7c9 : 0xc58cd4
+  if (master) {
+    const line = editing ? 1 : 0.45
+    root.addChild(new Graphics().rect(0, 0, w, h)
+      .fill({ color, alpha: editing ? 0.16 : 0.06 })
+      .stroke({ width: isSel ? 4 : 2, color: isSel ? 0xffffff : color, alpha: isSel ? 1 : line, alignment: 1 }))
+  }
+  if (passage) {
+    // Ступени: видно и игроку, куда можно встать.
+    const s = c * 0.3
+    const g = new Graphics().roundRect(-s * 1.15, -s * 1.15, s * 2.3, s * 2.3, s * 0.35).fill({ color: 0x120d09, alpha: 0.72 })
+      .stroke({ width: 1.5, color, alpha: 0.9 })
+    g.moveTo(-s * 0.75, -s * 0.6)
+    for (let i = 0; i < 3; i++) g.lineTo(-s * 0.25 + i * s * 0.5, -s * 0.6 + i * s * 0.42).lineTo(-s * 0.25 + i * s * 0.5, -s * 0.18 + i * s * 0.42)
+    g.stroke({ width: Math.max(2, c * 0.035), color, cap: 'round', join: 'round' })
+    g.position.set(w / 2, h / 2)
+    g.alpha = z.hidden ? 0.6 : 1
+    root.addChild(g)
+  }
+  if (master && editing) {
+    let text = zoneTitle(z) + (z.off ? ' · выкл.' : z.hidden ? ' · скрыто' : '')
+    const label = new Text({
+      text,
+      style: { fontFamily: SANS, fontSize: Math.max(10, c * 0.24), fill: 0xf2e6cf, stroke: { color: 0x000000, width: 3 } },
+    })
+    // Подпись не выходит за рамку зоны.
+    while (label.width > w - 8 && text.length > 1) label.text = `${(text = text.slice(0, -1)).trimEnd()}…`
+    // В узком переходе подпись закрыла бы ступени — она над рамкой.
+    label.position.set(4, passage ? -label.height - 2 : 3)
+    root.addChild(label)
+  }
+  root.hitArea = { contains: (x: number, y: number) => x >= 0 && y >= 0 && x <= w && y <= h }
 }
 
 /** Найденная ловушка у игроков: красный треугольник с восклицательным знаком. */
