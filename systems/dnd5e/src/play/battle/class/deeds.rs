@@ -106,6 +106,18 @@ fn goal(
     Ok(((me.pos.0, ti), t))
 }
 
+/// Цена «Дикого спутника»: облик, а когда их нет — младшая свободная ячейка.
+fn companion_price(w: &World, hero: &Character) -> R<Price> {
+    if hero.pool("wild-shape") > 0 {
+        let id = "wild-shape".into();
+        return Ok(Price::Pool { id, n: 1 });
+    }
+    let level =
+        crate::casting::slot_for(&hero.sheet, &hero.derived, 1)?.ok_or("Нет свободной ячейки.")?;
+    check_slot_turn(w, &hero.id, Some(level))?;
+    Ok(Price::Slot { level })
+}
+
 fn save_rule(save: Ability, dc: u8) -> SaveAbility {
     SaveAbility {
         save,
@@ -539,9 +551,16 @@ impl Ctx<'_> {
                 let rule = crate::summons::rule("find-familiar").ok_or("Нет такого призыва.")?;
                 let cell = pick.cell.ok_or("Выберите клетку на карте.")?;
                 self.with_cost(actor, Some(source), ACTION, || {
-                    self.summon(actor, hero, rule, &choice, cell, source, true)?;
-                    self.feature(actor, source, "", |w, edits, reports, me| {
-                        me.pay(w, edits, reports, "wild-shape", 1)?;
+                    // Чем платить, известно до призыва: без цены никто не придёт.
+                    let price = {
+                        let w = self.lock();
+                        let t = w.token(source).ok_or(NO_TOKEN)?;
+                        companion_price(&w, &w.hero_on(t).ok_or("Нет героя.")?)?
+                    };
+                    let means = crate::summons::Means::Feature;
+                    self.summon(actor, hero, rule, &choice, cell, source, means)?;
+                    self.feature(actor, source, "", |w, edits, reports, _| {
+                        super::super::resist::charge(w, edits, reports, source, &price)?;
                         Ok("Дикий спутник".into())
                     })
                 })

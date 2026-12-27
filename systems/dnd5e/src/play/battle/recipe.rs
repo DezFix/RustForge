@@ -372,7 +372,7 @@ pub(super) fn apply(
                 // «Высшее восстановление» снимает один уровень истощения.
                 let weary = exhaustion::level(edits.token(w, pos));
                 if weary > 0 && ids.iter().any(|id| id == "exhaustion") {
-                    exhaustion::set(edits.token(w, pos), weary - 1);
+                    exhaustion::spread(w, edits, pos, weary - 1);
                     parts.push("истощение −1".into());
                     continue;
                 }

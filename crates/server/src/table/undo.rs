@@ -19,6 +19,8 @@ const DEPTH: usize = 10;
 
 pub(super) struct UndoPoint {
     label: String,
+    /// Имя в подписи — существа, которого игроки не видят.
+    secret: bool,
     /// Сцены боя и те, где сейчас игроки.
     places: Vec<String>,
     /// Сцена и токен. До действия — все; в запомненной точке — только
@@ -154,19 +156,32 @@ fn label(inner: &Inner, msg: &ClientMsg) -> Option<String> {
     })
 }
 
-impl Table {
-    /// Снимок перед намерением, если идёт бой и намерение его меняет.
-    pub(super) fn undo_point(&self, msg: &ClientMsg) -> Option<UndoPoint> {
-        let inner = self.lock();
+/// Чьё имя стоит в подписи.
+fn named(msg: &ClientMsg) -> Option<&str> {
+    match msg {
+        ClientMsg::MoveToken { id, .. }
+        | ClientMsg::QuietMove { id, .. }
+        | ClientMsg::ChangeHp { id, .. }
+        | ClientMsg::SetCondition { id, .. }
+        | ClientMsg::SetElevation { id, .. } => Some(id),
+        ClientMsg::UsePassage { token, .. } => Some(token),
+        _ => None,
+    }
+}
+
+impl UndoPoint {
+    /// Мир, каким он был перед действием; вне боя снимок не нужен. `who` —
+    /// токен, названный в подписи.
+    fn take(inner: &Inner, label: String, who: Option<&str>) -> Option<Self> {
         let combat = inner.combat.as_ref()?;
-        let label = label(&inner, msg)?;
         let ids = inner.scenes.iter().map(|sd| sd.scene.id.clone());
         let places: Vec<String> = ids
             .filter(|id| *id == combat.scene_id || inner.watched(id) || inner.fight_here(id))
             .collect();
-        Some(UndoPoint {
+        Some(Self {
             label,
-            tokens: standing(&inner, &places),
+            secret: who.is_some_and(|id| !inner.player_sees(id)),
+            tokens: standing(inner, &places),
             created: Vec::new(),
             removed: Vec::new(),
             order: HashSet::new(),
@@ -175,23 +190,51 @@ impl Table {
             split: inner.split.clone(),
             characters: inner.characters.clone(),
             combat: inner.combat.clone(),
-            state: system_state(&inner),
+            state: system_state(inner),
         })
+    }
+}
+
+impl Table {
+    /// Снимок перед намерением, если идёт бой и намерение его меняет.
+    pub(super) fn undo_point(&self, msg: &ClientMsg) -> Option<UndoPoint> {
+        let inner = self.lock();
+        UndoPoint::take(&inner, label(&inner, msg)?, named(msg))
+    }
+
+    /// Выполнить то, что случилось с токеном по приходу (зона, ловушка): точка
+    /// отмены самого перемещения к этому времени уже записана.
+    pub(super) fn undoable_arrival(
+        &self,
+        inner: &mut Inner,
+        token: &str,
+        run: impl FnOnce(&Table, &mut Inner),
+    ) {
+        let label = inner
+            .token(token)
+            .map(|t| format!("последствия перемещения «{}»", t.name));
+        let point = label.and_then(|label| UndoPoint::take(inner, label, Some(token)));
+        run(self, inner);
+        if let Some(point) = point {
+            self.keep_point(inner, point);
+        }
     }
 
     /// Запомнить снимок, если намерение что-то изменило.
-    pub(super) fn keep_undo(&self, mut point: UndoPoint) {
-        let mut inner = self.lock();
-        if point.same(&inner) {
+    pub(super) fn keep_undo(&self, point: UndoPoint) {
+        self.keep_point(&mut self.lock(), point);
+    }
+
+    fn keep_point(&self, inner: &mut Inner, mut point: UndoPoint) {
+        if point.same(inner) {
             return;
         }
-        point.narrow(&inner);
+        point.narrow(inner);
         let label = point.label.clone();
         inner.undo.push(point);
         if inner.undo.len() > DEPTH {
             inner.undo.remove(0);
         }
-        drop(inner);
         self.send_undo(Some(label));
     }
 
@@ -320,9 +363,14 @@ impl Table {
         self.send(Outbound::to(Visibility::All, ServerMsg::Heroes { heroes }));
         self.send_combat();
         self.send_undo(next);
+        let audience = if point.secret {
+            Audience::Master
+        } else {
+            Audience::Public
+        };
         self.post(
             MASTER_ID,
-            Audience::Public,
+            audience,
             ChatBody::Text {
                 text: format!("Мастер отменил последнее действие: {}.", point.label),
             },

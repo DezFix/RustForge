@@ -55,7 +55,11 @@ GitHub Actions runs the same checks on every push and builds an unsigned install
 ## Release
 
 1. Set the version in `Cargo.toml`, `web/package.json` and `app/src-tauri/tauri.conf.json`.
-2. Run `npm run app:installer -- "What is new"`. It needs the signing key `~/.tauri/rustforge.key`.
-3. Publish the installer and `latest.json` with the command that the script prints. Without `latest.json` the program will not find the update.
+2. Describe what is new in `docs/release-<version>.md`.
+3. Push a tag: `git tag v<version>`, then `git push origin v<version>`. GitHub Actions checks the code, builds the installer and publishes the release.
+
+For automatic updates the repository secrets need the signing key `TAURI_SIGNING_PRIVATE_KEY`: then `latest.json` is published next to the installer. Without the key the release is still published, but people have to download the update themselves.
+
+You can also build a signed release on your own computer: `npm run app:installer -- "What is new"` with the key `~/.tauri/rustforge.key`. The script prints the command that publishes it.
 
 Old worlds must open without losing data.

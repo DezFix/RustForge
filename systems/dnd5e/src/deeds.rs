@@ -468,7 +468,14 @@ impl List<'_> {
             }
             if let Some(rule) = crate::summons::rule("find-familiar") {
                 let text = "фамильяр-фея до долгого отдыха";
+                let slot = circles(self.s, self.d, 9).into_iter().next();
+                let instead = slot.filter(|_| self.left(shape) == 0);
                 let a = self.pooled("wild-companion", "Дикий спутник", text, ACTION, shape);
+                // Обликов нет — по правилам годится ячейка заклинания.
+                if let Some(slot) = instead {
+                    a.detail = format!("{text} · ячейка: {}", slot.name);
+                    a.unavailable = None;
+                }
                 a.aim = ActionAim::Cell;
                 a.choices = crate::summons::choices(rule);
                 a.verb = Some("Призвать".into());

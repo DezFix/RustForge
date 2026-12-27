@@ -558,3 +558,77 @@ fn a_turn_that_starts_in_the_zone_hurts() {
     allowed(&t, MASTER_ID, ClientMsg::NextTurn);
     assert_eq!(hp(&t, "caster"), before - 7);
 }
+
+/// Урон зоны приходит, когда токен дошёл: «Отменить» лечит и токен, и лист.
+#[tokio::test]
+async fn undo_heals_the_sheet_after_a_zone_hurts_on_arrival() {
+    let (t, _dir, scene, player) = mage(&[]);
+    tough(&t, "wizard");
+    foe(&t, &scene, "foe", 5, 11);
+    let rule = serde_json::json!({
+        "kind": "damage", "save": null, "dc": 10, "damage": "1d1+6", "damageType": "огонь",
+    });
+    trigger(&t, &scene, 7, "enter", rule);
+    let sheet = |t: &Table| t.lock().characters.hero(0).derived.hp;
+    let whole = (hp(&t, "caster"), sheet(&t));
+    let start = ClientMsg::StartCombat {
+        scene_id: scene,
+        group: false,
+        surprised: Vec::new(),
+    };
+    allowed(&t, MASTER_ID, start);
+    give_turn(&t, "caster");
+    allowed(&t, &player, walk(9, 5));
+    assert_eq!(hp(&t, "caster"), whole.0, "токен ещё в пути");
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    assert_eq!((hp(&t, "caster"), sheet(&t)), (whole.0 - 7, whole.1 - 7));
+    allowed(&t, MASTER_ID, ClientMsg::UndoCombat);
+    assert_eq!((hp(&t, "caster"), sheet(&t)), whole);
+    assert_eq!(cell(&t, "caster").0, 7, "сам шаг отменяют отдельно");
+    allowed(&t, MASTER_ID, ClientMsg::UndoCombat);
+    assert_eq!(cell(&t, "caster").0, 5);
+}
+
+/// То же с ловушкой: она бьёт, когда токен до неё дошёл.
+#[tokio::test]
+async fn undo_heals_the_sheet_after_a_trap() {
+    use rustforge_protocol::{NoteDraft, NoteMechanism};
+    let (t, _dir, scene, player) = mage(&[]);
+    tough(&t, "wizard");
+    foe(&t, &scene, "foe", 5, 11);
+    let note = ClientMsg::CreateNote {
+        scene_id: scene.clone(),
+        id: Some("spikes".into()),
+        note: NoteDraft {
+            x: 7.5 * 70.,
+            y: 5.5 * 70.,
+            title: "Шипы".into(),
+            text: String::new(),
+            mechanism: Some(NoteMechanism::Trap {
+                armed: true,
+                found: None,
+            }),
+        },
+    };
+    allowed(&t, MASTER_ID, note);
+    let rule = serde_json::json!({
+        "type": "setTrap", "note": "spikes",
+        "rule": { "trigger": "heroes", "save": "dex", "dc": 30, "damage": "4d6",
+                  "damageType": "колющий", "half": false },
+    });
+    allowed(&t, MASTER_ID, ClientMsg::System(rule));
+    let sheet = |t: &Table| t.lock().characters.hero(0).derived.hp;
+    let whole = (hp(&t, "caster"), sheet(&t));
+    let start = ClientMsg::StartCombat {
+        scene_id: scene,
+        group: false,
+        surprised: Vec::new(),
+    };
+    allowed(&t, MASTER_ID, start);
+    give_turn(&t, "caster");
+    allowed(&t, &player, walk(9, 5));
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    assert!(sheet(&t) < whole.1, "ловушка сработала");
+    allowed(&t, MASTER_ID, ClientMsg::UndoCombat);
+    assert_eq!((hp(&t, "caster"), sheet(&t)), whole);
+}

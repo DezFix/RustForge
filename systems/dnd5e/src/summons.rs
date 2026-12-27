@@ -211,6 +211,17 @@ pub struct Summon {
     pub term: String,
 }
 
+/// Чем оплачен призыв.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Means {
+    /// Заклинание за ячейку.
+    Slot,
+    /// Заклинание ритуалом: без ячейки.
+    Ritual,
+    /// Умение («Дикий спутник»): знать заклинание не нужно, цену берёт умение.
+    Feature,
+}
+
 /// Срок словами по минуте календаря кампании.
 pub fn term(until: Option<u32>) -> String {
     match until {

@@ -558,3 +558,41 @@ fn undo_keeps_tokens_added_after_the_action() {
     assert!(t.lock().token("late").is_some(), "новый токен остался");
     assert!(t.lock().token("gone").is_none(), "убранный не вернулся");
 }
+
+/// Запись об отмене не называет игрокам существо, которого они не видят.
+#[test]
+fn undoing_a_hidden_token_is_told_to_the_master_only() {
+    let (t, _dir, scene, player) = mage(&[]);
+    for (id, name, hidden, row) in [
+        ("goblin", "Гоблин", false, 5),
+        ("vampire", "Вампир", true, 9),
+    ] {
+        let mut token = draft(name, None, hidden);
+        (token.col, token.row) = (9, row);
+        put(&t, &scene, id, token);
+    }
+    let start = ClientMsg::StartCombat {
+        scene_id: scene,
+        group: false,
+        surprised: Vec::new(),
+    };
+    allowed(&t, MASTER_ID, start);
+    let undone = |id: &str, name: &str| {
+        give_turn(&t, id);
+        let step = ClientMsg::MoveToken {
+            id: id.into(),
+            col: 8,
+            row: 8,
+        };
+        allowed(&t, MASTER_ID, step);
+        let mut rx = t.subscribe();
+        allowed(&t, MASTER_ID, ClientMsg::UndoCombat);
+        let heard = serde_json::to_string(&seen(&mut rx, &player)).unwrap();
+        (
+            last_text(&t).contains(name),
+            heard.contains("Мастер отменил"),
+        )
+    };
+    assert_eq!(undone("vampire", "Вампир"), (true, false));
+    assert_eq!(undone("goblin", "Гоблин"), (true, true));
+}

@@ -730,3 +730,29 @@ fn undo_brings_the_token_and_the_player_back() {
     let copies = w.scenes.iter().flat_map(|sd| &sd.tokens);
     assert_eq!(copies.filter(|t| t.id == "hero").count(), 1);
 }
+
+/// Пока токен идёт, мастер выключил или удалил зону — она молчит.
+#[tokio::test]
+async fn a_zone_removed_while_the_token_walks_stays_silent() {
+    let speech = || vec![text("Скрип", ZoneReader::Everyone)];
+    let off = ClientMsg::UpdateZone {
+        id: "z".into(),
+        zone: ZoneDraft {
+            off: true,
+            ..event(ZoneWhen::Enter, false, speech())
+        },
+    };
+    let gone = ClientMsg::DeleteZone { id: "z".into() };
+    for change in [None, Some(off), Some(gone)] {
+        let s = setup();
+        put(&s, event(ZoneWhen::Enter, false, speech()));
+        ok(&s.t, &s.anya, go(6, 1));
+        let speaks = change.is_none();
+        if let Some(msg) = change {
+            ok(&s.t, MASTER_ID, msg);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+        let heard = texts(&s.t).iter().any(|(_, x)| x == "Скрип");
+        assert_eq!(heard, speaks);
+    }
+}

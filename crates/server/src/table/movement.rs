@@ -153,7 +153,10 @@ impl Table {
                     tokio::time::sleep(delay).await;
                     if let Some(table) = me.upgrade() {
                         let mut inner = table.lock();
-                        table.announce_traps(&mut inner, job);
+                        let token = job.token.clone();
+                        table.undoable_arrival(&mut inner, &token, |table, inner| {
+                            table.announce_traps(inner, job);
+                        });
                         table.sync_players_locked(&mut inner, None);
                     }
                 });

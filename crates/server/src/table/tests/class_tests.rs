@@ -1409,3 +1409,56 @@ fn slow_fall_softens_the_landing_for_a_reaction() {
     // С 4 уровня 3к6 урона гасят двадцать и больше.
     assert_eq!(fallen(4, true), (0, 0));
 }
+
+/// Временные хиты «Дикого облика» — по уровню друида, а не героя.
+#[test]
+fn wild_shape_counts_druid_levels_only() {
+    let f = hero("druid", 5, |s| {
+        s.multi = vec![rustforge_dnd5e::sheet::ExtraClass {
+            class: "fighter".into(),
+            level: 3,
+            ..Default::default()
+        }];
+        pick(s, "wild-shapes", &["wolf", "rat"]);
+    });
+    let known = vec!["wolf".into(), "rat".into(), "cat".into()];
+    let msg = Dnd5eMsg::ChooseOptions {
+        id: "mage".into(),
+        options: [("wild-shapes".to_owned(), known)].into(),
+    };
+    allowed(&f.t, &f.player, msg);
+    f.start();
+    f.choose("feat:wild-shape", None, "wild:wolf");
+    assert_eq!(f.sheet().sheet.hp.temp, 2);
+}
+
+/// «Дикий спутник» тратит облик, а когда обликов нет — ячейку заклинания.
+#[test]
+fn a_wild_companion_costs_a_shape_or_a_slot() {
+    let f = hero("druid", 2, |s| s.base = [10, 10, 10, 10, 16, 10]);
+    let call = |col: i32| {
+        let mut msg = f.action("feat:wild-companion", None);
+        if let Dnd5eMsg::UseAction { cell, choice, .. } = &mut msg {
+            *cell = Some([col, 6]);
+            *choice = Some("rat".into());
+        }
+        msg
+    };
+    let familiars = || f.t.lock().scenes[0].tokens.len() - 1;
+    let slots = || f.sheet().sheet.slots_used[0];
+    allowed(&f.t, &f.player, call(5));
+    assert_eq!((familiars(), f.pool("wild-shape"), slots()), (1, 1, 0));
+    f.edit(|s| {
+        s.resources_spent.insert("wild-shape".into(), 2);
+    });
+    allowed(&f.t, &f.player, call(6));
+    assert_eq!(
+        (familiars(), slots()),
+        (1, 1),
+        "новый фамильяр сменил прежнего"
+    );
+    // Ни облика, ни ячейки — никто не приходит.
+    f.edit(|s| s.slots_used = [9; 9]);
+    refused(&f.t, &f.player, call(4));
+    assert_eq!(familiars(), 1);
+}

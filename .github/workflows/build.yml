@@ -1,6 +1,8 @@
 # Проверки и установщик приложения мастера на машинах GitHub.
 # Установщик: вкладка Actions → запуск → Artifacts → RustForge-setup.
-# Подписи для автообновления здесь нет: релиз собирает web/scripts/release.mjs.
+# Релиз: тег v<версия> после всех проверок выкладывает установщик с описанием из
+# docs/release-<версия>.md. Если в секретах репозитория есть ключ подписи
+# TAURI_SIGNING_PRIVATE_KEY, рядом ложится latest.json, и приложения обновляются сами.
 name: Сборка
 
 on:
@@ -74,3 +76,51 @@ jobs:
           path: target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
           compression-level: 0
+
+  release:
+    name: Релиз
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: RustForge-setup
+          path: dist
+      - name: Версия тега и установщика совпадают
+        run: |
+          test -f "dist/RustForge_${TAG#v}_x64-setup.exe"
+          test -f "docs/release-${TAG#v}.md"
+      - name: Подпись и latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::Нет секрета TAURI_SIGNING_PRIVATE_KEY: релиз без автообновления."
+            exit 0
+          fi
+          (cd web && npm ci --ignore-scripts)
+          web/node_modules/.bin/tauri signer sign --app-version "${TAG#v}" "dist/RustForge_${TAG#v}_x64-setup.exe"
+          # Третья строка описания — вступление: его видно в окне обновления.
+          node web/scripts/latest.mjs dist "$(sed -n 3p "docs/release-${TAG#v}.md")"
+      - name: Выложить
+        run: |
+          rm -f dist/*.sig
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "RustForge ${TAG#v}" --notes-file "docs/release-${TAG#v}.md" --repo "$GITHUB_REPOSITORY"
+          fi

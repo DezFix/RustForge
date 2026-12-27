@@ -258,7 +258,7 @@ impl Table {
         }
         if let Some(zone) = arrived {
             let (actor, id) = (actor.to_owned(), token.id.clone());
-            self.when_arrived(inner, steps, move |table, inner| {
+            self.when_arrived(inner, &token.id, steps, move |table, inner| {
                 // Игрок не знает о скрытом переходе: спросить мастера.
                 let _ = table.offer(inner, &actor, &zone, &id);
             });
@@ -296,8 +296,13 @@ impl Table {
             self.save_zone(inner, si, z.clone());
         }
         let (scene_id, token) = (scene_id.to_owned(), token.to_owned());
-        self.when_arrived(inner, steps, move |table, inner| {
-            table.run_zone(inner, &scene_id, &z, &token);
+        let walker = token.clone();
+        self.when_arrived(inner, &walker, steps, move |table, inner| {
+            // Пока токен шёл, мастер мог поправить, выключить или убрать зону.
+            let now = find(inner, &z.id).map(|(si, zi)| inner.scenes[si].zones[zi].clone());
+            if let Some(z) = now.filter(|z| !z.off) {
+                table.run_zone(inner, &scene_id, &z, &token);
+            }
         });
     }
 
@@ -306,18 +311,20 @@ impl Table {
     fn when_arrived(
         &self,
         inner: &mut Inner,
+        token: &str,
         steps: usize,
         then: impl FnOnce(&Table, &mut Inner) + Send + 'static,
     ) {
         match tokio::runtime::Handle::try_current() {
             Ok(rt) if steps > 0 => {
                 let me = self.me.clone();
+                let token = token.to_owned();
                 rt.spawn(async move {
                     tokio::time::sleep(Duration::from_millis(WALK_STEP_MS * steps as u64)).await;
                     if let Some(table) = me.upgrade() {
                         {
                             let mut inner = table.lock();
-                            then(&table, &mut inner);
+                            table.undoable_arrival(&mut inner, &token, then);
                         }
                         // Проверка или урон могли задать вопрос участнику боя.
                         table.settle_prompt();

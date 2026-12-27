@@ -36,6 +36,18 @@ pub(super) fn set(t: &mut Token, level: u8) {
     t.system.set(LEVEL, (level > 1).then_some(&level));
 }
 
+/// Поставить уровень на токен; у героя он один на все его токены.
+pub(super) fn spread(w: &World, edits: &mut Changes, pos: (usize, usize), level: u8) {
+    let hero = w.scenes[pos.0].tokens[pos.1].character.clone();
+    for (si, sd) in w.scenes.iter().enumerate() {
+        for (ti, other) in sd.tokens.iter().enumerate() {
+            if (si, ti) == pos || (hero.is_some() && other.character == hero) {
+                set(edits.token(w, (si, ti)), level);
+            }
+        }
+    }
+}
+
 /// Добавить уровни на все токены существа; шестой убивает. `None` — иммунитет.
 pub(super) fn add(w: &World, edits: &mut Changes, pos: (usize, usize), more: u8) -> Option<u8> {
     let t = edits.token(w, pos).clone();
@@ -43,13 +55,7 @@ pub(super) fn add(w: &World, edits: &mut Changes, pos: (usize, usize), more: u8)
         return None;
     }
     let now = level(&t).saturating_add(more).min(DEATH);
-    for (si, sd) in w.scenes.iter().enumerate() {
-        for (ti, other) in sd.tokens.iter().enumerate() {
-            if (si, ti) == pos || (t.character.is_some() && other.character == t.character) {
-                set(edits.token(w, (si, ti)), now);
-            }
-        }
-    }
+    spread(w, edits, pos, now);
     if now == DEATH {
         kinds::slay(w, edits, pos);
     }
@@ -74,13 +80,7 @@ impl Ctx<'_> {
             return Err(format!("{}: иммунитет к истощению.", t.name));
         }
         let mut edits = Changes::default();
-        for (si, sd) in w.scenes.iter().enumerate() {
-            for (ti, other) in sd.tokens.iter().enumerate() {
-                if (si, ti) == pos || (t.character.is_some() && other.character == t.character) {
-                    set(edits.token(&w, (si, ti)), level);
-                }
-            }
-        }
+        spread(&w, &mut edits, pos, level);
         let mut records = Vec::new();
         if level == DEATH {
             kinds::slay(&w, &mut edits, pos);

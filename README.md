@@ -16,7 +16,7 @@
 
 </div>
 
-RustForge is a table for playing D&D over a local network. The game master runs the program on their computer, and players join from a browser by link. Rolls, damage, conditions, rest and turn order are counted by the rules of 2024. The interface and rules are in Russian.
+RustForge is a table for playing D&D over a local network. The game master runs the program on their computer, and players join from a browser by link. Rolls, damage, conditions, rest and turn order are counted by the rules of 2024. The interface and rules are in Russian and English.
 
 ## Features
 

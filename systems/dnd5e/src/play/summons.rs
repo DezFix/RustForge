@@ -7,7 +7,7 @@
 use super::battle::{NO_TOKEN, known_spell, spend_cast_slot, spend_initiate, start_concentration};
 use super::*;
 use crate::rules;
-use crate::summons::{SUMMON, Summon, SummonRule};
+use crate::summons::{Means, SUMMON, Summon, SummonRule};
 use rustforge_protocol::{MASTER_ID, ServerMsg, TokenDraft};
 
 impl Ctx<'_> {
@@ -20,14 +20,14 @@ impl Ctx<'_> {
         creature: &str,
         cell: [i32; 2],
         source: &str,
-        ritual: bool,
+        means: Means,
     ) -> R {
         let (creature, element) = crate::summons::parse_choice(rule.spell, creature);
         let mut inner = self.lock();
         let i = inner.editable(actor, hero)?;
         let c = inner.hero(i);
         let spell = rules::spell(rule.spell).ok_or("Нет такого заклинания.")?;
-        if !known_spell(&c, rule.spell) {
+        if means != Means::Feature && !known_spell(&c, rule.spell) {
             return Err("Герой не знает этого заклинания.".into());
         }
         if c.derived.hp == 0 {
@@ -38,7 +38,7 @@ impl Ctx<'_> {
         }
         let m = crate::summons::creature(creature).ok_or("Такого существа нет в бестиарии.")?;
         // Дар мастера и «Посвящённый в магию» творят без ячейки.
-        let slot = if ritual {
+        let slot = if means != Means::Slot {
             None
         } else {
             crate::casting::spell_slot(&c.sheet, &c.derived, spell, None)?
@@ -217,7 +217,7 @@ impl Ctx<'_> {
         }
         inner.scenes[si].tokens.extend(tokens.iter().cloned());
         let mut edits = Changes::default();
-        if slot.is_none() && !ritual && spell.level > 0 {
+        if slot.is_none() && means == Means::Slot && spell.level > 0 {
             spend_initiate(&inner, &mut edits, i, spell);
         } else {
             spend_cast_slot(&inner, &mut edits, slot.map(|l| (i, l)));
@@ -247,7 +247,7 @@ impl Ctx<'_> {
             }
             edits.combat = Some(combat);
         }
-        let how = if ritual {
+        let how = if means == Means::Ritual {
             " ритуалом".to_owned()
         } else {
             slot.map_or_else(String::new, |l| format!(" (ячейка {l} круга)"))

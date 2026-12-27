@@ -4435,10 +4435,14 @@ impl Ctx<'_> {
                 let token = token.ok_or(NO_TOKEN)?;
                 let rule = crate::summons::rule(id).ok_or("Это заклинание никого не призывает.")?;
                 // Ритуал вне боя не стоит ни ячейки, ни ресурса хода.
-                let ritual = rule.ritual && self.lock().combat.is_none();
+                let means = if rule.ritual && self.lock().combat.is_none() {
+                    crate::summons::Means::Ritual
+                } else {
+                    crate::summons::Means::Slot
+                };
                 let cost = self.spell_price(&token, id)?;
                 self.with_cost(actor, Some(&token), cost, || {
-                    self.summon(actor, hero, rule, &choice, cell, &token, ritual)
+                    self.summon(actor, hero, rule, &choice, cell, &token, means)
                 })
             }
             ("spell", crate::casting::ActionAim::Area) => self.battle_at_slot(

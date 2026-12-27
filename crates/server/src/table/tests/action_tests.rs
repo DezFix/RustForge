@@ -1110,3 +1110,42 @@ fn limits_are_for_the_owner() {
     );
     assert!(why.contains("не ваш токен"), "{why}");
 }
+
+/// Лечение снимает уровень со всех токенов героя, как и усталость его
+/// добавляет.
+#[test]
+fn a_cure_eases_every_token_of_the_hero() {
+    let (t, _dir, scene, player) = super::automation_tests::mage(&["greater-restoration"]);
+    let campaign_id = t.snapshot(MASTER_ID, None).content.scene.campaign_id;
+    let cellar = ClientMsg::CreateScene {
+        campaign_id,
+        id: Some("cellar".into()),
+        name: "Подвал".into(),
+    };
+    allowed(&t, MASTER_ID, cellar);
+    let mut copy = draft("Копия", Some(&player), false);
+    copy.character = Some("mage".into());
+    put(&t, "cellar", "copy", copy);
+    assert_ne!(scene, "cellar");
+    let tired = BattleAction::Exhaustion {
+        token: "caster".into(),
+        level: 2,
+    };
+    allowed(&t, MASTER_ID, battle(tired));
+    let levels = |t: &Table| {
+        let w = t.lock();
+        ["caster", "copy"].map(|id| w.system.speed(&w, w.token(id).unwrap()))
+    };
+    let before = levels(&t);
+    assert_eq!(before[0], before[1]);
+    let cast = Dnd5eMsg::CastTargets {
+        center: None,
+        hero: "mage".into(),
+        spell: "greater-restoration".into(),
+        targets: vec!["caster".into()],
+        circle: None,
+        variant: None,
+    };
+    allowed(&t, &player, cast);
+    assert_eq!(levels(&t), before.map(|x| x + 5));
+}

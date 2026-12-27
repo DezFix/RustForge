@@ -59,7 +59,7 @@ impl Ctx<'_> {
             if wild(want) {
                 let spent = c.sheet.resources_spent.entry("wild-shape".into());
                 *spent.or_default() += 1;
-                c.sheet.hp.temp = c.sheet.hp.temp.max(u16::from(c.sheet.level));
+                c.sheet.hp.temp = c.sheet.hp.temp.max(u16::from(c.sheet.class_level("druid")));
             }
             if let Some(f) = forms::active(&c.sheet) {
                 c.sheet.hp.temp = c.sheet.hp.temp.max(f.temp_hp);
